@@ -13,6 +13,11 @@
 - **A test title states the exact case it checks, in full words.** Write "A team
   collection can be renamed to its own name with the first letter capitalized",
   not "…to a different casing". Write "team collection name", not "team name".
+- **Prefer one `.toMatchObject` over asserting each property separately.**
+- **Assert on arrays as a whole**, e.g. `expect(requests).toMatchObject([{ offset: 0 }, { offset: 50 }])`,
+  rather than indexing into them or mapping them first. This also checks the
+  number of items, so extra or missing entries fail the test. Checking only
+  the length is fine for large, generated arrays.
 
 ## Control plane (`controlplane/`)
 
