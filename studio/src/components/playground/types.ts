@@ -34,6 +34,8 @@ type PlaygroundContextType = {
   routingUrl: string;
   /** Set when a feature flag is selected in the playground toolbar. */
   featureFlagName?: string;
+  /** The version ID of the federated graph schema. Set only when the federated graph is the target. */
+  schemaVersionId?: string;
 };
 
 export const PlaygroundContext = createContext<PlaygroundContextType>({
