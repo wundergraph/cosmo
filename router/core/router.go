@@ -1471,7 +1471,6 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 	mcpOpts := []func(*mcpserver.Options){
 		mcpserver.WithGraphName(r.mcp.GraphName),
 		mcpserver.WithOperationsDir(operationsDir),
-		mcpserver.WithListenAddr(r.mcp.Server.ListenAddr),
 		mcpserver.WithLogger(r.logger.With(logFields...)),
 		mcpserver.WithExcludeMutations(r.mcp.ExcludeMutations),
 		mcpserver.WithEnableArbitraryOperations(r.mcp.EnableArbitraryOperations),
@@ -1491,10 +1490,6 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 
 	if r.mcpManifestStore != nil {
 		mcpOpts = append(mcpOpts, mcpserver.WithManifestOperations(r.mcpManifestStore.AllOperations))
-	}
-
-	if r.corsOptions != nil {
-		mcpOpts = append(mcpOpts, mcpserver.WithCORS(*r.corsOptions))
 	}
 
 	// Add OAuth configuration if enabled
@@ -1524,13 +1519,13 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 		return fmt.Errorf("failed to create mcp server: %w", err)
 	}
 
-	if err := mcpss.Start(); err != nil {
-		// Cleanup the server if Start() fails to prevent resource leaks
-		if stopErr := mcpss.Stop(ctx); stopErr != nil {
-			r.logger.Warn("Failed to stop MCP server during error cleanup", zap.Error(stopErr))
-		}
-		return fmt.Errorf("failed to start MCP server: %w", err)
+	var corsCfg cors.Config
+	if r.corsOptions != nil {
+		corsCfg = *r.corsOptions
 	}
+	host := mcpserver.NewHost(r.mcp.Server.ListenAddr, corsCfg, r.logger)
+	host.Mount(mcpss)
+	host.Start()
 
 	if r.mcpManifestStore != nil {
 		// Rebuild the tools when the poller loads a new manifest. The MCP server
@@ -1548,7 +1543,7 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 		}()
 	}
 
-	r.mcpServer = mcpss
+	r.mcpHost = host
 	return nil
 }
 
@@ -2233,9 +2228,9 @@ func (r *Router) Shutdown(ctx context.Context) error {
 		})
 	}
 
-	if r.mcpServer != nil {
+	if r.mcpHost != nil {
 		wg.Go(func() {
-			if subErr := r.mcpServer.Stop(ctx); subErr != nil {
+			if subErr := r.mcpHost.Stop(ctx); subErr != nil {
 				err.Append(fmt.Errorf("failed to shutdown mcp server: %w", subErr))
 			}
 		})

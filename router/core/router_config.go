@@ -143,7 +143,7 @@ type Config struct {
 	responseCache                   ResponseCache
 	responseCacheMetrics            rmetric.ResponseCacheMetricStore
 	responseCacheInvalidationServer *http.Server
-	mcpServer                       *mcpserver.GraphQLSchemaServer
+	mcpHost                         *mcpserver.Host
 	connectRPCServer                *connectrpc.Server
 	processStartTime                time.Time
 	developmentMode                 bool
