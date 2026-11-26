@@ -1444,8 +1444,8 @@ func (s *graphServer) buildGraphMux(
 	operationPlanner := NewOperationPlanner(executor, gm.caches.Plan, gm.caches.PlanFallback, s.planningDurationOverride)
 
 	// We support the MCP only on the base graph. Feature flags are not supported yet.
-	if opts.IsBaseGraph() && s.mcpServer != nil {
-		if mErr := s.mcpServer.Reload(executor.ClientSchema, opts.EngineConfig.FieldConfigurations, opts.RouterConfigVersion); mErr != nil {
+	if opts.IsBaseGraph() && s.mcpHost != nil {
+		if mErr := s.mcpHost.Reload(executor.ClientSchema, opts.EngineConfig.FieldConfigurations, opts.RouterConfigVersion); mErr != nil {
 			return nil, fmt.Errorf("failed to reload MCP server: %w", mErr)
 		}
 	}
