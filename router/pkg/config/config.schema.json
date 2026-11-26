@@ -2943,6 +2943,21 @@
             }
           }
         },
+        "servers": {
+          "type": "object",
+          "description": "More MCP servers, by name. The router serves each server on the path '/mcp/<name>' of the shared listener, with its own operations and its own OAuth configuration. A server takes all other options from the top-level 'mcp' options. The server of the top-level options stays on '/mcp'. Environment variables cannot set the options of a server in this map.",
+          "propertyNames": {
+            "pattern": "^[a-zA-Z0-9_-]+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "storage": { "$ref": "#/properties/mcp/properties/storage" },
+              "oauth": { "$ref": "#/properties/mcp/properties/oauth" }
+            }
+          }
+        },
         "resource_documentation": {
           "type": "string",
           "description": "A URL to a human-readable page describing this MCP resource, its access policies, and how to get started. Included in the RFC 9728 Protected Resource Metadata response if set.",

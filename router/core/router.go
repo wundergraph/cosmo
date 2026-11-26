@@ -704,8 +704,8 @@ func (r *Router) startManifestPollers(ctx context.Context) {
 	if r.pqlPoller != nil {
 		go r.pqlPoller.Poll(ctx)
 	}
-	if r.mcpManifestPoller != nil {
-		go r.mcpManifestPoller.Poll(ctx)
+	for _, poller := range r.mcpManifestPollers {
+		go poller.Poll(ctx)
 	}
 }
 
@@ -1436,87 +1436,11 @@ func (r *Router) setupRedisResponseCache(ctx context.Context) error {
 	return nil
 }
 
-// startMCPServer initializes and starts the MCP server if enabled.
+// startMCPServer initializes and starts the MCP servers if enabled. All servers
+// share one listener. Each server has its own path.
 func (r *Router) startMCPServer(ctx context.Context) error {
 	if !r.mcp.Enabled {
 		return nil
-	}
-
-	var operationsDir string
-
-	if r.mcp.Storage.ObjectPath != "" {
-		if err := r.buildMCPManifestStore(ctx); err != nil {
-			return err
-		}
-	} else if r.mcp.Storage.ProviderID != "" {
-		// If storage provider ID is set, resolve it to a directory path
-		r.logger.Debug("Resolving storage provider for MCP operations",
-			zap.String("provider_id", r.mcp.Storage.ProviderID))
-
-		provider, ok := r.providerRegistry.FileSystem(r.mcp.Storage.ProviderID)
-		if !ok {
-			return fmt.Errorf("storage provider with id '%s' for mcp server not found", r.mcp.Storage.ProviderID)
-		}
-		r.logger.Debug("Found file_system storage provider for MCP",
-			zap.String("id", provider.ID),
-			zap.String("path", provider.Path))
-		operationsDir = provider.Path
-	}
-
-	logFields := []zap.Field{
-		zap.String("storage_provider_id", r.mcp.Storage.ProviderID),
-	}
-
-	// Initialize the MCP server with the resolved operations directory
-	mcpOpts := []func(*mcpserver.Options){
-		mcpserver.WithGraphName(r.mcp.GraphName),
-		mcpserver.WithOperationsDir(operationsDir),
-		mcpserver.WithLogger(r.logger.With(logFields...)),
-		mcpserver.WithExcludeMutations(r.mcp.ExcludeMutations),
-		mcpserver.WithEnableArbitraryOperations(r.mcp.EnableArbitraryOperations),
-		mcpserver.WithExposeSchema(r.mcp.ExposeSchema),
-		mcpserver.WithOmitToolNamePrefix(r.mcp.OmitToolNamePrefix),
-		mcpserver.WithOmitToolTitlePrefix(r.mcp.OmitToolTitlePrefix),
-		mcpserver.WithOutputSchemaEnabled(r.mcp.OutputSchema.Enabled),
-		mcpserver.WithStateless(r.mcp.Session.Stateless),
-		mcpserver.WithInstructions(r.mcp.Server.Discover.Instructions),
-		mcpserver.WithServerVersion(cmp.Or(r.mcp.Server.Version, Version)),
-		mcpserver.WithServerTitle(r.mcp.Server.Title),
-		mcpserver.WithServerDescription(r.mcp.Server.Description),
-	}
-	if r.promptToQueryClient != nil {
-		mcpOpts = append(mcpOpts, mcpserver.WithPromptToQueryClient(r.promptToQueryClient))
-	}
-
-	if r.mcpManifestStore != nil {
-		mcpOpts = append(mcpOpts, mcpserver.WithManifestOperations(r.mcpManifestStore.AllOperations))
-	}
-
-	// Add OAuth configuration if enabled
-	if r.mcp.OAuth.Enabled {
-		mcpOpts = append(mcpOpts, mcpserver.WithOAuth(&r.mcp.OAuth))
-
-		if r.mcp.Server.BaseURL != "" {
-			mcpOpts = append(mcpOpts, mcpserver.WithServerBaseURL(r.mcp.Server.BaseURL))
-		}
-	}
-
-	if r.mcp.ResourceDocumentation != "" {
-		mcpOpts = append(mcpOpts, mcpserver.WithResourceDocumentation(r.mcp.ResourceDocumentation))
-	}
-
-	mcpGraphQLEndpoint := r.graphqlEndpointURL
-	if r.mcp.RouterURL != "" {
-		mcpGraphQLEndpoint = r.mcp.RouterURL
-	}
-
-	mcpss, err := mcpserver.NewGraphQLSchemaServer(
-		ctx,
-		mcpGraphQLEndpoint,
-		mcpOpts...,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create mcp server: %w", err)
 	}
 
 	var corsCfg cors.Config
@@ -1524,13 +1448,104 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 		corsCfg = *r.corsOptions
 	}
 	host := mcpserver.NewHost(r.mcp.Server.ListenAddr, corsCfg, r.logger)
-	host.Mount(mcpss)
+
+	// Build and mount all servers before the listener starts, so that an
+	// invalid config stops the router before it serves a request.
+	servers := r.mcp.ServersByPath()
+	for _, path := range slices.Sorted(maps.Keys(servers)) {
+		mcpss, err := r.buildMCPServer(ctx, path, servers[path])
+		if err != nil {
+			return fmt.Errorf("mcp server on path %q: %w", path, err)
+		}
+		host.Mount(mcpss)
+	}
+
 	host.Start()
 
-	if r.mcpManifestStore != nil {
+	r.mcpHost = host
+	return nil
+}
+
+// buildMCPServer creates the MCP server on path with its own operations.
+func (r *Router) buildMCPServer(ctx context.Context, path string, cfg config.MCPConfiguration) (*mcpserver.GraphQLSchemaServer, error) {
+	logger := r.logger.With(
+		zap.String("mcp_path", path),
+		zap.String("storage_provider_id", cfg.Storage.ProviderID),
+	)
+
+	var operationsDir string
+	var manifestStore *operationmanifest.Store
+
+	if cfg.Storage.ObjectPath != "" {
+		var err error
+		manifestStore, err = r.buildMCPManifestStore(ctx, cfg.Storage, logger)
+		if err != nil {
+			return nil, err
+		}
+	} else if cfg.Storage.ProviderID != "" {
+		// If storage provider ID is set, resolve it to a directory path
+		provider, ok := r.providerRegistry.FileSystem(cfg.Storage.ProviderID)
+		if !ok {
+			return nil, fmt.Errorf("storage provider with id '%s' for mcp server not found", cfg.Storage.ProviderID)
+		}
+		logger.Debug("Found file_system storage provider for MCP",
+			zap.String("id", provider.ID),
+			zap.String("path", provider.Path))
+		operationsDir = provider.Path
+	}
+
+	// Initialize the MCP server with the resolved operations directory
+	mcpOpts := []func(*mcpserver.Options){
+		mcpserver.WithGraphName(cfg.GraphName),
+		mcpserver.WithPath(path),
+		mcpserver.WithOperationsDir(operationsDir),
+		mcpserver.WithLogger(logger),
+		mcpserver.WithExcludeMutations(cfg.ExcludeMutations),
+		mcpserver.WithEnableArbitraryOperations(cfg.EnableArbitraryOperations),
+		mcpserver.WithExposeSchema(cfg.ExposeSchema),
+		mcpserver.WithOmitToolNamePrefix(cfg.OmitToolNamePrefix),
+		mcpserver.WithOmitToolTitlePrefix(cfg.OmitToolTitlePrefix),
+		mcpserver.WithOutputSchemaEnabled(cfg.OutputSchema.Enabled),
+		mcpserver.WithStateless(cfg.Session.Stateless),
+		mcpserver.WithInstructions(cfg.Server.Discover.Instructions),
+		mcpserver.WithServerVersion(cmp.Or(cfg.Server.Version, Version)),
+		mcpserver.WithServerTitle(cfg.Server.Title),
+		mcpserver.WithServerDescription(cfg.Server.Description),
+	}
+	if r.promptToQueryClient != nil {
+		mcpOpts = append(mcpOpts, mcpserver.WithPromptToQueryClient(r.promptToQueryClient))
+	}
+
+	if manifestStore != nil {
+		mcpOpts = append(mcpOpts, mcpserver.WithManifestOperations(manifestStore.AllOperations))
+	}
+
+	// Add OAuth configuration if enabled
+	if cfg.OAuth.Enabled {
+		mcpOpts = append(mcpOpts, mcpserver.WithOAuth(&cfg.OAuth))
+
+		if cfg.Server.BaseURL != "" {
+			mcpOpts = append(mcpOpts, mcpserver.WithServerBaseURL(cfg.Server.BaseURL))
+		}
+	}
+
+	if cfg.ResourceDocumentation != "" {
+		mcpOpts = append(mcpOpts, mcpserver.WithResourceDocumentation(cfg.ResourceDocumentation))
+	}
+
+	mcpss, err := mcpserver.NewGraphQLSchemaServer(
+		ctx,
+		cmp.Or(cfg.RouterURL, r.graphqlEndpointURL),
+		mcpOpts...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create mcp server: %w", err)
+	}
+
+	if manifestStore != nil {
 		// Rebuild the tools when the poller loads a new manifest. The MCP server
 		// lives as long as the router, so the bootstrap context bounds the loop.
-		manifestUpdates := r.mcpManifestStore.Subscribe(ctx)
+		manifestUpdates := manifestStore.Subscribe(ctx)
 		go func() {
 			for {
 				select {
@@ -1543,15 +1558,12 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 		}()
 	}
 
-	r.mcpHost = host
-	return nil
+	return mcpss, nil
 }
 
-// buildMCPManifestStore fetches the MCP operation manifest from its storage provider and
-// sets up the poller that reloads it.
-func (r *Router) buildMCPManifestStore(ctx context.Context) error {
-	cfg := r.mcp.Storage
-
+// buildMCPManifestStore fetches the MCP operation manifest of one server from its storage
+// provider and sets up the poller that reloads it.
+func (r *Router) buildMCPManifestStore(ctx context.Context, cfg config.MCPStorageConfig, logger *zap.Logger) (*operationmanifest.Store, error) {
 	var loader operationmanifest.Loader
 	var err error
 	if provider, ok := r.providerRegistry.FileSystem(cfg.ProviderID); ok {
@@ -1559,26 +1571,26 @@ func (r *Router) buildMCPManifestStore(ctx context.Context) error {
 	} else if provider, ok := r.providerRegistry.S3(cfg.ProviderID); ok {
 		loader, err = operationmanifest.NewS3Loader(provider, cfg.ObjectPath)
 	} else {
-		return fmt.Errorf("storage provider %q for mcp manifest not found or not a file_system or s3 provider", cfg.ProviderID)
+		return nil, fmt.Errorf("storage provider %q for mcp manifest not found or not a file_system or s3 provider", cfg.ProviderID)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to create mcp manifest loader: %w", err)
+		return nil, fmt.Errorf("failed to create mcp manifest loader: %w", err)
 	}
 
-	store := operationmanifest.NewStore(r.logger)
+	store := operationmanifest.NewStore(logger)
 	poller := operationmanifest.NewPoller(
 		loader,
 		store,
 		cfg.PollInterval,
 		cfg.PollInterval/2,
-		r.logger,
+		logger,
 	)
 
 	if err := poller.FetchInitial(ctx); err != nil {
-		return fmt.Errorf("failed to fetch initial mcp manifest from storage provider %q: %w", cfg.ProviderID, err)
+		return nil, fmt.Errorf("failed to fetch initial mcp manifest from storage provider %q: %w", cfg.ProviderID, err)
 	}
 
-	r.logger.Info(
+	logger.Info(
 		"Loaded MCP manifest from storage provider",
 		zap.String("provider_id", cfg.ProviderID),
 		zap.String("object_path", cfg.ObjectPath),
@@ -1586,9 +1598,8 @@ func (r *Router) buildMCPManifestStore(ctx context.Context) error {
 		zap.Int("operation_count", store.OperationCount()),
 	)
 
-	r.mcpManifestStore = store
-	r.mcpManifestPoller = poller
-	return nil
+	r.mcpManifestPollers = append(r.mcpManifestPollers, poller)
+	return store, nil
 }
 
 // buildClients initializes the storage clients for persisted operations and router config.

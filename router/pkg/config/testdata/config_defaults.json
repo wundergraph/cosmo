@@ -241,7 +241,8 @@
     "ResourceDocumentation": "",
     "OutputSchema": {
       "Enabled": false
-    }
+    },
+    "Servers": null
   },
   "ConnectRPC": {
     "Enabled": false,
