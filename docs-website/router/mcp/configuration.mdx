@@ -29,6 +29,7 @@ storage_providers:
 | Option                         | Description                                                                                                                                                                                                                                                                                                                                                                                   | Default          |
 |--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------|
 | `enabled`                      | Enable or disable the MCP server                                                                                                                                                                                                                                                                                                                                                              | `false`          |
+| `servers`                      | A map of MCP servers by name. Each server has its own path, operations, and OAuth configuration. See [Multiple MCP Servers](#multiple-mcp-servers).                                                                                                                                                                                                                                           | -                |
 | `server.listen_addr`           | The address and port where the MCP server will listen for requests                                                                                                                                                                                                                                                                                                                            | `localhost:5025` |
 | `server.base_url`              | The public base URL of the MCP server. **Required when OAuth is enabled.** Used for the RFC 9728 metadata endpoint and `resource_metadata` in `WWW-Authenticate` headers. Set this to your externally-reachable URL when behind a reverse proxy or load balancer.                                                                                                                             | -                |
 | `server.version`               | The version reported to MCP clients as the server version in `serverInfo`, alongside the server name derived from `graph_name`. Use this to expose your own API version to AI agents.                                                                                                                                                                                                         | Router version   |
@@ -178,6 +179,72 @@ To configure sticky sessions:
 3. Your load balancer or reverse proxy must route requests with the same `Mcp-Session-Id` to the same instance
 
 For details, see your load balancer or reverse proxy documentation (e.g., [F5 NGINX Plus - MCP Session Affinity](https://community.f5.com/kb/technicalarticles/mcp-session-affinity-with-f5-nginx-plus/341961)).
+
+## Multiple MCP Servers
+
+One router can serve more than one MCP server. Each server has its own operations and its own OAuth configuration. Use this to give different agents different tool sets from one router deployment. All servers execute their operations against the same federated graph.
+
+Declare the additional servers in the `servers` map. The key is the name of the server. The router serves each server on the path `/mcp/<name>`. A name can contain letters, digits, `-`, and `_`.
+
+```yaml
+mcp:
+  enabled: true
+  server:
+    listen_addr: localhost:5025
+    base_url: https://mcp.example.com
+  servers:
+    support:
+      storage:
+        provider_id: support-ops
+    billing:
+      storage:
+        provider_id: billing-ops
+        object_path: mcp/manifest.json
+      oauth:
+        enabled: true
+        authorization_server_urls:
+          - https://auth.example.com
+        jwks:
+          - url: https://auth.example.com/.well-known/jwks.json
+            audiences:
+              - https://mcp.example.com/mcp/billing
+
+storage_providers:
+  file_system:
+    - id: support-ops
+      path: operations/support
+    - id: billing-ops
+      path: operations/billing
+```
+
+This config serves the `support` server on `http://localhost:5025/mcp/support` and the `billing` server on `http://localhost:5025/mcp/billing`. The server of the top-level options stays on `http://localhost:5025/mcp`.
+
+### Server options
+
+A server sets two options for itself: `storage` and `oauth`. Each option has the same meaning as in the [Configuration Options](#configuration-options) table. The top-level value of these two options applies only to the server on `/mcp`, with two exceptions: a server that does not set `storage.poll_interval` or `oauth.max_scope_combinations` uses the top-level value. A server that does not set `oauth` has no OAuth.
+
+A server takes all other options from the top-level `mcp` options, for example `exclude_mutations` and `session`. The name of the server replaces `graph_name`, so the MCP server name is `wundergraph-cosmo-<name>`.
+
+### Rules
+
+- The server of the top-level options stays on `/mcp`. The servers in `servers` are additions to it.
+- Environment variables cannot set the options of a server in `servers`. Use the YAML config.
+- The router does not start if a storage provider of a server does not exist.
+- A load balancer in front of the router can change the host. It must keep the path, because the router selects the server by the path.
+- A graph reload applies to all servers. If the operations of one server are not valid for the new schema, the reload fails for all servers.
+
+### OAuth with multiple servers
+
+Each server publishes its own [Protected Resource Metadata](/router/mcp/oauth/configuration#rfc-9728-protected-resource-metadata). The router builds the metadata path and the resource identifier from the path of the server:
+
+| Server path    | Resource identifier                    | Metadata endpoint                                         |
+|----------------|----------------------------------------|-----------------------------------------------------------|
+| `/mcp/support` | `https://mcp.example.com/mcp/support`  | `/.well-known/oauth-protected-resource/mcp/support`       |
+| `/mcp/billing` | `https://mcp.example.com/mcp/billing`  | `/.well-known/oauth-protected-resource/mcp/billing`       |
+
+<Warning>
+  Set `oauth.jwks[].audiences` of each server to its own resource identifier. Without this, the router accepts a token for one server on all servers that trust the same keys.
+</Warning>
 
 ## CORS
 
