@@ -82,6 +82,7 @@ export type HandleOverrideDirectiveParams = {
 
 export type ExtractAuthorizationRequirementsParams = {
   directiveCoords: string;
+  isPolicy: boolean;
   requirementNodes: ReadonlyArray<ValueNode>;
   requirements: Array<Set<string>>;
 };
