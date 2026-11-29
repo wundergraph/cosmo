@@ -10,6 +10,10 @@ import {
   OBJECT,
   orScopesLimitError,
   parse,
+  POLICIES,
+  POLICY,
+  policyOnExternalFieldErrorMessage,
+  policyOnInterfaceErrorMessage,
   QUERY,
   REQUIRES_SCOPES,
   ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -20,6 +24,10 @@ import {
   AUTHENTICATED_DIRECTIVE,
   OPENFED_SCOPE,
   INACCESSIBLE_DIRECTIVE,
+  INTERFACE_OBJECT_DIRECTIVE,
+  KEY_DIRECTIVE,
+  OPENFED_FIELD_SET,
+  POLICY_DIRECTIVE,
   REQUIRES_SCOPES_DIRECTIVE,
   SCHEMA_QUERY_DEFINITION,
   TAG_DIRECTIVE,
@@ -349,6 +357,68 @@ describe('Authorization directives tests', () => {
         invalidDirectiveError(REQUIRES_SCOPES, 'Query.c', FIRST_ORDINAL, [
           invalidArgumentValueErrorMessage('[["a"], "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
         ]),
+      ]);
+    });
+
+    test('that an error is returned if @policy policies are not a list of lists', () => {
+      const { errors } = normalizeSubgraphFailure(nl, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(POLICY, 'Query.a', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('"a"', `@${POLICY}`, POLICIES, '[[federation__Policy!]!]!'),
+        ]),
+        invalidDirectiveError(POLICY, 'Query.b', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('["a", "b"]', `@${POLICY}`, POLICIES, '[[federation__Policy!]!]!'),
+        ]),
+        invalidDirectiveError(POLICY, 'Query.c', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('[["a"], "b"]', `@${POLICY}`, POLICIES, '[[federation__Policy!]!]!'),
+        ]),
+      ]);
+    });
+
+    test('that an error is returned if @policy is defined on an Interface but not on an Interface field', () => {
+      const { errors } = normalizeSubgraphFailure(nm, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(POLICY, 'Interface', FIRST_ORDINAL, [policyOnInterfaceErrorMessage()]),
+      ]);
+    });
+
+    test('that an error is returned if @policy is defined on an @interfaceObject type', () => {
+      const { errors } = normalizeSubgraphFailure(nn, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(POLICY, 'Interface', FIRST_ORDINAL, [policyOnInterfaceErrorMessage()]),
+      ]);
+    });
+
+    test('that @policy is valid on an @interfaceObject field', () => {
+      const { schema } = normalizeSubgraphSuccess(no, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(schemaToSortedNormalizedString(schema)).toBe(
+        normalizeString(
+          SCHEMA_QUERY_DEFINITION +
+            INTERFACE_OBJECT_DIRECTIVE +
+            KEY_DIRECTIVE +
+            POLICY_DIRECTIVE +
+            `
+          type Interface @key(fields: "id") @interfaceObject {
+            id: ID!
+            secret: String @policy(policies: [["a"]])
+          }
+
+          type Query {
+            interface: Interface
+          }
+
+          scalar federation__Policy
+        ` +
+            OPENFED_FIELD_SET,
+        ),
+      );
+    });
+
+    test('that an error is returned if @policy is defined on an @external field', () => {
+      const { errors } = normalizeSubgraphFailure(np, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(POLICY, 'Object.name', FIRST_ORDINAL, [policyOnExternalFieldErrorMessage()]),
+        invalidDirectiveError(POLICY, 'Object.age', FIRST_ORDINAL, [policyOnExternalFieldErrorMessage()]),
       ]);
     });
 
@@ -2362,6 +2432,90 @@ const nk: Subgraph = {
       a: ID @requiresScopes(scopes: "a")
       b: ID @requiresScopes(scopes: ["a", "b"])
       c: ID @requiresScopes(scopes: [["a"], "b"])
+    }
+  `),
+};
+
+const nl: Subgraph = {
+  name: 'nl',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @policy(policies: "a")
+      b: ID @policy(policies: ["a", "b"])
+      c: ID @policy(policies: [["a"], "b"])
+    }
+  `),
+};
+
+const nm: Subgraph = {
+  name: 'nm',
+  url: '',
+  definitions: parse(`
+    type Query {
+      interface: Interface
+    }
+
+    interface Interface @policy(policies: [["a"]]) {
+      id: ID @policy(policies: [["a"]])
+    }
+
+    extend interface Interface {
+      name: String @policy(policies: [["a"]])
+    }
+
+    type Object implements Interface {
+      id: ID
+      name: String
+    }
+  `),
+};
+
+const nn: Subgraph = {
+  name: 'nn',
+  url: '',
+  definitions: parse(`
+    type Query {
+      interface: Interface
+    }
+
+    type Interface @key(fields: "id") @interfaceObject @policy(policies: [["a"]]) {
+      id: ID!
+    }
+  `),
+};
+
+const no: Subgraph = {
+  name: 'no',
+  url: '',
+  definitions: parse(`
+    type Query {
+      interface: Interface
+    }
+
+    type Interface @key(fields: "id") @interfaceObject {
+      id: ID!
+      secret: String @policy(policies: [["a"]])
+    }
+  `),
+};
+
+const np: Subgraph = {
+  name: 'np',
+  url: '',
+  definitions: parse(`
+    type Query {
+      object: Object
+    }
+
+    type Object @key(fields: "id") {
+      id: ID!
+      name: String @external @policy(policies: [["a"]])
+      greeting: String @requires(fields: "name age")
+    }
+
+    extend type Object @external {
+      age: Int @policy(policies: [["a"]])
     }
   `),
 };
