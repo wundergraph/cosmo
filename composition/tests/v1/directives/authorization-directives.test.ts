@@ -2,13 +2,18 @@ import { describe, expect, test } from 'vitest';
 import {
   type AuthorizationData,
   type FieldAuthorizationData,
+  FIRST_ORDINAL,
   INTERFACE,
+  invalidArgumentValueErrorMessage,
+  invalidDirectiveError,
   MAX_OR_SCOPES,
   OBJECT,
   orScopesLimitError,
   parse,
   QUERY,
+  REQUIRES_SCOPES,
   ROUTER_COMPATIBILITY_VERSION_ONE,
+  SCOPES,
   type Subgraph,
 } from '../../../src';
 import {
@@ -326,6 +331,21 @@ describe('Authorization directives tests', () => {
       expect(result.errors[0]).toStrictEqual(
         orScopesLimitError(MAX_OR_SCOPES, ['Query', 'Interface', 'Enum', 'Scalar']),
       );
+    });
+
+    test('that an error is returned if @requiresScopes scopes are not a list of lists', () => {
+      const { errors } = normalizeSubgraphFailure(nk, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(REQUIRES_SCOPES, 'Query.a', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('"a"', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+        ]),
+        invalidDirectiveError(REQUIRES_SCOPES, 'Query.b', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('["a", "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+        ]),
+        invalidDirectiveError(REQUIRES_SCOPES, 'Query.c', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('[["a"], "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+        ]),
+      ]);
     });
 
     test('that merged scopes remove any superfluous scopes #1', () => {
@@ -1953,6 +1973,18 @@ const nj: Subgraph = {
     }
     
     scalar Scalar @requiresScopes(scopes: [["a", "b"], ["a"]])
+  `),
+};
+
+const nk: Subgraph = {
+  name: 'nk',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @requiresScopes(scopes: "a")
+      b: ID @requiresScopes(scopes: ["a", "b"])
+      c: ID @requiresScopes(scopes: [["a"], "b"])
+    }
   `),
 };
 
