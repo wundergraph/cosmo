@@ -985,6 +985,32 @@ describe('Authorization directives tests', () => {
         expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface.enum']));
       });
 
+      test('that an empty alternative satisfies its @requiresScopes when scopes are merged across subgraphs', () => {
+        const result = federateSubgraphsSuccess([ftaa, ftab], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(result.fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'secret',
+            typeName: QUERY,
+            requiresAuthentication: false,
+            requiredScopes: [['a']],
+            requiredScopesByOR: [[]],
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              REQUIRES_SCOPES_DIRECTIVE +
+              `
+          type Query {
+            secret: ID @requiresScopes(scopes: [["a"]])
+          }
+        ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
       test('that inter-subgraph scopes reduce correctly #1', () => {
         const result = federateSubgraphsSuccess([fqab, fqaa], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.fieldConfigurations).toStrictEqual([
@@ -2595,6 +2621,26 @@ const fqac: Subgraph = {
   definitions: parse(`
     type Query @shareable {
       ids: [ID!]! @requiresScopes(scopes: [["a"], ["b"], ["c"]])
+    }
+  `),
+};
+
+const ftaa: Subgraph = {
+  name: 'ftaa',
+  url: '',
+  definitions: parse(`
+    type Query @shareable {
+      secret: ID @requiresScopes(scopes: [["a"]])
+    }
+  `),
+};
+
+const ftab: Subgraph = {
+  name: 'ftab',
+  url: '',
+  definitions: parse(`
+    type Query @shareable {
+      secret: ID @requiresScopes(scopes: [["b"], []])
     }
   `),
 };

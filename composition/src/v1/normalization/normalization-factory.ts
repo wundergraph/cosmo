@@ -3131,9 +3131,7 @@ export class NormalizationFactory {
       for (const scope of (scopes as ListValueNode).values) {
         newANDScopes.add((scope as StringValueNode).value);
       }
-      if (newANDScopes.size < 1) {
-        continue;
-      }
+      // An empty alternative is always satisfied, so addScopes removes every other alternative of the directive.
       addScopes(requiredScopes, newANDScopes);
     }
   }
