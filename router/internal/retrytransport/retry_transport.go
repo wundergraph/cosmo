@@ -152,16 +152,19 @@ func (rt *RetryHTTPTransport) RoundTrip(req *http.Request) (*http.Response, erro
 			}
 			rt.drainBody(resp, requestLogger)
 			if err != nil {
-				return resp, err
+				return nil, err
 			}
-			return resp, req.Context().Err()
+			return nil, req.Context().Err()
 		}
 
 		// drain the previous response before retrying
 		rt.drainBody(resp, requestLogger)
 
 		if req.Context().Err() != nil {
-			break
+			if err != nil {
+				return nil, err
+			}
+			return nil, req.Context().Err()
 		}
 
 		// Clone the request as it is not safe the reuse the original request after RoundTrip

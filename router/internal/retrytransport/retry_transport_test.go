@@ -1234,6 +1234,7 @@ func TestNoRetryOnContextCanceled(t *testing.T) {
 func TestRetryAbortsWhenContextCanceledDuringBackoff(t *testing.T) {
 	retries := 0
 	attemptCount := 0
+	body := &TrackableBody{}
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -1243,6 +1244,7 @@ func TestRetryAbortsWhenContextCanceledDuringBackoff(t *testing.T) {
 				attemptCount++
 				return &http.Response{
 					StatusCode: http.StatusInternalServerError,
+					Body:       body,
 				}, nil
 			},
 		},
@@ -1267,12 +1269,69 @@ func TestRetryAbortsWhenContextCanceledDuringBackoff(t *testing.T) {
 	req := httptest.NewRequest("GET", "http://localhost:3000/graphql", nil).WithContext(ctx)
 
 	start := time.Now()
-	_, err := tr.RoundTrip(req)
+	resp, err := tr.RoundTrip(req)
 	duration := time.Since(start)
 
+	assert.Nil(t, resp)
 	assert.ErrorIs(t, err, context.Canceled)
+	assert.True(t, body.read)
+	assert.True(t, body.closed)
 	assert.Equal(t, 1, attemptCount, "subsequent attempts must not run after context cancellation")
 	assert.Less(t, duration, 2*time.Second, "retry wait must abort immediately when context is canceled")
+}
+
+type cancelOnReadBody struct {
+	cancel context.CancelFunc
+	read   bool
+	closed bool
+}
+
+func (b *cancelOnReadBody) Read(p []byte) (int, error) {
+	b.read = true
+	b.cancel()
+	return 0, io.EOF
+}
+
+func (b *cancelOnReadBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestRetryAbortsWhenContextCanceledAfterBackoff(t *testing.T) {
+	attemptCount := 0
+	ctx, cancel := context.WithCancel(context.Background())
+	body := &cancelOnReadBody{cancel: cancel}
+
+	tr := RetryHTTPTransport{
+		RoundTripper: &MockTransport{
+			handler: func(req *http.Request) (*http.Response, error) {
+				attemptCount++
+				return &http.Response{
+					StatusCode: http.StatusInternalServerError,
+					Body:       body,
+				}, nil
+			},
+		},
+		getRequestLogger: func(req *http.Request) *zap.Logger {
+			return zap.NewNop()
+		},
+		RetryOptions: RetryOptions{
+			MaxRetryCount: 3,
+			Interval:      1 * time.Millisecond,
+			MaxDuration:   1 * time.Millisecond,
+			ShouldRetry:   simpleShouldRetry,
+		},
+	}
+
+	req := httptest.NewRequest("GET", "http://localhost:3000/graphql", nil).WithContext(ctx)
+
+	resp, err := tr.RoundTrip(req)
+
+	assert.Nil(t, resp)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.True(t, body.read)
+	assert.True(t, body.closed)
+	assert.Equal(t, 1, attemptCount, "subsequent attempts must not run after post-backoff context cancellation")
 }
 
 func TestRetryAllowedWhenContextNotExpired(t *testing.T) {
