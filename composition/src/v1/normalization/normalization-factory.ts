@@ -415,12 +415,12 @@ import {
   type ComposeDirectiveNode,
   type ConditionalFieldSetValidationResult,
   type EntityCacheDirectiveNode,
+  type ExtractAuthorizationRequirementsParams,
   type ExtractDirectiveArgumentDataResult,
   type FieldSetData,
   type HandleCostDirectiveParams,
   type HandleListSizeDirectiveParams,
   type HandleOverrideDirectiveParams,
-  type HandleRequiresScopesDirectiveParams,
   type HandleSemanticNonNullDirectiveParams,
   type KeyFieldSetData,
   type LinkImportData,
@@ -731,7 +731,7 @@ export class NormalizationFactory {
     const definedArgumentNames = new Set<ArgumentName>();
     const duplicateArgumentNames = new Set<ArgumentName>();
     const unexpectedArgumentNames = new Set<ArgumentName>();
-    const requiredScopes: Array<Set<string>> = [];
+    const requirements: Array<Set<string>> = [];
     for (const argumentNode of directiveNode.arguments) {
       const argumentName = argumentNode.name.value;
       if (definedArgumentNames.has(argumentName)) {
@@ -811,10 +811,10 @@ export class NormalizationFactory {
         );
         continue;
       }
-      this.extractRequiredScopes({
+      this.extractAuthorizationRequirements({
         directiveCoords,
-        orScopes: requirementsNode.values,
-        requiredScopes,
+        requirementNodes: requirementsNode.values,
+        requirements,
       });
     }
     if (isCost) {
@@ -846,13 +846,13 @@ export class NormalizationFactory {
     );
     if (data.kind !== Kind.FIELD_DEFINITION) {
       this.parentTypeNamesWithAuthDirectives.add(parentTypeName);
-      parentAuthorizationData.requiredScopes.push(...requiredScopes);
+      parentAuthorizationData.requiredScopes.push(...requirements);
     } else {
       const fieldAuthData = getValueOrDefault(parentAuthorizationData.fieldAuthDataByFieldName, data.name, () =>
         newFieldAuthorizationData(data.name),
       );
-      fieldAuthData.inheritedData.requiredScopes.push(...requiredScopes);
-      fieldAuthData.originalData.requiredScopes.push(...requiredScopes);
+      fieldAuthData.inheritedData.requiredScopes.push(...requirements);
+      fieldAuthData.originalData.requiredScopes.push(...requirements);
     }
     return errorMessages;
   }
@@ -3121,18 +3121,22 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
-  extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {
-    if (orScopes.length > MAX_OR_SCOPES) {
+  extractAuthorizationRequirements({
+    directiveCoords,
+    requirementNodes,
+    requirements,
+  }: ExtractAuthorizationRequirementsParams) {
+    if (requirementNodes.length > MAX_OR_SCOPES) {
       this.invalidORScopesCoords.add(directiveCoords);
       return;
     }
-    for (const scopes of orScopes) {
-      const newANDScopes = new Set<string>();
-      for (const scope of (scopes as ListValueNode).values) {
-        newANDScopes.add((scope as StringValueNode).value);
+    for (const requirementNode of requirementNodes) {
+      const newANDRequirement = new Set<string>();
+      for (const value of (requirementNode as ListValueNode).values) {
+        newANDRequirement.add((value as StringValueNode).value);
       }
       // An empty alternative is always satisfied, so addScopes removes every other alternative of the directive.
-      addScopes(requiredScopes, newANDScopes);
+      addScopes(requirements, newANDRequirement);
     }
   }
 
