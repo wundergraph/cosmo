@@ -387,11 +387,15 @@ func (a *CosmoAuthorizer) decidePolicies(ctx context.Context, prepared plan.Plan
 	required = slices.Compact(required)
 	var granted []string
 	if len(required) > 0 && a.policyDecider != nil {
-		var err error
-		granted, err = a.policyDecider.Decide(ctx, required)
+		decided, err := a.policyDecider.Decide(ctx, required)
 		if err != nil {
 			return ctx, err
 		}
+		// A decider can return more than the required policies, and the response extension shows the
+		// granted ones to the client. The filter runs on a clone, because the decider owns its slice.
+		granted = slices.DeleteFunc(slices.Clone(decided), func(policy string) bool {
+			return !slices.Contains(required, policy)
+		})
 	}
-	return context.WithValue(ctx, grantedPoliciesKey{}, slices.Clone(granted)), nil
+	return context.WithValue(ctx, grantedPoliciesKey{}, granted), nil
 }

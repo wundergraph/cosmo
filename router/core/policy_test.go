@@ -36,16 +36,21 @@ func policyContext(granted []string, authenticated bool, scopes ...string) *reso
 	return ctx.WithContext(context.WithValue(ctx.Context(), grantedPoliciesKey{}, granted))
 }
 
-// recordingPolicyDecider grants the policy "a" and records how often and with which policies it was asked.
+// recordingPolicyDecider grants the policy "a", or the policies in granted when set, and records how often
+// and with which policies it was asked.
 type recordingPolicyDecider struct {
 	calls    int
 	required []string
+	granted  []string
 	err      error
 }
 
 func (d *recordingPolicyDecider) Decide(ctx context.Context, required []string) ([]string, error) {
 	d.calls++
 	d.required = required
+	if d.granted != nil {
+		return d.granted, d.err
+	}
 	return []string{"a"}, d.err
 }
 
@@ -322,6 +327,57 @@ func TestCosmoAuthorizer_Policies(t *testing.T) {
 				require.Equal(t, 1, d.calls)
 			})
 		}
+	})
+
+	// The field Query.secret requires the policies a and b, and the decider grants a and admin. The field is
+	// denied, and the extension must report only the granted policy a that the operation requires, without
+	// admin. The slice that the decider returned must stay unchanged.
+	t.Run("keeps only the granted policies that the operation requires", func(t *testing.T) {
+		t.Parallel()
+		d := &recordingPolicyDecider{
+			granted: []string{"a", "admin"},
+		}
+		a := NewCosmoAuthorizer(&CosmoAuthorizerOptions{
+			PolicyDecider: d,
+			FieldConfigurations: []*nodev1.FieldConfiguration{
+				policyFieldConfig("Query", "secret", []string{"a", "b"}),
+			},
+		})
+
+		decided, err := a.decidePolicies(context.Background(), &plan.SynchronousResponsePlan{
+			Response: &resolve.GraphQLResponse{
+				Info: &resolve.GraphQLResponseInfo{
+					AuthorizationCoordinates: []resolve.AuthorizationCoordinate{
+						{
+							Coordinate: coordinate("Query", "secret"),
+						},
+					},
+				},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"a", "admin"}, d.granted)
+
+		ctx := WithAuthorizationExtension(resolve.NewContext(decided))
+		deny, err := a.AuthorizeObjectField(ctx, "ds", nil, coordinate("Query", "secret"))
+		require.NoError(t, err)
+		require.Equal(t, missingPolicies, deny)
+
+		var out bytes.Buffer
+		require.NoError(t, a.RenderResponseExtension(ctx, &out))
+		var expected bytes.Buffer
+		require.NoError(t, json.Compact(&expected, []byte(`
+			{
+				"actualScopes": [],
+				"missingPolicies": [
+					{
+						"coordinate": {"typeName": "Query", "fieldName": "secret"},
+						"required": [["a", "b"]]
+					}
+				],
+				"grantedPolicies": ["a"]
+			}`)))
+		require.Equal(t, expected.String(), out.String())
 	})
 
 	t.Run("returns the decider error", func(t *testing.T) {
