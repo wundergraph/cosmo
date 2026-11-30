@@ -254,6 +254,8 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		policyCtx, err := h.authorizer.decidePolicies(resolveCtx.Context(), reqCtx.operation.preparedPlan.preparedPlan)
 		if err != nil {
 			h.log.Warn("Policy decision failed", zap.Error(err))
+			// WriteError sets no media type, and this branch runs before a plan type sets one.
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			h.WriteError(resolveCtx, ErrUnauthorized, nil, w)
 			return
 		}

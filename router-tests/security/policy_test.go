@@ -268,6 +268,7 @@ func TestPolicy(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, res.Response.StatusCode)
+			require.Equal(t, "application/json; charset=utf-8", res.Response.Header.Get("Content-Type"))
 			require.Contains(t, res.Body, `"message":"Unauthorized"`)
 		})
 	})
