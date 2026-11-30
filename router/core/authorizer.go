@@ -232,26 +232,26 @@ func (a *CosmoAuthorizer) addPolicyDenial(ctx *resolve.Context, coordinate resol
 	if extensionCtx == nil {
 		return
 	}
-	extension := extensionCtx.(*authorizationExtensionCtx)
-	extension.mux.Lock()
-	defer extension.mux.Unlock()
-	if extension.extension.ActualScopes == nil {
-		extension.extension.ActualScopes = actual
+	authCtx := extensionCtx.(*authorizationExtensionCtx)
+	authCtx.mux.Lock()
+	defer authCtx.mux.Unlock()
+	if authCtx.extension.ActualScopes == nil {
+		authCtx.extension.ActualScopes = actual
 		if len(actual) == 0 {
-			extension.extension.ActualScopes = []string{}
+			authCtx.extension.ActualScopes = []string{}
 		}
 	}
-	if extension.extension.GrantedPolicies == nil {
-		extension.extension.GrantedPolicies = slices.Clone(granted)
+	if authCtx.extension.GrantedPolicies == nil {
+		authCtx.extension.GrantedPolicies = slices.Clone(granted)
 	}
 	// The loader and the resolvable report the same field with different HasAuthorizationRule flags,
 	// so the comparison takes the type and the field only.
-	if slices.ContainsFunc(extension.extension.MissingPolicies, func(existing MissingPoliciesError) bool {
+	if slices.ContainsFunc(authCtx.extension.MissingPolicies, func(existing MissingPoliciesError) bool {
 		return existing.Coordinate.TypeName == coordinate.TypeName && existing.Coordinate.FieldName == coordinate.FieldName
 	}) {
 		return
 	}
-	extension.extension.MissingPolicies = append(extension.extension.MissingPolicies, MissingPoliciesError{
+	authCtx.extension.MissingPolicies = append(authCtx.extension.MissingPolicies, MissingPoliciesError{
 		Coordinate:         coordinate,
 		RequiredOrPolicies: required,
 	})
