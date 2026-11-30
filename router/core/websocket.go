@@ -1311,6 +1311,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 			if writeErr := h.writeErrorMessage(registration.msg.ID, ErrUnauthorized); writeErr != nil {
 				h.logger.Warn("Write policy error", zap.Error(writeErr))
 			}
+			// No subscription starts, so nothing else frees the id for a later subscribe of the client.
+			h.subscriptions.Delete(registration.msg.ID)
 			return
 		}
 		resolveCtx = resolveCtx.WithContext(policyCtx)

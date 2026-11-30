@@ -570,4 +570,45 @@ func TestPolicy(t *testing.T) {
 			})
 		})
 	})
+
+	// The module fails the decision of every subscribe on the connection, and the client sends the subscribe with id 1 twice.
+	// The test checks that the second subscribe gets its own error message for id 1 and the connection stays open.
+	// The correct result is no close with code 4409, because a denied subscribe must not keep its id registered.
+	t.Run("a websocket subscription id can be used again after a failed policy decision", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+			ModifyRouterConfig: withPolicyFields(policyField("Time", "unixTime", []string{"read:time"})),
+		}, func(t *testing.T, env *testenv.Environment) {
+			header := policyHeader("read:time")
+			header.Set(custompolicy.FailHeader, "true")
+			conn := env.InitGraphQLWebSocketConnection(header, nil, nil)
+			defer func() { require.NoError(t, conn.Close()) }()
+			payload, err := json.Marshal(testenv.GraphQLRequest{
+				Query: `
+					subscription {
+						currentTime {
+							unixTime
+						}
+					}`,
+			})
+			require.NoError(t, err)
+
+			for attempt := 1; attempt <= 2; attempt++ {
+				require.NoError(t, testenv.WSWriteJSON(t, conn, &testenv.WebSocketMessage{
+					ID:      "1",
+					Type:    "subscribe",
+					Payload: payload,
+				}))
+				require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
+				var msg testenv.WebSocketMessage
+				err := conn.ReadJSON(&msg)
+				require.NoError(t, err, "subscribe %d: the connection was closed or the read failed instead of an error message", attempt)
+				require.Equal(t, "error", msg.Type, "subscribe %d", attempt)
+				require.Equal(t, "1", msg.ID, "subscribe %d", attempt)
+				require.Contains(t, string(msg.Payload), `"message":"unauthorized"`, "subscribe %d", attempt)
+			}
+		})
+	})
 }
