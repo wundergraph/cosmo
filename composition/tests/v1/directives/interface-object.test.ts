@@ -677,43 +677,50 @@ describe('@interfaceObject tests', () => {
     const accounts = createSubgraph(
       'accounts',
       `
-        type Query {
-          users: [User!]!
-        }
-
-        interface User @key(fields: "id") @key(fields: "handle") {
+        interface User @key(fields: "id") @key(fields: "username") {
           id: ID!
-          handle: ID!
+          username: String!
+          displayName: String!
         }
 
-        interface Account @key(fields: "accountId") @key(fields: "handle") {
-          accountId: ID!
-          handle: ID!
+        interface Employee @key(fields: "employeeId") @key(fields: "username") {
+          employeeId: ID!
+          username: String!
         }
 
-        type Admin implements User & Account @key(fields: "id") @key(fields: "accountId") @key(fields: "handle") {
+        type Customer implements User @key(fields: "id") @key(fields: "username") {
           id: ID!
-          accountId: ID!
-          handle: ID!
+          username: String!
+          displayName: String!
         }
 
-        type Member implements User @key(fields: "id") @key(fields: "handle") {
+        type StaffUser implements User & Employee
+          @key(fields: "id")
+          @key(fields: "employeeId")
+          @key(fields: "username") {
           id: ID!
-          handle: ID!
+          employeeId: ID!
+          username: String!
+          displayName: String!
         }
       `,
     );
     const profiles = createSubgraph(
       'profiles',
       `
-        type User @key(fields: "id") @key(fields: "handle") @interfaceObject {
-          id: ID! @external
-          handle: ID!
+        type Query {
+          userByUsername(username: String!): User
         }
 
-        type Account @key(fields: "accountId") @key(fields: "handle") @interfaceObject {
-          accountId: ID! @external
-          handle: ID!
+        type User @key(fields: "id") @key(fields: "username") @interfaceObject {
+          id: ID! @external
+          username: String!
+          avatarUrl: String!
+        }
+
+        type Employee @key(fields: "employeeId") @key(fields: "username") @interfaceObject {
+          employeeId: ID! @external
+          username: String!
         }
       `,
     );
@@ -723,15 +730,22 @@ describe('@interfaceObject tests', () => {
       ROUTER_COMPATIBILITY_VERSION_ONE,
     );
     const profilesConfig = subgraphConfigBySubgraphName.get(profiles.name);
-    const adminConfig = profilesConfig?.configurationDataByTypeName.get('Admin');
-    const memberConfig = profilesConfig?.configurationDataByTypeName.get('Member');
+    const customerConfig = profilesConfig?.configurationDataByTypeName.get('Customer');
+    const staffUserConfig = profilesConfig?.configurationDataByTypeName.get('StaffUser');
 
-    expect(adminConfig?.keys?.map((key) => key.selectionSet).sort()).toStrictEqual(['accountId', 'handle', 'id']);
-    expect(adminConfig?.externalFieldNames).toStrictEqual(new Set(['id', 'accountId']));
-    expect(adminConfig?.fieldNames).toStrictEqual(new Set(['handle']));
-    expect(memberConfig?.keys?.map((key) => key.selectionSet).sort()).toStrictEqual(['handle', 'id']);
-    expect(memberConfig?.externalFieldNames).toStrictEqual(new Set(['id']));
-    expect(memberConfig?.fieldNames).toStrictEqual(new Set(['handle']));
+    // For { userByUsername(username: "ada") { avatarUrl displayName } }, profiles supplies avatarUrl
+    // and the username the router needs to fetch displayName from accounts.
+    expect(customerConfig?.keys?.map((key) => key.selectionSet).sort()).toStrictEqual(['id', 'username']);
+    expect(customerConfig?.externalFieldNames).toStrictEqual(new Set(['id']));
+    expect(customerConfig?.fieldNames).toStrictEqual(new Set(['username', 'avatarUrl']));
+
+    expect(staffUserConfig?.keys?.map((key) => key.selectionSet).sort()).toStrictEqual([
+      'employeeId',
+      'id',
+      'username',
+    ]);
+    expect(staffUserConfig?.externalFieldNames).toStrictEqual(new Set(['id', 'employeeId']));
+    expect(staffUserConfig?.fieldNames).toStrictEqual(new Set(['username', 'avatarUrl']));
   });
 
   test('that @external fields to satisfy an entity Interface are propagated from Interface Object to implementations', () => {
