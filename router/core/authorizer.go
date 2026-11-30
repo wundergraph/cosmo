@@ -155,6 +155,13 @@ func (a *CosmoAuthorizer) validateAuthorization(ctx *resolve.Context, coordinate
 		if len(requiredOrScopes) == 0 && !authorization.GetRequiresAuthentication() {
 			return nil
 		}
+	} else if len(requiredOrScopes) == 0 && !authorization.GetRequiresAuthentication() {
+		// In post-fetch mode the engine asks for the runtime type, which has no rule when the rule is on the
+		// interface field. The engine does not name the rule that flagged the field, so the field needs a
+		// token only when a rule of the operation needs one.
+		if policyRulesOnly, _ := ctx.Context().Value(policyRulesOnlyKey{}).(bool); policyRulesOnly {
+			return nil
+		}
 	}
 	return a.validateScopes(ctx, coordinate, requiredOrScopes, isAuthenticated, actual)
 }
@@ -334,10 +341,6 @@ func (a *CosmoAuthorizer) requiredScopesForField(coordinate resolve.GraphCoordin
 	return a.authorizationForField(coordinate).GetRequiredOrScopes()
 }
 
-func (a *CosmoAuthorizer) requiredPoliciesForField(coordinate resolve.GraphCoordinate) []*nodev1.Policies {
-	return a.authorizationForField(coordinate).GetRequiredOrPolicies()
-}
-
 func (a *CosmoAuthorizer) authorizationForField(coordinate resolve.GraphCoordinate) *nodev1.AuthorizationConfiguration {
 	for i := range a.fieldConfigurations {
 		if a.fieldConfigurations[i].TypeName == coordinate.TypeName && a.fieldConfigurations[i].FieldName == coordinate.FieldName {
@@ -363,8 +366,13 @@ next:
 
 type grantedPoliciesKey struct{}
 
+// policyRulesOnlyKey holds true for an operation whose authorization rules are all policy rules,
+// so no rule of the operation needs a token.
+type policyRulesOnlyKey struct{}
+
 // decidePolicies asks the policy decider once for all policies of the operation and stores the
-// granted policies on the returned context, where the per-field checks read them.
+// granted policies on the returned context, where the per-field checks read them. It also stores
+// whether the operation has policy rules only.
 func (a *CosmoAuthorizer) decidePolicies(ctx context.Context, prepared plan.Plan) (context.Context, error) {
 	var info *resolve.GraphQLResponseInfo
 	switch p := prepared.(type) {
@@ -376,9 +384,15 @@ func (a *CosmoAuthorizer) decidePolicies(ctx context.Context, prepared plan.Plan
 		info = p.Response.Response.Info
 	}
 	var required []string
+	policyRulesOnly := info != nil && len(info.AuthorizationCoordinates) > 0
 	if info != nil {
 		for _, coordinate := range info.AuthorizationCoordinates {
-			for _, group := range a.requiredPoliciesForField(coordinate.Coordinate) {
+			authorization := a.authorizationForField(coordinate.Coordinate)
+			requiredOrPolicies := authorization.GetRequiredOrPolicies()
+			if len(requiredOrPolicies) == 0 || len(authorization.GetRequiredOrScopes()) > 0 || authorization.GetRequiresAuthentication() {
+				policyRulesOnly = false
+			}
+			for _, group := range requiredOrPolicies {
 				required = append(required, group.GetRequiredAndPolicies()...)
 			}
 		}
@@ -397,5 +411,6 @@ func (a *CosmoAuthorizer) decidePolicies(ctx context.Context, prepared plan.Plan
 			return !slices.Contains(required, policy)
 		})
 	}
-	return context.WithValue(ctx, grantedPoliciesKey{}, granted), nil
+	ctx = context.WithValue(ctx, grantedPoliciesKey{}, granted)
+	return context.WithValue(ctx, policyRulesOnlyKey{}, policyRulesOnly), nil
 }

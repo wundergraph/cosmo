@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
+	"github.com/wundergraph/cosmo/router/pkg/authentication"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
@@ -378,6 +379,111 @@ func TestCosmoAuthorizer_Policies(t *testing.T) {
 				"grantedPolicies": ["a"]
 			}`)))
 		require.Equal(t, expected.String(), out.String())
+	})
+
+	// The interface field RoleType.title has a policy rule, and the implementing type Operator has no rule on
+	// Operator.title, so in post-fetch mode the engine asks for the runtime type coordinate Operator.title.
+	// The test checks that coordinate without a token: it is allowed when the operation has policy rules only,
+	// and it is denied as not authenticated when the operation also needs scopes or authentication.
+	t.Run("a field without a rule follows the rules of the operation", func(t *testing.T) {
+		t.Parallel()
+
+		notAuthenticated := &resolve.AuthorizationDeny{
+			Reason: "not authenticated",
+		}
+
+		for _, tt := range []struct {
+			name          string
+			coordinates   []resolve.GraphCoordinate
+			granted       []string
+			authenticated bool
+			skipDecide    bool
+			checked       resolve.GraphCoordinate
+			deny          *resolve.AuthorizationDeny
+		}{
+			{
+				name:        "allows a field without a rule when the operation has policy rules only",
+				coordinates: []resolve.GraphCoordinate{coordinate("RoleType", "title")},
+				checked:     coordinate("Operator", "title"),
+			},
+			{
+				name:        "denies a field without a rule when the operation also needs scopes",
+				coordinates: []resolve.GraphCoordinate{coordinate("RoleType", "title"), coordinate("Employee", "salary")},
+				checked:     coordinate("Operator", "title"),
+				deny:        notAuthenticated,
+			},
+			{
+				name:        "denies a field without a rule when the operation also needs authentication",
+				coordinates: []resolve.GraphCoordinate{coordinate("RoleType", "title"), coordinate("Query", "me")},
+				checked:     coordinate("Operator", "title"),
+				deny:        notAuthenticated,
+			},
+			{
+				name:       "denies a field without a rule when the policies were not decided",
+				skipDecide: true,
+				checked:    coordinate("Operator", "title"),
+				deny:       notAuthenticated,
+			},
+			{
+				name:          "allows a field without a rule with a token when the operation has policy rules only",
+				coordinates:   []resolve.GraphCoordinate{coordinate("RoleType", "title")},
+				authenticated: true,
+				checked:       coordinate("Operator", "title"),
+			},
+			{
+				name:        "denies a field with a policy rule when the policy is not granted",
+				coordinates: []resolve.GraphCoordinate{coordinate("RoleType", "title")},
+				granted:     []string{"other"},
+				checked:     coordinate("RoleType", "title"),
+				deny:        missingPolicies,
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				a := NewCosmoAuthorizer(&CosmoAuthorizerOptions{
+					PolicyDecider: &recordingPolicyDecider{
+						granted: tt.granted,
+					},
+					FieldConfigurations: []*nodev1.FieldConfiguration{
+						policyFieldConfig("RoleType", "title", []string{"a"}),
+						fieldConfig("Employee", "salary", []string{"read:salary"}),
+						{
+							TypeName:  "Query",
+							FieldName: "me",
+							AuthorizationConfiguration: &nodev1.AuthorizationConfiguration{
+								RequiresAuthentication: true,
+							},
+						},
+					},
+				})
+
+				base := context.Background()
+				if !tt.skipDecide {
+					authorizationCoordinates := make([]resolve.AuthorizationCoordinate, 0, len(tt.coordinates))
+					for _, c := range tt.coordinates {
+						authorizationCoordinates = append(authorizationCoordinates, resolve.AuthorizationCoordinate{
+							Coordinate: c,
+						})
+					}
+					decided, err := a.decidePolicies(base, &plan.SynchronousResponsePlan{
+						Response: &resolve.GraphQLResponse{
+							Info: &resolve.GraphQLResponseInfo{
+								AuthorizationCoordinates: authorizationCoordinates,
+							},
+						},
+					})
+					require.NoError(t, err)
+					base = decided
+				}
+				if tt.authenticated {
+					base = authentication.NewContext(base, authentication.NewEmptyAuthentication("scope"))
+				}
+
+				deny, err := a.AuthorizeObjectField(resolve.NewContext(base), "ds", nil, tt.checked)
+				require.NoError(t, err)
+				require.Equal(t, tt.deny, deny)
+			})
+		}
 	})
 
 	t.Run("returns the decider error", func(t *testing.T) {

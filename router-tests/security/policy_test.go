@@ -611,4 +611,142 @@ func TestPolicy(t *testing.T) {
 			}
 		})
 	})
+
+	// The policy rule is on the interface field RoleType.title and on the implementing field Engineer.title.
+	// Marketer and Operator have no rule, and no request has a token. Post-fetch mode checks each object by its
+	// own type and pre-fetch mode checks RoleType.title once for all objects, and "not authenticated" appears
+	// only when a rule of the operation needs a token.
+	t.Run("a field with no rule is allowed without a token when the operation has policy rules only", func(t *testing.T) {
+		t.Parallel()
+
+		const query = `
+			query {
+				employees {
+					id
+					role {
+						__typename
+						title
+					}
+				}
+			}`
+		const allTitles = `
+			{
+				"data": {
+					"employees": [
+						{"id": 1, "role": {"__typename": "Engineer", "title": ["Founder", "CEO"]}},
+						{"id": 2, "role": {"__typename": "Engineer", "title": ["Co-founder", "Tech Lead"]}},
+						{"id": 3, "role": {"__typename": "Marketer", "title": ["Co-founder", "Head of Growth"]}},
+						{"id": 4, "role": {"__typename": "Operator", "title": ["Co-founder", "COO"]}},
+						{"id": 5, "role": {"__typename": "Engineer", "title": ["Senior GO Engineer"]}},
+						{"id": 7, "role": {"__typename": "Engineer", "title": ["Software Engineer"]}},
+						{"id": 8, "role": {"__typename": "Engineer", "title": ["Software Engineer"]}},
+						{"id": 10, "role": {"__typename": "Engineer", "title": ["Senior Frontend Engineer"]}},
+						{"id": 11, "role": {"__typename": "Operator", "title": ["Accounting & Finance"]}},
+						{"id": 12, "role": {"__typename": "Engineer", "title": ["Software Engineer"]}}
+					]
+				}
+			}`
+		engineerTitles := []string{`"Founder"`, `"CEO"`, `"Tech Lead"`, `"Senior GO Engineer"`, `"Software Engineer"`, `"Senior Frontend Engineer"`}
+		otherTitles := []string{`"Head of Growth"`, `"COO"`, `"Accounting & Finance"`}
+		interfaceAndEngineerRules := withPolicyFields(
+			policyField("RoleType", "title", []string{"read:engineer"}),
+			policyField("Engineer", "title", []string{"read:engineer"}),
+		)
+
+		t.Run("post-fetch mode returns every title when the request offers the policy", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+				ModifyRouterConfig: interfaceAndEngineerRules,
+			}, func(t *testing.T, env *testenv.Environment) {
+				res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query:  query,
+					Header: policyHeader("read:engineer"),
+				})
+				require.Equal(t, compactJSON(t, allTitles), res.Body)
+			})
+		})
+
+		t.Run("post-fetch mode denies only the engineer titles when the request offers no policy", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+				ModifyRouterConfig: interfaceAndEngineerRules,
+			}, func(t *testing.T, env *testenv.Environment) {
+				res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query:  query,
+					Header: policyHeader(),
+				})
+				require.Equal(t, 7, strings.Count(res.Body, "Unauthorized to load field 'Query.employees.role.title', Reason: missing policies."))
+				require.NotContains(t, res.Body, "not authenticated")
+				for _, title := range engineerTitles {
+					require.NotContains(t, res.Body, title)
+				}
+				for _, title := range otherTitles {
+					require.Contains(t, res.Body, title)
+				}
+				require.Contains(t, res.Body, `{"id":3,"role":{"__typename":"Marketer","title":["Co-founder","Head of Growth"]}}`)
+				require.Contains(t, res.Body, `{"id":4,"role":{"__typename":"Operator","title":["Co-founder","COO"]}}`)
+				require.Contains(t, res.Body, `{"id":11,"role":{"__typename":"Operator","title":["Accounting & Finance"]}}`)
+			})
+		})
+
+		t.Run("pre-fetch mode returns every title when the request offers the policy", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{EnablePreFetchFieldAuthorization: true}, nil),
+				ModifyRouterConfig: interfaceAndEngineerRules,
+			}, func(t *testing.T, env *testenv.Environment) {
+				res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query:  query,
+					Header: policyHeader("read:engineer"),
+				})
+				require.Equal(t, compactJSON(t, allTitles), res.Body)
+			})
+		})
+
+		t.Run("pre-fetch mode denies every title when the request offers no policy", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{EnablePreFetchFieldAuthorization: true}, nil),
+				ModifyRouterConfig: interfaceAndEngineerRules,
+			}, func(t *testing.T, env *testenv.Environment) {
+				res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query:  query,
+					Header: policyHeader(),
+				})
+				require.Equal(t, 10, strings.Count(res.Body, "Unauthorized to load field 'Query.employees.role.title', Reason: missing policies."))
+				require.NotContains(t, res.Body, "not authenticated")
+				for _, title := range slices.Concat(engineerTitles, otherTitles) {
+					require.NotContains(t, res.Body, title)
+				}
+			})
+		})
+
+		t.Run("post-fetch mode still denies every title without a token when a rule on the interface field needs authentication", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, nil),
+				ModifyRouterConfig: withPolicyFields(&nodev1.FieldConfiguration{
+					TypeName:                   "RoleType",
+					FieldName:                  "title",
+					AuthorizationConfiguration: &nodev1.AuthorizationConfiguration{RequiresAuthentication: true},
+				}),
+			}, func(t *testing.T, env *testenv.Environment) {
+				res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query: query,
+				})
+				require.Equal(t, 10, strings.Count(res.Body, "Unauthorized to load field 'Query.employees.role.title', Reason: not authenticated."))
+				require.NotContains(t, res.Body, "missing policies")
+				for _, title := range slices.Concat(engineerTitles, otherTitles) {
+					require.NotContains(t, res.Body, title)
+				}
+			})
+		})
+	})
 }
