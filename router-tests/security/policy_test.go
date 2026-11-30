@@ -602,9 +602,8 @@ func TestPolicy(t *testing.T) {
 					Type:    "subscribe",
 					Payload: payload,
 				}))
-				require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
 				var msg testenv.WebSocketMessage
-				err := conn.ReadJSON(&msg)
+				err := testenv.WSReadJSON(t, conn, &msg)
 				require.NoError(t, err, "subscribe %d: the connection was closed or the read failed instead of an error message", attempt)
 				require.Equal(t, "error", msg.Type, "subscribe %d", attempt)
 				require.Equal(t, "1", msg.ID, "subscribe %d", attempt)
