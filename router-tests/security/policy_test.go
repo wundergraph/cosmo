@@ -250,6 +250,28 @@ func TestPolicy(t *testing.T) {
 		})
 	})
 
+	// The module fails the decision of the request and the request asks for trace output.
+	// The router must answer with the unauthorized error instead of failing on the missing response.
+	t.Run("a failed policy decision with trace output returns the unauthorized error", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+			ModifyRouterConfig: withPolicyFields(policyField("Employee", "id", []string{"read:id"})),
+		}, func(t *testing.T, env *testenv.Environment) {
+			header := policyHeader("read:id")
+			header.Set(custompolicy.FailHeader, "true")
+			header.Set("X-WG-Trace", "true")
+			res, err := env.MakeGraphQLRequest(testenv.GraphQLRequest{
+				Query:  employeesIDQuery,
+				Header: header,
+			})
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, res.Response.StatusCode)
+			require.Contains(t, res.Body, `"message":"Unauthorized"`)
+		})
+	})
+
 	// The decision runs at resolve time, after the cache, so a cached subgraph response is still filtered per caller.
 	t.Run("a cached subgraph response is filtered per caller", func(t *testing.T) {
 		t.Parallel()

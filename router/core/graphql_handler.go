@@ -685,7 +685,8 @@ func (h *GraphQLHandler) writeError(ctx *resolve.Context, err error, res *resolv
 		}
 	}
 
-	if ctx.TracingOptions.Enable && ctx.TracingOptions.IncludeTraceOutputInResponseExtensions {
+	// A caller passes no response when the error comes before the resolve, so there are no fetches to trace.
+	if res != nil && ctx.TracingOptions.Enable && ctx.TracingOptions.IncludeTraceOutputInResponseExtensions {
 		traceNode := resolve.GetTrace(ctx.Context(), res.Fetches)
 		if response.Extensions == nil {
 			response.Extensions = &Extensions{}
