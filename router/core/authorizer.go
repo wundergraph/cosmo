@@ -242,7 +242,7 @@ func (a *CosmoAuthorizer) addPolicyDenial(ctx *resolve.Context, coordinate resol
 		}
 	}
 	if authCtx.extension.GrantedPolicies == nil {
-		authCtx.extension.GrantedPolicies = slices.Clone(granted)
+		authCtx.extension.GrantedPolicies = granted
 	}
 	// The loader and the resolvable report the same field with different HasAuthorizationRule flags,
 	// so the comparison takes the type and the field only.
