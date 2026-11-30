@@ -102,6 +102,32 @@ const employeesIDQuery = `
 		}
 	}`
 
+const policyTimeSubscription = `
+	subscription {
+		currentTime {
+			unixTime
+		}
+	}`
+
+// runPolicySubscription opens policyTimeSubscription twice on one router through open, which returns the first events.
+// Without the policy each event must deny Time.unixTime, and with the policy each event must hold the value.
+func runPolicySubscription(t *testing.T, open func(t *testing.T, env *testenv.Environment, h http.Header) []string) {
+	const denied = `Unauthorized to load field 'Subscription.currentTime.unixTime', Reason: missing policies.`
+	testenv.Run(t, &testenv.Config{
+		RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+		ModifyRouterConfig: withPolicyFields(policyField("Time", "unixTime", []string{"read:time"})),
+	}, func(t *testing.T, env *testenv.Environment) {
+		for _, event := range open(t, env, policyHeader()) {
+			require.Contains(t, event, denied)
+			require.Contains(t, event, `"data":null`)
+		}
+		for _, event := range open(t, env, policyHeader("read:time")) {
+			require.NotContains(t, event, "Unauthorized")
+			require.Contains(t, event, `"unixTime":`)
+		}
+	})
+}
+
 func TestPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -460,39 +486,16 @@ func TestPolicy(t *testing.T) {
 	t.Run("a subscription decides once at its start and every event enforces the decision", func(t *testing.T) {
 		t.Parallel()
 
-		const subscription = `
-			subscription {
-				currentTime {
-					unixTime
-				}
-			}`
-		const denied = `Unauthorized to load field 'Subscription.currentTime.unixTime', Reason: missing policies.`
-		run := func(t *testing.T, fn func(t *testing.T, env *testenv.Environment, h http.Header) []string) {
-			testenv.Run(t, &testenv.Config{
-				RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
-				ModifyRouterConfig: withPolicyFields(policyField("Time", "unixTime", []string{"read:time"})),
-			}, func(t *testing.T, env *testenv.Environment) {
-				for _, event := range fn(t, env, policyHeader()) {
-					require.Contains(t, event, denied)
-					require.Contains(t, event, `"data":null`)
-				}
-				for _, event := range fn(t, env, policyHeader("read:time")) {
-					require.NotContains(t, event, "Unauthorized")
-					require.Contains(t, event, `"unixTime":`)
-				}
-			})
-		}
-
 		t.Run("sse", func(t *testing.T) {
 			t.Parallel()
 
-			run(t, func(t *testing.T, env *testenv.Environment, h http.Header) []string {
+			runPolicySubscription(t, func(t *testing.T, env *testenv.Environment, h http.Header) []string {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 				events := make(chan string, 8)
 				h.Set("Accept", "text/event-stream")
 				go env.GraphQLSubscriptionOverSSE(ctx, testenv.GraphQLRequest{
-					Query:  subscription,
+					Query:  policyTimeSubscription,
 					Header: h,
 				}, func(data string) {
 					events <- data
@@ -505,67 +508,6 @@ func TestPolicy(t *testing.T) {
 					case <-ctx.Done():
 						t.Fatal("timed out waiting for a subscription event")
 					}
-				}
-				return out
-			})
-		})
-
-		t.Run("multipart", func(t *testing.T) {
-			t.Parallel()
-
-			run(t, func(t *testing.T, env *testenv.Environment, h http.Header) []string {
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				defer cancel()
-				payload, err := json.Marshal(testenv.GraphQLRequest{
-					Query: subscription,
-				})
-				require.NoError(t, err)
-				request := env.MakeGraphQLMultipartRequest(http.MethodPost, bytes.NewReader(payload))
-				request = request.WithContext(ctx)
-				for _, policy := range h.Values(custompolicy.Header) {
-					request.Header.Add(custompolicy.Header, policy)
-				}
-				response, err := env.RouterClient.Do(request)
-				require.NoError(t, err)
-				defer func() { require.NoError(t, response.Body.Close()) }()
-				require.Equal(t, http.StatusOK, response.StatusCode)
-				reader := bufio.NewReader(response.Body)
-				var out []string
-				for len(out) < 2 {
-					line, err := reader.ReadString('\n')
-					require.NoError(t, err)
-					if strings.HasPrefix(line, `{"payload":`) {
-						out = append(out, strings.TrimSpace(line))
-					}
-				}
-				return out
-			})
-		})
-
-		t.Run("websocket", func(t *testing.T) {
-			t.Parallel()
-
-			run(t, func(t *testing.T, env *testenv.Environment, h http.Header) []string {
-				conn := env.InitGraphQLWebSocketConnection(h, nil, nil)
-				defer func() { require.NoError(t, conn.Close()) }()
-				payload, err := json.Marshal(testenv.GraphQLRequest{
-					Query: subscription,
-				})
-				require.NoError(t, err)
-				require.NoError(t, testenv.WSWriteJSON(t, conn, &testenv.WebSocketMessage{
-					ID:      "1",
-					Type:    "subscribe",
-					Payload: payload,
-				}))
-				var out []string
-				for len(out) < 2 {
-					// WSReadJSON allows 2 seconds, too short for a 1 second event source under parallel race tests.
-					// A timed-out read breaks the connection, so its retries cannot recover.
-					require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
-					var msg testenv.WebSocketMessage
-					require.NoError(t, conn.ReadJSON(&msg))
-					require.Equal(t, "next", msg.Type)
-					out = append(out, string(msg.Payload))
 				}
 				return out
 			})
@@ -587,12 +529,7 @@ func TestPolicy(t *testing.T) {
 			conn := env.InitGraphQLWebSocketConnection(header, nil, nil)
 			defer func() { require.NoError(t, conn.Close()) }()
 			payload, err := json.Marshal(testenv.GraphQLRequest{
-				Query: `
-					subscription {
-						currentTime {
-							unixTime
-						}
-					}`,
+				Query: policyTimeSubscription,
 			})
 			require.NoError(t, err)
 
@@ -747,6 +684,74 @@ func TestPolicy(t *testing.T) {
 					require.NotContains(t, res.Body, title)
 				}
 			})
+		})
+	})
+}
+
+// The second subscription on one router sometimes gets no event: the multipart response ends with EOF, and the
+// websocket read runs into its deadline. The cause is not known. The cases move back to the subscription cases of
+// TestPolicy when the cause is fixed.
+func TestFlakyPolicySubscription(t *testing.T) {
+	t.Parallel()
+
+	t.Run("multipart", func(t *testing.T) {
+		t.Parallel()
+
+		runPolicySubscription(t, func(t *testing.T, env *testenv.Environment, h http.Header) []string {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			payload, err := json.Marshal(testenv.GraphQLRequest{
+				Query: policyTimeSubscription,
+			})
+			require.NoError(t, err)
+			request := env.MakeGraphQLMultipartRequest(http.MethodPost, bytes.NewReader(payload))
+			request = request.WithContext(ctx)
+			for _, policy := range h.Values(custompolicy.Header) {
+				request.Header.Add(custompolicy.Header, policy)
+			}
+			response, err := env.RouterClient.Do(request)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, response.Body.Close()) }()
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			reader := bufio.NewReader(response.Body)
+			var out []string
+			for len(out) < 2 {
+				line, err := reader.ReadString('\n')
+				require.NoError(t, err)
+				if strings.HasPrefix(line, `{"payload":`) {
+					out = append(out, strings.TrimSpace(line))
+				}
+			}
+			return out
+		})
+	})
+
+	t.Run("websocket", func(t *testing.T) {
+		t.Parallel()
+
+		runPolicySubscription(t, func(t *testing.T, env *testenv.Environment, h http.Header) []string {
+			conn := env.InitGraphQLWebSocketConnection(h, nil, nil)
+			defer func() { require.NoError(t, conn.Close()) }()
+			payload, err := json.Marshal(testenv.GraphQLRequest{
+				Query: policyTimeSubscription,
+			})
+			require.NoError(t, err)
+			require.NoError(t, testenv.WSWriteJSON(t, conn, &testenv.WebSocketMessage{
+				ID:      "1",
+				Type:    "subscribe",
+				Payload: payload,
+			}))
+			var out []string
+			for len(out) < 2 {
+				// WSReadJSON allows 2 seconds, too short for a 1 second event source under parallel race tests.
+				// A timed-out read breaks the connection, so its retries cannot recover.
+				require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
+				var msg testenv.WebSocketMessage
+				require.NoError(t, conn.ReadJSON(&msg))
+				require.Equal(t, "next", msg.Type)
+				out = append(out, string(msg.Payload))
+			}
+			return out
 		})
 	})
 }
