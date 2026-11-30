@@ -4,6 +4,36 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.380.0](https://github.com/wundergraph/cosmo/compare/router@0.379.0...router@0.380.0) (2026-11-30)
+
+### Features
+
+* **router:** allow zero response cache fallback TTLs ([#3577](https://github.com/wundergraph/cosmo/issues/3577)) ([9e19c48](https://github.com/wundergraph/cosmo/commit/9e19c4811361fa9c552d6459d37971ca6118b93f)) (@fiam)
+
+## [0.379.0](https://github.com/wundergraph/cosmo/compare/router@0.378.1...router@0.379.0) (2026-11-27)
+
+### Features
+
+* expose connection id to subgraph access logs ([#3430](https://github.com/wundergraph/cosmo/issues/3430)) ([150cb58](https://github.com/wundergraph/cosmo/commit/150cb58c109709fbf592340f6ef65af81ba14b5b)) (@alepane21)
+
+## [0.378.1](https://github.com/wundergraph/cosmo/compare/router@0.378.0...router@0.378.1) (2026-11-25)
+
+### Bug Fixes
+
+* **router:** apply custom field renderers to WebSocket operations ([#3568](https://github.com/wundergraph/cosmo/issues/3568)) ([4ed3e63](https://github.com/wundergraph/cosmo/commit/4ed3e638f575d39f0212cdf4bf8470646f9de9a4)) (@fiam)
+
+## [0.378.0](https://github.com/wundergraph/cosmo/compare/router@0.377.0...router@0.378.0) (2026-11-24)
+
+### Features
+
+* add circuit breakers to gRPC remote subgraphs ([#3579](https://github.com/wundergraph/cosmo/issues/3579)) ([716458b](https://github.com/wundergraph/cosmo/commit/716458bae50c5d02d80e240028b3cfbc3355c533)) (@alepane21)
+
+## [0.377.0](https://github.com/wundergraph/cosmo/compare/router@0.376.0...router@0.377.0) (2026-11-24)
+
+### Features
+
+* **router:** negotiate delivery guarantees for EDFS subscriptions ([#3456](https://github.com/wundergraph/cosmo/issues/3456)) ([d17fb5e](https://github.com/wundergraph/cosmo/commit/d17fb5e19387d68ba1a7e0eb7c209465275a0c7b)) (@dkorittki)
+
 ## [0.376.0](https://github.com/wundergraph/cosmo/compare/router@0.375.0...router@0.376.0) (2026-11-23)
 
 ### Features

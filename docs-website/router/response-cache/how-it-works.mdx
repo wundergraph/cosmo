@@ -5,10 +5,6 @@ description: "Keys, lookups, store decisions, lifetimes, the client header and t
 icon: "gears"
 ---
 
-<Warning>
-  **Beta feature.** Response caching is a feature that has been released in beta status.
-</Warning>
-
 This page explains what the router does with the cache on every request: what it stores, how it finds it again, and what the client is told.
 
 ## Terms
@@ -322,6 +318,8 @@ The stored lifetime is the first of these that is present in the subgraph respon
 4. `fallback_ttl`, but only when the header has one of `public`, `private`, `must-revalidate`, `proxy-revalidate`, `stale-if-error=<seconds>`, `stale-while-revalidate=<seconds>` or a qualified `no-cache`
 
 A subgraph response with no `Cache-Control` and no `Expires` is not stored. Neither is one whose `Cache-Control` holds only directives the cache does not use, such as `immutable` or `no-transform`. `fallback_ttl` does not apply to either.
+
+Setting `fallback_ttl: 0s` skips storage when the fallback is the only source of freshness.
 
 A zero lifetime is not stored and does not fall through to the next source. `max-age=60, s-maxage=0` is not stored. `max-age=0, s-maxage=60` is stored for 60 seconds.
 
