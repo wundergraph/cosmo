@@ -324,9 +324,7 @@ export function mergeRequiredScopesByAND(
   return mergedANDScopes;
 }
 
-type Requirements = {
-  requiredPolicies: Array<Set<string>>;
-  requiredScopes: Array<Set<string>>;
+type Requirements = OriginalAuthorizationData & {
   requiredScopesByOR?: Array<Set<string>>;
 };
 
@@ -340,6 +338,7 @@ export type ORLimitResult = {
  * The legacy OR scopes are merged by AND too, as for a requirement that a field inherits from its return type.
  * */
 export function mergeRequirementsByANDWithinLimit(target: Requirements, source: Requirements): ORLimitResult {
+  target.requiresAuthentication ||= source.requiresAuthentication;
   const isOrScopesLimitExceeded = target.requiredScopes.length * source.requiredScopes.length > MAX_OR_SCOPES;
   if (!isOrScopesLimitExceeded) {
     target.requiredScopes = mergeRequiredScopesByAND(target.requiredScopes, source.requiredScopes);

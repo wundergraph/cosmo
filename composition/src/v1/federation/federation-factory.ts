@@ -2635,7 +2635,6 @@ export class FederationFactory {
             const fieldAuthData = getValueOrDefault(parentAuthData.fieldAuthDataByFieldName, segments[1], () =>
               newFieldAuthorizationData(segments[1]),
             );
-            fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
             this.addORLimitCoords(
               mergeRequirementsByANDWithinLimit(fieldAuthData.inheritedData, namedTypeAuthData),
               coords,
@@ -2711,7 +2710,7 @@ export class FederationFactory {
       getValueOrDefault(this.authorizationDataByParentTypeName, interfaceTypeName, () =>
         newAuthorizationData(interfaceTypeName),
       );
-    if (concreteAuthData.requiredScopes.length > 0 || concreteAuthData.requiredPolicies.length > 0) {
+    if (hasAuthorizationRequirements(concreteAuthData)) {
       this.addORLimitCoords(
         mergeRequirementsByANDWithinLimit(getInterfaceAuthData(), concreteAuthData),
         interfaceTypeName,
@@ -2732,8 +2731,6 @@ export class FederationFactory {
       newFieldAuthorizationData(source.fieldName),
     );
     const fieldCoords = `${target.typeName}.${source.fieldName}`;
-    targetField.inheritedData.requiresAuthentication ||= source.inheritedData.requiresAuthentication;
-    targetField.originalData.requiresAuthentication ||= source.originalData.requiresAuthentication;
     this.addORLimitCoords(
       mergeRequirementsByANDWithinLimit(targetField.inheritedData, source.inheritedData),
       fieldCoords,

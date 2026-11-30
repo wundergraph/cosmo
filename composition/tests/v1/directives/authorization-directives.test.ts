@@ -932,6 +932,37 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      test('that @authenticated on an implementation type applies to its Interface type', () => {
+        const { federatedGraphSchema } = federateSubgraphsSuccess([fkba], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              AUTHENTICATED_DIRECTIVE +
+              POLICY_DIRECTIVE +
+              `
+            type Engineer implements RoleType @authenticated {
+              title: String
+            }
+
+            type Operator implements RoleType {
+              title: String
+            }
+
+            type Query {
+              engineer: Engineer
+              policyMessage: String @policy(policies: [["view-message"]])
+              roles: [RoleType!]!
+            }
+
+            interface RoleType @authenticated {
+              title: String
+            }
+          ` +
+              FEDERATION_POLICY_SCALAR,
+          ),
+        );
+      });
+
       test('that @authenticated on a Scalar type generates the correct router configuration', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [flaa, flab],
@@ -2700,7 +2731,7 @@ describe('Authorization directives tests', () => {
           argumentNames: [],
           fieldName: 'entities',
           typeName: 'Query',
-          requiresAuthentication: false,
+          requiresAuthentication: true,
           requiredScopes: [['b', 'c', 'a']],
           requiredScopesByOR: [
             ['b', 'a'],
@@ -2735,7 +2766,7 @@ describe('Authorization directives tests', () => {
           scalar: Scalar!
         }
 
-        interface Interface @requiresScopes(scopes: [["b", "c", "a"]]) {
+        interface Interface @authenticated @requiresScopes(scopes: [["b", "c", "a"]]) {
           id: ID! @authenticated
           newField: String! @authenticated
           scalar: Scalar!
@@ -2847,7 +2878,7 @@ describe('Authorization directives tests', () => {
           argumentNames: [],
           fieldName: 'entities',
           typeName: 'Query',
-          requiresAuthentication: false,
+          requiresAuthentication: true,
           requiredScopes: [['b', 'a', 'c']],
           requiredScopesByOR: [
             ['b', 'c'],
@@ -2882,7 +2913,7 @@ describe('Authorization directives tests', () => {
           scalar: Scalar!
         }
 
-        interface Interface @requiresScopes(scopes: [["b", "a", "c"]]) {
+        interface Interface @authenticated @requiresScopes(scopes: [["b", "a", "c"]]) {
           id: ID! @authenticated
           newField: String! @authenticated
           scalar: Scalar!
@@ -3714,6 +3745,32 @@ const fkab: Subgraph = {
     
     type Query {
       c: Object!
+    }
+  `),
+};
+
+const fkba: Subgraph = {
+  name: 'fkba',
+  url: '',
+  definitions: parse(`
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@authenticated", "@policy"])
+
+    type Query {
+      roles: [RoleType!]!
+      engineer: Engineer
+      policyMessage: String @policy(policies: [["view-message"]])
+    }
+
+    interface RoleType {
+      title: String
+    }
+
+    type Engineer implements RoleType @authenticated {
+      title: String
+    }
+
+    type Operator implements RoleType {
+      title: String
     }
   `),
 };

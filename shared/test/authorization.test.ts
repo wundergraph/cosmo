@@ -110,6 +110,21 @@ describe('Authorization configuration proto generation tests', () => {
     expect(getAuthorizationConfiguration(federationResult, 'Engineer', 'title')).toStrictEqual(expected);
     expect(getAuthorizationConfiguration(federationResult, 'Operator', 'title')).toBeUndefined();
   });
+
+  test('that a field returning an interface requires authentication when an implementation is authenticated', () => {
+    const result = federateSubgraphs({ subgraphs: [typeAuthorization], version: ROUTER_COMPATIBILITY_VERSION_ONE });
+    expect(result.success).toBe(true);
+    const federationResult = result as FederationSuccess;
+    const requiresAuthentication = create(AuthorizationConfigurationSchema, { requiresAuthentication: true });
+    expect(getAuthorizationConfiguration(federationResult, 'Query', 'roles')).toStrictEqual(requiresAuthentication);
+    expect(getAuthorizationConfiguration(federationResult, 'Query', 'engineer')).toStrictEqual(requiresAuthentication);
+    expect(getAuthorizationConfiguration(federationResult, 'Query', 'policyMessage')).toStrictEqual(
+      create(AuthorizationConfigurationSchema, {
+        requiresAuthentication: false,
+        requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['view-message'] })],
+      }),
+    );
+  });
 });
 
 // The router reads the serialized groups, and the supergraph prints the directives, so both must name the same groups.
@@ -187,6 +202,32 @@ const staffRoles: Subgraph = {
 
     type Operator implements RoleType {
       title: String!
+    }
+  `),
+};
+
+const typeAuthorization: Subgraph = {
+  name: 'type-authorization',
+  url: '',
+  definitions: parse(`
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@authenticated", "@policy"])
+
+    type Query {
+      roles: [RoleType!]!
+      engineer: Engineer
+      policyMessage: String @policy(policies: [["view-message"]])
+    }
+
+    interface RoleType {
+      title: String
+    }
+
+    type Engineer implements RoleType @authenticated {
+      title: String
+    }
+
+    type Operator implements RoleType {
+      title: String
     }
   `),
 };
