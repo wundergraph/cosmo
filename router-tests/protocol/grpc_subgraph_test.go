@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router/core"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"github.com/wundergraph/cosmo/router/pkg/trace/tracetest"
 )
 
 func TestGRPCSubgraph(t *testing.T) {
@@ -176,6 +178,16 @@ func TestGRPCSubgraph(t *testing.T) {
 				expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]}}}`,
 			},
 			{
+				name:     "query project with field resolver filtering by nullable enum argument",
+				query:    `query { project(id:1) { filteredTasks(status: COMPLETED) { name status }}}`,
+				expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"}]}}}`,
+			},
+			{
+				name:     "query project with field resolver passing null to nullable enum argument",
+				query:    `query { project(id:1) { filteredTasks(status: null, limit: 3) { name status }}}`,
+				expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]}}}`,
+			},
+			{
 				name:     "query projects with multiple field resolvers",
 				query:    `query { projects { name status completionRate(includeSubtasks: true) filteredTasks(limit: 3) { name status } } }`,
 				expected: `{"data":{"projects":[{"name":"Cloud Migration Overhaul","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]},{"name":"Microservices Revolution","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Domain Model Analysis","status":"COMPLETED"},{"name":"API Gateway Configuration","status":"IN_PROGRESS"}]},{"name":"AI-Powered Analytics","status":"ACTIVE","completionRate":0,"filteredTasks":[{"name":"Machine Learning Model Research","status":"IN_PROGRESS"},{"name":"Data Pipeline Design","status":"TODO"}]},{"name":"DevOps Transformation","status":"PLANNING","completionRate":0,"filteredTasks":[{"name":"CI/CD Pipeline Setup","status":"TODO"}]},{"name":"Security Overhaul","status":"ON_HOLD","completionRate":0,"filteredTasks":[{"name":"Security Assessment","status":"BLOCKED"}]},{"name":"Mobile App Development","status":"ACTIVE","completionRate":100,"filteredTasks":[{"name":"User Experience Testing","status":"COMPLETED"},{"name":"Flutter App Development","status":"COMPLETED"}]},{"name":"Data Lake Implementation","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Data Schema Design","status":"COMPLETED"},{"name":"Apache Spark Integration","status":"IN_PROGRESS"}]}]}}`,
@@ -278,7 +290,7 @@ func TestGRPCSubgraph(t *testing.T) {
 			{
 				name:     "query project with field resolvers below plain fields inside recursive field resolvers",
 				query:    `query { project(id: 1) { subProjects { name tasks { name isBlocked(checkDependencies: true) totalEffort } subProjects { id tasks { id isBlocked } } } } }`,
-				expected: `{"data":{"project":{"subProjects":[{"name":"Microservices Revolution","tasks":[{"name":"Domain Model Analysis","isBlocked":false,"totalEffort":null},{"name":"API Gateway Configuration","isBlocked":false,"totalEffort":null}],"subProjects":[{"id":"4","tasks":[{"id":"8","isBlocked":false}]},{"id":"5","tasks":[{"id":"9","isBlocked":true}]}]},{"name":"AI-Powered Analytics","tasks":[{"name":"Machine Learning Model Research","isBlocked":false,"totalEffort":null},{"name":"Data Pipeline Design","isBlocked":false,"totalEffort":null}],"subProjects":[{"id":"6","tasks":[{"id":"10","isBlocked":false},{"id":"11","isBlocked":false}]},{"id":"7","tasks":[{"id":"12","isBlocked":false},{"id":"13","isBlocked":false}]}]}]}}}`,
+				expected: `{"data":{"project":{"subProjects":[{"name":"Microservices Revolution","tasks":[{"name":"Domain Model Analysis","isBlocked":false,"totalEffort":48},{"name":"API Gateway Configuration","isBlocked":false,"totalEffort":22}],"subProjects":[{"id":"4","tasks":[{"id":"8","isBlocked":false}]},{"id":"5","tasks":[{"id":"9","isBlocked":true}]}]},{"name":"AI-Powered Analytics","tasks":[{"name":"Machine Learning Model Research","isBlocked":false,"totalEffort":35},{"name":"Data Pipeline Design","isBlocked":false,"totalEffort":0}],"subProjects":[{"id":"6","tasks":[{"id":"10","isBlocked":false},{"id":"11","isBlocked":false}]},{"id":"7","tasks":[{"id":"12","isBlocked":false},{"id":"13","isBlocked":false}]}]}]}}}`,
 			},
 			{
 				name:     "query employee entity with field resolver below a plain field inside a field resolver",
@@ -942,6 +954,65 @@ func TestGRPCSubgraph(t *testing.T) {
 				require.Equal(t, []string{"rojo=00f067aa0ba902b7"}, captured.Get("tracestate"))
 				require.Equal(t, []string{"de-DE,de;q=0.9,en;q=0.8"}, captured.Get("accept-language"))
 			})
+		})
+	})
+
+	t.Run("Should propagate trace context to the remote gRPC subgraph", func(t *testing.T) {
+		// Without any header propagation rule, the router must inject its own
+		// trace context (W3C traceparent) into the outgoing gRPC metadata so the
+		// remote service can continue the trace.
+		t.Parallel()
+
+		const (
+			incomingTraceID = "0af7651916cd43dd8448eb211c80319c"
+			incomingSpanID  = "b7ad6b7169203332"
+		)
+
+		var captured metadata.MD
+		exporter := tracetest.NewInMemoryExporter(t)
+
+		testenv.Run(t, &testenv.Config{
+			RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
+			EnableGRPC:               true,
+			TraceExporter:            exporter,
+			Subgraphs: testenv.SubgraphsConfig{
+				Projects: testenv.SubgraphConfig{
+					GRPCInterceptor: func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+						md, _ := metadata.FromIncomingContext(ctx)
+						captured = md.Copy()
+						return handler(ctx, req)
+					},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query { projects { id name } }`,
+				Header: http.Header{
+					"Traceparent": []string{"00-" + incomingTraceID + "-" + incomingSpanID + "-01"},
+				},
+			})
+
+			traceparent := captured.Get("traceparent")
+			require.Len(t, traceparent, 1)
+
+			// traceparent format: version-traceid-parentid-flags
+			parts := strings.Split(traceparent[0], "-")
+			require.Len(t, parts, 4)
+			require.Equal(t, incomingTraceID, parts[1], "subgraph should continue the incoming trace")
+			require.NotEqual(t, incomingSpanID, parts[2], "parent span should be created by the router, not forwarded from the client")
+			require.Equal(t, "01", parts[3])
+
+			// The parent span id received by the subgraph must belong to a span
+			// exported by the router.
+			var found bool
+			for _, s := range exporter.GetSpans().Snapshots() {
+				if s.SpanContext().SpanID().String() == parts[2] {
+					require.Equal(t, incomingTraceID, s.SpanContext().TraceID().String())
+					found = true
+					break
+				}
+			}
+			require.True(t, found, "parent span %s not found among router spans", parts[2])
 		})
 	})
 }

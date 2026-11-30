@@ -71,6 +71,35 @@ func TestRouterPlugin(t *testing.T) {
 		})
 	})
 
+	// The courses plugin uses google.protobuf wrapper types for nullable scalars.
+	// descriptionPreview gets the nullable description through its resolver context.
+	t.Run("Should send wrapper typed context fields to a field resolver", func(t *testing.T) {
+		t.Parallel()
+		testenv.Run(t, &testenv.Config{
+			RouterConfigJSONTemplate: testenv.ConfigWithPluginsJSONTemplate,
+			Plugins: testenv.PluginConfig{
+				Enabled: true,
+				Path:    "../../router/plugins",
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			response := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query { courses { id descriptionPreview(maxLength: 5) } }`,
+			})
+			require.Equal(t, `{"data":{"courses":[{"id":"1","descriptionPreview":"Learn"},{"id":"2","descriptionPreview":"Maste"},{"id":"3","descriptionPreview":"Build"}]}}`, response.Body)
+
+			response = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query { course(id: 1) { descriptionPreview } }`,
+			})
+			require.Equal(t, `{"data":{"course":{"descriptionPreview":"Learn the basics of TypeScript"}}}`, response.Body)
+
+			// A new course has no description, so the context field is null.
+			response = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `mutation { addCourse(title: "Rust Basics", instructorId: 3) { title descriptionPreview(maxLength: 5) } }`,
+			})
+			require.Equal(t, `{"data":{"addCourse":{"title":"Rust Basics","descriptionPreview":null}}}`, response.Body)
+		})
+	})
+
 	t.Run("Should restart plugin if it exits for projects", func(t *testing.T) {
 		t.Parallel()
 		testenv.Run(t, &testenv.Config{
@@ -356,6 +385,16 @@ func TestRouterPluginRequests(t *testing.T) {
 			expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]}}}`,
 		},
 		{
+			name:     "query project with field resolver filtering by nullable enum argument",
+			query:    `query { project(id:1) { filteredTasks(status: COMPLETED) { name status }}}`,
+			expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"}]}}}`,
+		},
+		{
+			name:     "query project with field resolver passing null to nullable enum argument",
+			query:    `query { project(id:1) { filteredTasks(status: null, limit: 3) { name status }}}`,
+			expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]}}}`,
+		},
+		{
 			name:     "query projects with multiple field resolvers",
 			query:    `query { projects { name status completionRate(includeSubtasks: true) filteredTasks(limit: 3) { name status } } }`,
 			expected: `{"data":{"projects":[{"name":"Cloud Migration Overhaul","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]},{"name":"Microservices Revolution","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Domain Model Analysis","status":"COMPLETED"},{"name":"API Gateway Configuration","status":"IN_PROGRESS"}]},{"name":"AI-Powered Analytics","status":"ACTIVE","completionRate":0,"filteredTasks":[{"name":"Machine Learning Model Research","status":"IN_PROGRESS"},{"name":"Data Pipeline Design","status":"TODO"}]},{"name":"DevOps Transformation","status":"PLANNING","completionRate":0,"filteredTasks":[{"name":"CI/CD Pipeline Setup","status":"TODO"}]},{"name":"Security Overhaul","status":"ON_HOLD","completionRate":0,"filteredTasks":[{"name":"Security Assessment","status":"BLOCKED"}]},{"name":"Mobile App Development","status":"ACTIVE","completionRate":100,"filteredTasks":[{"name":"User Experience Testing","status":"COMPLETED"},{"name":"Flutter App Development","status":"COMPLETED"}]},{"name":"Data Lake Implementation","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Data Schema Design","status":"COMPLETED"},{"name":"Apache Spark Integration","status":"IN_PROGRESS"}]}]}}`,
@@ -473,7 +512,7 @@ func TestRouterPluginRequests(t *testing.T) {
 		{
 			name:     "query project with field resolvers below plain fields inside recursive field resolvers",
 			query:    `query { project(id: 1) { subProjects { name tasks { name isBlocked(checkDependencies: true) totalEffort } subProjects { id tasks { id isBlocked } } } } }`,
-			expected: `{"data":{"project":{"subProjects":[{"name":"Microservices Revolution","tasks":[{"name":"Domain Model Analysis","isBlocked":false,"totalEffort":null},{"name":"API Gateway Configuration","isBlocked":false,"totalEffort":null}],"subProjects":[{"id":"4","tasks":[{"id":"8","isBlocked":false}]},{"id":"5","tasks":[{"id":"9","isBlocked":true}]}]},{"name":"AI-Powered Analytics","tasks":[{"name":"Machine Learning Model Research","isBlocked":false,"totalEffort":null},{"name":"Data Pipeline Design","isBlocked":false,"totalEffort":null}],"subProjects":[{"id":"6","tasks":[{"id":"10","isBlocked":false},{"id":"11","isBlocked":false}]},{"id":"7","tasks":[{"id":"12","isBlocked":false},{"id":"13","isBlocked":false}]}]}]}}}`,
+			expected: `{"data":{"project":{"subProjects":[{"name":"Microservices Revolution","tasks":[{"name":"Domain Model Analysis","isBlocked":false,"totalEffort":48},{"name":"API Gateway Configuration","isBlocked":false,"totalEffort":22}],"subProjects":[{"id":"4","tasks":[{"id":"8","isBlocked":false}]},{"id":"5","tasks":[{"id":"9","isBlocked":true}]}]},{"name":"AI-Powered Analytics","tasks":[{"name":"Machine Learning Model Research","isBlocked":false,"totalEffort":35},{"name":"Data Pipeline Design","isBlocked":false,"totalEffort":0}],"subProjects":[{"id":"6","tasks":[{"id":"10","isBlocked":false},{"id":"11","isBlocked":false}]},{"id":"7","tasks":[{"id":"12","isBlocked":false},{"id":"13","isBlocked":false}]}]}]}}}`,
 		},
 		{
 			name:     "query employee entity with field resolver below a plain field inside a field resolver",
