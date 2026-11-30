@@ -8,6 +8,7 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
+  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -285,6 +286,10 @@ export function newAuthorizationData(typeName: string): AuthorizationData {
     requiresAuthentication: false,
     typeName,
   };
+}
+
+export function hasScopeOrPolicyRequirements(data: OriginalAuthorizationData): boolean {
+  return data.requiredScopes.length > 0 || data.requiredPolicies.length > 0;
 }
 
 export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: Set<string>) {

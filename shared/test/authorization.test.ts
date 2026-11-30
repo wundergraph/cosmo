@@ -94,6 +94,22 @@ describe('Authorization configuration proto generation tests', () => {
     );
     expectSupergraphToMatch(contractResult as FederationSuccess, 'RoleType', 'title');
   });
+
+  test('that a scope and a policy inherited from a second interface protect the concrete field and the matching interface field', () => {
+    const expected = create(AuthorizationConfigurationSchema, {
+      requiresAuthentication: true,
+      requiredOrScopes: [create(ScopesSchema, { requiredAndScopes: ['staff'] })],
+      requiredOrScopesByOr: [create(ScopesSchema, { requiredAndScopes: ['staff'] })],
+      requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['staff'] })],
+    });
+    const result = federateSubgraphs({ subgraphs: [staffRoles], version: ROUTER_COMPATIBILITY_VERSION_ONE });
+    expect(result.success).toBe(true);
+    const federationResult = result as FederationSuccess;
+    expect(getAuthorizationConfiguration(federationResult, 'StaffRole', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(federationResult, 'RoleType', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(federationResult, 'Engineer', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(federationResult, 'Operator', 'title')).toBeUndefined();
+  });
 });
 
 // The router reads the serialized groups, and the supergraph prints the directives, so both must name the same groups.
@@ -141,6 +157,32 @@ const roles: Subgraph = {
 
     type Marketer implements RoleType @tag(name: "excluded") {
       title: String! @requiresScopes(scopes: [["b"], ["c"]]) @policy(policies: [["b"], ["c"]])
+    }
+
+    type Operator implements RoleType {
+      title: String!
+    }
+  `),
+};
+
+const staffRoles: Subgraph = {
+  name: 'staff-roles',
+  url: '',
+  definitions: parse(`
+    type Query {
+      roles: [RoleType!]!
+    }
+
+    interface RoleType {
+      title: String!
+    }
+
+    interface StaffRole {
+      title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
+    }
+
+    type Engineer implements RoleType & StaffRole {
+      title: String!
     }
 
     type Operator implements RoleType {

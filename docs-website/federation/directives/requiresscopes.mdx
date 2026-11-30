@@ -135,17 +135,18 @@ type Query {
 }
 ```
 
-The field `Interface.id` would be protected in the following operation
-(but note that `@requiresScopes` declared on an Interface field does _not_ protect the fields of its implementations):
+`Object.id` inherits the `read:id` scope from `Interface.id`.
+The scope applies when an operation selects `id` through either `Query.interfaces` or `Query.objects`.
+
 ```graphql
 query {
-  interface {
-    id # this field requires scopes "read:id"
-    name # this field would not require any scopes
+  interfaces {
+    id # requires the read:id scope
+    name # requires no scopes
   }
   objects {
-    id # this field would not require any scopes
-    name # this field would not require any scopes
+    id # requires the read:id scope
+    name # requires no scopes
   }
 }
 ```
