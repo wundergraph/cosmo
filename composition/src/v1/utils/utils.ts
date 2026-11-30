@@ -288,8 +288,8 @@ export function newAuthorizationData(typeName: string): AuthorizationData {
   };
 }
 
-export function hasScopeOrPolicyRequirements(data: OriginalAuthorizationData): boolean {
-  return data.requiredScopes.length > 0 || data.requiredPolicies.length > 0;
+export function hasAuthorizationRequirements(data: OriginalAuthorizationData): boolean {
+  return data.requiresAuthentication || data.requiredScopes.length > 0 || data.requiredPolicies.length > 0;
 }
 
 export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: Set<string>) {

@@ -980,7 +980,7 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that @authenticated on an Interface field generates the correct router configuration', () => {
+      test('that @authenticated on an Interface field protects its implementation field', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fmaa, fmab],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -994,6 +994,14 @@ describe('Authorization directives tests', () => {
             requiresAuthentication: true,
             typeName: INTERFACE,
           },
+          {
+            argumentNames: [],
+            fieldName: 'a',
+            requiredScopes: [],
+            requiredScopesByOR: [],
+            requiresAuthentication: true,
+            typeName: OBJECT,
+          },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
           normalizeString(
@@ -1005,7 +1013,7 @@ describe('Authorization directives tests', () => {
             }
             
             type Object implements Interface {
-              a: ID
+              a: ID @authenticated
             }
             
             type Query {
@@ -2610,6 +2618,14 @@ describe('Authorization directives tests', () => {
         },
         {
           argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Interface',
+          requiresAuthentication: true,
+          requiredScopes: [],
+          requiredScopesByOR: [],
+        },
+        {
+          argumentNames: [],
           fieldName: 'scalar',
           typeName: 'Interface',
           requiresAuthentication: true,
@@ -2720,7 +2736,7 @@ describe('Authorization directives tests', () => {
         }
 
         interface Interface @requiresScopes(scopes: [["b", "c", "a"]]) {
-          id: ID!
+          id: ID! @authenticated
           newField: String! @authenticated
           scalar: Scalar!
         }
@@ -2742,6 +2758,14 @@ describe('Authorization directives tests', () => {
         {
           argumentNames: [],
           fieldName: 'newField',
+          typeName: 'Interface',
+          requiresAuthentication: true,
+          requiredScopes: [],
+          requiredScopesByOR: [],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
           typeName: 'Interface',
           requiresAuthentication: true,
           requiredScopes: [],
@@ -2859,7 +2883,7 @@ describe('Authorization directives tests', () => {
         }
 
         interface Interface @requiresScopes(scopes: [["b", "a", "c"]]) {
-          id: ID!
+          id: ID! @authenticated
           newField: String! @authenticated
           scalar: Scalar!
         }

@@ -73,17 +73,18 @@ type Query {
 }
 ```
 
-The field `Interface.id` would be protected in the following operation
-(but note that `@authenticated` declared on an Interface field does _not_ protect the fields of its implementations):
+`Object.id` inherits the authentication requirement from `Interface.id`.
+The caller must authenticate when an operation selects `id` through either `Query.interfaces` or `Query.objects`.
+
 ```graphql
 query {
-  interface {
-    id # this field requires authentication
-    name # this field would not require authentication
+  interfaces {
+    id # requires authentication
+    name # requires no authentication
   }
   objects {
-    id # this field would not require authentication
-    name # this field would not require authentication
+    id # requires authentication
+    name # requires no authentication
   }
 }
 ```
