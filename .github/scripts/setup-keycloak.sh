@@ -1,6 +1,6 @@
 #!/bin/bash
 
-export KC_VERSION=26.7.5
+export KC_VERSION=26.8.2
 curl -LO  https://github.com/keycloak/keycloak/releases/download/"${KC_VERSION}"/keycloak-"${KC_VERSION}".zip
 
 unzip -q keycloak-${KC_VERSION}.zip
