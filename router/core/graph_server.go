@@ -1808,13 +1808,14 @@ func (s *graphServer) buildGraphMux(
 	}
 	// The schema of each graph mux can add policy fields, so the check runs per mux and not at the router start.
 	if authorizerOptions.PolicyDecider == nil {
-		fields := opts.EngineConfig.FieldConfigurations
-		if i := slices.IndexFunc(fields, func(field *nodev1.FieldConfiguration) bool {
-			return len(field.GetAuthorizationConfiguration().GetRequiredOrPolicies()) > 0
-		}); i >= 0 {
+		for _, field := range opts.EngineConfig.FieldConfigurations {
+			if len(field.GetAuthorizationConfiguration().GetRequiredOrPolicies()) == 0 {
+				continue
+			}
 			s.logger.Warn("Schema contains policy fields without a policy decider; all policies are denied",
-				zap.String("field", fields[i].GetTypeName()+"."+fields[i].GetFieldName()),
+				zap.String("field", field.GetTypeName()+"."+field.GetFieldName()),
 				zap.String("feature_flag", opts.FeatureFlagName))
+			break
 		}
 	}
 
