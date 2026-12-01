@@ -15,7 +15,8 @@ SELECT
     ) AS SubgraphID,
     toLowCardinality(Attributes [ 'wg.response_cache.status' ]) AS CacheStatus,
     -- AggTemp 1 is AGGREGATION_TEMPORALITY_DELTA, see https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/metrics/v1/metrics.proto
-    toUInt64(sumIf(Value, AggTemp = 1)) as TotalFetches,
+    -- Convert before adding: a sum of Float64 values loses exactness past 2^53, even when each value is exact.
+    sumIf(toUInt64(Value), AggTemp = 1) as TotalFetches,
     countIf(AggTemp != 1) as NonDeltaPoints
 FROM
     cosmo.otel_metrics_sum

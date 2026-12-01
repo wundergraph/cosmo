@@ -436,6 +436,25 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     expect(afterMerge, 'a merge must not combine or split the subgraphs').toEqual(expected);
   });
 
+  // Each count fits a Float64 exactly, but their sum does not. The view must add them as integers.
+  // One insert is needed: separate inserts are summed by the table, which already adds integers.
+  test('Should keep a bucket total exact when it passes the Float64 integer limit', async (testContext) => {
+    const { client, fedGraphName, targets } = await setupGraphWithSubgraphs(testContext, 1);
+
+    const [target] = targets;
+    const a = bucketStartingHoursAgo(2);
+    const delta = AGGREGATION_TEMPORALITY_DELTA;
+
+    await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
+      routerRequestsPoint(target, a + 1000, 'hit', 2 ** 52, delta),
+      routerRequestsPoint(target, a + 2000, 'hit', 2 ** 52 + 1, delta),
+    ]);
+
+    const res = await queryWindow(client, fedGraphName, a, a + FIVE_MINUTES_MS);
+
+    expect(sumFetches(res.subgraphs)).toBe(9_007_199_254_740_993n);
+  });
+
   // Hub shows fetch counts for the selected time range. Adjacent ranges must
   // count each bucket once, and the dates shown must match the buckets counted.
   test('Should count each bucket in exactly one of two adjacent windows and report the bounds it counted', async (testContext) => {
