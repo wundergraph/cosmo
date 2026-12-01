@@ -13,6 +13,7 @@ const isSentryEnabled = process.env.NEXT_PUBLIC_SENTRY_ENABLED === 'true';
 const isSentryFeatureReplayEnabled = isSentryEnabled && process.env.NEXT_PUBLIC_SENTRY_REPLAY_ENABLED === 'true';
 const clientTracesSampleRate = parseFloat(process.env.NEXT_PUBLIC_SENTRY_CLIENT_TRACES_SAMPLE_RATE || '0');
 const serverSampleRate = parseFloat(process.env.SENTRY_SERVER_SAMPLE_RATE || '0');
+const isHubSpotEnabled = !!process.env.NEXT_PUBLIC_HUBSPOT_SCRIPT_ID;
 
 const isSentryTracesEnabled = clientTracesSampleRate > 0 || serverSampleRate > 0;
 
@@ -65,7 +66,7 @@ const lightweightCspHeader = `
            'https://*.clarity.ms',
          ].join(' ')
        : ''
-   };
+   }${isHubSpotEnabled ? ' https://*.hs-scripts.com': ''};
     manifest-src 'self';
     media-src 'self';
     worker-src 'self'${isSentryFeatureReplayEnabled ? ' blob:' : ''};
