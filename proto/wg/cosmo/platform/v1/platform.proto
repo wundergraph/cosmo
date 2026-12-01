@@ -3847,6 +3847,7 @@ message SubgraphResponseCacheStatus {
   // The registry id, or "name:" plus the subgraph name for a config composed with wgc, so one subgraph can have two rows.
   // If such a router omits the name, this is its numeric slot, which can mix subgraphs: treat it as unattributed.
   string subgraphId = 1;
+  // Empty when no display name is available for this graph. The reported subgraphId and counts are preserved.
   string subgraphName = 2;
   int64 totalFetches = 3;
   int64 nonDeltaPoints = 4;

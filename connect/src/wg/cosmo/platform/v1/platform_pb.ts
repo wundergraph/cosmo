@@ -16680,6 +16680,8 @@ export type SubgraphResponseCacheStatus = Message<"wg.cosmo.platform.v1.Subgraph
   subgraphId: string;
 
   /**
+   * Empty when no display name is available for this graph. The reported subgraphId and counts are preserved.
+   *
    * @generated from field: string subgraphName = 2;
    */
   subgraphName: string;

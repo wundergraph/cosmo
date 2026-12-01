@@ -34435,7 +34435,8 @@ type SubgraphResponseCacheStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The registry id, or "name:" plus the subgraph name for a config composed with wgc, so one subgraph can have two rows.
 	// If such a router omits the name, this is its numeric slot, which can mix subgraphs: treat it as unattributed.
-	SubgraphId     string `protobuf:"bytes,1,opt,name=subgraphId,proto3" json:"subgraphId,omitempty"`
+	SubgraphId string `protobuf:"bytes,1,opt,name=subgraphId,proto3" json:"subgraphId,omitempty"`
+	// Empty when no display name is available for this graph. The reported subgraphId and counts are preserved.
 	SubgraphName   string `protobuf:"bytes,2,opt,name=subgraphName,proto3" json:"subgraphName,omitempty"`
 	TotalFetches   int64  `protobuf:"varint,3,opt,name=totalFetches,proto3" json:"totalFetches,omitempty"`
 	NonDeltaPoints int64  `protobuf:"varint,4,opt,name=nonDeltaPoints,proto3" json:"nonDeltaPoints,omitempty"`

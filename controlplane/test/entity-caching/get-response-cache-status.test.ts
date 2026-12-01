@@ -148,7 +148,9 @@ describe('GetResponseCacheStatus', () => {
     expect(cumulative.totalFetches).toBe(0n);
     expect(cumulative.nonDeltaPoints).toBe(12n);
 
-    expect(res.subgraphs.find((s) => s.subgraphId === deletedId)?.totalFetches).toBe(4n);
+    const deleted = res.subgraphs.find((s) => s.subgraphId === deletedId)!;
+    expect(deleted.totalFetches).toBe(4n);
+    expect(deleted.subgraphName, 'an unknown registry id keeps its id and counts but gets no name').toBe('');
     const unattributed = res.subgraphs.find((s) => s.subgraphId === wgcComposedId)!;
     expect(unattributed.totalFetches).toBe(5n);
     expect(unattributed.subgraphName, 'a position number without a name belongs to no known subgraph').toBe('');
