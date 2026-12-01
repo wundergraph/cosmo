@@ -20,6 +20,9 @@ func newCursors(cfg config.CursorResumeConfiguration, logger *zap.Logger) (datas
 		return datasource.Cursors{}, nil
 	}
 
+	logger.Warn("events.delivery_guarantees.cursor_resume is configured, but the router can't issue cursors yet. " +
+		"The configuration has no effect and clients can't resume subscriptions.")
+
 	keys := make([]datasource.CursorKey, 0, len(cfg.Keys))
 	for _, k := range cfg.Keys {
 		keys = append(keys, datasource.CursorKey{
