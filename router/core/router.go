@@ -594,6 +594,11 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 		r.logger.Info("Kafka Event source enabled", zap.String("provider_id", source.ID), zap.Strings("brokers", source.Brokers))
 	}
 
+	if len(r.eventsConfig.DeliveryGuarantees.CursorResume.Keys) > 0 {
+		r.logger.Warn("events.delivery_guarantees.cursor_resume is configured, but the router can't issue cursors yet. " +
+			"The configuration has no effect and clients can't resume subscriptions.")
+	}
+
 	if r.engineExecutionConfiguration.EnableNetPoll {
 		if err := netpoll.Supported(); err != nil {
 			// Disable netPoll if it's not supported. This flag is used everywhere to decide whether to use netPoll or not.
