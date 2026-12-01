@@ -197,6 +197,74 @@ func TestCursors_HappyPath(t *testing.T) {
 		}
 	})
 
+	t.Run("only the subscription that asked for cursors receives them", func(t *testing.T) {
+		t.Parallel()
+
+		// Start two subscriptions on one conn on the router. One wants cursors, the other one not.
+		// Assert that only the first subscription gets the cursor.
+		testenv.Run(t, newKafkaRouterConfig(), func(t *testing.T, xEnv *testenv.Environment) {
+			events.KafkaEnsureTopicExists(t, xEnv, EventWaitTimeout, kafkaTopics...)
+
+			client := newCursorClient(t, xEnv, subscriptionTransportWS, nil)
+			t.Cleanup(func() { client.close(t) })
+
+			// sub-1 asks for cursors, sub-2 does not
+			subscribeWithCursors(t, client, "sub-1", "")
+			client.subscribe(t, "sub-2", cursorSubscription, map[string]string{})
+			xEnv.WaitForSubscriptionCount(2, EventWaitTimeout)
+			xEnv.WaitForTriggerCount(2, EventWaitTimeout)
+
+			// The two subscriptions have different extensions, so they are separate triggers with
+			// separate Kafka consumers. KafkaPublishUntilReceived returns once one of them delivered,
+			// the other consumer may not have been assigned its partition yet and miss the message.
+			// So collect messages in the background and publish again until both have received one.
+			type received struct {
+				id      string
+				payload cursorNextPayload
+			}
+			messages := make(chan received, 16)
+			conn := client.(*wsCursorClient).conn
+			go func() {
+				for {
+					var msg testenv.WebSocketMessage
+					if err := conn.ReadJSON(&msg); err != nil {
+						return // the connection was closed by the cleanup
+					}
+					var payload cursorNextPayload
+					if msg.Type == "next" && json.Unmarshal(msg.Payload, &payload) == nil {
+						messages <- received{id: msg.ID, payload: payload}
+					}
+				}
+			}()
+
+			xEnv.KafkaPublishUntilReceived(kafkaTopics[0], employeeMessage(1), 1, EventWaitTimeout)
+
+			// both subscriptions receive the message, in no particular order
+			cursors := map[string]string{}
+			deadline := time.After(EventWaitTimeout)
+			for len(cursors) < 2 {
+				select {
+				case msg := <-messages:
+					require.JSONEq(t, `{"employeeUpdatedMyKafkaCursors":{"id":1}}`, string(msg.payload.Data))
+					// a republished message can be delivered again to a subscription that already got one
+					if _, seen := cursors[msg.id]; !seen {
+						cursors[msg.id] = msg.payload.Extensions.StreamsCursor
+					}
+				case <-time.After(2 * time.Second):
+					events.ProduceKafkaMessage(t, xEnv, EventWaitTimeout, kafkaTopics[0], employeeMessage(1))
+				case <-deadline:
+					t.Fatalf("timed out waiting for both subscriptions to receive a message, got %v", cursors)
+				}
+			}
+
+			require.Len(t, cursors, 2)
+			require.Contains(t, cursors, "sub-1")
+			require.Contains(t, cursors, "sub-2")
+			require.NotEmpty(t, cursors["sub-1"], "sub-1 asked for cursors")
+			require.Empty(t, cursors["sub-2"], "sub-2 did not ask for cursors")
+		})
+	})
+
 	// An expired key is only a signing cutoff: it stops signing new cursors,
 	// but cursors it signed before stay valid as long as the key is configured.
 	t.Run("cursors signed by an expired key stay valid, new cursors are signed by the next key", func(t *testing.T) {
