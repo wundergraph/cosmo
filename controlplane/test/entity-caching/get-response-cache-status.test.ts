@@ -137,7 +137,9 @@ describe('GetResponseCacheStatus', () => {
     expect(cumulative.nonDeltaPoints).toBe(12n);
 
     expect(res.subgraphs.find((s) => s.subgraphId === deletedId)?.totalFetches).toBe(4n);
-    expect(res.subgraphs.find((s) => s.subgraphId === wgcComposedId)?.totalFetches).toBe(5n);
+    const unattributed = res.subgraphs.find((s) => s.subgraphId === wgcComposedId)!;
+    expect(unattributed.totalFetches).toBe(5n);
+    expect(unattributed.subgraphName, 'a position number without a name belongs to no known subgraph').toBe('');
   });
 
   // Hub needs a clear not found for a graph name that does not exist, and analytics must not be

@@ -16672,8 +16672,8 @@ export const ResponseCacheStatusCountSchema: GenMessage<ResponseCacheStatusCount
  */
 export type SubgraphResponseCacheStatus = Message<"wg.cosmo.platform.v1.SubgraphResponseCacheStatus"> & {
   /**
-   * The registry id, or "name:" plus the subgraph name when the router uses a config composed with wgc.
-   * A subgraph reported by both kinds of router has one row for each.
+   * The registry id, or "name:" plus the subgraph name for a config composed with wgc, so one subgraph can have two rows.
+   * If the router drops the name, it is a position number that can mix subgraphs, so treat it as unattributed.
    *
    * @generated from field: string subgraphId = 1;
    */
@@ -16695,6 +16695,8 @@ export type SubgraphResponseCacheStatus = Message<"wg.cosmo.platform.v1.Subgraph
   nonDeltaPoints: bigint;
 
   /**
+   * Number of five-minute buckets in which this row has data.
+   *
    * @generated from field: int32 coverageCount = 5;
    */
   coverageCount: number;
@@ -16727,6 +16729,8 @@ export type GetResponseCacheStatusResponse = Message<"wg.cosmo.platform.v1.GetRe
   interval?: DateRange | undefined;
 
   /**
+   * Number of rows in subgraphs.
+   *
    * @generated from field: int32 coverageCount = 3;
    */
   coverageCount: number;

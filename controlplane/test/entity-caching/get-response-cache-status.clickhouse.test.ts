@@ -392,20 +392,27 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
 
     const readRows = async () => {
       const res = await queryWindow(client, fedGraphName, a, b + FIVE_MINUTES_MS);
-      return res.subgraphs
-        .map(({ subgraphId, subgraphName, totalFetches, coverageCount }) => ({
-          subgraphId,
-          subgraphName,
-          totalFetches,
-          coverageCount,
-        }))
-        .sort((x, y) => x.subgraphId.localeCompare(y.subgraphId));
+      return {
+        coverageCount: res.coverageCount,
+        subgraphs: res.subgraphs
+          .map(({ subgraphId, subgraphName, totalFetches, coverageCount }) => ({
+            subgraphId,
+            subgraphName,
+            totalFetches,
+            coverageCount,
+          }))
+          .sort((x, y) => x.subgraphId.localeCompare(y.subgraphId)),
+      };
     };
-    const expected = [
-      { subgraphId: `name:${products}`, subgraphName: products, totalFetches: 10n, coverageCount: 2 },
-      { subgraphId: registered.subgraphId, subgraphName: products, totalFetches: 4n, coverageCount: 1 },
-      { subgraphId: `name:${reviewsName}`, subgraphName: reviewsName, totalFetches: 24n, coverageCount: 1 },
-    ].sort((x, y) => x.subgraphId.localeCompare(y.subgraphId));
+    // Three rows but two names: the response coverageCount counts rows, not subgraph names.
+    const expected = {
+      coverageCount: 3,
+      subgraphs: [
+        { subgraphId: `name:${products}`, subgraphName: products, totalFetches: 10n, coverageCount: 2 },
+        { subgraphId: registered.subgraphId, subgraphName: products, totalFetches: 4n, coverageCount: 1 },
+        { subgraphId: `name:${reviewsName}`, subgraphName: reviewsName, totalFetches: 24n, coverageCount: 1 },
+      ].sort((x, y) => x.subgraphId.localeCompare(y.subgraphId)),
+    };
 
     await runStatement(`SYSTEM STOP MERGES ${chDatabase}.${ROLL_UP_TABLE}`);
     let beforeMerge: Awaited<ReturnType<typeof readRows>>;

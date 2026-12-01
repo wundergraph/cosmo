@@ -34433,16 +34433,17 @@ func (x *ResponseCacheStatusCount) GetTotalFetches() int64 {
 
 type SubgraphResponseCacheStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The registry id, or "name:" plus the subgraph name when the router uses a config composed with wgc.
-	// A subgraph reported by both kinds of router has one row for each.
-	SubgraphId     string                      `protobuf:"bytes,1,opt,name=subgraphId,proto3" json:"subgraphId,omitempty"`
-	SubgraphName   string                      `protobuf:"bytes,2,opt,name=subgraphName,proto3" json:"subgraphName,omitempty"`
-	TotalFetches   int64                       `protobuf:"varint,3,opt,name=totalFetches,proto3" json:"totalFetches,omitempty"`
-	NonDeltaPoints int64                       `protobuf:"varint,4,opt,name=nonDeltaPoints,proto3" json:"nonDeltaPoints,omitempty"`
-	CoverageCount  int32                       `protobuf:"varint,5,opt,name=coverageCount,proto3" json:"coverageCount,omitempty"`
-	Statuses       []*ResponseCacheStatusCount `protobuf:"bytes,6,rep,name=statuses,proto3" json:"statuses,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The registry id, or "name:" plus the subgraph name for a config composed with wgc, so one subgraph can have two rows.
+	// If the router drops the name, it is a position number that can mix subgraphs, so treat it as unattributed.
+	SubgraphId     string `protobuf:"bytes,1,opt,name=subgraphId,proto3" json:"subgraphId,omitempty"`
+	SubgraphName   string `protobuf:"bytes,2,opt,name=subgraphName,proto3" json:"subgraphName,omitempty"`
+	TotalFetches   int64  `protobuf:"varint,3,opt,name=totalFetches,proto3" json:"totalFetches,omitempty"`
+	NonDeltaPoints int64  `protobuf:"varint,4,opt,name=nonDeltaPoints,proto3" json:"nonDeltaPoints,omitempty"`
+	// Number of five-minute buckets in which this row has data.
+	CoverageCount int32                       `protobuf:"varint,5,opt,name=coverageCount,proto3" json:"coverageCount,omitempty"`
+	Statuses      []*ResponseCacheStatusCount `protobuf:"bytes,6,rep,name=statuses,proto3" json:"statuses,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SubgraphResponseCacheStatus) Reset() {
@@ -34518,9 +34519,10 @@ func (x *SubgraphResponseCacheStatus) GetStatuses() []*ResponseCacheStatusCount 
 }
 
 type GetResponseCacheStatusResponse struct {
-	state         protoimpl.MessageState         `protogen:"open.v1"`
-	Response      *Response                      `protobuf:"bytes,1,opt,name=response,proto3" json:"response,omitempty"`
-	Interval      *DateRange                     `protobuf:"bytes,2,opt,name=interval,proto3" json:"interval,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Response *Response              `protobuf:"bytes,1,opt,name=response,proto3" json:"response,omitempty"`
+	Interval *DateRange             `protobuf:"bytes,2,opt,name=interval,proto3" json:"interval,omitempty"`
+	// Number of rows in subgraphs.
 	CoverageCount int32                          `protobuf:"varint,3,opt,name=coverageCount,proto3" json:"coverageCount,omitempty"`
 	Subgraphs     []*SubgraphResponseCacheStatus `protobuf:"bytes,4,rep,name=subgraphs,proto3" json:"subgraphs,omitempty"`
 	unknownFields protoimpl.UnknownFields

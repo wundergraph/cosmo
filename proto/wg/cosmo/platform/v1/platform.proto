@@ -3844,12 +3844,13 @@ message ResponseCacheStatusCount {
 }
 
 message SubgraphResponseCacheStatus {
-  // The registry id, or "name:" plus the subgraph name when the router uses a config composed with wgc.
-  // A subgraph reported by both kinds of router has one row for each.
+  // The registry id, or "name:" plus the subgraph name for a config composed with wgc, so one subgraph can have two rows.
+  // If the router drops the name, it is a position number that can mix subgraphs, so treat it as unattributed.
   string subgraphId = 1;
   string subgraphName = 2;
   int64 totalFetches = 3;
   int64 nonDeltaPoints = 4;
+  // Number of five-minute buckets in which this row has data.
   int32 coverageCount = 5;
   repeated ResponseCacheStatusCount statuses = 6;
 }
@@ -3857,6 +3858,7 @@ message SubgraphResponseCacheStatus {
 message GetResponseCacheStatusResponse {
   Response response = 1;
   DateRange interval = 2;
+  // Number of rows in subgraphs.
   int32 coverageCount = 3;
   repeated SubgraphResponseCacheStatus subgraphs = 4;
 }
