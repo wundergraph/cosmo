@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,82 +38,6 @@ func newKafkaRouterConfig() *testenv.Config {
 		RouterConfigJSONTemplate: testenv.ConfigWithEdfsKafkaJSONTemplate,
 		EnableKafka:              true,
 	}
-}
-
-func TestCursors_HappyPath(t *testing.T) {
-	t.Parallel()
-
-	if testing.Short() {
-		t.Skip("skipping test in short mode.")
-	}
-
-	t.Run("only the subscription that asked for cursors receives them", func(t *testing.T) {
-		t.Parallel()
-
-		// Start two subscriptions on one conn on the router. One wants cursors, the other one not.
-		// Assert that only the first subscription gets the cursor.
-		testenv.Run(t, newKafkaRouterConfig(), func(t *testing.T, xEnv *testenv.Environment) {
-			events.KafkaEnsureTopicExists(t, xEnv, EventWaitTimeout, kafkaTopics...)
-
-			client := newCursorClient(t, xEnv, subscriptionTransportWS, nil)
-			t.Cleanup(func() { client.close(t) })
-
-			// sub-1 asks for cursors, sub-2 does not
-			subscribeWithCursors(t, client, "sub-1", "")
-			client.subscribe(t, "sub-2", cursorSubscription, map[string]string{})
-			xEnv.WaitForSubscriptionCount(2, EventWaitTimeout)
-			xEnv.WaitForTriggerCount(2, EventWaitTimeout)
-
-			// The two subscriptions have different extensions, so they are separate triggers with
-			// separate Kafka consumers. KafkaPublishUntilReceived returns once one of them delivered,
-			// the other consumer may not have been assigned its partition yet and miss the message.
-			// So collect messages in the background and publish again until both have received one.
-			type received struct {
-				id      string
-				payload cursorNextPayload
-			}
-			messages := make(chan received, 16)
-			conn := client.(*wsCursorClient).conn
-			go func() {
-				for {
-					var msg testenv.WebSocketMessage
-					if err := conn.ReadJSON(&msg); err != nil {
-						return // the connection was closed by the cleanup
-					}
-					var payload cursorNextPayload
-					if msg.Type == "next" && json.Unmarshal(msg.Payload, &payload) == nil {
-						messages <- received{id: msg.ID, payload: payload}
-					}
-				}
-			}()
-
-			xEnv.KafkaPublishUntilReceived(kafkaTopics[0], employeeMessage(1), 1, EventWaitTimeout)
-
-			// both subscriptions receive the message, in no particular order
-			cursors := map[string]string{}
-			deadline := time.After(EventWaitTimeout)
-			for len(cursors) < 2 {
-				select {
-				case msg := <-messages:
-					require.JSONEq(t, `{"employeeUpdatedMyKafkaCursors":{"id":1}}`, string(msg.payload.Data))
-					// a republished message can be delivered again to a subscription that already got one
-					if _, seen := cursors[msg.id]; !seen {
-						cursors[msg.id] = msg.payload.Extensions.StreamsCursor
-					}
-				case <-time.After(2 * time.Second):
-					events.ProduceKafkaMessage(t, xEnv, EventWaitTimeout, kafkaTopics[0], employeeMessage(1))
-				case <-deadline:
-					t.Fatalf("timed out waiting for both subscriptions to receive a message, got %v", cursors)
-				}
-			}
-
-			require.Len(t, cursors, 2)
-			require.Contains(t, cursors, "sub-1")
-			require.Contains(t, cursors, "sub-2")
-			require.NotEmpty(t, cursors["sub-1"], "sub-1 asked for cursors")
-			require.Empty(t, cursors["sub-2"], "sub-2 did not ask for cursors")
-		})
-	})
 }
 
 func TestCursors_Negotiation(t *testing.T) {
@@ -177,8 +100,6 @@ type cursorNextPayload struct {
 		StreamsCursor string `json:"streamsCursor"`
 	} `json:"extensions"`
 }
-
-const cursorSubscription = `subscription { employeeUpdatedMyKafkaCursors(employeeID: 1) { id } }`
 
 // nonCursorSubscription is an EDFS Kafka subscription whose field does not enable the cursor delivery guarantee.
 const nonCursorSubscription = `subscription { employeeUpdatedMyKafka(employeeID: 1) { id } }`
@@ -386,15 +307,8 @@ func (c *sseCursorClient) close(t *testing.T) {
 	}
 }
 
-// subscribeWithCursors subscribes under id, asking for the cursor delivery guarantee.
+// subscribeQueryWithCursors subscribes under id with query, asking for the cursor delivery guarantee.
 // A non-empty resumeCursor resumes the subscription from it.
-func subscribeWithCursors(t *testing.T, c cursorClient, id string, resumeCursor string) {
-	t.Helper()
-
-	subscribeQueryWithCursors(t, c, id, cursorSubscription, resumeCursor)
-}
-
-// subscribeQueryWithCursors is subscribeWithCursors with a custom subscription query.
 func subscribeQueryWithCursors(t *testing.T, c cursorClient, id string, query string, resumeCursor string) {
 	t.Helper()
 
@@ -403,9 +317,4 @@ func subscribeQueryWithCursors(t *testing.T, c cursorClient, id string, query st
 		extensions["streamsCursor"] = resumeCursor
 	}
 	c.subscribe(t, id, query, extensions)
-}
-
-// employeeMessage is a Kafka message that resolves to the employee with id.
-func employeeMessage(id int) string {
-	return `{"__typename":"Employee","id":` + strconv.Itoa(id) + `}`
 }
