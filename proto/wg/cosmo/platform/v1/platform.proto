@@ -3844,8 +3844,8 @@ message ResponseCacheStatusCount {
 }
 
 message SubgraphResponseCacheStatus {
-  // The registry id. For a subgraph that is not registered and comes from a config composed with wgc,
-  // it is "name:" plus its name.
+  // The registry id, or "name:" plus the subgraph name when the router uses a config composed with wgc.
+  // A subgraph reported by both kinds of router has one row for each.
   string subgraphId = 1;
   string subgraphName = 2;
   int64 totalFetches = 3;

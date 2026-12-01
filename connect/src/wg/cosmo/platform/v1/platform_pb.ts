@@ -16672,8 +16672,8 @@ export const ResponseCacheStatusCountSchema: GenMessage<ResponseCacheStatusCount
  */
 export type SubgraphResponseCacheStatus = Message<"wg.cosmo.platform.v1.SubgraphResponseCacheStatus"> & {
   /**
-   * The registry id. For a subgraph that is not registered and comes from a config composed with wgc,
-   * it is "name:" plus its name.
+   * The registry id, or "name:" plus the subgraph name when the router uses a config composed with wgc.
+   * A subgraph reported by both kinds of router has one row for each.
    *
    * @generated from field: string subgraphId = 1;
    */

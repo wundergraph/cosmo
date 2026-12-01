@@ -173,7 +173,7 @@ async function setupGraphWithSubgraphs(testContext: TestContext, subgraphCount: 
     });
   }
 
-  return { client, fedGraphName, targets };
+  return { client, fedGraphName, targets, label };
 }
 
 async function queryWindow(client: TestClient, fedGraphName: string, start: number, end: number) {
@@ -374,7 +374,7 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
   });
 
   // wgc numbers subgraphs by position, so a reorder gives a subgraph a new id.
-  // Hub must still show each subgraph's traffic as one row, before and after the table merges rows.
+  // Hub must still show each subgraph's local traffic as one row, before and after the table merges rows.
   test('Should keep the traffic of each locally composed subgraph together when the config order changes', async (testContext) => {
     const { client, fedGraphName, targets } = await setupGraphWithSubgraphs(testContext, 1);
 
@@ -399,12 +399,13 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
           totalFetches,
           coverageCount,
         }))
-        .sort((x, y) => x.subgraphName.localeCompare(y.subgraphName));
+        .sort((x, y) => x.subgraphId.localeCompare(y.subgraphId));
     };
     const expected = [
-      { subgraphId: registered.subgraphId, subgraphName: products, totalFetches: 14n, coverageCount: 2 },
+      { subgraphId: `name:${products}`, subgraphName: products, totalFetches: 10n, coverageCount: 2 },
+      { subgraphId: registered.subgraphId, subgraphName: products, totalFetches: 4n, coverageCount: 1 },
       { subgraphId: `name:${reviewsName}`, subgraphName: reviewsName, totalFetches: 24n, coverageCount: 1 },
-    ].sort((x, y) => x.subgraphName.localeCompare(y.subgraphName));
+    ].sort((x, y) => x.subgraphId.localeCompare(y.subgraphId));
 
     await runStatement(`SYSTEM STOP MERGES ${chDatabase}.${ROLL_UP_TABLE}`);
     let beforeMerge: Awaited<ReturnType<typeof readRows>>;
@@ -420,7 +421,7 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
       await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
         routerRequestsPoint(inSlot(1, products), b + 1000, 'hit', 5, delta),
       ]);
-      // A router that gets its config from Cosmo sends the registry id. Bucket A must still count once.
+      // A router that gets its config from Cosmo sends the registry id, so its traffic is a separate row.
       await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
         routerRequestsPoint(registered, a + 3000, 'hit', 4, delta),
       ]);
@@ -432,8 +433,51 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     await runStatement(`OPTIMIZE TABLE ${chDatabase}.${ROLL_UP_TABLE} FINAL`);
     const afterMerge = await readRows();
 
-    expect(beforeMerge, 'each subgraph is one row with all of its traffic').toEqual(expected);
+    expect(beforeMerge, 'each subgraph is one row per id it reports').toEqual(expected);
     expect(afterMerge, 'a merge must not combine or split the subgraphs').toEqual(expected);
+  });
+
+  // Local traffic belongs to the subgraph that served it. A subgraph created later with the same name must not take it.
+  test('Should keep past local traffic under its name when a subgraph with that name is deleted and recreated', async (testContext) => {
+    const { client, fedGraphName, targets, label } = await setupGraphWithSubgraphs(testContext, 2);
+
+    const [registered] = targets;
+    const products = registered.subgraphName!;
+    const a = bucketStartingHoursAgo(2);
+
+    await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
+      routerRequestsPoint({ ...registered, subgraphId: '0' }, a + 1000, 'hit', 10, AGGREGATION_TEMPORALITY_DELTA),
+    ]);
+
+    const readHistory = async () => {
+      const res = await queryWindow(client, fedGraphName, a, a + FIVE_MINUTES_MS);
+      return res.subgraphs.map(({ subgraphId, subgraphName, totalFetches }) => ({
+        subgraphId,
+        subgraphName,
+        totalFetches,
+      }));
+    };
+    const expected = [{ subgraphId: `name:${products}`, subgraphName: products, totalFetches: 10n }];
+
+    const beforeRecreate = await readHistory();
+
+    const deleteRes = await client.deleteFederatedSubgraph({ subgraphName: products, namespace: DEFAULT_NAMESPACE });
+    expect(deleteRes.response?.code).toBe(EnumStatusCode.OK);
+    await createThenPublishSubgraph(
+      client,
+      products,
+      DEFAULT_NAMESPACE,
+      'type Query { f0: String! }',
+      [label],
+      'http://localhost:8081',
+    );
+    const recreated = await client.getSubgraphByName({ name: products, namespace: DEFAULT_NAMESPACE });
+    expect(recreated.graph!.id, 'the recreated subgraph must get a new id').not.toBe(registered.subgraphId);
+
+    const afterRecreate = await readHistory();
+
+    expect(beforeRecreate).toEqual(expected);
+    expect(afterRecreate).toEqual(expected);
   });
 
   // Each count fits a Float64 exactly, but their sum does not. The view must add them as integers.
