@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.136.0](https://github.com/wundergraph/cosmo/compare/wgc@0.135.0...wgc@0.136.0) (2026-11-30)
+
+### Features
+
+* use proto3 optional fields for nullable scalars in Cosmo Connect ([#3601](https://github.com/wundergraph/cosmo/issues/3601)) ([b6921e9](https://github.com/wundergraph/cosmo/commit/b6921e93fd3d177f854075328854e2436374dc53)) (@Noroth)
+
 ## [0.135.0](https://github.com/wundergraph/cosmo/compare/wgc@0.134.0...wgc@0.135.0) (2026-11-24)
 
 ### Features
