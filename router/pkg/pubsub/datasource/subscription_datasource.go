@@ -55,8 +55,12 @@ func (s *PubSubSubscriptionDataSource[C]) Negotiate(ctx *resolve.Context, input 
 	}
 
 	if negotiatedGuarantee == DeliveryGuaranteeCursor {
-		if _, err := s.validateCursorBinding(ctx, subscriptionConfiguration); err != nil {
-			return zero, err
+		// TODO: Accept the cursor guarantee once emitted updates carry cursors. Until then a client
+		// that negotiated it could never resume, so it's rejected even if the keyring is configured.
+		return zero, &DeliveryGuaranteeError{
+			Code:      DeliveryGuaranteeErrorCodeUnsatisfiable,
+			Supported: []DeliveryGuarantee{DeliveryGuaranteeAtMostOnce},
+			Message:   "The requested delivery guarantee can't be satisfied",
 		}
 	}
 
@@ -66,7 +70,7 @@ func (s *PubSubSubscriptionDataSource[C]) Negotiate(ctx *resolve.Context, input 
 // validateCursorBinding resolves the cursor binding up front, so a client that can't be
 // issued cursors fails before it receives any event. The binding is also what a resume cursor
 // is verified against, so identity and request data are computed once.
-func (s *PubSubSubscriptionDataSource[C]) validateCursorBinding(ctx *resolve.Context, subscriptionConfiguration C) (cursorBinding, error) {
+func (s *PubSubSubscriptionDataSource[C]) validateCursorBinding(ctx *resolve.Context, subscriptionConfiguration C) (cursorBinding, error) { //nolint:unused // used again when Negotiate accepts cursors
 	unsatisfiable := &DeliveryGuaranteeError{
 		Code:      DeliveryGuaranteeErrorCodeUnsatisfiable,
 		Supported: SupportedDeliveryGuarantees(subscriptionConfiguration.DeliveryGuaranteeMode()),

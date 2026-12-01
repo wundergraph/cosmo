@@ -160,12 +160,12 @@ func cursorRequestData(conf SubscriptionEventConfiguration) ([]byte, error) {
 }
 
 // cursorBinding is what the cursors of a single subscriber are bound to.
-type cursorBinding struct {
+type cursorBinding struct { //nolint:unused // used again when Negotiate accepts cursors
 	identity    ClientIdentity // who is subscribing
 	requestData []byte         // what is being subscribed to
 }
 
-func newCursorBinding(ctx context.Context, subscriberBinding SubscriberBindingFunc, conf SubscriptionEventConfiguration) (cursorBinding, error) {
+func newCursorBinding(ctx context.Context, subscriberBinding SubscriberBindingFunc, conf SubscriptionEventConfiguration) (cursorBinding, error) { //nolint:unused // used again when Negotiate accepts cursors
 	identity, err := subscriberBinding(ctx)
 	if err != nil {
 		return cursorBinding{}, err
