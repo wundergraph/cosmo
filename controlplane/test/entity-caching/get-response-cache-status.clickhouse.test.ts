@@ -47,7 +47,7 @@ type MetricPoint = {
   IsMonotonic: boolean;
 };
 
-type RowTarget = { organizationId: string; federatedGraphId: string; subgraphId: string };
+type RowTarget = { organizationId: string; federatedGraphId: string; subgraphId: string; subgraphName?: string };
 
 type TestClient = Awaited<ReturnType<typeof SetupTest>>['client'];
 
@@ -109,7 +109,7 @@ function rollUpRow(
 }
 
 function routerRequestsPoint(
-  { organizationId, federatedGraphId, subgraphId }: RowTarget,
+  { organizationId, federatedGraphId, subgraphId, subgraphName }: RowTarget,
   epochMs: number,
   cacheStatus: string | undefined,
   Value: number,
@@ -124,6 +124,7 @@ function routerRequestsPoint(
       'wg.organization.id': organizationId,
       'wg.federated_graph.id': federatedGraphId,
       'wg.subgraph.id': subgraphId,
+      ...(subgraphName === undefined ? {} : { 'wg.subgraph.name': subgraphName }),
       ...(cacheStatus === undefined ? {} : { 'wg.response_cache.status': cacheStatus }),
     },
     // A decimal string is read as epoch seconds, so the instant does not depend on the server time zone.
@@ -168,6 +169,7 @@ async function setupGraphWithSubgraphs(testContext: TestContext, subgraphCount: 
       organizationId: users.adminAliceCompanyA.organizationId,
       federatedGraphId: graphRes.graph!.id,
       subgraphId: res.graph!.id,
+      subgraphName: name,
     });
   }
 
@@ -369,6 +371,69 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
       nonDeltaPoints: 4n,
       coverageCount: 1,
     });
+  });
+
+  // wgc numbers subgraphs by position, so a reorder gives a subgraph a new id.
+  // Hub must still show each subgraph's traffic as one row, before and after the table merges rows.
+  test('Should keep the traffic of each locally composed subgraph together when the config order changes', async (testContext) => {
+    const { client, fedGraphName, targets } = await setupGraphWithSubgraphs(testContext, 1);
+
+    const [registered] = targets;
+    const reviewsName = genID('reviews');
+    const inSlot = (slot: number, subgraphName: string): RowTarget => ({
+      ...registered,
+      subgraphId: String(slot),
+      subgraphName,
+    });
+    const products = registered.subgraphName!;
+    const delta = AGGREGATION_TEMPORALITY_DELTA;
+    const a = bucketStartingHoursAgo(2);
+    const b = a + FIVE_MINUTES_MS;
+
+    const readRows = async () => {
+      const res = await queryWindow(client, fedGraphName, a, b + FIVE_MINUTES_MS);
+      return res.subgraphs
+        .map(({ subgraphId, subgraphName, totalFetches, coverageCount }) => ({
+          subgraphId,
+          subgraphName,
+          totalFetches,
+          coverageCount,
+        }))
+        .sort((x, y) => x.subgraphName.localeCompare(y.subgraphName));
+    };
+    const expected = [
+      { subgraphId: registered.subgraphId, subgraphName: products, totalFetches: 14n, coverageCount: 2 },
+      { subgraphId: `name:${reviewsName}`, subgraphName: reviewsName, totalFetches: 24n, coverageCount: 1 },
+    ].sort((x, y) => x.subgraphName.localeCompare(y.subgraphName));
+
+    await runStatement(`SYSTEM STOP MERGES ${chDatabase}.${ROLL_UP_TABLE}`);
+    let beforeMerge: Awaited<ReturnType<typeof readRows>>;
+    try {
+      await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
+        routerRequestsPoint(inSlot(0, products), a + 1000, 'hit', 2, delta),
+        routerRequestsPoint(inSlot(1, reviewsName), a + 1000, 'hit', 11, delta),
+      ]);
+      await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
+        routerRequestsPoint(inSlot(1, products), a + 2000, 'hit', 3, delta),
+        routerRequestsPoint(inSlot(0, reviewsName), a + 2000, 'hit', 13, delta),
+      ]);
+      await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
+        routerRequestsPoint(inSlot(1, products), b + 1000, 'hit', 5, delta),
+      ]);
+      // A router that gets its config from Cosmo sends the registry id. Bucket A must still count once.
+      await chClient.insertPromise<MetricPoint>('otel_metrics_sum', [
+        routerRequestsPoint(registered, a + 3000, 'hit', 4, delta),
+      ]);
+
+      beforeMerge = await readRows();
+    } finally {
+      await runStatement(`SYSTEM START MERGES ${chDatabase}.${ROLL_UP_TABLE}`);
+    }
+    await runStatement(`OPTIMIZE TABLE ${chDatabase}.${ROLL_UP_TABLE} FINAL`);
+    const afterMerge = await readRows();
+
+    expect(beforeMerge, 'each subgraph is one row with all of its traffic').toEqual(expected);
+    expect(afterMerge, 'a merge must not combine or split the subgraphs').toEqual(expected);
   });
 
   // Hub shows fetch counts for the selected time range. Adjacent ranges must

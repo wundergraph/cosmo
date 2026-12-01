@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS cosmo.subgraph_response_cache_status_5_30 (
    Timestamp DateTime('UTC') CODEC (Delta(4), ZSTD(3)),
    FederatedGraphID LowCardinality(String) CODEC(ZSTD(3)),
    OrganizationID LowCardinality(String) CODEC(ZSTD(3)),
+   -- A registry id, or 'name:' plus the subgraph name when the config was composed with wgc.
    SubgraphID LowCardinality(String) CODEC (ZSTD(3)),
    CacheStatus LowCardinality(String) CODEC (ZSTD(3)),
    -- Summed from delta points only. A cumulative point repeats its running total on every export, so summing it overcounts.

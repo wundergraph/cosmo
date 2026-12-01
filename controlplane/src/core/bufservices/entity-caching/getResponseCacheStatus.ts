@@ -17,6 +17,8 @@ import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
 
 const BUCKET_SECONDS = 5 * 60;
+// Must match the prefix the roll-up view adds to subgraph names.
+const LOCAL_SUBGRAPH_ID_PREFIX = 'name:';
 
 export function getResponseCacheStatus(
   opts: RouterOptions,
@@ -107,9 +109,13 @@ export function getResponseCacheStatus(
     }
     const end = Math.max(start, Math.ceil(requestedEnd / BUCKET_SECONDS) * BUCKET_SECONDS);
 
+    const registeredSubgraphs = await subgraphRepo.listIdsAndNamesByFederatedGraphId(graph.id);
+    const subgraphNames = new Map(registeredSubgraphs.map((s) => [s.id, s.name]));
+
     // The table is a SummingMergeTree, so one key can span several rows until the engine merges them: always sum.
     // The inner query sums each bucket and drops buckets with no data, so coverageCount counts only the buckets in
     // which a subgraph was observed, once each, across all of its cache statuses.
+    // Map local names to registry ids before grouping, so each subgraph's traffic and buckets are counted once.
     const rows = await opts.chClient.queryPromise<{
       subgraphId: string;
       cacheStatus: string;
@@ -125,18 +131,20 @@ export function getResponseCacheStatus(
         sum(bucketNonDeltaPoints) AS nonDeltaPoints,
         any(subgraphBuckets) AS coverageCount
       FROM (
+        WITH JSONExtract({registeredIdByLocalId:String}, 'Map(String, String)') AS registeredIdByLocalId
         SELECT
-          SubgraphID AS subgraphId,
+          if(mapContains(registeredIdByLocalId, SubgraphID), registeredIdByLocalId[SubgraphID], SubgraphID)
+            AS subgraphId,
           CacheStatus AS cacheStatus,
           sum(TotalFetches) AS bucketFetches,
           sum(NonDeltaPoints) AS bucketNonDeltaPoints,
-          uniqExact(Timestamp) OVER (PARTITION BY SubgraphID) AS subgraphBuckets
+          uniqExact(Timestamp) OVER (PARTITION BY subgraphId) AS subgraphBuckets
         FROM ${opts.chClient.database}.subgraph_response_cache_status_5_30
         WHERE Timestamp >= toDateTime({start:UInt32})
           AND Timestamp < toDateTime({end:UInt32})
           AND OrganizationID = {organizationId:String}
           AND FederatedGraphID = {federatedGraphId:String}
-        GROUP BY SubgraphID, CacheStatus, Timestamp
+        GROUP BY subgraphId, CacheStatus, Timestamp
         HAVING bucketFetches > 0 OR bucketNonDeltaPoints > 0
       )
       GROUP BY subgraphId, cacheStatus
@@ -147,11 +155,11 @@ export function getResponseCacheStatus(
         end,
         organizationId: authContext.organizationId,
         federatedGraphId: graph.id,
+        registeredIdByLocalId: JSON.stringify(
+          Object.fromEntries(registeredSubgraphs.map((s) => [LOCAL_SUBGRAPH_ID_PREFIX + s.name, s.id])),
+        ),
       },
     );
-
-    const subgraphsForFedGraph = await subgraphRepo.listByFederatedGraph({ federatedGraphTargetId: graph.targetId });
-    const subgraphNames = new Map(subgraphsForFedGraph.map((s) => [s.id, s.name]));
 
     const bySubgraph = new Map<string, PlainMessage<SubgraphResponseCacheStatus>>();
     for (const row of rows ?? []) {
@@ -159,7 +167,7 @@ export function getResponseCacheStatus(
       if (!subgraph) {
         subgraph = {
           subgraphId: row.subgraphId,
-          subgraphName: subgraphNames.get(row.subgraphId) ?? '',
+          subgraphName: subgraphNames.get(row.subgraphId) ?? localSubgraphName(row.subgraphId),
           totalFetches: BigInt(0),
           nonDeltaPoints: BigInt(0),
           statuses: [],
@@ -193,6 +201,10 @@ export function getResponseCacheStatus(
       subgraphs,
     };
   });
+}
+
+function localSubgraphName(subgraphId: string): string {
+  return subgraphId.startsWith(LOCAL_SUBGRAPH_ID_PREFIX) ? subgraphId.slice(LOCAL_SUBGRAPH_ID_PREFIX.length) : '';
 }
 
 function getCacheStatus(status: string): ResponseCacheStatus {

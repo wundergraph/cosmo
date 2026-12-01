@@ -3844,6 +3844,8 @@ message ResponseCacheStatusCount {
 }
 
 message SubgraphResponseCacheStatus {
+  // The registry id. For a subgraph that is not registered and comes from a config composed with wgc,
+  // it is "name:" plus its name.
   string subgraphId = 1;
   string subgraphName = 2;
   int64 totalFetches = 3;

@@ -5,7 +5,14 @@ SELECT
     toStartOfFiveMinute(TimeUnix) AS Timestamp,
     toLowCardinality(Attributes [ 'wg.federated_graph.id']) AS FederatedGraphID,
     toLowCardinality(Attributes [ 'wg.organization.id' ]) as OrganizationID,
-    toLowCardinality(Attributes [ 'wg.subgraph.id' ]) AS SubgraphID,
+    -- wgc numbers subgraphs by position, so the id changes when the order changes. The name does not.
+    toLowCardinality(
+        if(
+            match(Attributes [ 'wg.subgraph.id' ], '^[0-9]+$') AND Attributes [ 'wg.subgraph.name' ] != '',
+            concat('name:', Attributes [ 'wg.subgraph.name' ]),
+            Attributes [ 'wg.subgraph.id' ]
+        )
+    ) AS SubgraphID,
     toLowCardinality(Attributes [ 'wg.response_cache.status' ]) AS CacheStatus,
     -- AggTemp 1 is AGGREGATION_TEMPORALITY_DELTA, see https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/metrics/v1/metrics.proto
     toUInt64(sumIf(Value, AggTemp = 1)) as TotalFetches,

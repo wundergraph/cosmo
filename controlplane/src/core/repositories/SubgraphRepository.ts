@@ -1242,6 +1242,21 @@ export class SubgraphRepository {
       : Promise.resolve([]);
   }
 
+  public listIdsAndNamesByFederatedGraphId(federatedGraphId: string): Promise<{ id: string; name: string }[]> {
+    return this.db
+      .select({ id: subgraphs.id, name: targets.name })
+      .from(subgraphsToFederatedGraph)
+      .innerJoin(subgraphs, eq(subgraphs.id, subgraphsToFederatedGraph.subgraphId))
+      .innerJoin(targets, eq(targets.id, subgraphs.targetId))
+      .where(
+        and(
+          eq(subgraphsToFederatedGraph.federatedGraphId, federatedGraphId),
+          eq(targets.organizationId, this.organizationId),
+        ),
+      )
+      .execute();
+  }
+
   public async getSubgraphNameByIds(subgraphIds: string[]): Promise<Record<string, string>> {
     const results: Record<string, string> = {};
     if (subgraphIds.length === 0) {

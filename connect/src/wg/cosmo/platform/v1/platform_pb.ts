@@ -16672,6 +16672,9 @@ export const ResponseCacheStatusCountSchema: GenMessage<ResponseCacheStatusCount
  */
 export type SubgraphResponseCacheStatus = Message<"wg.cosmo.platform.v1.SubgraphResponseCacheStatus"> & {
   /**
+   * The registry id. For a subgraph that is not registered and comes from a config composed with wgc,
+   * it is "name:" plus its name.
+   *
    * @generated from field: string subgraphId = 1;
    */
   subgraphId: string;
