@@ -78,6 +78,23 @@ service:
       address: ":8888"
 ```
 
+## Send Request Counters to Cosmo as Deltas
+
+Cosmo Cloud adds up the router's counter points, so each point must hold only the count since the previous export. This is delta temporality. When the router exports straight to Cosmo Cloud, it sends deltas. When it exports to your collector, it sends cumulative counters unless you set `temporality: delta` on that exporter:
+
+```yaml config.yaml
+telemetry:
+  metrics:
+    otlp:
+      enabled: true
+      exporters:
+        - exporter: http
+          endpoint: http://my-otel-collector:4318
+          temporality: delta
+```
+
+Keep the counters as deltas in the collector as well, and do not convert them to cumulative. Response cache counts from cumulative points are left out of the fetch totals, and Cosmo reports those totals as incomplete.
+
 ## Advanced: Configure Multiple Pipeline Elements
 
 To configure multiple elements in your setup, such as `receivers`, `processors`, `exporters`, or `pipelines`, you can use a slash `/` in the configuration. This technique allows you to define various components within the same section, providing flexible data routing and processing options tailored to your needs.
