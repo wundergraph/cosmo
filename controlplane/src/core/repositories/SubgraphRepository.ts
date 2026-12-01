@@ -19,6 +19,7 @@ import { CompositionOptions } from '@wundergraph/composition';
 import { DBSubgraphType, SchemaCheckChangeAction, WebsocketSubprotocol } from '../../db/models.js';
 import * as schema from '../../db/schema.js';
 import {
+  featureFlagToFeatureSubgraphs,
   featureSubgraphsToBaseSubgraphs,
   fieldGracePeriod,
   graphCompositions,
@@ -1242,19 +1243,58 @@ export class SubgraphRepository {
       : Promise.resolve([]);
   }
 
-  public listIdsAndNamesByFederatedGraphId(federatedGraphId: string): Promise<{ id: string; name: string }[]> {
-    return this.db
+  // A feature subgraph counts as part of the graph only through one of the graph's feature flags,
+  // because graphs that share its base subgraph can use different flags.
+  public async getSubgraphNamesInFederatedGraph({
+    federatedGraphId,
+    featureFlagIds,
+    subgraphIds,
+  }: {
+    federatedGraphId: string;
+    featureFlagIds: string[];
+    subgraphIds: string[];
+  }): Promise<Map<string, string>> {
+    const members = await this.db
       .select({ id: subgraphs.id, name: targets.name })
-      .from(subgraphsToFederatedGraph)
-      .innerJoin(subgraphs, eq(subgraphs.id, subgraphsToFederatedGraph.subgraphId))
+      .from(subgraphs)
       .innerJoin(targets, eq(targets.id, subgraphs.targetId))
+      .innerJoin(subgraphsToFederatedGraph, eq(subgraphsToFederatedGraph.subgraphId, subgraphs.id))
       .where(
         and(
-          eq(subgraphsToFederatedGraph.federatedGraphId, federatedGraphId),
           eq(targets.organizationId, this.organizationId),
+          eq(subgraphsToFederatedGraph.federatedGraphId, federatedGraphId),
+          inArray(subgraphs.id, subgraphIds),
         ),
       )
       .execute();
+
+    const featureMembers =
+      featureFlagIds.length === 0
+        ? []
+        : await this.db
+            .selectDistinct({ id: subgraphs.id, name: targets.name })
+            .from(subgraphs)
+            .innerJoin(targets, eq(targets.id, subgraphs.targetId))
+            .innerJoin(featureFlagToFeatureSubgraphs, eq(featureFlagToFeatureSubgraphs.featureSubgraphId, subgraphs.id))
+            .innerJoin(
+              featureSubgraphsToBaseSubgraphs,
+              eq(featureSubgraphsToBaseSubgraphs.featureSubgraphId, subgraphs.id),
+            )
+            .innerJoin(
+              subgraphsToFederatedGraph,
+              eq(subgraphsToFederatedGraph.subgraphId, featureSubgraphsToBaseSubgraphs.baseSubgraphId),
+            )
+            .where(
+              and(
+                eq(targets.organizationId, this.organizationId),
+                eq(subgraphsToFederatedGraph.federatedGraphId, federatedGraphId),
+                inArray(featureFlagToFeatureSubgraphs.featureFlagId, featureFlagIds),
+                inArray(subgraphs.id, subgraphIds),
+              ),
+            )
+            .execute();
+
+    return new Map([...members, ...featureMembers].map(({ id, name }) => [id, name]));
   }
 
   public async getSubgraphNameByIds(subgraphIds: string[]): Promise<Record<string, string>> {

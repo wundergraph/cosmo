@@ -6,10 +6,12 @@ import {
   ResponseCacheStatus,
   SubgraphResponseCacheStatus,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import { validate as isValidUuid } from 'uuid';
 import { PlainMessage } from '../../../types/index.js';
 import { deafultRangeInHoursForGetOperations } from '../../constants.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { getDateRange, isoDateRangeToTimestamps } from '../../repositories/analytics/util.js';
+import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
@@ -44,6 +46,7 @@ export function getResponseCacheStatus(
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
     const fedGraphRepo = new FederatedGraphRepository(logger, opts.db, authContext.organizationId);
     const subgraphRepo = new SubgraphRepository(logger, opts.db, authContext.organizationId);
+    const featureFlagRepo = new FeatureFlagRepository(logger, opts.db, authContext.organizationId);
 
     const graph = await fedGraphRepo.byName(req.federatedGraphName, req.namespace);
     if (!graph) {
@@ -152,10 +155,23 @@ export function getResponseCacheStatus(
       },
     );
 
+    // Postgres rejects an id that is not a UUID, such as a position number or a "name:" id.
+    const observedSubgraphIds = [...new Set((rows ?? []).map((row) => row.subgraphId).filter((id) => isValidUuid(id)))];
+    // Disabled flags count too, so traffic from before a flag was turned off keeps its name.
     const subgraphNames =
-      rows?.length > 0
-        ? new Map((await subgraphRepo.listIdsAndNamesByFederatedGraphId(graph.id)).map((s) => [s.id, s.name]))
-        : new Map<string, string>();
+      observedSubgraphIds.length === 0
+        ? new Map<string, string>()
+        : await subgraphRepo.getSubgraphNamesInFederatedGraph({
+            federatedGraphId: graph.id,
+            featureFlagIds: (
+              await featureFlagRepo.getMatchedFeatureFlags({
+                namespaceId: graph.namespaceId,
+                fedGraphLabelMatchers: graph.labelMatchers,
+                excludeDisabled: false,
+              })
+            ).map((flag) => flag.id),
+            subgraphIds: observedSubgraphIds,
+          });
 
     const bySubgraph = new Map<string, PlainMessage<SubgraphResponseCacheStatus>>();
     for (const row of rows ?? []) {

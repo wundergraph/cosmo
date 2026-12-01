@@ -34434,7 +34434,7 @@ func (x *ResponseCacheStatusCount) GetTotalFetches() int64 {
 type SubgraphResponseCacheStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The registry id, or "name:" plus the subgraph name for a config composed with wgc, so one subgraph can have two rows.
-	// If the router drops the name, it is a position number that can mix subgraphs, so treat it as unattributed.
+	// If such a router omits the name, this is its numeric slot, which can mix subgraphs: treat it as unattributed.
 	SubgraphId     string `protobuf:"bytes,1,opt,name=subgraphId,proto3" json:"subgraphId,omitempty"`
 	SubgraphName   string `protobuf:"bytes,2,opt,name=subgraphName,proto3" json:"subgraphName,omitempty"`
 	TotalFetches   int64  `protobuf:"varint,3,opt,name=totalFetches,proto3" json:"totalFetches,omitempty"`

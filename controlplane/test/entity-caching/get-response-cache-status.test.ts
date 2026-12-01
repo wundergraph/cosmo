@@ -13,7 +13,15 @@ import {
   TestUser,
 } from '../../src/core/test-util.js';
 import { ClickHouseClient } from '../../src/core/clickhouse/index.js';
-import { createFederatedGraph, createThenPublishSubgraph, DEFAULT_NAMESPACE, SetupTest } from '../test-util.js';
+import {
+  createFeatureFlag,
+  createFederatedGraph,
+  createThenPublishFeatureSubgraph,
+  createThenPublishSubgraph,
+  DEFAULT_NAMESPACE,
+  SetupTest,
+  toggleFeatureFlag,
+} from '../test-util.js';
 
 let dbname = '';
 
@@ -27,6 +35,10 @@ vi.mock('../../src/core/clickhouse/index.js', () => {
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * ONE_HOUR_MS;
+
+function hitRow(subgraphId: string, totalFetches: string) {
+  return { subgraphId, cacheStatus: 'hit', totalFetches, nonDeltaPoints: '0', coverageCount: '1' };
+}
 
 describe('GetResponseCacheStatus', () => {
   let chClient: ClickHouseClient;
@@ -140,6 +152,106 @@ describe('GetResponseCacheStatus', () => {
     const unattributed = res.subgraphs.find((s) => s.subgraphId === wgcComposedId)!;
     expect(unattributed.totalFetches).toBe(5n);
     expect(unattributed.subgraphName, 'a position number without a name belongs to no known subgraph').toBe('');
+  });
+
+  // A flag can swap a subgraph for a feature subgraph. Its name shows only when the flag matches the graph and the
+  // base subgraph is in the graph. A disabled flag still counts, so earlier traffic keeps its name.
+  test('Should name the traffic of a feature subgraph only when its flag and base subgraph belong to the graph', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const labelA = genUniqueLabel();
+    const labelB = genUniqueLabel();
+    const fedGraphA = genID('fedGraphA');
+    const baseName = genID('products');
+    const previewA = genID('productsPreviewA');
+    const previewB = genID('productsPreviewB');
+    const baseOnlyInB = genID('reviews');
+    const previewOfBaseOnlyInB = genID('reviewsPreview');
+    const flagA = genID('flagA');
+    const sdl = 'type Query { a: String! }';
+    const otherSdl = 'type Query { b: String! }';
+
+    await createThenPublishSubgraph(
+      client,
+      baseName,
+      DEFAULT_NAMESPACE,
+      sdl,
+      [labelA, labelB],
+      'http://localhost:8081',
+    );
+    await createThenPublishSubgraph(
+      client,
+      baseOnlyInB,
+      DEFAULT_NAMESPACE,
+      otherSdl,
+      [labelB],
+      'http://localhost:8084',
+    );
+    await createFederatedGraph(client, fedGraphA, DEFAULT_NAMESPACE, [joinLabel(labelA)], 'http://localhost:8080');
+    await createFederatedGraph(
+      client,
+      genID('fedGraphB'),
+      DEFAULT_NAMESPACE,
+      [joinLabel(labelB)],
+      'http://localhost:8090',
+    );
+    await createThenPublishFeatureSubgraph(
+      client,
+      previewA,
+      baseName,
+      DEFAULT_NAMESPACE,
+      sdl,
+      [],
+      'http://localhost:8082',
+    );
+    await createThenPublishFeatureSubgraph(
+      client,
+      previewB,
+      baseName,
+      DEFAULT_NAMESPACE,
+      sdl,
+      [],
+      'http://localhost:8083',
+    );
+    await createThenPublishFeatureSubgraph(
+      client,
+      previewOfBaseOnlyInB,
+      baseOnlyInB,
+      DEFAULT_NAMESPACE,
+      otherSdl,
+      [],
+      'http://localhost:8085',
+    );
+    await createFeatureFlag(client, flagA, [labelA], [previewA], DEFAULT_NAMESPACE, true);
+    await createFeatureFlag(client, genID('flagB'), [labelB], [previewB], DEFAULT_NAMESPACE, true);
+    await createFeatureFlag(client, genID('flagA2'), [labelA], [previewOfBaseOnlyInB], DEFAULT_NAMESPACE, true);
+    await toggleFeatureFlag(client, flagA, false);
+    const idOf = async (name: string) =>
+      (await client.getSubgraphByName({ name, namespace: DEFAULT_NAMESPACE })).graph!.id;
+    const previewAId = await idOf(previewA);
+    const previewBId = await idOf(previewB);
+    const previewOfBaseOnlyInBId = await idOf(previewOfBaseOnlyInB);
+
+    (chClient.queryPromise as Mock).mockResolvedValue([
+      hitRow(previewAId, '7'),
+      hitRow(previewBId, '5'),
+      hitRow(previewOfBaseOnlyInBId, '3'),
+    ]);
+
+    const res = await client.getResponseCacheStatus({ federatedGraphName: fedGraphA, namespace: DEFAULT_NAMESPACE });
+
+    expect(res.response?.code).toBe(EnumStatusCode.OK);
+    expect(
+      res.subgraphs.map(({ subgraphId, subgraphName, totalFetches }) => ({ subgraphId, subgraphName, totalFetches })),
+    ).toEqual(
+      expect.arrayContaining([
+        { subgraphId: previewAId, subgraphName: previewA, totalFetches: 7n },
+        { subgraphId: previewBId, subgraphName: '', totalFetches: 5n },
+        { subgraphId: previewOfBaseOnlyInBId, subgraphName: '', totalFetches: 3n },
+      ]),
+    );
+    expect(res.subgraphs).toHaveLength(3);
   });
 
   // Hub needs a clear not found for a graph name that does not exist, and analytics must not be

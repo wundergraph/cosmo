@@ -205,8 +205,8 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     }
   });
 
-  // Every number Hub shows starts in this view. Other tests write to the roll-up directly, so only this one
-  // proves raw router metrics land in the right bucket, graph, subgraph and status.
+  // Every number Hub shows starts in this view, so raw router points must land in the right bucket, graph,
+  // subgraph and status.
   test('Should roll up raw router request points into five minute buckets per cache status', async () => {
     const organizationId = randomUUID();
     const federatedGraphId = randomUUID();
