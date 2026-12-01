@@ -21,8 +21,6 @@ const ONE_MINUTE_MS = 60 * 1000;
 const FIVE_MINUTES_MS = 5 * ONE_MINUTE_MS;
 const ONE_HOUR_MS = 60 * ONE_MINUTE_MS;
 
-const KNOWN_OUTCOMES = ['HIT', 'MISS', 'PARTIAL_HIT', 'NOT_CACHEABLE'];
-
 const AGGREGATION_TEMPORALITY_DELTA = 1;
 const AGGREGATION_TEMPORALITY_CUMULATIVE = 2;
 
@@ -286,8 +284,9 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
   });
 
   // Hub shows how often the cache helped. Counting partial hits or skipped lookups
-  // as misses makes the cache look less useful than it was.
-  test('Should keep every response cache outcome of a subgraph as its own status', async (testContext) => {
+  // as misses makes the cache look less useful than it was. Hub shows one count per
+  // status, so labels that map to the same status must be added together.
+  test('Should return one entry per response cache status with the sum of every label that maps to it', async (testContext) => {
     const { client, fedGraphName, targets } = await setupGraphWithSubgraphs(testContext, 1);
 
     const [target] = targets;
@@ -297,10 +296,12 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     await chClient.insertPromise<RollUpRow>(ROLL_UP_TABLE, [
       rollUpRow(target, a, 'hit', 2),
       rollUpRow(target, b, 'hit', 7),
+      rollUpRow(target, b, 'HIT', 4),
       rollUpRow(target, a, 'miss', 3),
       rollUpRow(target, a, 'partial_hit', 40),
       rollUpRow(target, a, 'not_cacheable', 50),
-      rollUpRow(target, a, 'future_status', 11),
+      rollUpRow(target, a, 'future_status', 3),
+      rollUpRow(target, a, 'other_future_status', 5),
       rollUpRow({ ...target, organizationId: randomUUID() }, a, 'hit', 1000),
       rollUpRow({ ...target, federatedGraphId: randomUUID() }, a, 'hit', 10_000),
     ]);
@@ -308,28 +309,18 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     const res = await queryWindow(client, fedGraphName, a, b + FIVE_MINUTES_MS);
 
     const subgraph = res.subgraphs.find((s) => s.subgraphId === target.subgraphId)!;
-    expect(subgraph.totalFetches, 'rows of another organization or graph must not be counted').toBe(113n);
+    expect(subgraph.totalFetches, 'rows of another organization or graph must not be counted').toBe(114n);
 
-    const statuses = subgraph.statuses.map((s) => ({
-      cacheStatus: ResponseCacheStatus[s.cacheStatus],
-      totalFetches: s.totalFetches,
-    }));
-    const known = statuses
-      .filter((s) => s.totalFetches !== 11n)
-      .sort((x, y) => Number(x.totalFetches - y.totalFetches));
-    expect(known, 'each outcome must be one entry with the sum of all its buckets').toEqual([
+    const statuses = subgraph.statuses
+      .map((s) => ({ cacheStatus: ResponseCacheStatus[s.cacheStatus], totalFetches: s.totalFetches }))
+      .sort((x, y) => x.cacheStatus.localeCompare(y.cacheStatus));
+    expect(statuses, 'each status must be one entry with the sum of every label that maps to it').toEqual([
+      { cacheStatus: 'HIT', totalFetches: 13n },
       { cacheStatus: 'MISS', totalFetches: 3n },
-      { cacheStatus: 'HIT', totalFetches: 9n },
-      { cacheStatus: 'PARTIAL_HIT', totalFetches: 40n },
       { cacheStatus: 'NOT_CACHEABLE', totalFetches: 50n },
+      { cacheStatus: 'PARTIAL_HIT', totalFetches: 40n },
+      { cacheStatus: 'UNKNOWN', totalFetches: 8n },
     ]);
-
-    const unknown = statuses.filter((s) => s.totalFetches === 11n);
-    expect(unknown, 'an unrecognized status must be returned as one entry').toHaveLength(1);
-    expect(unknown[0].cacheStatus, 'an unrecognized status must map to a defined enum value').toBeDefined();
-    expect(KNOWN_OUTCOMES, 'an unrecognized status must not be reported as a known outcome').not.toContain(
-      unknown[0].cacheStatus,
-    );
   });
 
   // Hub shows how much data backs each subgraph's numbers. If checkout was
@@ -506,6 +497,69 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     expect(sumFetches(res.subgraphs)).toBe(9_007_199_254_740_993n);
   });
 
+  // The router is still sending points for the current bucket, so counting it would show a partial bucket as complete.
+  test('Should end a window at the last complete bucket, even when the requested end is later', async (testContext) => {
+    const { client, fedGraphName, targets } = await setupGraphWithSubgraphs(testContext, 1);
+
+    const [target] = targets;
+    const currentBucket = Math.floor(Date.now() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    testContext.onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(currentBucket + FIVE_MINUTES_MS / 2);
+
+    const lastCompleteBucket = currentBucket - FIVE_MINUTES_MS;
+    await chClient.insertPromise<RollUpRow>(ROLL_UP_TABLE, [
+      rollUpRow(target, lastCompleteBucket, 'hit', 7),
+      rollUpRow(target, currentBucket, 'hit', 3),
+    ]);
+
+    const byDefault = await client.getResponseCacheStatus({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+    const futureEnd = await client.getResponseCacheStatus({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+      dateRange: {
+        start: new Date(currentBucket - ONE_HOUR_MS).toISOString(),
+        end: new Date(Date.now() + ONE_HOUR_MS).toISOString(),
+      },
+    });
+
+    for (const [input, res] of [
+      ['the default window', byDefault],
+      ['a window that ends in the future', futureEnd],
+    ] as const) {
+      expect.soft(res.response?.code, input).toBe(EnumStatusCode.OK);
+      expect
+        .soft(res.interval?.end, `${input} must end where the current bucket starts`)
+        .toBe(new Date(currentBucket).toISOString());
+      expect
+        .soft(sumFetches(res.subgraphs), `${input} must count the last complete bucket and not the current one`)
+        .toBe(7n);
+    }
+
+    // Capping only the end would leave a start after the end, which this RPC rejects.
+    const queryPromise = vi.spyOn(chClient, 'queryPromise');
+    testContext.onTestFinished(() => queryPromise.mockRestore());
+    const inFuture = await client.getResponseCacheStatus({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+      dateRange: {
+        start: new Date(Date.now() + ONE_HOUR_MS).toISOString(),
+        end: new Date(Date.now() + 2 * ONE_HOUR_MS).toISOString(),
+      },
+    });
+    expect
+      .soft(
+        { code: inFuture.response?.code, analyticsReads: queryPromise.mock.calls.length },
+        'a window that is all in the future must be rejected without reading analytics',
+      )
+      .toEqual({ code: EnumStatusCode.ERR, analyticsReads: 0 });
+  });
+
   // Hub shows fetch counts for the selected time range. Adjacent ranges must
   // count each bucket once, and the dates shown must match the buckets counted.
   test('Should count each bucket in exactly one of two adjacent windows and report the bounds it counted', async (testContext) => {
@@ -527,6 +581,8 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     const unalignedStart = await queryWindow(client, fedGraphName, a + ONE_MINUTE_MS, c);
     const unalignedEnd = await queryWindow(client, fedGraphName, a, b + ONE_MINUTE_MS);
     const empty = await queryWindow(client, fedGraphName, b, b);
+    const afterUnalignedEnd = await queryWindow(client, fedGraphName, b + ONE_MINUTE_MS, c);
+    const unalignedEmpty = await queryWindow(client, fedGraphName, a + ONE_MINUTE_MS, a + ONE_MINUTE_MS);
 
     expect.soft(sumFetches(first.subgraphs), '[A, B) must hold only the bucket starting at A').toBe(5n);
     expect.soft(sumFetches(second.subgraphs), '[B, C) must hold only the bucket starting at B').toBe(7n);
@@ -552,6 +608,22 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     expect
       .soft([empty.interval?.start, empty.interval?.end], '[B, B) must be reported as an empty interval at B')
       .toEqual([new Date(b).toISOString(), new Date(b).toISOString()]);
+
+    expect
+      .soft(unalignedEnd.interval?.end, 'windows split off a boundary must report the same boundary')
+      .toBe(afterUnalignedEnd.interval?.start);
+    expect
+      .soft(
+        sumFetches(unalignedEnd.subgraphs) + sumFetches(afterUnalignedEnd.subgraphs),
+        'a split must count each bucket once',
+      )
+      .toBe(12n);
+
+    expect.soft(unalignedEmpty.subgraphs, 'an empty window off a boundary must return no subgraphs').toEqual([]);
+    expect(unalignedEmpty.interval, 'an empty window off a boundary must report its interval').toBeDefined();
+    expect
+      .soft(unalignedEmpty.interval!.start, 'an empty window off a boundary must be reported as empty')
+      .toBe(unalignedEmpty.interval!.end);
   });
 
   // Hub needs an error when it sends invalid dates. Falling back to a different
@@ -562,6 +634,12 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
 
     const fedGraphName = genID('fedGraph');
     await createFederatedGraph(client, fedGraphName, DEFAULT_NAMESPACE, [], 'http://localhost:8080');
+    // November 31 rolls over to December 1, which must be inside the retention window to reach analytics.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    testContext.onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(new Date('2026-12-01T00:10:00Z'));
     const validStart = new Date(bucketStartingHoursAgo(2)).toISOString();
     const validEnd = new Date(bucketStartingHoursAgo(1)).toISOString();
     const queryPromise = vi.spyOn(chClient, 'queryPromise');
@@ -571,6 +649,14 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
       { input: 'invalid start', dateRange: { start: 'not-a-date', end: validEnd } },
       { input: 'invalid end', dateRange: { start: validStart, end: 'not-a-date' } },
       { input: 'empty range', dateRange: { start: '', end: '' } },
+      {
+        input: 'impossible calendar date as the start',
+        dateRange: { start: '2026-11-31T00:00:00Z', end: '2026-12-01T00:05:00Z' },
+      },
+      {
+        input: 'impossible calendar date as the end',
+        dateRange: { start: '2026-11-30T00:00:00Z', end: '2026-11-31T00:05:00Z' },
+      },
     ];
 
     const results = [];
