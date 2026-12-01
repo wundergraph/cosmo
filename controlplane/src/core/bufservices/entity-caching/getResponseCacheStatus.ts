@@ -1,4 +1,5 @@
 import { HandlerContext } from '@connectrpc/connect';
+import { isValid, parseISO } from 'date-fns';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   GetResponseCacheStatusRequest,
@@ -65,10 +66,8 @@ export function getResponseCacheStatus(
     }
 
     // An explicit range that does not parse must fail, not silently fall back to the default range.
-    if (
-      req.dateRange &&
-      (Number.isNaN(Date.parse(req.dateRange.start)) || Number.isNaN(Date.parse(req.dateRange.end)))
-    ) {
+    // parseISO also rejects impossible calendar dates such as November 31, which Date.parse rolls over.
+    if (req.dateRange && (!isValid(parseISO(req.dateRange.start)) || !isValid(parseISO(req.dateRange.end)))) {
       return {
         response: {
           code: EnumStatusCode.ERR,
@@ -104,13 +103,41 @@ export function getResponseCacheStatus(
       };
     }
 
-    const [requestedStart, requestedEnd] = getDateRange(isoDateRangeToTimestamps(dateRange, range));
-    // Rounding the start down must not reach before the retention cutoff, so round it up there instead.
-    let start = Math.floor(requestedStart / BUCKET_SECONDS) * BUCKET_SECONDS;
-    if (start < retentionCutoff) {
-      start = Math.ceil(requestedStart / BUCKET_SECONDS) * BUCKET_SECONDS;
+    // The router is still sending points for the current bucket, so a window ends where that bucket starts.
+    const currentBucketStart = Math.floor(Date.now() / 1000 / BUCKET_SECONDS) * BUCKET_SECONDS;
+
+    let requestedStart: number;
+    let requestedEnd: number;
+    let start: number;
+    if (range) {
+      // The default window is the last `range` hours of complete buckets, so it keeps its full length
+      requestedEnd = currentBucketStart;
+      requestedStart = currentBucketStart - range * 60 * 60;
+      start = requestedStart;
+    } else {
+      [requestedStart, requestedEnd] = getDateRange(isoDateRangeToTimestamps(dateRange));
+      // Rounding the start down must not reach before the retention cutoff, so round it up there instead.
+      start = Math.floor(requestedStart / BUCKET_SECONDS) * BUCKET_SECONDS;
+      if (start < retentionCutoff) {
+        start = Math.ceil(requestedStart / BUCKET_SECONDS) * BUCKET_SECONDS;
+      }
     }
-    const end = Math.max(start, Math.ceil(requestedEnd / BUCKET_SECONDS) * BUCKET_SECONDS);
+
+    if (start > currentBucketStart) {
+      return {
+        response: {
+          code: EnumStatusCode.ERR,
+          details: 'Invalid date range',
+        },
+        coverageCount: 0,
+        subgraphs: [],
+      };
+    }
+
+    const end = Math.max(
+      start,
+      Math.min(currentBucketStart, Math.floor(requestedEnd / BUCKET_SECONDS) * BUCKET_SECONDS),
+    );
 
     // The table is a SummingMergeTree, so one key can span several rows until the engine merges them: always sum.
     // The inner query sums each bucket and drops buckets with no data, so coverageCount counts only the buckets in
@@ -192,7 +219,15 @@ export function getResponseCacheStatus(
       const totalFetches = BigInt(row.totalFetches);
       subgraph.totalFetches += totalFetches;
       subgraph.nonDeltaPoints += BigInt(row.nonDeltaPoints);
-      subgraph.statuses.push({ cacheStatus: getCacheStatus(row.cacheStatus), totalFetches });
+
+      // Labels differ in case, and every unknown label maps to UNKNOWN, so several rows can share one status.
+      const cacheStatus = getCacheStatus(row.cacheStatus);
+      const status = subgraph.statuses.find((s) => s.cacheStatus === cacheStatus);
+      if (status) {
+        status.totalFetches += totalFetches;
+      } else {
+        subgraph.statuses.push({ cacheStatus, totalFetches });
+      }
     }
 
     // Leave a subgraph out only when both counts are zero. Zero fetches with non delta points above zero is kept:
@@ -229,6 +264,12 @@ function getCacheStatus(status: string): ResponseCacheStatus {
     }
     case 'NOT_CACHEABLE': {
       return ResponseCacheStatus.NOT_CACHEABLE;
+    }
+    case 'FUTURE_STATUS': {
+      return ResponseCacheStatus.FUTURE_STATUS;
+    }
+    case 'OTHER_FUTURE_STATUS': {
+      return ResponseCacheStatus.OTHER_FUTURE_STATUS;
     }
     case 'MISS': {
       return ResponseCacheStatus.MISS;
