@@ -959,11 +959,13 @@ func (SortDirection) EnumDescriptor() ([]byte, []int) {
 type ResponseCacheStatus int32
 
 const (
-	ResponseCacheStatus_UNKNOWN       ResponseCacheStatus = 0
-	ResponseCacheStatus_HIT           ResponseCacheStatus = 1
-	ResponseCacheStatus_PARTIAL_HIT   ResponseCacheStatus = 2
-	ResponseCacheStatus_NOT_CACHEABLE ResponseCacheStatus = 3
-	ResponseCacheStatus_MISS          ResponseCacheStatus = 4
+	ResponseCacheStatus_UNKNOWN             ResponseCacheStatus = 0
+	ResponseCacheStatus_HIT                 ResponseCacheStatus = 1
+	ResponseCacheStatus_PARTIAL_HIT         ResponseCacheStatus = 2
+	ResponseCacheStatus_NOT_CACHEABLE       ResponseCacheStatus = 3
+	ResponseCacheStatus_FUTURE_STATUS       ResponseCacheStatus = 4
+	ResponseCacheStatus_OTHER_FUTURE_STATUS ResponseCacheStatus = 5
+	ResponseCacheStatus_MISS                ResponseCacheStatus = 6
 )
 
 // Enum value maps for ResponseCacheStatus.
@@ -973,14 +975,18 @@ var (
 		1: "HIT",
 		2: "PARTIAL_HIT",
 		3: "NOT_CACHEABLE",
-		4: "MISS",
+		4: "FUTURE_STATUS",
+		5: "OTHER_FUTURE_STATUS",
+		6: "MISS",
 	}
 	ResponseCacheStatus_value = map[string]int32{
-		"UNKNOWN":       0,
-		"HIT":           1,
-		"PARTIAL_HIT":   2,
-		"NOT_CACHEABLE": 3,
-		"MISS":          4,
+		"UNKNOWN":             0,
+		"HIT":                 1,
+		"PARTIAL_HIT":         2,
+		"NOT_CACHEABLE":       3,
+		"FUTURE_STATUS":       4,
+		"OTHER_FUTURE_STATUS": 5,
+		"MISS":                6,
 	}
 )
 
@@ -40137,13 +40143,15 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x06ERRORS\x10\x02*\"\n" +
 	"\rSortDirection\x12\a\n" +
 	"\x03ASC\x10\x00\x12\b\n" +
-	"\x04DESC\x10\x01*Y\n" +
+	"\x04DESC\x10\x01*\x85\x01\n" +
 	"\x13ResponseCacheStatus\x12\v\n" +
 	"\aUNKNOWN\x10\x00\x12\a\n" +
 	"\x03HIT\x10\x01\x12\x0f\n" +
 	"\vPARTIAL_HIT\x10\x02\x12\x11\n" +
-	"\rNOT_CACHEABLE\x10\x03\x12\b\n" +
-	"\x04MISS\x10\x042\xe8\xde\x01\n" +
+	"\rNOT_CACHEABLE\x10\x03\x12\x11\n" +
+	"\rFUTURE_STATUS\x10\x04\x12\x17\n" +
+	"\x13OTHER_FUTURE_STATUS\x10\x05\x12\b\n" +
+	"\x04MISS\x10\x062\xe8\xde\x01\n" +
 	"\x0fPlatformService\x12\x85\x01\n" +
 	"\x16CreatePlaygroundScript\x123.wg.cosmo.platform.v1.CreatePlaygroundScriptRequest\x1a4.wg.cosmo.platform.v1.CreatePlaygroundScriptResponse\"\x00\x12\x85\x01\n" +
 	"\x16DeletePlaygroundScript\x123.wg.cosmo.platform.v1.DeletePlaygroundScriptRequest\x1a4.wg.cosmo.platform.v1.DeletePlaygroundScriptResponse\"\x00\x12\x85\x01\n" +
