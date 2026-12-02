@@ -100,31 +100,84 @@ func NewPlanner(planConfiguration *plan.Configuration, definition *ast.Document,
 	}, nil
 }
 
+// PlannedOperation is the outcome of planning one operation file.
+type PlannedOperation struct {
+	// Plan is the query plan in the requested output format.
+	Plan    string
+	Timings OperationTimes
+	// Measurements is nil when the operation did not pass validation.
+	Measurements *OperationMeasurements
+}
+
+// OperationMeasurements describes how heavy an operation is, independently of its plan.
+type OperationMeasurements struct {
+	// Complexity holds the values the router compares against security.complexity_limits.
+	// It is measured with every @skip and @include selection kept, so it is the highest
+	// complexity the operation can reach.
+	Complexity ComplexityCacheEntry
+	// SkipIncludeVariableNames are the sorted names of the variables that decide an @skip
+	// or @include directive. The router plans the operation once per combination of their
+	// values.
+	SkipIncludeVariableNames []string
+}
+
 // PlanOperation creates a query plan from an operation file in a pretty-printed text or JSON format
 func (pl *Planner) PlanOperation(operationFilePath string, outputFormat PlanOutputFormat) (string, OperationTimes, error) {
-	operation, opTimes, err := pl.ParseAndPrepareOperation(operationFilePath)
+	planned, err := pl.PlanAndMeasureOperation(operationFilePath, outputFormat)
+	return planned.Plan, planned.Timings, err
+}
+
+// PlanAndMeasureOperation creates a query plan from an operation file, like PlanOperation,
+// and measures the operation. The measurements are returned even if planning fails.
+func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputFormat PlanOutputFormat) (PlannedOperation, error) {
+	var planned PlannedOperation
+
+	start := time.Now()
+	operation, err := pl.parseOperation(operationFilePath)
+	planned.Timings.ParseTime = time.Since(start)
 	if err != nil {
-		return "", opTimes, err
+		return planned, &PlannerOperationValidationError{err: err}
 	}
 
-	rawPlan, opTimes2, err := pl.PlanPreparedOperation(operation)
-	opTimes = opTimes.Merge(opTimes2)
+	// Normalization strips the @skip and @include directives it can resolve, and the fragments
+	// that carry them, so their variables are read first.
+	variableNames := skipIncludeVariableNames(operation)
+
+	operation, prepareTimes, err := pl.PrepareOperation(operation)
+	planned.Timings = planned.Timings.Merge(prepareTimes)
 	if err != nil {
-		return "", opTimes, fmt.Errorf("failed to plan operation: %w", err)
+		return planned, err
+	}
+
+	complexity, err := pl.estimateComplexity(operation)
+	if err != nil {
+		return planned, err
+	}
+	planned.Measurements = &OperationMeasurements{
+		Complexity:               complexity,
+		SkipIncludeVariableNames: variableNames,
+	}
+
+	rawPlan, planTimes, err := pl.PlanPreparedOperation(operation)
+	planned.Timings = planned.Timings.Merge(planTimes)
+	if err != nil {
+		return planned, fmt.Errorf("failed to plan operation: %w", err)
 	}
 
 	switch outputFormat {
 	case PlanOutputFormatText:
-		return rawPlan.PrettyPrint(), opTimes, nil
+		planned.Plan = rawPlan.PrettyPrint()
+		return planned, nil
 	case PlanOutputFormatJSON:
 		marshal, err := rawPlan.Marshal()
 		if err != nil {
-			return "", opTimes, fmt.Errorf("failed to marshal raw plan: %w", err)
+			return planned, fmt.Errorf("failed to marshal raw plan: %w", err)
 		}
-		return string(marshal), opTimes, nil
+		planned.Plan = string(marshal)
+		return planned, nil
 	}
 
-	return "", opTimes, fmt.Errorf("invalid outputFormat specified: %q", outputFormat)
+	return planned, fmt.Errorf("invalid outputFormat specified: %q", outputFormat)
 }
 
 // ParseAndPrepareOperation parses, normalizes and validates the operation
@@ -303,6 +356,18 @@ func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *Pla
 	opTimes.PlanTime = time.Since(start)
 
 	return &PlanWrapper{preparedPlan}, opTimes, nil
+}
+
+// estimateComplexity measures a normalized and validated operation the way the router does
+// for security.complexity_limits, with ignore_introspection left at its default.
+func (pl *Planner) estimateComplexity(operation *ast.Document) (complexity ComplexityCacheEntry, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic during complexity estimation: %v", r)
+		}
+	}()
+
+	return estimateOperationComplexity(operation, pl.clientDefinition, false), nil
 }
 
 func (pl *Planner) validateOperation(operation *ast.Document) (err error) {

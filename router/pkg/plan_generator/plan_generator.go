@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -50,6 +51,33 @@ type QueryPlanResult struct {
 	Error    string              `json:"error,omitempty"`
 	Warning  string              `json:"warning,omitempty"`
 	Timings  core.OperationTimes `json:"timings"`
+	// Complexity is missing when the operation did not pass validation.
+	Complexity *QueryPlanComplexity `json:"complexity,omitempty"`
+	// VariationsCount is the number of plans the router can produce for the operation, one
+	// per combination of the values of the variables used in @skip and @include. It is 1 for
+	// an operation without such variables, and missing when the operation did not pass
+	// validation.
+	VariationsCount uint64 `json:"variations_count,omitempty"`
+}
+
+// QueryPlanComplexity holds the values the router compares against security.complexity_limits.
+// They are measured with every @skip and @include selection kept, so they are the highest
+// values the operation can reach.
+type QueryPlanComplexity struct {
+	Depth            int `json:"depth"`
+	TotalFields      int `json:"total_fields"`
+	RootFields       int `json:"root_fields"`
+	RootFieldAliases int `json:"root_field_aliases"`
+}
+
+// variationsCount returns how many combinations of values the given number of boolean
+// variables has, capped at the highest value that fits.
+func variationsCount(skipIncludeVariables int) uint64 {
+	if skipIncludeVariables >= 64 {
+		return math.MaxUint64
+	}
+	// as the variable are booleans, we can calculate them with 2^(n-1)
+	return 1 << skipIncludeVariables
 }
 
 // PlanGenerator reads GraphQL operation files from cfg.SourceDir,
@@ -157,11 +185,21 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 						return
 					}
 
-					outContent, opTimes, err := planner.PlanOperation(queryFilePath, cfg.OutputFormat)
+					planned, err := planner.PlanAndMeasureOperation(queryFilePath, cfg.OutputFormat)
+					outContent := planned.Plan
 					res := QueryPlanResult{
 						FileName: queryFile.Name(),
-						Plan:     outContent,
-						Timings:  opTimes,
+						Plan:     planned.Plan,
+						Timings:  planned.Timings,
+					}
+					if measurements := planned.Measurements; measurements != nil {
+						res.Complexity = &QueryPlanComplexity{
+							Depth:            measurements.Complexity.Depth,
+							TotalFields:      measurements.Complexity.TotalFields,
+							RootFields:       measurements.Complexity.RootFields,
+							RootFieldAliases: measurements.Complexity.RootFieldAliases,
+						}
+						res.VariationsCount = variationsCount(len(measurements.SkipIncludeVariableNames))
 					}
 					if err != nil {
 						if _, ok := err.(*core.PlannerOperationValidationError); ok {

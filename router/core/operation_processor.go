@@ -1534,20 +1534,7 @@ func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry Complexity
 		}
 	}
 
-	report := operationreport.Report{}
-	estimator := operation_complexity.NewOperationComplexityEstimator(limits.IgnoreIntrospection)
-	globalComplexity, rootFieldStats := estimator.Do(o.kit.doc, o.operationProcessor.executor.ClientSchema, &report)
-	cacheResult := ComplexityCacheEntry{
-		Depth:       globalComplexity.Depth,
-		TotalFields: globalComplexity.FieldCount,
-	}
-	for _, entry := range rootFieldStats {
-		if entry.Alias == "" {
-			cacheResult.RootFields += 1
-		} else {
-			cacheResult.RootFieldAliases += 1
-		}
-	}
+	cacheResult := estimateOperationComplexity(o.kit.doc, o.operationProcessor.executor.ClientSchema, limits.IgnoreIntrospection)
 
 	if o.cache != nil && o.cache.complexityCache != nil {
 		o.cache.complexityCache.Set(o.parsedOperation.InternalID, cacheResult, 1)
@@ -1558,6 +1545,26 @@ func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry Complexity
 	}
 
 	return false, cacheResult, o.runComplexityComparisons(limits, cacheResult, o.parsedOperation.IsPersistedOperation)
+}
+
+// estimateOperationComplexity measures a normalized operation against the client schema.
+// A root field selected under an alias counts as a root field alias, not as a root field.
+func estimateOperationComplexity(operation, clientSchema *ast.Document, ignoreIntrospection bool) ComplexityCacheEntry {
+	report := operationreport.Report{}
+	estimator := operation_complexity.NewOperationComplexityEstimator(ignoreIntrospection)
+	globalComplexity, rootFieldStats := estimator.Do(operation, clientSchema, &report)
+	complexity := ComplexityCacheEntry{
+		Depth:       globalComplexity.Depth,
+		TotalFields: globalComplexity.FieldCount,
+	}
+	for _, entry := range rootFieldStats {
+		if entry.Alias == "" {
+			complexity.RootFields += 1
+		} else {
+			complexity.RootFieldAliases += 1
+		}
+	}
+	return complexity
 }
 
 func (o *OperationKit) runComplexityComparisons(complexityLimitConfig *config.ComplexityLimits, cachedComplexity ComplexityCacheEntry, isPersisted bool) error {
