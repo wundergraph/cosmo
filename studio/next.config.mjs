@@ -51,7 +51,7 @@ const lightweightCspHeader = `
   };
   img-src 'self' https://wundergraph.com ${
     isPreview || isProduction ? ' https://vercel.live/ https://vercel.com *.pusher.com data: blob:' : ''
-  } *.ads.linkedin.com *.google.com;
+  } *.ads.linkedin.com *.google.com${isHubSpotEnabled ? ' *.hubspot.com' : ''};
    script-src 'report-sample' 'self' 'unsafe-inline' ${
      allowUnsafeEval ? "'unsafe-eval'" : ''
    } https://*.wundergraph.com https://js.stripe.com https://maps.googleapis.com https://plausible.io https://wundergraph.com https://static.reo.dev${
@@ -66,7 +66,7 @@ const lightweightCspHeader = `
            'https://*.clarity.ms',
          ].join(' ')
        : ''
-   }${isHubSpotEnabled ? ' https://*.hs-scripts.com https://*.hs-analytics.net https://*.hs-banner.com' : ''};
+   }${isHubSpotEnabled ? ' *.hs-scripts.com *.hs-analytics.net *.hs-banner.com' : ''};
     manifest-src 'self';
     media-src 'self';
     worker-src 'self'${isSentryFeatureReplayEnabled ? ' blob:' : ''};
