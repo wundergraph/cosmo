@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	enginecache "github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 )
@@ -147,7 +148,7 @@ func TestRedisCacheEntryExpiry(t *testing.T) {
 		require.False(t, mr.Exists(entryKey(item.Key)))
 	})
 
-	t.Run("a legacy entry is read with a PTTL for it alone", func(t *testing.T) {
+	t.Run("an entry without the expiry header fails the lookup as not in the entry format", func(t *testing.T) {
 		t.Parallel()
 
 		recorder := &recordCommands{}
@@ -156,23 +157,88 @@ func TestRedisCacheEntryExpiry(t *testing.T) {
 			{Key: "new", Value: []byte("1"), TTL: time.Hour},
 		}))
 
-		// Headed as before entries carried their expiry: marker, then token.
-		legacy := string(legacyHeaderMarker) + "0123456789abcdef" + rawEntry("2")
-		require.NoError(t, mr.Set(entryKey("legacy"), legacy))
-		mr.SetTTL(entryKey("legacy"), time.Minute)
-		// Written before any header.
+		// The 17-byte header before the expiry: marker 0, then token.
+		require.NoError(t, mr.Set(entryKey("old"), "\x00"+"0123456789abcdef"+rawEntry("2")))
+		mr.SetTTL(entryKey("old"), time.Minute)
+		// No header at all.
 		require.NoError(t, mr.Set(entryKey("bare"), rawEntry("3")))
-		mr.SetTTL(entryKey("bare"), 2*time.Minute)
+		mr.SetTTL(entryKey("bare"), time.Minute)
 		recorder.reset()
 
-		results, err := c.GetMany(ctx, []string{"new", "legacy", "bare"})
-		require.NoError(t, err)
-		require.Equal(t, map[string]enginecache.Item{
-			"new": {Key: "new", Value: []byte("1"), TTL: time.Hour},
-			// Seeded with no client lifetime of their own, so the client's is the whole TTL.
-			"legacy": {Key: "legacy", Value: []byte("2"), TTL: time.Minute, ClientTTL: time.Minute},
-			"bare":   {Key: "bare", Value: []byte("3"), TTL: 2 * time.Minute, ClientTTL: 2 * time.Minute},
-		}, results)
-		require.Equal(t, []string{"mget", "pttl", "pttl"}, commandNames(recorder))
+		// Keys are versioned, so these were not written by this cache.
+		for _, key := range []string{"old", "bare"} {
+			_, err := c.GetMany(ctx, []string{"new", key})
+			require.ErrorIs(t, err, enginecache.ErrEntryFormat)
+		}
+		// And read with no PTTL.
+		require.Equal(t, []string{"mget", "mget"}, commandNames(recorder))
+	})
+
+	// Every way a write can end leaves a header no later than the key's own
+	// expiry, so a read never reports more lifetime than redis keeps. slack
+	// covers the tag node's clock (miniredis' wall clock) against the test clock.
+	t.Run("an entry's header never claims a later expiry than redis keeps for the key", func(t *testing.T) {
+		t.Parallel()
+
+		const slack = time.Second
+		tagged := enginecache.Item{Key: "v1:a", Value: []byte(`{}`), TTL: time.Hour, Tags: []string{"subgraph:accounts"}}
+
+		cases := []struct {
+			name  string
+			hooks []redis.Hook
+			item  enginecache.Item
+			after func(t *testing.T, c *RedisCache, stored string)
+		}{
+			{name: "an untagged entry", item: enginecache.Item{Key: "a", Value: []byte("1"), TTL: time.Minute}},
+			{name: "a tagged entry extended past its lease", item: tagged},
+			{name: "a tagged entry left on its lease", hooks: []redis.Hook{&failCommands{pipelines: []int{1, 2}}}, item: tagged},
+			{name: "an entry whose extension fails midway", item: enginecache.Item{Key: "a", Value: []byte("1"), TTL: time.Minute},
+				after: func(t *testing.T, c *RedisCache, stored string) {
+					far := time.Now().Add(24 * time.Hour).UnixMilli()
+					require.Error(t, c.client.Eval(ctx, extendOwn, []string{entryKey("a")}, stored[:identityLen], "never", encodeExpiry(far)).Err())
+				}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				c, mr := newTestRedisCacheWithHook(t, tc.hooks...)
+				_ = c.SetMany(ctx, []enginecache.Item{tc.item})
+				key := entryKey(tc.item.Key)
+				stored, err := mr.Get(key)
+				require.NoError(t, err)
+				if tc.after != nil {
+					tc.after(t, c, stored)
+					stored, err = mr.Get(key)
+					require.NoError(t, err)
+				}
+
+				left := mr.TTL(key)
+				require.Positive(t, left)
+				require.LessOrEqual(t, storedExpiry(t, stored).Sub(clockFor(mr).Now()), left+slack)
+
+				results, err := c.GetMany(ctx, []string{tc.item.Key})
+				require.NoError(t, err)
+				require.Contains(t, results, tc.item.Key)
+				require.LessOrEqual(t, results[tc.item.Key].TTL, left+slack)
+				require.LessOrEqual(t, results[tc.item.Key].ClientTTL, left+slack)
+			})
+		}
+
+		t.Run("an entry extended into the past is a miss", func(t *testing.T) {
+			t.Parallel()
+
+			c, mr := newTestRedisCache(t)
+			require.NoError(t, c.SetMany(ctx, []enginecache.Item{{Key: "a", Value: []byte("1"), TTL: time.Minute}}))
+			stored, err := mr.Get(entryKey("a"))
+			require.NoError(t, err)
+
+			past := time.Now().Add(-time.Second).UnixMilli()
+			require.NoError(t, c.client.Eval(ctx, extendOwn, []string{entryKey("a")}, stored[:identityLen], past, encodeExpiry(past)).Err())
+
+			results, err := c.GetMany(ctx, []string{"a"})
+			require.NoError(t, err)
+			require.NotContains(t, results, "a")
+		})
 	})
 }

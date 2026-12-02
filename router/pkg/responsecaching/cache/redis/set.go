@@ -431,10 +431,8 @@ func tagLifetime(item caching.Item) time.Duration {
 // GetMany takes an entry's remaining lifetime from there, so it reads with a
 // GET, or one MGET for the lot, rather than a GET and a PTTL per key.
 //
-// headerMarker is never a first byte of caching.EncodeItem's encoding, nor
-// legacyHeaderMarker, which headed entries before they carried their expiry:
-// legacyHeaderLen bytes of marker and token. Those, and entries written before
-// any header, are still read, with a PTTL for their lifetime.
+// headerMarker is never a first byte of caching.EncodeItem's encoding. Entries
+// in the 17-byte layout before it sit under an older key version, never read.
 const (
 	headerMarker byte = 0xff
 	// identityLen is the marker and the token, what unlinkOwn and extendOwn
@@ -442,9 +440,6 @@ const (
 	identityLen int = 17
 	expiryLen   int = 8
 	headerLen   int = identityLen + expiryLen
-
-	legacyHeaderMarker byte = 0
-	legacyHeaderLen    int  = 17
 )
 
 func newHeader(expiresAt time.Time) []byte {
@@ -469,16 +464,11 @@ func encode(header []byte, item caching.Item) ([]byte, error) {
 }
 
 // readEntry splits a stored entry into its body and the expiry its header
-// carries. hasExpiry is false for an entry whose header carries none, or that
-// has no header: its lifetime is redis' to tell.
-func readEntry(stored []byte) (body []byte, expiresAt time.Time, hasExpiry bool) {
-	switch {
-	case len(stored) >= headerLen && stored[0] == headerMarker:
-		ms := binary.BigEndian.Uint64(stored[identityLen:headerLen])
-		return stored[headerLen:], time.UnixMilli(int64(ms)), true
-	case len(stored) >= legacyHeaderLen && stored[0] == legacyHeaderMarker:
-		return stored[legacyHeaderLen:], time.Time{}, false
-	default:
-		return stored, time.Time{}, false
+// carries. Not ok: no such header.
+func readEntry(stored []byte) (body []byte, expiresAt time.Time, ok bool) {
+	if len(stored) < headerLen || stored[0] != headerMarker {
+		return nil, time.Time{}, false
 	}
+	ms := binary.BigEndian.Uint64(stored[identityLen:headerLen])
+	return stored[headerLen:], time.UnixMilli(int64(ms)), true
 }
