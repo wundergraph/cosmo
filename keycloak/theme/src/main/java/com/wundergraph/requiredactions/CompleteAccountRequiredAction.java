@@ -20,6 +20,7 @@ public class CompleteAccountRequiredAction implements RequiredActionProvider {
     private static final String COMPANY_NAME_ATTRIBUTE = "company_name";
     private static final String USE_CASE_ATTRIBUTE = "use_case";
     private static final String CURRENT_SETUP_ATTRIBUTE = "current_setup";
+    private static final String MARKETING_OPT_IN_ATTRIBUTE = "marketing_opt_in";
     private static final int COMPANY_NAME_MAX_LENGTH = 255;
 
     // The keys are forwarded on the webhook, so they must stay stable. Labels live in the theme messages.
@@ -82,6 +83,12 @@ public class CompleteAccountRequiredAction implements RequiredActionProvider {
         if (currentSetup != null && CURRENT_SETUPS.contains(currentSetup)) {
             user.setSingleAttribute(CURRENT_SETUP_ATTRIBUTE, currentSetup);
         }
+
+        // An unchecked checkbox is left out of the form, so record the refusal explicitly
+        user.setSingleAttribute(
+            MARKETING_OPT_IN_ATTRIBUTE,
+            Boolean.toString("true".equals(form.getFirst(MARKETING_OPT_IN_ATTRIBUTE)))
+        );
 
         // Submitting the form is accepting the terms
         user.setSingleAttribute(TERMS_ATTRIBUTE, Integer.toString(Time.currentTime()));
