@@ -74,9 +74,8 @@ func NewRedisCache(ctx context.Context, client redis.UniversalClient, prefix str
 // this router's clock, while the expiry was set by the clock of the router that
 // wrote it or, once extended, of its tag set's node: skew between them shows up
 // as that much more or less lifetime reported, never as an entry outliving
-// redis, which drops it on its own clock. Entries written before headers
-// carried an expiry are asked their lifetime with a PTTL, in a second round
-// trip only they pay.
+// redis, which drops it on its own clock. Keys are versioned, so no entry
+// from before the header is read: one without it is not in the entry format.
 func (c *RedisCache) GetMany(ctx context.Context, keys []string) (map[string]caching.Item, error) {
 	if len(keys) == 0 {
 		return nil, caching.ErrNoKeys
@@ -91,15 +90,13 @@ func (c *RedisCache) GetMany(ctx context.Context, keys []string) (map[string]cac
 	// ready for. A miss adds nothing, so the map is only as big as the hits.
 	results := make(map[string]caching.Item, len(keys))
 	now := c.now()
-	var legacy []int
 	for i, key := range keys {
 		if values[i] == nil {
 			continue
 		}
-		body, expiresAt, hasExpiry := readEntry(values[i])
-		if !hasExpiry {
-			legacy = append(legacy, i)
-			continue
+		body, expiresAt, ok := readEntry(values[i])
+		if !ok {
+			return nil, fmt.Errorf("redis adapter decode %q: %w", key, caching.ErrEntryFormat)
 		}
 		// In whole milliseconds, the expiry's grain and PTTL's. Still held by
 		// redis but past the expiry it was written with is a miss: the
@@ -109,12 +106,6 @@ func (c *RedisCache) GetMany(ctx context.Context, keys []string) (map[string]cac
 			continue
 		}
 		if err := c.addResult(results, key, body, ttl); err != nil {
-			return nil, err
-		}
-	}
-
-	if len(legacy) > 0 {
-		if err := c.readLegacy(ctx, keys, values, legacy, results); err != nil {
 			return nil, err
 		}
 	}
@@ -176,37 +167,6 @@ func (c *RedisCache) read(ctx context.Context, keys []string) ([][]byte, error) 
 		values[i] = []byte(value)
 	}
 	return values, nil
-}
-
-// readLegacy adds the hits among the keys at positions whose entries carry no
-// expiry, asking redis for their lifetimes with a PTTL each. The value was read
-// a round trip earlier, so the key may have expired, or been rewritten, since:
-// an expired one is a miss, a rewritten one is served with its successor's
-// lifetime, which is no older than the value's.
-func (c *RedisCache) readLegacy(ctx context.Context, keys []string, values [][]byte, positions []int, results map[string]caching.Item) error {
-	pipe := c.client.Pipeline()
-	ttls := make([]*redis.DurationCmd, len(positions))
-	for i, pos := range positions {
-		ttls[i] = pipe.PTTL(ctx, c.entryKey(keys[pos]))
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		return fmt.Errorf("redis adapter pttl: %w", err)
-	}
-
-	for i, pos := range positions {
-		// A PTTL never reports a missing key as an error, it answers with a
-		// negative duration, as it does for a key without an expiry: neither
-		// is this cache's to serve.
-		ttl := ttls[i].Val()
-		if ttl <= 0 {
-			continue
-		}
-		body, _, _ := readEntry(values[pos])
-		if err := c.addResult(results, keys[pos], body, ttl); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // addResult decodes body into a hit for key living ttl more.

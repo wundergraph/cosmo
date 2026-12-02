@@ -21,10 +21,15 @@ const testPrefix = "entity:"
 func entryKey(key string) string    { return testPrefix + entryNamespace + key }
 func tagIndexKey(tag string) string { return (&RedisCache{prefix: testPrefix}).tagKey(tag) }
 
-// rawEntry is value as SetMany stores it, for cases that seed redis by hand.
+// rawEntry is value encoded without the header, for cases that seed redis by hand.
 func rawEntry(value string) string {
 	encoded, _ := enginecache.EncodeItem(enginecache.Item{Value: []byte(value)}) // no keys, can't fail
 	return string(encoded)
+}
+
+// storedEntry is value as SetMany stores it, expiring ttl from mr's test clock.
+func storedEntry(mr *miniredis.Miniredis, value string, ttl time.Duration) string {
+	return string(newHeader(clockFor(mr).Now().Add(ttl))) + rawEntry(value)
 }
 
 // newTestRedisCache returns a cache backed by an in-process Redis, plus the
@@ -142,28 +147,6 @@ func fastForward(mr *miniredis.Miniredis, d time.Duration) {
 func entryBody(stored []byte) []byte {
 	body, _, _ := readEntry(stored)
 	return body
-}
-
-// expirePTTL rewrites every PTTL reply to the -2 redis sends for a key that is
-// gone, standing in for a key that expired in the gap between its GET and its
-// PTTL. That race cannot be provoked by timing, so it is injected where GetMany
-// actually reads it.
-type expirePTTL struct{}
-
-func (expirePTTL) DialHook(next redis.DialHook) redis.DialHook { return next }
-
-func (expirePTTL) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
-
-func (expirePTTL) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
-	return func(ctx context.Context, cmds []redis.Cmder) error {
-		err := next(ctx, cmds)
-		for _, cmd := range cmds {
-			if ttl, ok := cmd.(*redis.DurationCmd); ok && cmd.Name() == "pttl" {
-				ttl.SetVal(-2)
-			}
-		}
-		return err
-	}
 }
 
 // errLostReplies is what a batch cut short reports.
@@ -653,9 +636,8 @@ func testRedisCache(t *testing.T, newCache func(t *testing.T) (*RedisCache, *min
 
 			c, mr := newCache(t)
 
-			// Written straight to redis, bypassing SetMany. The expiry has to be
-			// set by hand too, a key without one is never served.
-			require.NoError(t, mr.Set(entryKey("a"), rawEntry("value")))
+			// Written straight to redis, bypassing SetMany.
+			require.NoError(t, mr.Set(entryKey("a"), storedEntry(mr, "value", time.Minute)))
 			mr.SetTTL(entryKey("a"), time.Minute)
 
 			results, err := c.GetMany(ctx, []string{"a"})
@@ -936,33 +918,15 @@ func testRedisCache(t *testing.T, newCache func(t *testing.T) (*RedisCache, *min
 			require.NotContains(t, results, "a")
 		})
 
-		t.Run("a key with no expiry is not a hit", func(t *testing.T) {
-			t.Parallel()
-
-			c, mr := newCache(t)
-
-			// SetMany refuses an item without a TTL, so a key sitting in the
-			// namespace with no expiry was put there by something else and is
-			// not this cache's to serve.
-			require.NoError(t, mr.Set(entryKey("a"), rawEntry("value")))
-
-			results, err := c.GetMany(ctx, []string{"a"})
-			require.NoError(t, err)
-			require.NotContains(t, results, "a")
-
-			// Reported as a miss, but left where it was found.
-			require.Equal(t, []string{entryKey("a")}, mr.Keys())
-		})
-
 		t.Run("a sub-millisecond remainder is not a hit", func(t *testing.T) {
 			t.Parallel()
 
 			c, mr := newCache(t)
 
-			// PTTL answers in whole milliseconds, so anything shorter rounds
+			// The header holds whole milliseconds, so anything shorter rounds
 			// down to nothing left. Seeded by hand because a SetMany of this
 			// TTL would be rounded up to a millisecond on the way out.
-			require.NoError(t, mr.Set(entryKey("a"), rawEntry("value")))
+			require.NoError(t, mr.Set(entryKey("a"), storedEntry(mr, "value", 500*time.Microsecond)))
 			mr.SetTTL(entryKey("a"), 500*time.Microsecond)
 
 			results, err := c.GetMany(ctx, []string{"a"})
@@ -989,22 +953,6 @@ func testRedisCache(t *testing.T, newCache func(t *testing.T) (*RedisCache, *min
 			require.NoError(t, err)
 			require.NotContains(t, results, "a")
 			require.True(t, mr.Exists(entryKey("a")))
-		})
-
-		t.Run("a legacy entry that expires between the read and the TTL lookup is a miss", func(t *testing.T) {
-			t.Parallel()
-
-			c, mr := newTestRedisCacheWithHook(t, expirePTTL{})
-
-			require.NoError(t, mr.Set(entryKey("a"), rawEntry("value")))
-			mr.SetTTL(entryKey("a"), time.Minute)
-
-			// The GET found the value and the PTTL then found nothing, so the
-			// bytes in hand have already outlived their entry. That is a miss,
-			// never an error.
-			results, err := c.GetMany(ctx, []string{"a"})
-			require.NoError(t, err)
-			require.NotContains(t, results, "a")
 		})
 	})
 
