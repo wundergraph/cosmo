@@ -66,7 +66,7 @@ const lightweightCspHeader = `
            'https://*.clarity.ms',
          ].join(' ')
        : ''
-   }${isHubSpotEnabled ? ' https://*.hs-scripts.com https://*.hs-analytics.net' : ''};
+   }${isHubSpotEnabled ? ' https://*.hs-scripts.com https://*.hs-analytics.net https://*.hs-banner.com' : ''};
     manifest-src 'self';
     media-src 'self';
     worker-src 'self'${isSentryFeatureReplayEnabled ? ' blob:' : ''};
