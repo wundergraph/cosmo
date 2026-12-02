@@ -4,6 +4,10 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.18.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.18.0...@wundergraph/playground@0.18.1) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/playground
+
 ## [0.18.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.17.2...@wundergraph/playground@0.18.0) (2026-11-18)
 
 ### Features
