@@ -84,6 +84,7 @@ const {
   PROMPT_TO_QUERY_SERVICE_ENDPOINT,
   PROMPT_TO_QUERY_HTTP_VERSION,
   PROMPT_TO_QUERY_TOKEN,
+  STAFF_ACCESS_GROUP_ID,
 } = envVariables.parse(process.env);
 
 const options: BuildConfig = {
@@ -194,6 +195,7 @@ const options: BuildConfig = {
     httpVersion: PROMPT_TO_QUERY_HTTP_VERSION,
     token: PROMPT_TO_QUERY_TOKEN,
   },
+  staffAccessGroupId: STAFF_ACCESS_GROUP_ID,
 };
 
 if (STRIPE_SECRET_KEY) {

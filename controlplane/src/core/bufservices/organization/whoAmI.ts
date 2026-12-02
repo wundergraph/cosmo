@@ -37,6 +37,7 @@ export function whoAmI(
         organizationName: '',
         organizationSlug: '',
         organizationId: '',
+        hasStaffAccess: false,
       };
     }
 
@@ -98,6 +99,7 @@ export function whoAmI(
       organizationName: organization.name,
       organizationSlug: organization.slug,
       loginMethod,
+      hasStaffAccess: await opts.staffAccess.hasStaffAccess(authContext),
     };
   });
 }
