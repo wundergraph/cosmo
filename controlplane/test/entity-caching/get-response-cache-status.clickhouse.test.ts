@@ -700,6 +700,13 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
       { input: 'extended format', dateRange: { start: extended(a), end: extended(c) }, start: a, end: c, fetches: 7n },
       { input: 'basic format', dateRange: { start: basic(a), end: basic(c) }, start: a, end: c, fetches: 7n },
       {
+        input: 'explicit offset representing the same start',
+        dateRange: { start: extended(a + 2 * ONE_HOUR_MS).replace('Z', '+02:00'), end: extended(c) },
+        start: a,
+        end: c,
+        fetches: 7n,
+      },
+      {
         input: 'a date without a time as the start, read as midnight UTC',
         dateRange: {
           start: extended(previousUtcMidnight).slice(0, 10),
@@ -747,6 +754,7 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     const cases = [
       { input: 'invalid start', dateRange: { start: 'not-a-date', end: validEnd } },
       { input: 'invalid end', dateRange: { start: validStart, end: 'not-a-date' } },
+      { input: 'malformed UTC offset', dateRange: { start: validStart.replace('Z', '+02:0'), end: validEnd } },
       { input: 'empty range', dateRange: { start: '', end: '' } },
       {
         input: 'impossible calendar date as the start',

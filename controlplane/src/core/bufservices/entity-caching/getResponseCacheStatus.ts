@@ -80,7 +80,7 @@ export function getResponseCacheStatus(
     let requestedStart: number;
     let requestedEnd: number;
     if (req.dateRange) {
-      // The window is built from these parsed dates only, so every spelling parseISO accepts gives the same window.
+      // Build the window from the parsed dates so equivalent spellings give the same result.
       // An explicit range that does not parse must fail, not silently fall back to the default range.
       const dateRangeStart = parseDate(req.dateRange.start);
       const dateRangeEnd = parseDate(req.dateRange.end);
@@ -230,7 +230,14 @@ export function getResponseCacheStatus(
  * A date without a time is midnight UTC, as Date.parse reads it, rather than local midnight, as parseISO reads it.
  */
 function parseDate(value: string): number | undefined {
-  const date = parseISO(/[ T]/.test(value) ? value : `${value}T00:00:00Z`);
+  const [, time] = value.split(/[ T]/, 2);
+  const timezone = time?.match(/[+Z-].*/s)?.[0];
+  // parseISO treats a malformed offset such as +02:0 as UTC.
+  if (timezone && !/^(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)$/.test(timezone)) {
+    return undefined;
+  }
+
+  const date = parseISO(time === undefined ? `${value}T00:00:00Z` : value);
   return isValid(date) ? date.getTime() : undefined;
 }
 
