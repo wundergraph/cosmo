@@ -11,15 +11,16 @@ import { validate as isValidUuid } from 'uuid';
 import { PlainMessage } from '../../../types/index.js';
 import { deafultRangeInHoursForGetOperations } from '../../constants.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { getDateRange, isoDateRangeToTimestamps } from '../../repositories/analytics/util.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
+import { enrichLogger, getLogger, handleError } from '../../util.js';
 
-const BUCKET_SECONDS = 5 * 60;
+const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * ONE_HOUR_MS;
+const BUCKET_MS = 5 * 60 * 1000;
 // Must match the prefix the roll-up view adds to subgraph names.
 const LOCAL_SUBGRAPH_ID_PREFIX = 'name:';
 
@@ -65,79 +66,52 @@ export function getResponseCacheStatus(
       throw new UnauthorizedError();
     }
 
-    // An explicit range that does not parse must fail, not silently fall back to the default range.
-    // parseISO also rejects impossible calendar dates such as November 31, which Date.parse rolls over.
-    if (req.dateRange && (!isValid(parseISO(req.dateRange.start)) || !isValid(parseISO(req.dateRange.end)))) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR,
-          details: 'Invalid date range',
-        },
-        coverageCount: 0,
-        subgraphs: [],
-      };
-    }
-
-    // Use provided range/dateRange or fall back to default
     const analyticsRetention = await orgRepo.getFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
-
     const retentionDays = analyticsRetention?.limit ?? 7;
-    const retentionCutoff = Math.floor((Date.now() - retentionDays * 24 * 60 * 60 * 1000) / 1000);
-    const { range, dateRange } = validateDateRanges({
-      limit: retentionDays,
-      range: req.dateRange ? undefined : deafultRangeInHoursForGetOperations,
-      dateRange: req.dateRange,
-    });
 
-    if (!range && !dateRange) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR,
-          details: 'Invalid date range',
-        },
-        coverageCount: 0,
-        subgraphs: [],
-      };
-    }
-
+    const now = Date.now();
+    const retentionCutoff = now - retentionDays * ONE_DAY_MS;
     // The router is still sending points for the current bucket, so a window ends where that bucket starts.
-    const currentBucketStart = Math.floor(Date.now() / 1000 / BUCKET_SECONDS) * BUCKET_SECONDS;
+    const currentBucketStart = floorToBucket(now);
 
     let requestedStart: number;
     let requestedEnd: number;
-    let start: number;
-    if (range) {
-      // The default window is the last `range` hours of complete buckets, so it keeps its full length
-      requestedEnd = currentBucketStart;
-      requestedStart = currentBucketStart - range * 60 * 60;
-      start = requestedStart;
-    } else {
-      [requestedStart, requestedEnd] = getDateRange(isoDateRangeToTimestamps(dateRange));
-      // Rounding the start down must not reach before the retention cutoff, so round it up there instead.
-      start = Math.floor(requestedStart / BUCKET_SECONDS) * BUCKET_SECONDS;
-      if (start < retentionCutoff) {
-        start = Math.ceil(requestedStart / BUCKET_SECONDS) * BUCKET_SECONDS;
+    if (req.dateRange) {
+      // The window is built from these parsed dates only, so every spelling parseISO accepts gives the same window.
+      // An explicit range that does not parse must fail, not silently fall back to the default range.
+      const dateRangeStart = parseDate(req.dateRange.start);
+      const dateRangeEnd = parseDate(req.dateRange.end);
+      if (
+        dateRangeStart === undefined ||
+        dateRangeEnd === undefined ||
+        dateRangeStart > dateRangeEnd ||
+        dateRangeStart > now ||
+        dateRangeEnd < retentionCutoff
+      ) {
+        return {
+          response: {
+            code: EnumStatusCode.ERR,
+            details: 'Invalid date range',
+          },
+          coverageCount: 0,
+          subgraphs: [],
+        };
       }
+
+      requestedStart = dateRangeStart;
+      requestedEnd = dateRangeEnd;
+    } else {
+      requestedEnd = currentBucketStart;
+      requestedStart = currentBucketStart - deafultRangeInHoursForGetOperations * ONE_HOUR_MS;
     }
 
-    if (start > currentBucketStart) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR,
-          details: 'Invalid date range',
-        },
-        coverageCount: 0,
-        subgraphs: [],
-      };
-    }
-
-    const end = Math.max(
-      start,
-      Math.min(currentBucketStart, Math.floor(requestedEnd / BUCKET_SECONDS) * BUCKET_SECONDS),
-    );
+    // A bucket that starts before the retention cutoff holds data from outside retention, so the window starts at
+    // the first bucket that starts at or after the cutoff.
+    const start = Math.max(floorToBucket(requestedStart), ceilToBucket(retentionCutoff));
+    const end = Math.max(start, Math.min(currentBucketStart, floorToBucket(requestedEnd)));
 
     // The table is a SummingMergeTree, so one key can span several rows until the engine merges them: always sum.
     // The inner query sums each bucket and drops buckets with no data, so coverageCount counts only the buckets in
@@ -175,8 +149,8 @@ export function getResponseCacheStatus(
       ORDER BY subgraphId, cacheStatus
       `,
       {
-        start,
-        end,
+        start: start / 1000,
+        end: end / 1000,
         organizationId: authContext.organizationId,
         federatedGraphId: graph.id,
       },
@@ -241,13 +215,31 @@ export function getResponseCacheStatus(
         code: EnumStatusCode.OK,
       },
       interval: {
-        start: new Date(start * 1000).toISOString(),
-        end: new Date(end * 1000).toISOString(),
+        start: new Date(start).toISOString(),
+        end: new Date(end).toISOString(),
       },
       coverageCount: subgraphs.length,
       subgraphs,
     };
   });
+}
+
+/**
+ * Parses an ISO 8601 date into epoch milliseconds, or returns undefined when it is not a real date.
+ * parseISO rejects impossible calendar dates such as November 31, which Date.parse rolls over.
+ * A date without a time is midnight UTC, as Date.parse reads it, rather than local midnight, as parseISO reads it.
+ */
+function parseDate(value: string): number | undefined {
+  const date = parseISO(/[ T]/.test(value) ? value : `${value}T00:00:00Z`);
+  return isValid(date) ? date.getTime() : undefined;
+}
+
+function floorToBucket(epochMs: number): number {
+  return Math.floor(epochMs / BUCKET_MS) * BUCKET_MS;
+}
+
+function ceilToBucket(epochMs: number): number {
+  return Math.ceil(epochMs / BUCKET_MS) * BUCKET_MS;
 }
 
 function localSubgraphName(subgraphId: string): string {

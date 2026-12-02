@@ -119,7 +119,8 @@ describe('GetResponseCacheStatus', () => {
 
     const intervalStart = new Date(res.interval!.start).getTime();
     const intervalEnd = new Date(res.interval!.end).getTime();
-    expect(intervalEnd - intervalStart).toBe(7 * ONE_DAY_MS);
+    expect(intervalStart).toBeGreaterThanOrEqual(calledAt - 7 * ONE_DAY_MS);
+    expect(intervalStart).toBeLessThan(returnedAt - 7 * ONE_DAY_MS + FIVE_MINUTES_MS);
     // The end may be rounded to a minute or a bucket boundary, so allow one bucket either side of the call.
     expect(intervalEnd).toBeGreaterThan(calledAt - FIVE_MINUTES_MS);
     expect(intervalEnd).toBeLessThan(returnedAt + FIVE_MINUTES_MS);

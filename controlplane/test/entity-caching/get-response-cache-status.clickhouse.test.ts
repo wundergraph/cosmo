@@ -499,7 +499,8 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
   });
 
   // The router is still sending points for the current bucket, so counting it would show a partial bucket as complete.
-  test('Should end a window at the last complete bucket, even when the requested end is later', async (testContext) => {
+  // A bucket that starts before the retention cutoff holds data from outside retention, so neither window may count it.
+  test('Should end a window at the last complete bucket and start it at the first bucket inside retention, whether the window is the default or explicit', async (testContext) => {
     const { client, fedGraphName, targets } = await setupGraphWithSubgraphs(testContext, 1);
 
     const [target] = targets;
@@ -510,8 +511,13 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     });
     vi.setSystemTime(currentBucket + FIVE_MINUTES_MS / 2);
 
+    const retentionCutoff = Date.now() - 7 * 24 * ONE_HOUR_MS;
+    const bucketStartingBeforeRetentionCutoff = Math.floor(retentionCutoff / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
+    const firstBucketInsideRetention = bucketStartingBeforeRetentionCutoff + FIVE_MINUTES_MS;
     const lastCompleteBucket = currentBucket - FIVE_MINUTES_MS;
     await chClient.insertPromise<RollUpRow>(ROLL_UP_TABLE, [
+      rollUpRow(target, bucketStartingBeforeRetentionCutoff, 'hit', 1000),
+      rollUpRow(target, firstBucketInsideRetention, 'hit', 2),
       rollUpRow(target, lastCompleteBucket, 'hit', 7),
       rollUpRow(target, currentBucket, 'hit', 3),
     ]);
@@ -519,6 +525,11 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     const byDefault = await client.getResponseCacheStatus({
       federatedGraphName: fedGraphName,
       namespace: DEFAULT_NAMESPACE,
+    });
+    const fromRetentionCutoffToNow = await client.getResponseCacheStatus({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+      dateRange: { start: new Date(retentionCutoff).toISOString(), end: new Date(Date.now()).toISOString() },
     });
     const futureEnd = await client.getResponseCacheStatus({
       federatedGraphName: fedGraphName,
@@ -529,36 +540,58 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
       },
     });
 
-    for (const [input, res] of [
-      ['the default window', byDefault],
-      ['a window that ends in the future', futureEnd],
+    for (const [input, res, start, fetches] of [
+      ['the default window', byDefault, firstBucketInsideRetention, 9n],
+      ['a window from the retention cutoff to now', fromRetentionCutoffToNow, firstBucketInsideRetention, 9n],
+      ['a window that ends in the future', futureEnd, currentBucket - ONE_HOUR_MS, 7n],
     ] as const) {
       expect.soft(res.response?.code, input).toBe(EnumStatusCode.OK);
+      expect
+        .soft(res.interval?.start, `${input} must start at the reported bucket`)
+        .toBe(new Date(start).toISOString());
       expect
         .soft(res.interval?.end, `${input} must end where the current bucket starts`)
         .toBe(new Date(currentBucket).toISOString());
       expect
-        .soft(sumFetches(res.subgraphs), `${input} must count the last complete bucket and not the current one`)
-        .toBe(7n);
+        .soft(
+          sumFetches(res.subgraphs),
+          `${input} must count neither the bucket starting before the retention cutoff nor the current bucket`,
+        )
+        .toBe(fetches);
     }
 
     // Capping only the end would leave a start after the end, which this RPC rejects.
     const queryPromise = vi.spyOn(chClient, 'queryPromise');
     testContext.onTestFinished(() => queryPromise.mockRestore());
-    const inFuture = await client.getResponseCacheStatus({
-      federatedGraphName: fedGraphName,
-      namespace: DEFAULT_NAMESPACE,
-      dateRange: {
-        start: new Date(Date.now() + ONE_HOUR_MS).toISOString(),
-        end: new Date(Date.now() + 2 * ONE_HOUR_MS).toISOString(),
+    const futureWindows = [
+      {
+        input: 'a window that is all in the future',
+        dateRange: {
+          start: new Date(Date.now() + ONE_HOUR_MS).toISOString(),
+          end: new Date(Date.now() + 2 * ONE_HOUR_MS).toISOString(),
+        },
       },
-    });
+      {
+        input: 'a window that is all in the future but starts inside the current bucket',
+        dateRange: {
+          start: new Date(Date.now() + 30 * 1000).toISOString(),
+          end: new Date(Date.now() + 90 * 1000).toISOString(),
+        },
+      },
+    ];
+    const futureResults = [];
+    for (const { input, dateRange } of futureWindows) {
+      queryPromise.mockClear();
+      const res = await client.getResponseCacheStatus({
+        federatedGraphName: fedGraphName,
+        namespace: DEFAULT_NAMESPACE,
+        dateRange,
+      });
+      futureResults.push({ input, code: res.response?.code, analyticsReads: queryPromise.mock.calls.length });
+    }
     expect
-      .soft(
-        { code: inFuture.response?.code, analyticsReads: queryPromise.mock.calls.length },
-        'a window that is all in the future must be rejected without reading analytics',
-      )
-      .toEqual({ code: EnumStatusCode.ERR, analyticsReads: 0 });
+      .soft(futureResults, 'a window that is all in the future must be rejected without reading analytics')
+      .toEqual(futureWindows.map(({ input }) => ({ input, code: EnumStatusCode.ERR, analyticsReads: 0 })));
   });
 
   // Hub shows fetch counts for the selected time range. Adjacent ranges must
@@ -584,6 +617,7 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     const empty = await queryWindow(client, fedGraphName, b, b);
     const afterUnalignedEnd = await queryWindow(client, fedGraphName, b + ONE_MINUTE_MS, c);
     const unalignedEmpty = await queryWindow(client, fedGraphName, a + ONE_MINUTE_MS, a + ONE_MINUTE_MS);
+    const endingHalfASecondBeforeC = await queryWindow(client, fedGraphName, a, c - 500);
 
     expect.soft(sumFetches(first.subgraphs), '[A, B) must hold only the bucket starting at A').toBe(5n);
     expect.soft(sumFetches(second.subgraphs), '[B, C) must hold only the bucket starting at B').toBe(7n);
@@ -625,16 +659,80 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     expect
       .soft(unalignedEmpty.interval!.start, 'an empty window off a boundary must be reported as empty')
       .toBe(unalignedEmpty.interval!.end);
+
+    expect
+      .soft(
+        [endingHalfASecondBeforeC.interval?.end, sumFetches(endingHalfASecondBeforeC.subgraphs)],
+        'an end half a second before C must not count the bucket starting at B',
+      )
+      .toEqual([new Date(b).toISOString(), 5n]);
   });
 
-  // Hub needs an error when it sends invalid dates. Falling back to a different
-  // time range would show users cache numbers for dates they never selected.
-  test('Should reject an explicitly malformed date range without querying analytics', async (testContext) => {
-    const { client, server } = await SetupTest({ dbname, chClient });
+  // Hub needs an error when it sends invalid dates, and the same counts for every spelling of a valid date.
+  // Reading a date differently would show users cache numbers for dates they never selected.
+  test('Should read the extended and basic ISO 8601 spellings of a date range as the same window and reject a malformed date range without querying analytics', async (testContext) => {
+    const { client, server, users } = await SetupTest({ dbname, chClient });
     testContext.onTestFinished(() => server.close());
 
     const fedGraphName = genID('fedGraph');
     await createFederatedGraph(client, fedGraphName, DEFAULT_NAMESPACE, [], 'http://localhost:8080');
+    const graphRes = await client.getFederatedGraphByName({ name: fedGraphName, namespace: DEFAULT_NAMESPACE });
+    const target: RowTarget = {
+      organizationId: users.adminAliceCompanyA.organizationId,
+      federatedGraphId: graphRes.graph!.id,
+      subgraphId: randomUUID(),
+    };
+
+    // The table drops rows after 30 days, so these windows are relative to the real clock.
+    const a = bucketStartingHoursAgo(2);
+    const b = a + FIVE_MINUTES_MS;
+    const c = b + FIVE_MINUTES_MS;
+    const previousUtcMidnight = Math.floor(Date.now() / (24 * ONE_HOUR_MS)) * 24 * ONE_HOUR_MS - 24 * ONE_HOUR_MS;
+    await chClient.insertPromise<RollUpRow>(ROLL_UP_TABLE, [
+      rollUpRow(target, a, 'hit', 3),
+      rollUpRow(target, b, 'hit', 4),
+      rollUpRow(target, previousUtcMidnight, 'hit', 2),
+    ]);
+
+    const extended = (epochMs: number) => new Date(epochMs).toISOString();
+    const basic = (epochMs: number) => extended(epochMs).replaceAll('-', '');
+    const accepted = [
+      { input: 'extended format', dateRange: { start: extended(a), end: extended(c) }, start: a, end: c, fetches: 7n },
+      { input: 'basic format', dateRange: { start: basic(a), end: basic(c) }, start: a, end: c, fetches: 7n },
+      {
+        input: 'a date without a time as the start, read as midnight UTC',
+        dateRange: {
+          start: extended(previousUtcMidnight).slice(0, 10),
+          end: extended(previousUtcMidnight + FIVE_MINUTES_MS),
+        },
+        start: previousUtcMidnight,
+        end: previousUtcMidnight + FIVE_MINUTES_MS,
+        fetches: 2n,
+      },
+    ];
+    const acceptedResults = [];
+    for (const { input, dateRange } of accepted) {
+      const res = await client.getResponseCacheStatus({
+        federatedGraphName: fedGraphName,
+        namespace: DEFAULT_NAMESPACE,
+        dateRange,
+      });
+      acceptedResults.push({
+        input,
+        code: res.response?.code,
+        interval: [res.interval?.start, res.interval?.end],
+        fetches: sumFetches(res.subgraphs),
+      });
+    }
+    expect(acceptedResults).toEqual(
+      accepted.map(({ input, start, end, fetches }) => ({
+        input,
+        code: EnumStatusCode.OK,
+        interval: [extended(start), extended(end)],
+        fetches,
+      })),
+    );
+
     // November 31 rolls over to December 1, which must be inside the retention window to reach analytics.
     vi.useFakeTimers({ toFake: ['Date'] });
     testContext.onTestFinished(() => {
