@@ -4,6 +4,10 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.191.1](https://github.com/wundergraph/cosmo/compare/studio@0.191.0...studio@0.191.1) (2026-12-02)
+
+**Note:** Version bump only for package studio
+
 ## [0.191.0](https://github.com/wundergraph/cosmo/compare/studio@0.190.0...studio@0.191.0) (2026-11-30)
 
 ### Features
