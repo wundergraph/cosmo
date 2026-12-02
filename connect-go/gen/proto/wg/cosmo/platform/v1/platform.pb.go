@@ -11768,8 +11768,10 @@ type WhoAmIResponse struct {
 	OrganizationSlug string                 `protobuf:"bytes,4,opt,name=organizationSlug,proto3" json:"organizationSlug,omitempty"`
 	OrganizationId   string                 `protobuf:"bytes,5,opt,name=organizationId,proto3" json:"organizationId,omitempty"`
 	LoginMethod      *LoginMethod           `protobuf:"bytes,6,opt,name=login_method,json=loginMethod,proto3" json:"login_method,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Whether the caller has staff access to every organization. API keys never do.
+	HasStaffAccess bool `protobuf:"varint,7,opt,name=has_staff_access,json=hasStaffAccess,proto3" json:"has_staff_access,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *WhoAmIResponse) Reset() {
@@ -11842,6 +11844,13 @@ func (x *WhoAmIResponse) GetLoginMethod() *LoginMethod {
 		return x.LoginMethod
 	}
 	return nil
+}
+
+func (x *WhoAmIResponse) GetHasStaffAccess() bool {
+	if x != nil {
+		return x.HasStaffAccess
+	}
+	return false
 }
 
 type LoginMethod struct {
@@ -37772,14 +37781,15 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x10GetTraceResponse\x12:\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1e.wg.cosmo.platform.v1.ResponseR\bresponse\x120\n" +
 	"\x05spans\x18\x02 \x03(\v2\x1a.wg.cosmo.platform.v1.SpanR\x05spans\"\x0f\n" +
-	"\rWhoAmIRequest\"\xc3\x02\n" +
+	"\rWhoAmIRequest\"\xed\x02\n" +
 	"\x0eWhoAmIResponse\x12:\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1e.wg.cosmo.platform.v1.ResponseR\bresponse\x12*\n" +
 	"\x10organizationName\x18\x02 \x01(\tR\x10organizationName\x12!\n" +
 	"\tuserEmail\x18\x03 \x01(\tH\x00R\tuserEmail\x88\x01\x01\x12*\n" +
 	"\x10organizationSlug\x18\x04 \x01(\tR\x10organizationSlug\x12&\n" +
 	"\x0eorganizationId\x18\x05 \x01(\tR\x0eorganizationId\x12D\n" +
-	"\flogin_method\x18\x06 \x01(\v2!.wg.cosmo.platform.v1.LoginMethodR\vloginMethodB\f\n" +
+	"\flogin_method\x18\x06 \x01(\v2!.wg.cosmo.platform.v1.LoginMethodR\vloginMethod\x12(\n" +
+	"\x10has_staff_access\x18\a \x01(\bR\x0ehasStaffAccessB\f\n" +
 	"\n" +
 	"_userEmail\"\x8d\x02\n" +
 	"\vLoginMethod\x129\n" +

@@ -44,6 +44,34 @@ export class OrganizationGroupRepository {
     });
   }
 
+  public async isActiveMember(input: { groupId: string; userId: string }): Promise<boolean> {
+    const memberships = await this.db
+      .select({ id: schema.organizationGroupMembers.id })
+      .from(schema.organizationGroupMembers)
+      .innerJoin(
+        schema.organizationsMembers,
+        eq(schema.organizationsMembers.id, schema.organizationGroupMembers.organizationMemberId),
+      )
+      .innerJoin(
+        schema.organizationGroups,
+        and(
+          eq(schema.organizationGroups.id, schema.organizationGroupMembers.groupId),
+          eq(schema.organizationGroups.organizationId, schema.organizationsMembers.organizationId),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.organizationGroupMembers.groupId, input.groupId),
+          eq(schema.organizationsMembers.userId, input.userId),
+          eq(schema.organizationsMembers.active, true),
+        ),
+      )
+      .limit(1)
+      .execute();
+
+    return memberships.length > 0;
+  }
+
   public async nameExists(input: { organizationId: string; name?: string }) {
     if (!input.name) {
       return false;
