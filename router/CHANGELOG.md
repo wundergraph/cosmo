@@ -4,6 +4,28 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.381.1](https://github.com/wundergraph/cosmo/compare/router@0.381.0...router@0.381.1) (2026-12-01)
+
+**Note:** Version bump only for package router
+
+## [0.381.0](https://github.com/wundergraph/cosmo/compare/router@0.380.0...router@0.381.0) (2026-11-30)
+
+### Features
+
+* fix node version to 22.x ([#3615](https://github.com/wundergraph/cosmo/issues/3615)) ([bb005c3](https://github.com/wundergraph/cosmo/commit/bb005c3931d7d1ff0f1c061e6f5067c5a50bf5f0)) (@wilsonrivera)
+
+## [0.380.0](https://github.com/wundergraph/cosmo/compare/router@0.379.0...router@0.380.0) (2026-11-30)
+
+### Features
+
+* **router:** allow zero response cache fallback TTLs ([#3577](https://github.com/wundergraph/cosmo/issues/3577)) ([9e19c48](https://github.com/wundergraph/cosmo/commit/9e19c4811361fa9c552d6459d37971ca6118b93f)) (@fiam)
+
+## [0.379.0](https://github.com/wundergraph/cosmo/compare/router@0.378.1...router@0.379.0) (2026-11-27)
+
+### Features
+
+* expose connection id to subgraph access logs ([#3430](https://github.com/wundergraph/cosmo/issues/3430)) ([150cb58](https://github.com/wundergraph/cosmo/commit/150cb58c109709fbf592340f6ef65af81ba14b5b)) (@alepane21)
+
 ## [0.378.1](https://github.com/wundergraph/cosmo/compare/router@0.378.0...router@0.378.1) (2026-11-25)
 
 ### Bug Fixes
