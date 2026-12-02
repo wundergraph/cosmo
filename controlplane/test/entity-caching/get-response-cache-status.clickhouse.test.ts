@@ -623,21 +623,18 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
     expect.soft(sumFetches(second.subgraphs), '[B, C) must hold only the bucket starting at B').toBe(7n);
     expect.soft(sumFetches(union.subgraphs), '[A, C) must hold both buckets').toBe(12n);
 
-    const effectiveStart = new Date(unalignedStart.interval!.start).getTime();
-    expect.soft([a, b], 'an unaligned start must be reported as a bucket boundary').toContain(effectiveStart);
-    expect.soft(new Date(unalignedStart.interval!.end).getTime(), 'an aligned end must be reported unchanged').toBe(c);
     expect
-      .soft(sumFetches(unalignedStart.subgraphs), 'the count must match the reported start')
-      .toBe(effectiveStart === a ? 12n : 7n);
-
-    const effectiveEnd = new Date(unalignedEnd.interval!.end).getTime();
+      .soft(
+        [unalignedStart.interval?.start, unalignedStart.interval?.end, sumFetches(unalignedStart.subgraphs)],
+        'an unaligned start must move back to the start of its bucket and count that bucket',
+      )
+      .toEqual([new Date(a).toISOString(), new Date(c).toISOString(), 12n]);
     expect
-      .soft(new Date(unalignedEnd.interval!.start).getTime(), 'an aligned start must be reported unchanged')
-      .toBe(a);
-    expect.soft([b, c], 'an unaligned end must be reported as a bucket boundary').toContain(effectiveEnd);
-    expect
-      .soft(sumFetches(unalignedEnd.subgraphs), 'the count must match the reported end')
-      .toBe(effectiveEnd === b ? 5n : 12n);
+      .soft(
+        [unalignedEnd.interval?.start, unalignedEnd.interval?.end, sumFetches(unalignedEnd.subgraphs)],
+        'an unaligned end must move back to the start of its bucket and leave that bucket out',
+      )
+      .toEqual([new Date(a).toISOString(), new Date(b).toISOString(), 5n]);
 
     expect.soft(empty.subgraphs, '[B, B) must return no subgraphs although bucket B has fetches').toEqual([]);
     expect
