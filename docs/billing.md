@@ -64,15 +64,13 @@ Any feature that has a description will be shown in the UI.
 
 ## Syncing to the database
 
-When the Helm chart's `jobs.databaseMigration.seedBillingPlans` is `true`, the database migration job syncs `billing.json` on every deploy. Only WunderGraph Cloud sets it.
-
-To sync by hand, run:
+To sync the billing configuration to the database, run:
 
 ```bash
-cd controlplane && DB_URL=postgres://... pnpm seed:billing
+cd controlplane && DB_URL=postgres://... pnpm seed:billing [path/to/billing.json]
 ```
 
-Without `DB_URL`, the script syncs the local development database.
+Without a path, it syncs `controlplane/src/bin/billing.json`. Without `DB_URL`, it syncs the local development database. `DB_TLS_CA`, `DB_TLS_CERT` and `DB_TLS_KEY` are used for the connection when set.
 
 Syncing upserts each plan and replaces its features. Plans removed from `billing.json` stay in the database, so deactivate them by setting `active: false` rather than deleting them.
 
