@@ -3835,9 +3835,7 @@ enum ResponseCacheStatus {
   HIT = 1;
   PARTIAL_HIT = 2;
   NOT_CACHEABLE = 3;
-  FUTURE_STATUS = 4;
-  OTHER_FUTURE_STATUS = 5;
-  MISS = 6;
+  MISS = 4;
 }
 
 message ResponseCacheStatusCount {

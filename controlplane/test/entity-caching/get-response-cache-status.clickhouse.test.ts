@@ -316,12 +316,11 @@ describe('GetResponseCacheStatus against ClickHouse', () => {
       .sort((x, y) => x.cacheStatus.localeCompare(y.cacheStatus));
 
     expect(statuses, 'each status must be one entry with the sum of every label that maps to it').toEqual([
-      { cacheStatus: 'FUTURE_STATUS', totalFetches: 3n },
       { cacheStatus: 'HIT', totalFetches: 13n },
       { cacheStatus: 'MISS', totalFetches: 3n },
       { cacheStatus: 'NOT_CACHEABLE', totalFetches: 50n },
-      { cacheStatus: 'OTHER_FUTURE_STATUS', totalFetches: 5n },
       { cacheStatus: 'PARTIAL_HIT', totalFetches: 40n },
+      { cacheStatus: 'UNKNOWN', totalFetches: 8n },
     ]);
   });
 

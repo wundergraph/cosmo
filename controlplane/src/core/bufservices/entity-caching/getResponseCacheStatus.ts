@@ -265,12 +265,6 @@ function getCacheStatus(status: string): ResponseCacheStatus {
     case 'NOT_CACHEABLE': {
       return ResponseCacheStatus.NOT_CACHEABLE;
     }
-    case 'FUTURE_STATUS': {
-      return ResponseCacheStatus.FUTURE_STATUS;
-    }
-    case 'OTHER_FUTURE_STATUS': {
-      return ResponseCacheStatus.OTHER_FUTURE_STATUS;
-    }
     case 'MISS': {
       return ResponseCacheStatus.MISS;
     }
