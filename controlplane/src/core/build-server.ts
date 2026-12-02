@@ -71,6 +71,8 @@ import {
   createDeleteBatchPublishJobDetailsWorker,
   DeleteBatchPublishJobDetailsQueue,
 } from './workers/DeleteBatchPublishJobDetailsWorker.js';
+import { StaffAccess } from './services/StaffAccess.js';
+import { OrganizationGroupRepository } from './repositories/OrganizationGroupRepository.js';
 import { configureComposeGraphsPool, destroyComposeGraphsPool } from './composition/composeGraphs.pool.js';
 
 export interface BuildConfig {
@@ -175,6 +177,7 @@ export interface BuildConfig {
     httpVersion?: string;
     token?: string;
   };
+  staffAccessGroupId?: string;
 }
 
 export interface MetricsOptions {
@@ -300,6 +303,7 @@ export default async function build(opts: BuildConfig) {
   });
 
   const organizationRepository = new OrganizationRepository(logger, fastify.db, opts.stripe?.defaultPlanId);
+  const staffAccess = new StaffAccess(new OrganizationGroupRepository(fastify.db), opts.staffAccessGroupId);
   const orgInvitationRepository = new OrganizationInvitationRepository(logger, fastify.db, opts.stripe?.defaultPlanId);
   const apiKeyAuth = new ApiKeyAuthenticator(fastify.db, organizationRepository);
   const userRepo = new UserRepository(logger, fastify.db);
@@ -586,6 +590,7 @@ export default async function build(opts: BuildConfig) {
     keycloakRealm: opts.keycloak.realm,
     platformWebhooks,
     defaultBillingPlanId: opts.stripe?.defaultPlanId,
+    staffAccess,
   });
 
   await fastify.register(ScimController, {
@@ -682,6 +687,7 @@ export default async function build(opts: BuildConfig) {
       cdnBaseUrl: opts.cdnBaseUrl,
       lockAdapter: fastify.lockAdapter,
       promptToQueryClient,
+      staffAccess,
     }),
     contextValues(req) {
       const values = createContextValues().set<FastifyBaseLogger>(
