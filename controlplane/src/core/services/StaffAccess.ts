@@ -1,5 +1,6 @@
 import type { ServiceImpl } from '@connectrpc/connect';
 import type { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import { lru } from 'tiny-lru';
 import type { AuthContext, LoginMethod, OrganizationGroupDTO } from '../../types/index.js';
 import { OrganizationGroupRepository } from '../repositories/OrganizationGroupRepository.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
@@ -14,9 +15,13 @@ export type StaffRole = 'organization-admin' | 'organization-developer' | 'organ
 export type StaffMembership = {
   role: StaffRole;
   wunderGraphOrganizationId: string;
+  wunderGraphOrganizationGroups: Omit<OrganizationGroupDTO, 'membersCount' | 'apiKeysCount'>[];
   // How the staff member signed in, as the WunderGraph organization sees it.
   loginMethod: LoginMethod;
 };
+
+// Removing someone from the staff access group takes effect within this time, as for a cached web session.
+const staffMembershipCacheTtl = 30 * 1000;
 
 /**
  * Staff access lets WunderGraph staff act in every organization. It is granted by membership of one group
@@ -25,6 +30,9 @@ export type StaffMembership = {
  */
 @traced
 export class StaffAccess {
+  // Keyed by user and IdP alias. Holds misses too, so most users, who aren't staff, are only looked up once.
+  #cache = lru<{ staffMembership: StaffMembership | undefined }>(1000, staffMembershipCacheTtl);
+
   constructor(
     private deps: {
       groupRepo: OrganizationGroupRepository;
@@ -53,26 +61,39 @@ export class StaffAccess {
       return undefined;
     }
 
-    const membership = await this.deps.groupRepo.activeMembership({ groupId: this.groupId, userId: actor.userId });
+    const cacheKey = `${actor.userId}:${actor.idpAlias ?? ''}`;
+    const cached = this.#cache.get(cacheKey);
+    if (cached) {
+      return cached.staffMembership;
+    }
+
+    const staffMembership = await this.lookUpStaffMembership(this.groupId, actor.userId, actor.idpAlias);
+    this.#cache.set(cacheKey, { staffMembership });
+    return staffMembership;
+  }
+
+  private async lookUpStaffMembership(
+    groupId: string,
+    userId: string,
+    idpAlias: string | null | undefined,
+  ): Promise<StaffMembership | undefined> {
+    const membership = await this.deps.groupRepo.activeMembership({ groupId, userId });
     if (!membership) {
       return undefined;
     }
 
     const [{ loginMethod, isAllowed }, wunderGraphOrganizationGroups] = await Promise.all([
-      resolveLogin(this.deps, { organizationId: membership.organizationId, idpAlias: actor.idpAlias }),
-      this.deps.orgRepo.getOrganizationMemberGroups({
-        organizationID: membership.organizationId,
-        userID: actor.userId,
-      }),
+      resolveLogin(this.deps, { organizationId: membership.organizationId, idpAlias }),
+      this.deps.orgRepo.getOrganizationMemberGroups({ organizationID: membership.organizationId, userID: userId }),
     ]);
     // An alias the WunderGraph organization doesn't know reads as a password login, but it is another organization's
     // SSO, which the WunderGraph organization's rules cannot vouch for.
-    const isSignedInThroughAnotherOrganization = Boolean(actor.idpAlias) && loginMethod.type === 'password';
+    const isSignedInThroughAnotherOrganization = Boolean(idpAlias) && loginMethod.type === 'password';
     if (!isAllowed || isSignedInThroughAnotherOrganization) {
       return undefined;
     }
 
-    const staffOrganizationRbac = new RBACEvaluator(wunderGraphOrganizationGroups, actor.userId);
+    const staffOrganizationRbac = new RBACEvaluator(wunderGraphOrganizationGroups, userId);
 
     let role: StaffRole = 'organization-viewer';
     if (staffOrganizationRbac.isOrganizationAdmin) {
@@ -81,7 +102,7 @@ export class StaffAccess {
       role = 'organization-developer';
     }
 
-    return { role, wunderGraphOrganizationId: membership.organizationId, loginMethod };
+    return { role, wunderGraphOrganizationId: membership.organizationId, wunderGraphOrganizationGroups, loginMethod };
   }
 }
 

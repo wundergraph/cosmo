@@ -1209,6 +1209,28 @@ export async function assertOrganizationAdmin(
 }
 
 /**
+ * How a member signed in and their groups in the organization. Throws when the organization's login rules don't allow
+ * the login.
+ */
+async function resolveMemberLogin(
+  deps: {
+    oidcRepo: OidcRepository;
+    orgRepo: OrganizationRepository;
+    orgLoginMethodRepo: OrganizationLoginMethodRepository;
+  },
+  input: { organizationId: string; userId: string; idpAlias: string | null | undefined },
+) {
+  const [{ loginMethod, isAllowed }, groups] = await Promise.all([
+    resolveLogin(deps, input),
+    deps.orgRepo.getOrganizationMemberGroups({ organizationID: input.organizationId, userID: input.userId }),
+  ]);
+  if (!isAllowed) {
+    throw new LoginMethodNotAllowedError();
+  }
+  return { loginMethod, groups };
+}
+
+/**
  * Derives the full auth state for an interactive (web-session or access-token)
  * login from the session's IdP alias:
  *  1. Resolves the login method — a custom OIDC app when the alias matches an
@@ -1270,18 +1292,14 @@ export async function buildAuthState(
     throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'User is not a member of the organization');
   }
 
-  const { loginMethod, isAllowed } = await resolveLogin(deps, input);
-  if (!isAllowed) {
-    throw new LoginMethodNotAllowedError();
-  }
+  // In the WunderGraph organization, staff access has already checked the login against its rules and read the groups.
+  const { loginMethod, groups } = staffMembership
+    ? { loginMethod: staffMembership.loginMethod, groups: staffMembership.wunderGraphOrganizationGroups }
+    : await resolveMemberLogin(deps, input);
 
   const namespaceAccess = await deps.namespaceLoginMethodRepo.allowedNamespaces({
     organizationId: input.organizationId,
     loginMethod,
-  });
-  const groups = await deps.orgRepo.getOrganizationMemberGroups({
-    organizationID: input.organizationId,
-    userID: input.userId,
   });
 
   return {

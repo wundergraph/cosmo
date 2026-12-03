@@ -4,6 +4,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { SetupTest } from '../test-util.js';
 import { afterAllSetup, beforeAllSetup } from '../../src/core/test-util.js';
 import AccessTokenAuthenticator from '../../src/core/services/AccessTokenAuthenticator.js';
+import ApiKeyAuthenticator from '../../src/core/services/ApiKeyAuthenticator.js';
+import { Authentication } from '../../src/core/services/Authentication.js';
+import GraphApiTokenAuthenticator from '../../src/core/services/GraphApiTokenAuthenticator.js';
+import WebSessionAuthenticator from '../../src/core/services/WebSessionAuthenticator.js';
 import AuthUtils from '../../src/core/auth-utils.js';
 import { StaffAccess } from '../../src/core/services/StaffAccess.js';
 import { OrganizationRepository } from '../../src/core/repositories/OrganizationRepository.js';
@@ -306,6 +310,32 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
       );
     });
 
+    test('Staff access is looked up once when the same staff member signs in twice in a row', async (testContext) => {
+      const activeMembership = vi.spyOn(OrganizationGroupRepository.prototype, 'activeMembership');
+      testContext.onTestFinished(() => activeMembership.mockRestore());
+      const staffAccess = staffAccessFor(setup, staffAccessGroupId);
+      const actor = {
+        auth: 'access_token' as const,
+        userId: setup.users.adminAliceCompanyA.userId,
+        idpAlias: undefined,
+      };
+
+      await staffAccess.staffMembership(actor);
+      await staffAccess.staffMembership(actor);
+
+      expect(activeMembership).toHaveBeenCalledTimes(1);
+    });
+
+    test('Authenticating a company A admin in the staff access group to company A reads their company A groups once', async (testContext) => {
+      const getOrganizationMemberGroups = vi.spyOn(OrganizationRepository.prototype, 'getOrganizationMemberGroups');
+      testContext.onTestFinished(() => getOrganizationMemberGroups.mockRestore());
+      const authenticator = authenticatorFor(setup, setup.users.adminAliceCompanyA, staffAccessGroupId);
+
+      await authenticator.authenticate('token', setup.users.adminAliceCompanyA.organizationSlug);
+
+      expect(getOrganizationMemberGroups).toHaveBeenCalledTimes(1);
+    });
+
     test('A company B admin does not have staff access', async () => {
       const staffMembership = await staffAccessFor(setup, staffAccessGroupId).staffMembership({
         auth: 'access_token',
@@ -425,5 +455,43 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
         creatorUserId: tim.userId,
       }),
     ).toBe(false);
+  });
+
+  test('Each web request from a company A admin acting as staff in company B checks their staff access again', async (testContext) => {
+    const setup = await SetupTest({ dbname, enableMultiUsers: true });
+    testContext.onTestFinished(() => setup.server.close());
+    const alice = setup.users.adminAliceCompanyA;
+    const staffAccessGroupId = await createStaffAccessGroup(setup, [alice]);
+    const staffAccess = staffAccessFor(setup, staffAccessGroupId);
+    const staffMembership = vi.spyOn(staffAccess, 'staffMembership');
+    const sessionId = randomUUID();
+    const webAuth = {
+      authenticate: () =>
+        Promise.resolve({
+          auth: 'cookie',
+          userId: alice.userId,
+          organizationSlug: setup.users.adminJimCompanyB!.organizationSlug,
+          userDisplayName: alice.email,
+          sessionId,
+          idpAlias: null,
+        }),
+    } as unknown as WebSessionAuthenticator;
+    const authentication = new Authentication(
+      webAuth,
+      {} as ApiKeyAuthenticator,
+      {} as AccessTokenAuthenticator,
+      {} as GraphApiTokenAuthenticator,
+      new OrganizationRepository(setup.server.log, setup.server.db),
+      new OidcRepository(setup.server.db),
+      new NamespaceLoginMethodRepository(setup.server.db),
+      new OrganizationLoginMethodRepository(setup.server.db),
+      staffAccess,
+      setup.server.log,
+    );
+
+    await authentication.authenticate(new Headers());
+    await authentication.authenticate(new Headers());
+
+    expect(staffMembership).toHaveBeenCalledTimes(2);
   });
 });

@@ -113,7 +113,10 @@ export class Authentication implements Authenticator {
         ...authState,
       };
 
-      this.#cache.set(cacheKey, userContext);
+      // Staff access already has its own short cache. Caching on top of it would double how long revoking it takes.
+      if (!userContext.isActingAsStaff) {
+        this.#cache.set(cacheKey, userContext);
+      }
 
       return userContext;
     } catch (error: unknown) {
