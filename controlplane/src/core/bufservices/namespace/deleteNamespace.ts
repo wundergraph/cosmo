@@ -4,7 +4,7 @@ import {
   DeleteNamespaceRequest,
   DeleteNamespaceResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -112,7 +112,7 @@ export function deleteNamespace(
           auditableDisplayName: federatedGraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: federatedGraph.namespaceId,
           targetNamespaceDisplayName: federatedGraph.namespace,
         });
@@ -129,7 +129,7 @@ export function deleteNamespace(
           auditableDisplayName: subgraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: subgraph.namespaceId,
           targetNamespaceDisplayName: subgraph.namespace,
         });
@@ -145,7 +145,7 @@ export function deleteNamespace(
         auditableDisplayName: ns.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
     });
 

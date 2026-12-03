@@ -5,7 +5,7 @@ import {
   CreateOrganizationResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PublicError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { BillingRepository } from '../../repositories/BillingRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -98,7 +98,7 @@ export function createOrganization(
           auditableType: 'organization',
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           auditableDisplayName: organization.name,
         });
 
@@ -156,7 +156,7 @@ export function createOrganization(
           auditableDisplayName: ns.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
         });
 
         return {

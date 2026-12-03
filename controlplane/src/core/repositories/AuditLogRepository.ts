@@ -2,6 +2,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { desc, eq, gt, lt, and, sql, count } from 'drizzle-orm';
 import * as schema from '../../db/schema.js';
 import { AuditableType, AuditActorType, AuditLogAction, AuditLogFullAction, AuditTargetType } from '../../db/models.js';
+import type { AuthContext } from '../../types/index.js';
 import { traced } from '../tracing.js';
 
 export type AddAuditLogInput = {
@@ -22,6 +23,13 @@ export type AddAuditLogInput = {
   targetNamespaceId?: string;
   targetNamespaceDisplayName?: string;
 };
+
+/**
+ * The actor type to record for a request.
+ */
+export function auditActorType(authContext: Pick<AuthContext, 'auth'>): AuditActorType {
+  return authContext.auth === 'api_key' ? 'api_key' : 'user';
+}
 
 /**
  * Repository for audit log related operations.
