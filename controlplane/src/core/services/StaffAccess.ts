@@ -1,3 +1,5 @@
+import type { ServiceImpl } from '@connectrpc/connect';
+import type { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import type { AuthContext, LoginMethod, OrganizationGroupDTO } from '../../types/index.js';
 import { OrganizationGroupRepository } from '../repositories/OrganizationGroupRepository.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
@@ -104,4 +106,59 @@ export function staffGroup(role: StaffRole): Omit<OrganizationGroupDTO, 'members
     kcGroupId: null,
     rules: [{ role, namespaces: [], resources: [] }],
   };
+}
+
+/**
+ * The changes staff may make in an organization while acting as staff. Anything else they can only read, so a new
+ * RPC is closed to staff until it is added here.
+ */
+const staffWriteMethods = new Set<keyof ServiceImpl<typeof PlatformService>>([
+  // Support requests about the organization itself.
+  'updateOrganizationDetails',
+  'updateOrganizationLoginMethods',
+  'updateNamespaceLoginMethods',
+  'deleteOrganization',
+  'restoreOrganization',
+  'deleteNamespace',
+  'recomposeGraph',
+  'recomposeFeatureFlag',
+  // Cutting off access during an incident. These only remove access, so nothing outlives staff access.
+  'deleteAPIKey',
+  'deleteRouterToken',
+  'removeOrganizationMember',
+  'removeInvitation',
+  'deleteOIDCProvider',
+  'deleteOrganizationWebhookConfig',
+  'deleteIntegration',
+  'deleteAuditLogStreamConfig',
+  // Reproducing a customer's problem without changing what they have built.
+  'checkSubgraphSchema',
+  'checkFederatedGraph',
+  'testAuditLogStreamConfig',
+  'redeliverWebhook',
+]);
+
+/**
+ * RPCs that act on the caller's own account rather than the organization the request is sent from, so staff can call
+ * them whichever organization they have open.
+ */
+const ownAccountMethods = new Set<keyof ServiceImpl<typeof PlatformService>>([
+  'createOrganization',
+  'acceptOrDeclineInvitation',
+  'deleteUser',
+  'initializeCosmoUser',
+]);
+
+/**
+ * Whether staff acting as staff may call a platform RPC, by its method name. Reads are recognised by the naming
+ * convention every platform RPC follows: getX, listX, isX and whoAmI.
+ */
+export function isAllowedWhileActingAsStaff(methodName: string): boolean {
+  const method = methodName as keyof ServiceImpl<typeof PlatformService>;
+  return (
+    /^(get|list|is)[A-Z]/.test(methodName) ||
+    methodName === 'whoAmI' ||
+    staffWriteMethods.has(method) ||
+    ownAccountMethods.has(method)
+  );
 }
