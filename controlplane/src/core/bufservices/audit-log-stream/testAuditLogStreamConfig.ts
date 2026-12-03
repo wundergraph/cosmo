@@ -12,6 +12,7 @@ import { OrganizationRepository } from '../../repositories/OrganizationRepositor
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import type { PlainMessage } from '../../../types/index.js';
+import { auditActorType } from '../../repositories/AuditLogRepository.js';
 
 export function testAuditLogStreamConfig(
   opts: RouterOptions,
@@ -66,7 +67,7 @@ export function testAuditLogStreamConfig(
         targetNamespaceDisplayName: null,
         actorId: authContext.userId || null,
         actorDisplayName: authContext.userDisplayName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         apiKeyName: authContext.apiKeyName ?? null,
         createdAt: new Date(),
       },

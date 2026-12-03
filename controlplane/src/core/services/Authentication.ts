@@ -13,6 +13,7 @@ import AccessTokenAuthenticator from './AccessTokenAuthenticator.js';
 import ApiKeyAuthenticator from './ApiKeyAuthenticator.js';
 import GraphApiTokenAuthenticator, { GraphKeyAuthContext } from './GraphApiTokenAuthenticator.js';
 import WebSessionAuthenticator from './WebSessionAuthenticator.js';
+import { StaffAccess } from './StaffAccess.js';
 
 // The maximum time to cache the user auth context for the web session authentication.
 const maxAuthCacheTtl = 30 * 1000; // 30 seconds
@@ -36,6 +37,7 @@ export class Authentication implements Authenticator {
     private oidcRepo: OidcRepository,
     private namespaceLoginMethodRepo: NamespaceLoginMethodRepository,
     private orgLoginMethodRepo: OrganizationLoginMethodRepository,
+    private staffAccess: StaffAccess,
     private logger: FastifyBaseLogger,
   ) {}
 
@@ -82,32 +84,23 @@ export class Authentication implements Authenticator {
         return cachedUserContext;
       }
 
-      /**
-       * Validate that the user is a member of the organization.
-       */
-      const isMember = await this.orgRepo.isMemberOf({
-        userId: user.userId,
-        organizationId: organization.id,
-      });
-
-      if (!isMember) {
-        throw new AuthenticationError(
-          EnumStatusCode.ERROR_NOT_AUTHENTICATED,
-          'User is not a member of the organization',
-        );
-      }
-
       const organizationDeactivated = !!organization.deactivation;
 
-      // Resolve the login method, IdP gate and RBAC from the session's idp_alias.
-      const { loginMethod, rbac } = await buildAuthState(
+      // Check membership and resolve the login method, IdP gate and RBAC from the session's idp_alias.
+      const authState = await buildAuthState(
         {
           oidcRepo: this.oidcRepo,
           orgRepo: this.orgRepo,
           namespaceLoginMethodRepo: this.namespaceLoginMethodRepo,
           orgLoginMethodRepo: this.orgLoginMethodRepo,
+          staffAccess: this.staffAccess,
         },
-        { organizationId: organization.id, userId: user.userId, idpAlias: user.idpAlias },
+        {
+          auth: user.auth,
+          organizationId: organization.id,
+          userId: user.userId,
+          idpAlias: user.idpAlias,
+        },
       );
 
       const userContext: AuthContext = {
@@ -116,12 +109,14 @@ export class Authentication implements Authenticator {
         organizationId: organization.id,
         organizationSlug: organization.slug,
         organizationDeactivated,
-        rbac,
         userDisplayName: user.userDisplayName,
-        loginMethod,
+        ...authState,
       };
 
-      this.#cache.set(cacheKey, userContext);
+      // Staff access already has its own short cache. Caching on top of it would double how long revoking it takes.
+      if (!userContext.isActingAsStaff) {
+        this.#cache.set(cacheKey, userContext);
+      }
 
       return userContext;
     } catch (error: unknown) {
