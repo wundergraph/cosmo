@@ -7,6 +7,7 @@ import { capitalize } from '@/lib/utils';
 import { pascalCase } from 'change-case';
 import { AiOutlineAudit } from 'react-icons/ai';
 import { PiKeyBold, PiRobotFill, PiUserBold } from 'react-icons/pi';
+import { Logo } from './logo';
 import { Badge } from './ui/badge';
 
 export const Empty = (params: { unauthorized: boolean }) => {
@@ -195,6 +196,7 @@ export const AuditLogTable = ({ logs }: { logs?: AuditLog[] }) => {
                     <span className="flex items-center space-x-2">
                       {actorType === 'api_key' && <PiKeyBold className="h-4 w-4" title="API Key activity" />}
                       {actorType === 'user' && <PiUserBold className="h-4 w-4" title="User activity" />}
+                      {actorType === 'staff' && <Logo width={16} height={16} title="WunderGraph staff activity" />}
                       {actorType === 'system' && <PiRobotFill className="h-4 w-4" title="System activity" />}
                       <span className="block font-medium">
                         {apiKeyName ? `${apiKeyName} (${actorDisplayName})` : `${actorDisplayName}`}
