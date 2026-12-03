@@ -201,11 +201,12 @@ func (f *engineLoaderHooks) applyCallResponseHeaderRules(ctx context.Context, su
 	parts := responseInfo.ResponseHeaderParts
 	silent := make([]bool, len(parts))
 	views := &callHeaderViews{first: make(http.Header), last: make(http.Header)}
+	mostRestrictive := f.headerPropagation.usesMostRestrictiveCacheControl(subgraph)
 	for i, headers := range parts {
 		silent[i] = f.headerPropagation.missingNoStore &&
 			responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
 			silentOrigin(headers, status)
-		if f.headerPropagation.usesMostRestrictiveCacheControl(subgraph) {
+		if mostRestrictive {
 			applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i), anyPublic)
 		}
 		for name, values := range headers {
@@ -318,10 +319,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		}
 		// A source without HTTP (gRPC) decides as an HTTP subgraph would: its
 		// 200 or 500 stand-in, and each call's headers as their own response.
-		status := responseInfo.StatusCode
-		if status == 0 {
-			status = responseInfo.DecisionStatusCode
-		}
+		status := responseInfo.DecisionStatus()
 		anyPublic := f.headerPropagation.publicMode == publicRequiresAny
 		if len(responseInfo.ResponseHeaderParts) == 0 {
 			headers := responseInfo.ResponseHeaders

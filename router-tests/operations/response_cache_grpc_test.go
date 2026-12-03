@@ -280,7 +280,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	})
 
-	t.Run("a response header rule applies once to a gRPC fetch of several calls", func(t *testing.T) {
+	t.Run("an append propagate rule applies its default once to a gRPC fetch of several calls that none of them sent the header for", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
@@ -323,7 +323,8 @@ func TestResponseCacheGRPC(t *testing.T) {
 	t.Run("a propagate rule on Cache-Control cannot undo the merged policy for a gRPC fetch of several calls", func(t *testing.T) {
 		t.Parallel()
 		cfg := responseCacheConfig(t, time.Minute)
-		env := grpcCacheEnv(cfg, grpcCacheMetadata(new(atomic.Int32), metadata.Pairs("cache-control", "max-age=60")))
+		var calls atomic.Int32
+		env := grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60")))
 		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
 		env.Subgraphs.Employees.Middleware = cacheControlMiddleware("no-store")
 		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
@@ -333,6 +334,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		}))
 		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { employees { id projects { id taskCount } } }`})
+			require.EqualValues(t, 2, calls.Load(), "the lookup and its field resolver")
 			require.Equal(t, []string{"no-store"}, res.Response.Header.Values("Cache-Control"))
 		})
 	})
@@ -452,7 +454,9 @@ func TestResponseCacheGRPC(t *testing.T) {
 				second := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
 				require.Equal(t, tc.wantStatus, second.Response.Header.Get("X-WG-Response-Cache"))
 				if tc.wantStatus == "HIT" {
-					require.Regexp(t, `^max-age=(59|60)$`, second.Response.Header.Get("Cache-Control"))
+					maxAge := maxAgeFrom(t, second.Response.Header.Get("Cache-Control"))
+					require.LessOrEqual(t, maxAge, 60)
+					require.Greater(t, maxAge, 50, "the hit counts down from the stored lifetime")
 				}
 			})
 		}

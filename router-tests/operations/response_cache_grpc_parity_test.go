@@ -298,7 +298,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 		for _, auth := range []bool{false, true} {
 			for _, missing := range []bool{false, true} {
 				s := paritySetup{headers: []http.Header{cacheControl(cc)}, authorization: auth, missingNoStore: missing}
-				t.Run("one response with "+describe(s)+" is cached and reported as from an HTTP subgraph", func(t *testing.T) {
+				t.Run("one response with "+describe(s)+" gets the cache status and Cache-Control an HTTP subgraph's would", func(t *testing.T) {
 					t.Parallel()
 					compare(t, s, 2)
 				})
@@ -314,7 +314,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 		{headers: []http.Header{cacheControl("max-age=60")}, requestCacheControl: "no-store"},
 		{headers: []http.Header{cacheControl("max-age=60")}, requestCacheControl: "no-cache"},
 	} {
-		t.Run("one response with "+describe(s)+" is cached and reported as from an HTTP subgraph", func(t *testing.T) {
+		t.Run("one response with "+describe(s)+" gets the cache status and Cache-Control an HTTP subgraph's would", func(t *testing.T) {
 			t.Parallel()
 			compare(t, s, 2)
 		})
@@ -337,7 +337,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 		for _, auth := range []bool{false, true} {
 			for _, missing := range []bool{false, true} {
 				s := paritySetup{shape: twoResponses, headers: []http.Header{cacheControl(pair[0]), cacheControl(pair[1])}, authorization: auth, missingNoStore: missing}
-				t.Run("two responses with "+describe(s)+" are reported as two HTTP fetches", func(t *testing.T) {
+				t.Run("two responses with "+describe(s)+" get the Cache-Control of two HTTP fetches on a miss", func(t *testing.T) {
 					t.Parallel()
 					compare(t, s, 1)
 				})
@@ -348,7 +348,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 		{shape: twoResponses, headers: []http.Header{cacheControl("public"), nil}, requestCacheControl: "no-store"},
 		{shape: twoResponses, headers: []http.Header{cacheControl("private, max-age=30"), cacheControl("max-age=60")}, noUser: true},
 	} {
-		t.Run("two responses with "+describe(s)+" are reported as two HTTP fetches", func(t *testing.T) {
+		t.Run("two responses with "+describe(s)+" get the Cache-Control of two HTTP fetches on a miss", func(t *testing.T) {
 			t.Parallel()
 			compare(t, s, 1)
 		})
@@ -363,7 +363,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 	} {
 		for _, auth := range []bool{false, true} {
 			s := paritySetup{shape: entityFetch, headers: []http.Header{cacheControl(pair[0]), cacheControl(pair[1])}, authorization: auth}
-			t.Run("an entity fetch after a root fetch, with "+describe(s)+", is cached and reported as to an HTTP subgraph", func(t *testing.T) {
+			t.Run("an entity fetch after a root fetch, with "+describe(s)+", gets the cache status and Cache-Control an HTTP entity fetch would", func(t *testing.T) {
 				t.Parallel()
 				compare(t, s, 2)
 			})
@@ -371,7 +371,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 	}
 
 	s := paritySetup{shape: mutation, headers: []http.Header{cacheControl("max-age=60")}}
-	t.Run("a mutation with "+describe(s)+" is reported as to an HTTP subgraph", func(t *testing.T) {
+	t.Run("a mutation with "+describe(s)+" gets the Cache-Control an HTTP mutation would", func(t *testing.T) {
 		t.Parallel()
 		compare(t, s, 2)
 	})
