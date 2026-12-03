@@ -4,6 +4,7 @@ name: Build and Release Go Binaries
 # Callers use `uses: $/.github/workflows/go-binary-release.yaml`, so this file
 # comes from the caller's commit, while the code comes from the release tag.
 # A dispatch from main can therefore rebuild the binaries of an older tag.
+# The tag must contain .github/actions/mise, which the Go setup action uses.
 #
 # Asset names and archive contents match the releases that
 # wangyoucao577/go-release-action made: <binary>-<tag>-<os>-<arch>.tar.gz
@@ -51,6 +52,8 @@ jobs:
     permissions:
       contents: write # to attach the binaries to the release
     strategy:
+      # A failed target must not cancel the other targets.
+      fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.targets) }}
     env:

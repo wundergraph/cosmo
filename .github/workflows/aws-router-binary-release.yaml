@@ -12,10 +12,9 @@ on:
 permissions: {}
 
 # Two runs for the same tag, for example a release and a manual rebuild, would
-# replace each other's assets. The "-caller" part keeps this group apart from
-# the group of the called workflow, where github.workflow is the same name.
+# replace each other's assets.
 concurrency:
-  group: ${{ github.workflow }}-caller-${{ inputs.tag || github.event.release.tag_name }}
+  group: ${{ github.workflow }}-${{ inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
