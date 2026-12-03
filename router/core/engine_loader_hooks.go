@@ -192,6 +192,18 @@ func capStoredLifetimes(origin *cachedirective.ResponseCacheDirectives, stored t
 	markStale(origin)
 }
 
+// partResponseInfo is responseInfo as part i alone would have it: stored, or
+// not, as that part alone would have been, as a separate fetch is.
+func partResponseInfo(responseInfo *resolve.ResponseInfo, i int) *resolve.ResponseInfo {
+	if i >= len(responseInfo.ResponseCache.Parts) {
+		return responseInfo
+	}
+	part := *responseInfo
+	part.ResponseCache.StoreDecision = responseInfo.ResponseCache.Parts[i].StoreDecision
+	part.ResponseCache.StoredTTL = responseInfo.ResponseCache.Parts[i].StoredTTL
+	return &part
+}
+
 // applyResponseCacheLifetime puts the life of the entries a fetch was served
 // from, or was stored as, into its Cache-Control, where the most restrictive
 // algorithm reads it.
@@ -247,6 +259,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		responseInfo.ResponseCache.StoreDecision == caching.StoreDecisionStored {
 		responseInfo.ResponseCache.StoreDecision = caching.StoreDecisionNone
 		responseInfo.ResponseCache.StoredTTL = 0
+		responseInfo.ResponseCache.Parts = nil
 	}
 
 	// Apply response header rules for ALL fetches (primary, entity resolution,
@@ -256,16 +269,27 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		if responseInfo.ResponseHeaders == nil {
 			responseInfo.ResponseHeaders = make(http.Header)
 		}
-		headers := responseInfo.ResponseHeaders
-		// Judged before a hit's lifetime hides it. A full hit has no origin.
-		silent := f.headerPropagation.missingNoStore &&
-			responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
-			silentOrigin(headers, responseInfo.StatusCode)
-		// The TTL is only for the most restrictive algorithm.
-		if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
-			applyResponseCacheLifetime(headers, responseInfo)
+		// A source without HTTP (gRPC) decides as an HTTP subgraph would: its
+		// 200 or 500 stand-in, and each call's headers as their own response.
+		status := responseInfo.StatusCode
+		if status == 0 {
+			status = responseInfo.DecisionStatusCode
 		}
-		f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, responseInfo.StatusCode, responseInfo.Request, silent)
+		parts := responseInfo.ResponseHeaderParts
+		if len(parts) == 0 {
+			parts = []http.Header{responseInfo.ResponseHeaders}
+		}
+		for i, headers := range parts {
+			// Judged before a hit's lifetime hides it. A full hit has no origin.
+			silent := f.headerPropagation.missingNoStore &&
+				responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
+				silentOrigin(headers, status)
+			// The TTL is only for the most restrictive algorithm.
+			if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
+				applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i))
+			}
+			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent)
+		}
 	}
 
 	if reqContext == nil {
