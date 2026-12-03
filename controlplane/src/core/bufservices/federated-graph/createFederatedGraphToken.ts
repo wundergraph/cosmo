@@ -4,8 +4,8 @@ import {
   CreateFederatedGraphTokenRequest,
   CreateFederatedGraphTokenResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { PlainMessage, GraphApiKeyJwtPayload } from '../../../types/index.js';
-import { audiences, signJwtHS256 } from '../../crypto/jwt.js';
+import { PlainMessage } from '../../../types/index.js';
+import { signGraphApiToken } from '../../crypto/graph-api-token.js';
 import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace } from '../../repositories/NamespaceRepository.js';
@@ -72,18 +72,10 @@ export function createFederatedGraphToken(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const features = await orgRepo.getOrganizationGraphTokenFeatures(authContext.organizationId);
-
-    const tokenValue = await signJwtHS256<GraphApiKeyJwtPayload>({
-      secret: opts.jwtSecret,
-      token: {
-        iss: authContext.userId,
-        federated_graph_id: graph.id,
-        aud: audiences.cosmoGraphKey, // to distinguish from other tokens
-        organization_id: authContext.organizationId,
-        features: features.length > 0 ? features : undefined,
-      },
-    });
+    const tokenValue = await signGraphApiToken(
+      { orgRepo, jwtSecret: opts.jwtSecret },
+      { userId: authContext.userId, organizationId: authContext.organizationId, federatedGraphId: graph.id },
+    );
 
     const token = await fedGraphRepo.createToken({
       token: tokenValue,
