@@ -193,6 +193,35 @@ func capStoredLifetimes(origin *cachedirective.ResponseCacheDirectives, stored t
 	markStale(origin)
 }
 
+// applyCallResponseHeaderRules applies response rules to a fetch answered by
+// several calls (gRPC). Every rule but the cache control algorithm runs once
+// over all calls' headers; then each call's caching runs as its own fetch's,
+// committing last as a fetch's policy does.
+func (f *engineLoaderHooks) applyCallResponseHeaderRules(ctx context.Context, subgraph string, responseInfo *resolve.ResponseInfo, status int, anyPublic bool) {
+	parts := responseInfo.ResponseHeaderParts
+	silent := make([]bool, len(parts))
+	views := &callHeaderViews{first: make(http.Header), last: make(http.Header)}
+	for i, headers := range parts {
+		silent[i] = f.headerPropagation.missingNoStore &&
+			responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
+			silentOrigin(headers, status)
+		if f.headerPropagation.usesMostRestrictiveCacheControl(subgraph) {
+			applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i), anyPublic)
+		}
+		for name, values := range headers {
+			if _, ok := views.first[name]; !ok {
+				views.first[name] = slices.Clone(values)
+			}
+			views.last[name] = slices.Clone(values)
+		}
+	}
+	responseInfo.ResponseHeaders = combinedHeaders(parts)
+	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, responseInfo.Request, false, otherResponseRules, views)
+	for i, headers := range parts {
+		f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, responseInfo.Request, silent[i], cacheControlRules, nil)
+	}
+}
+
 // combinedHeaders is every response's headers in one set, as repeated lines.
 func combinedHeaders(parts []http.Header) http.Header {
 	out := make(http.Header)
@@ -293,32 +322,20 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		if status == 0 {
 			status = responseInfo.DecisionStatusCode
 		}
-		parts := responseInfo.ResponseHeaderParts
-		scope := cacheControlRules
-		if len(parts) == 0 {
-			parts = []http.Header{responseInfo.ResponseHeaders}
-			scope = allResponseRules
-		}
 		anyPublic := f.headerPropagation.publicMode == publicRequiresAny
-		silent := make([]bool, len(parts))
-		for i, headers := range parts {
+		if len(responseInfo.ResponseHeaderParts) == 0 {
+			headers := responseInfo.ResponseHeaders
 			// Judged before a hit's lifetime hides it. A full hit has no origin.
-			silent[i] = f.headerPropagation.missingNoStore &&
+			silent := f.headerPropagation.missingNoStore &&
 				responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
 				silentOrigin(headers, status)
 			// The TTL is only for the most restrictive algorithm.
 			if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
-				applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i), anyPublic)
+				applyResponseCacheLifetime(headers, responseInfo, anyPublic)
 			}
-		}
-		if scope == cacheControlRules {
-			// Every other rule once per fetch over the calls' headers. They run
-			// before the calls' policies commit, as rules do for one response.
-			responseInfo.ResponseHeaders = combinedHeaders(parts)
-			f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, ds.Name, status, responseInfo.Request, false, otherResponseRules)
-		}
-		for i, headers := range parts {
-			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent[i], scope)
+			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent, allResponseRules, nil)
+		} else {
+			f.applyCallResponseHeaderRules(ctx, ds.Name, responseInfo, status, anyPublic)
 		}
 	}
 

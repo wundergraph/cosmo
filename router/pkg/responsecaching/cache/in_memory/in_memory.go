@@ -154,7 +154,7 @@ func (c *InMemoryCache) SetMany(ctx context.Context, items []enginecache.Item) e
 			surrogateKeys: slices.Clone(item.SurrogateKeys),
 			vary:          cloneSets(item.Vary),
 			public:        item.Public,
-			anyPublic:     item.AnyPublic,
+			anyPublic:     item.AnyPublic || item.Public,
 			sharedOnly:    item.SharedOnly,
 			clientTTLGap:  max(item.TTL-item.ClientTTL, 0),
 		}

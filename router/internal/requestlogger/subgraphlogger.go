@@ -74,9 +74,7 @@ func (h *SubgraphAccessLogger) RequestFields(
 	var fields []zap.Field
 	if withURL {
 		fields = h.accessLogger.getRequestFields(request, h.logger)
-		if request.URL != nil {
-			fields = append(fields, zap.String("url", request.URL.String()))
-		}
+		fields = append(fields, zap.String("url", request.URL.String()))
 	} else {
 		fields = slices.Clone(h.accessLogger.baseFields)
 		if ctx == nil {

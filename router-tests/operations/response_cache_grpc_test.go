@@ -390,4 +390,71 @@ func TestResponseCacheGRPC(t *testing.T) {
 			require.Contains(t, hit.Response.Header.Get("Cache-Control"), "public")
 		})
 	})
+
+	for _, tc := range []struct {
+		algorithm config.ResponseHeaderRuleAlgorithm
+		want      string
+	}{
+		{config.ResponseHeaderRuleAlgorithmFirstWrite, "max-age=60"},
+		{config.ResponseHeaderRuleAlgorithmLastWrite, "max-age=30"},
+	} {
+		t.Run("a "+string(tc.algorithm)+" propagate rule sends one line for a gRPC fetch of several calls, as for sequential HTTP fetches", func(t *testing.T) {
+			t.Parallel()
+			cfg := responseCacheConfig(t, time.Minute)
+			env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				cc := "max-age=60"
+				if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+					cc = "max-age=30"
+				}
+				if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", cc)); err != nil {
+					return nil, err
+				}
+				return handler(ctx, req)
+			})
+			env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+				All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+					{Operation: config.HeaderRuleOperationPropagate, Named: "Cache-Control", Algorithm: tc.algorithm},
+				}},
+			}))
+			testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
+				require.Equal(t, []string{tc.want}, res.Response.Header.Values("Cache-Control"))
+			})
+		})
+	}
+
+	t.Run("a gRPC fetch of several calls is a hit when every call is cacheable, and a miss when one is silent", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			taskCount  string
+			wantStatus string
+		}{
+			{"max-age=60", "HIT"},
+			{"", "MISS"},
+		} {
+			cfg := responseCacheConfig(t, 30*time.Second)
+			env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				cc := "max-age=60"
+				if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+					cc = tc.taskCount
+				}
+				if cc != "" {
+					if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", cc)); err != nil {
+						return nil, err
+					}
+				}
+				return handler(ctx, req)
+			})
+			env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+			testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+				const query = `query { project(id: 1) { id taskCount } }`
+				xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+				second := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+				require.Equal(t, tc.wantStatus, second.Response.Header.Get("X-WG-Response-Cache"))
+				if tc.wantStatus == "HIT" {
+					require.Regexp(t, `^max-age=(59|60)$`, second.Response.Header.Get("Cache-Control"))
+				}
+			})
+		}
+	})
 }

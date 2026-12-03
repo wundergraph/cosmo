@@ -1,6 +1,7 @@
 package core
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -49,4 +50,24 @@ func TestPartResponseInfo(t *testing.T) {
 
 	require.Equal(t, 20*time.Second, info.ResponseCache.StoredTTL, "the fetch's own info is unchanged")
 	require.Same(t, info, partResponseInfo(info, 2), "beyond the parts, the fetch's own")
+}
+
+func TestApplyResponseCacheLifetimeAnyPublic(t *testing.T) {
+	t.Parallel()
+	info := &resolve.ResponseInfo{
+		ResponseCacheHit: true,
+		ResponseCacheTTL: time.Minute,
+		ResponseCache: resolve.ResponseCacheInfo{
+			Status:    resolve.ResponseCacheStatusHit,
+			ClientTTL: time.Minute,
+			AnyPublic: true,
+		},
+	}
+	anyPublic := http.Header{}
+	applyResponseCacheLifetime(anyPublic, info, true)
+	require.Contains(t, anyPublic.Get(cacheControlKey), "public", "with any-public, a hit of an entry where some response was public is public")
+
+	everyPublic := http.Header{}
+	applyResponseCacheLifetime(everyPublic, info, false)
+	require.NotContains(t, everyPublic.Get(cacheControlKey), "public", "otherwise every response must have been")
 }

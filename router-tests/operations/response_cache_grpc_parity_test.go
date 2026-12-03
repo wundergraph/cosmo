@@ -50,6 +50,9 @@ type paritySetup struct {
 	missingNoStore      bool
 	noUser              bool
 	requestCacheControl string
+	// expiresIn sends the first response an Expires that far from when each
+	// run starts, so the runs agree whatever time passes between them.
+	expiresIn time.Duration
 }
 
 func cacheControl(value string) http.Header {
@@ -60,10 +63,17 @@ func cacheControl(value string) http.Header {
 }
 
 func (s paritySetup) response(i int) http.Header {
+	var h http.Header
 	if i < len(s.headers) {
-		return s.headers[i]
+		h = s.headers[i].Clone()
 	}
-	return nil
+	if i == 0 && s.expiresIn > 0 {
+		if h == nil {
+			h = http.Header{}
+		}
+		h.Set("Expires", time.Now().Add(s.expiresIn).UTC().Format(http.TimeFormat))
+	}
+	return h
 }
 
 func (s paritySetup) env(t *testing.T, grpcMode bool) *testenv.Config {
@@ -256,6 +266,9 @@ func describe(s paritySetup) string {
 	if s.requestCacheControl != "" {
 		out += ", request Cache-Control '" + s.requestCacheControl + "'"
 	}
+	if s.expiresIn > 0 {
+		out += ", Expires in " + s.expiresIn.String()
+	}
 	return out
 }
 
@@ -293,9 +306,8 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 		}
 	}
 
-	expires := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
 	for _, s := range []paritySetup{
-		{headers: []http.Header{{"Expires": {expires}}}},
+		{expiresIn: time.Hour},
 		{headers: []http.Header{{"Cache-Control": {"max-age=60"}, "Age": {"20"}}}},
 		{headers: []http.Header{cacheControl("private, max-age=30")}, noUser: true},
 		{headers: []http.Header{cacheControl("max-age=60")}, authorization: true, noUser: true},

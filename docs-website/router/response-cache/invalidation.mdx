@@ -41,6 +41,13 @@ A subgraph declares what a response is about by returning a tag extension. Clien
 }
 ```
 
+**gRPC subgraphs and router plugins** send tags as response metadata, in headers or trailers. The router writes them into the same extensions:
+
+- `cache-tag`: comma-separated tags for everything the call returned. On an entity fetch they apply to every entity the call answered.
+- `cache-entity-tags`: JSON with one tag list per item the call answered, in request order. A list for an item of a field resolver below an entity applies to that entity.
+
+A call's `cache-tag` over the limits below, or a `cache-entity-tags` value over 256 KiB, is dropped. A fetch whose tags exceed 4 MiB in total declares none.
+
 Rules:
 
 - If the number of lists in `apolloEntityCacheTags` differs from the number of entities, every tag of the response is dropped. The entities are still stored.

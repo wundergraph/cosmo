@@ -107,7 +107,7 @@ grpc.SetHeader(ctx, metadata.Pairs(
 ))
 ```
 
-A gRPC subgraph that sends no `cache-control` is not cached, like a GraphQL subgraph without `Cache-Control`. Its fetches are still looked up, which costs a round trip each. Set `enabled: false` for it under `response_cache.subgraphs` to skip the lookups.
+A gRPC subgraph that sends neither `cache-control` nor `expires` is not cached, like a GraphQL subgraph without `Cache-Control` or `Expires`. Its fetches are still looked up, which costs a round trip each. Set `enabled: false` for it under `response_cache.subgraphs` to skip the lookups.
 
 After an upgrade, gRPC subgraphs that already send `cache-control` metadata start being cached under `all`.
 
