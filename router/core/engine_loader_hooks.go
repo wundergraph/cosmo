@@ -192,6 +192,17 @@ func capStoredLifetimes(origin *cachedirective.ResponseCacheDirectives, stored t
 	markStale(origin)
 }
 
+// combinedHeaders is every response's headers in one set, as repeated lines.
+func combinedHeaders(parts []http.Header) http.Header {
+	out := make(http.Header)
+	for _, h := range parts {
+		for name, values := range h {
+			out[name] = append(out[name], values...)
+		}
+	}
+	return out
+}
+
 // partResponseInfo is responseInfo as part i alone would have it: stored, or
 // not, as that part alone would have been, as a separate fetch is.
 func partResponseInfo(responseInfo *resolve.ResponseInfo, i int) *resolve.ResponseInfo {
@@ -255,11 +266,12 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 	reqContext := getRequestContext(ctx)
 
 	// A no-store request writes nothing, whatever the engine decided.
-	if reqContext != nil && reqContext.cacheControl != nil && reqContext.cacheControl.NoStore &&
-		responseInfo.ResponseCache.StoreDecision == caching.StoreDecisionStored {
-		responseInfo.ResponseCache.StoreDecision = caching.StoreDecisionNone
-		responseInfo.ResponseCache.StoredTTL = 0
+	if reqContext != nil && reqContext.cacheControl != nil && reqContext.cacheControl.NoStore {
 		responseInfo.ResponseCache.Parts = nil
+		if responseInfo.ResponseCache.StoreDecision == caching.StoreDecisionStored {
+			responseInfo.ResponseCache.StoreDecision = caching.StoreDecisionNone
+			responseInfo.ResponseCache.StoredTTL = 0
+		}
 	}
 
 	// Apply response header rules for ALL fetches (primary, entity resolution,
@@ -276,8 +288,10 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 			status = responseInfo.DecisionStatusCode
 		}
 		parts := responseInfo.ResponseHeaderParts
+		scope := cacheControlRules
 		if len(parts) == 0 {
 			parts = []http.Header{responseInfo.ResponseHeaders}
+			scope = allResponseRules
 		}
 		for i, headers := range parts {
 			// Judged before a hit's lifetime hides it. A full hit has no origin.
@@ -288,7 +302,12 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 			if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
 				applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i))
 			}
-			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent)
+			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent, scope)
+		}
+		if scope == cacheControlRules {
+			// Every other rule once per fetch, over the calls' headers as judged.
+			responseInfo.ResponseHeaders = combinedHeaders(parts)
+			f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, ds.Name, status, responseInfo.Request, false, otherResponseRules)
 		}
 	}
 
@@ -436,7 +455,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		}
 		fields = append(fields, f.accessLogger.RequestFields(ctx, responseInfo, exprCtx)...)
 		path := ds.Name
-		if responseInfo.Request != nil && responseInfo.Request.URL != nil {
+		if responseInfo.Request != nil && responseInfo.Request.URL != nil && responseInfo.Request.URL.Path != "" {
 			path = responseInfo.Request.URL.Path
 		}
 

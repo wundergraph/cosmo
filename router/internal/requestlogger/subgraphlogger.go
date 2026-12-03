@@ -3,6 +3,7 @@ package requestlogger
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/wundergraph/cosmo/router/internal/expr"
@@ -67,6 +68,10 @@ func (h *SubgraphAccessLogger) RequestFields(
 	}
 
 	request := respInfo.Request
+	// A source without HTTP (gRPC) reports a request with no URL: nothing to log.
+	if request != nil && (request.URL == nil || *request.URL == (url.URL{})) {
+		request = nil
+	}
 	var fields []zap.Field
 	if request != nil {
 		fields = h.accessLogger.getRequestFields(request, h.logger)

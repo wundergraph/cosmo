@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
@@ -212,6 +214,10 @@ func TestResponseCacheGRPC(t *testing.T) {
 			_, tags = responseCacheStored(t, cfg.KeyPrefix)
 			require.Empty(t, tags["declared:projects:employee-1"])
 			require.Len(t, tags["declared:projects:employee-2"], 1, "the other entities keep their entries")
+
+			before := calls.Load()
+			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+			require.Equal(t, before+1, calls.Load(), "the invalidated entity is fetched again")
 		})
 	})
 
@@ -247,6 +253,40 @@ func TestResponseCacheGRPC(t *testing.T) {
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery, Header: http.Header{"X-Tenant": {"a"}}})
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery, Header: http.Header{"X-Tenant": {"b"}}})
 			require.EqualValues(t, 1, calls.Load(), "the subgraph never saw the header, so its answer cannot differ by it")
+		})
+	})
+
+	t.Run("a router with subgraph access logs serves a gRPC subgraph and logs it under its name", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		cfg := responseCacheConfig(t, time.Minute)
+		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60")))
+		env.SubgraphAccessLogsEnabled = true
+		env.LogObservation = testenv.LogObservationConfig{Enabled: true, LogLevel: zapcore.InfoLevel}
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
+			require.Equal(t, `{"data":{"project":{"id":"1","name":"Cloud Migration Overhaul"}}}`, res.Body)
+			logs := xEnv.Observer().FilterField(zap.String("log_type", "client/subgraph")).All()
+			require.Len(t, logs, 1)
+			require.Equal(t, "projects", logs[0].Message)
+			require.NotContains(t, logs[0].ContextMap(), "url", "a gRPC call has no URL to log")
+		})
+	})
+
+	t.Run("a response header rule applies once to a gRPC fetch of several calls", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		cfg := responseCacheConfig(t, time.Minute)
+		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "x-custom", "v")))
+		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+			All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+				{Operation: config.HeaderRuleOperationPropagate, Named: "X-Missing", Default: "d", Algorithm: config.ResponseHeaderRuleAlgorithmAppend},
+			}},
+		}))
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
+			require.EqualValues(t, 2, calls.Load(), "the query and its field resolver")
+			require.Equal(t, "d", res.Response.Header.Get("X-Missing"))
 		})
 	})
 }

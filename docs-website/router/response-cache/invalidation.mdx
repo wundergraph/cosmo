@@ -199,8 +199,7 @@ A response can mix cached fetches with fetches the cache does not handle. A fetc
 To keep such responses out of a CDN:
 
 - Have the subgraph send `no-store`.
-- Enable [`cache_control_policy.missing_no_store`](/router/proxy-capabilities/adjusting-cache-control#subgraphs-without-caching-information). It does not cover gRPC subgraphs and router plugins.
-- For gRPC subgraphs and plugins, set a `cache_control_policy` subgraph `value` such as `no-store`.
+- Enable [`cache_control_policy.missing_no_store`](/router/proxy-capabilities/adjusting-cache-control#subgraphs-without-caching-information). It covers gRPC subgraphs and router plugins too.
 
 ### Size
 
