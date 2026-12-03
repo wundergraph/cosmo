@@ -1173,9 +1173,20 @@ async function resolveLoginMethod(
  */
 export async function resolveLogin(
   deps: { oidcRepo: OidcRepository; orgLoginMethodRepo: OrganizationLoginMethodRepository },
-  input: { organizationId: string; idpAlias: string | null | undefined },
+  input: {
+    organizationId: string;
+    idpAlias: string | null | undefined;
+    // An alias the organization doesn't know otherwise reads as a password login, so that members of an organization
+    // whose provider was removed can still reach its default-open namespaces.
+    refusesOtherOrganizationsSso?: boolean;
+  },
 ): Promise<{ loginMethod: LoginMethod; isAllowed: boolean }> {
   const loginMethod = await resolveLoginMethod({ oidcRepo: deps.oidcRepo }, input);
+  const isSignedInThroughAnotherOrganization = Boolean(input.idpAlias) && loginMethod.type === 'password';
+  if (input.refusesOtherOrganizationsSso && isSignedInThroughAnotherOrganization) {
+    return { loginMethod, isAllowed: false };
+  }
+
   const isAllowed = await deps.orgLoginMethodRepo.isLoginMethodAllowed({
     organizationId: input.organizationId,
     loginMethod,
@@ -1217,11 +1228,13 @@ async function resolveMemberLogin(
     oidcRepo: OidcRepository;
     orgRepo: OrganizationRepository;
     orgLoginMethodRepo: OrganizationLoginMethodRepository;
+    staffAccess: StaffAccess;
   },
   input: { organizationId: string; userId: string; idpAlias: string | null | undefined },
 ) {
+  const refusesOtherOrganizationsSso = await deps.staffAccess.isWunderGraphOrganization(input.organizationId);
   const [{ loginMethod, isAllowed }, groups] = await Promise.all([
-    resolveLogin(deps, input),
+    resolveLogin(deps, { ...input, refusesOtherOrganizationsSso }),
     deps.orgRepo.getOrganizationMemberGroups({ organizationID: input.organizationId, userID: input.userId }),
   ]);
   if (!isAllowed) {

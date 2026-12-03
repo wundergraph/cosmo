@@ -78,6 +78,20 @@ export class OrganizationGroupRepository {
     return memberships[0];
   }
 
+  /**
+   * The organization a group belongs to, or undefined when there is no such group.
+   */
+  public async organizationIdOf(groupId: string): Promise<string | undefined> {
+    const groups = await this.db
+      .select({ organizationId: schema.organizationGroups.organizationId })
+      .from(schema.organizationGroups)
+      .where(eq(schema.organizationGroups.id, groupId))
+      .limit(1)
+      .execute();
+
+    return groups[0]?.organizationId;
+  }
+
   public async nameExists(input: { organizationId: string; name?: string }) {
     if (!input.name) {
       return false;

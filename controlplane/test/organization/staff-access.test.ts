@@ -121,14 +121,16 @@ function authenticatorFor(
   );
 }
 
-/** The `/session` route as Studio calls it, for a user signed in with a password. */
-async function getSession(setup: Setup, user: TestUserData, staffAccessGroupId: string) {
-  const authUtils = authUtilsFor(setup, user, undefined);
+/**
+ * The `/session` route as Studio calls it. The user signed in with a password unless an identity provider is given.
+ */
+async function getSession(setup: Setup, user: TestUserData, staffAccessGroupId: string, identityProvider?: string) {
+  const authUtils = authUtilsFor(setup, user, identityProvider);
   authUtils.renewSession = vi.fn(() =>
     Promise.resolve({
       userId: user.userId,
       accessToken: 'token',
-      idpAlias: null,
+      idpAlias: identityProvider ?? null,
       expiresAt: new Date(),
     } as Awaited<ReturnType<AuthUtils['renewSession']>>),
   );
@@ -308,6 +310,23 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
       await expect(authenticator.authenticate('token', companyBSlug)).rejects.toThrow(
         'User is not a member of the organization',
       );
+    });
+
+    test("A company A admin signed in through company B's SSO provider cannot authenticate to company A", async () => {
+      const authenticator = authenticatorFor(setup, setup.users.adminBobCompanyA!, staffAccessGroupId, 'company-b-sso');
+
+      await expect(
+        authenticator.authenticate('token', setup.users.adminAliceCompanyA.organizationSlug),
+      ).rejects.toThrow('Your login method is not permitted for this organization');
+    });
+
+    test("Studio is told that a company A admin signed in through company B's SSO provider may not use company A", async () => {
+      const session = await getSession(setup, setup.users.adminBobCompanyA!, staffAccessGroupId, 'company-b-sso');
+
+      expect(
+        session.organizations.find((o) => o.slug === setup.users.adminAliceCompanyA.organizationSlug)
+          ?.loginMethodAllowed,
+      ).toBe(false);
     });
 
     test('Staff access is looked up once when the same staff member signs in twice in a row', async (testContext) => {

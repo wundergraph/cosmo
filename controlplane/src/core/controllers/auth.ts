@@ -118,7 +118,11 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
           if (!staffMembership) {
             const { isAllowed } = await resolveLogin(
               { oidcRepo, orgLoginMethodRepo },
-              { organizationId: o.id, idpAlias: userSession.idpAlias },
+              {
+                organizationId: o.id,
+                idpAlias: userSession.idpAlias,
+                refusesOtherOrganizationsSso: await opts.staffAccess.isWunderGraphOrganization(o.id),
+              },
             );
             loginMethodAllowedByOrg.set(o.id, isAllowed);
           }
