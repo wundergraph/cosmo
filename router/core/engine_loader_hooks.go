@@ -293,6 +293,8 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 			parts = []http.Header{responseInfo.ResponseHeaders}
 			scope = allResponseRules
 		}
+		// The calls' headers before their own set rules, for the rules run once.
+		var origin []http.Header
 		for i, headers := range parts {
 			// Judged before a hit's lifetime hides it. A full hit has no origin.
 			silent := f.headerPropagation.missingNoStore &&
@@ -302,11 +304,14 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 			if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
 				applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i))
 			}
+			if scope == cacheControlRules {
+				origin = append(origin, headers.Clone())
+			}
 			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent, scope)
 		}
 		if scope == cacheControlRules {
-			// Every other rule once per fetch, over the calls' headers as judged.
-			responseInfo.ResponseHeaders = combinedHeaders(parts)
+			// Every other rule once per fetch, in configured order.
+			responseInfo.ResponseHeaders = combinedHeaders(origin)
 			f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, ds.Name, status, responseInfo.Request, false, otherResponseRules)
 		}
 	}

@@ -68,12 +68,11 @@ func (h *SubgraphAccessLogger) RequestFields(
 	}
 
 	request := respInfo.Request
-	// A source without HTTP (gRPC) reports a request with no URL: nothing to log.
-	if request != nil && (request.URL == nil || *request.URL == (url.URL{})) {
-		request = nil
-	}
+	// A source without HTTP (gRPC) reports a request with no URL: no URL fields,
+	// but its headers for the attributes.
+	withURL := request != nil && request.URL != nil && *request.URL != (url.URL{})
 	var fields []zap.Field
-	if request != nil {
+	if withURL {
 		fields = h.accessLogger.getRequestFields(request, h.logger)
 		if request.URL != nil {
 			fields = append(fields, zap.String("url", request.URL.String()))
@@ -88,8 +87,10 @@ func (h *SubgraphAccessLogger) RequestFields(
 				fields = append(fields, logging.WithTraceID(traceID))
 			}
 		}
-		// Carries the context only, for the request scoped fields.
-		request = (&http.Request{Header: http.Header{}}).WithContext(ctx)
+		if request == nil {
+			// Carries the context only, for the request scoped fields.
+			request = (&http.Request{Header: http.Header{}}).WithContext(ctx)
+		}
 	}
 	if h.accessLogger.fieldsHandler != nil {
 		fields = append(fields, h.accessLogger.fieldsHandler(

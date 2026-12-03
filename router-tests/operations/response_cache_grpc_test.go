@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -256,20 +257,26 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	})
 
-	t.Run("a router with subgraph access logs serves a gRPC subgraph and logs it under its name", func(t *testing.T) {
+	t.Run("a router with subgraph access logs serves a gRPC subgraph and logs it under its name, with the headers it sent", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
 		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60")))
+		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+			All: &config.GlobalHeaderRule{Request: []*config.RequestHeaderRule{{Operation: config.HeaderRuleOperationPropagate, Named: "X-Tenant"}}},
+		}))
 		env.SubgraphAccessLogsEnabled = true
+		env.SubgraphAccessLogFields = []config.CustomAttribute{{Key: "tenant", ValueFrom: &config.CustomDynamicAttribute{RequestHeader: "X-Tenant"}}}
 		env.LogObservation = testenv.LogObservationConfig{Enabled: true, LogLevel: zapcore.InfoLevel}
 		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
-			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery, Header: http.Header{"X-Tenant": {"a"}}})
 			require.Equal(t, `{"data":{"project":{"id":"1","name":"Cloud Migration Overhaul"}}}`, res.Body)
 			logs := xEnv.Observer().FilterField(zap.String("log_type", "client/subgraph")).All()
 			require.Len(t, logs, 1)
 			require.Equal(t, "projects", logs[0].Message)
-			require.NotContains(t, logs[0].ContextMap(), "url", "a gRPC call has no URL to log")
+			fields := logs[0].ContextMap()
+			require.NotContains(t, fields, "url", "a gRPC call has no URL to log")
+			require.Equal(t, "a", fields["tenant"])
 		})
 	})
 
@@ -286,7 +293,30 @@ func TestResponseCacheGRPC(t *testing.T) {
 		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
 			require.EqualValues(t, 2, calls.Load(), "the query and its field resolver")
-			require.Equal(t, "d", res.Response.Header.Get("X-Missing"))
+			require.Equal(t, []string{"d"}, res.Response.Header.Values("X-Missing"))
+		})
+	})
+
+	t.Run("a propagate rule before a set rule reads a gRPC fetch's own value, as for an HTTP subgraph", func(t *testing.T) {
+		t.Parallel()
+		cfg := responseCacheConfig(t, time.Minute)
+		env := grpcCacheEnv(t, cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			if strings.HasSuffix(info.FullMethod, "/QueryProject") {
+				if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", "max-age=60", "last-modified", "Wed, 01 Jan 2025 00:00:00 GMT")); err != nil {
+					return nil, err
+				}
+			}
+			return handler(ctx, req)
+		})
+		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+			All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+				{Operation: config.HeaderRuleOperationPropagate, Named: "Last-Modified", Algorithm: config.ResponseHeaderRuleAlgorithmLastWrite},
+				{Operation: config.HeaderRuleOperationSet, Name: "Last-Modified", Value: "Thu, 02 Jan 2025 00:00:00 GMT"},
+			}},
+		}))
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
+			require.Equal(t, []string{"Wed, 01 Jan 2025 00:00:00 GMT"}, res.Response.Header.Values("Last-Modified"))
 		})
 	})
 }
