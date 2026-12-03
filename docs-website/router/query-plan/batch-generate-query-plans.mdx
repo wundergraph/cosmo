@@ -105,13 +105,19 @@ The `error` field on the first level will contain a value only if there is an er
 
 The fields inside `timings`, added since router version `0.265.0`, contains the time taken (in nanoseconds) for each phase of the query planning process. If you use the values to track performance over time, make sure to run the command in similar conditions to get comparable results and to allow some variance in the data.
 
-The fields inside `complexity` are the values the router compares against [`security.complexity_limits`](/router/configuration#security): the query depth, the total number of fields, the number of root fields and the number of root field aliases. Use them to spot the operations that are heavy to plan and to resolve.
+The `complexity` object gives the depth, total field count, root field count and root field alias count of the normalized operation passed to the batch planner. It uses the router's [complexity limit measurements](/router/configuration#security) with introspection included. Batch planning keeps conditional selections together. If one field uses `@include(if: $show)` and another uses `@skip(if: $show)`, the report counts both fields. Each request selects only one of them.
 
-The field `variations_count` is the number of query plans the router can produce for the operation. The router plans an operation once for every combination of the values of the variables used in its `@skip` and `@include` directives, so each of those variables doubles the count. An operation that uses three such variables has a `variations_count` of 8, and an operation without any has a `variations_count` of 1.
+`variations_count` counts Boolean value combinations for the distinct variables used by `@skip` and `@include` in the selected operation and its reachable fragments. Three variables give 8 combinations. Zero variables give 1. Reusing a variable adds no combinations. With 64 or more variables the count saturates at 18,446,744,073,709,551,615.
 
-The command generates a single plan per operation, the one that keeps every field behind a `@skip` or an `@include`. The `complexity` values are measured on that same operation, so they are the highest ones the operation can reach.
+Operations that fail validation omit these measurements.
 
-Both `complexity` and `variations_count` are missing for an operation that does not pass validation.
+#### Experimental distinct variation count
+
+Add `-distinct-variations-limit 256` to `-print-report` to include `distinct_variations_count` for operations with at most 256 combinations. The default limit of 0 disables this measurement. Operations above the limit omit this field and retain the other measurements.
+
+The command varies Boolean conditions on `@skip`, `@include`, `@defer` and `@stream`. For each assignment it runs the router's request normalization with defer and variable remapping enabled. Other variables keep their defaults or remain unset. The count is the number of distinct plan-cache keys across these assignments. With two nested include conditions, the four assignments can produce three keys because the inner condition has no effect when the outer selection is excluded. A conditional defer can produce two keys even when `variations_count` is 1.
+
+Each additional variable doubles the number of normalization passes. The counter stores one key per distinct normalized operation. If a pass fails, the report includes a warning and omits the experimental count.
 
 ### Fail on planning error
 
@@ -147,6 +153,8 @@ You can see all the options available launching the command without any argument
 ./router query-plan
   -concurrency int
         how many query plan run concurrently
+  -distinct-variations-limit uint
+        maximum conditional variable combinations to normalize per operation for the experimental report count (0 disables)
   -enable-multi-fetch
         mirrors engine.enable_multi_fetch, merging entity fetches to the same subgraph in the same wave; pass -enable-multi-fetch=false to plan one request per entity fetch (default true)
   -enable-schedule-fetches

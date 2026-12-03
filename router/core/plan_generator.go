@@ -105,31 +105,40 @@ type PlannedOperation struct {
 	// Plan is the query plan in the requested output format.
 	Plan    string
 	Timings OperationTimes
-	// Measurements is nil when the operation did not pass validation.
+	// Measurements is populated for reports after successful preparation.
 	Measurements *OperationMeasurements
 }
 
-// OperationMeasurements describes how heavy an operation is, independently of its plan.
+// OperationMeasurements describes the normalized operation used for batch planning.
 type OperationMeasurements struct {
-	// Complexity holds the values the router compares against security.complexity_limits.
-	// It is measured with every @skip and @include selection kept, so it is the highest
-	// complexity the operation can reach.
 	Complexity ComplexityCacheEntry
-	// SkipIncludeVariableNames are the sorted names of the variables that decide an @skip
-	// or @include directive. The router plans the operation once per combination of their
-	// values.
+	// SkipIncludeVariableNames lists distinct variables in reachable @skip and @include directives.
 	SkipIncludeVariableNames []string
+	DistinctVariationsCount  uint64
+	DistinctVariationsError  error
 }
 
-// PlanOperation creates a query plan from an operation file in a pretty-printed text or JSON format
+type PlanReportOptions struct {
+	// Measure enables report measurements, including any requested enumeration.
+	Measure bool
+	// DistinctVariationsLimit is the maximum number of conditional assignments to normalize.
+	// Zero disables the experimental count.
+	DistinctVariationsLimit uint64
+}
+
+// PlanOperation creates a query plan without collecting report measurements.
 func (pl *Planner) PlanOperation(operationFilePath string, outputFormat PlanOutputFormat) (string, OperationTimes, error) {
-	planned, err := pl.PlanAndMeasureOperation(operationFilePath, outputFormat)
+	planned, err := pl.PlanOperationWithOptions(context.Background(), operationFilePath, outputFormat, PlanReportOptions{})
 	return planned.Plan, planned.Timings, err
 }
 
-// PlanAndMeasureOperation creates a query plan from an operation file, like PlanOperation,
-// and measures the operation. The measurements are returned even if planning fails.
+// PlanAndMeasureOperation also measures the prepared operation, including when planning fails.
 func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputFormat PlanOutputFormat) (PlannedOperation, error) {
+	return pl.PlanOperationWithOptions(context.Background(), operationFilePath, outputFormat, PlanReportOptions{Measure: true})
+}
+
+// PlanOperationWithOptions creates a query plan and collects the requested report measurements.
+func (pl *Planner) PlanOperationWithOptions(ctx context.Context, operationFilePath string, outputFormat PlanOutputFormat, options PlanReportOptions) (PlannedOperation, error) {
 	var planned PlannedOperation
 
 	start := time.Now()
@@ -139,9 +148,15 @@ func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputForma
 		return planned, &PlannerOperationValidationError{err: err}
 	}
 
-	// Normalization strips the @skip and @include directives it can resolve, and the fragments
-	// that carry them, so their variables are read first.
-	variableNames := skipIncludeVariableNames(operation)
+	var variableNames []string
+	var variations *distinctVariations
+	if options.Measure {
+		// Preparation inlines fragments and can remove their directives.
+		variableNames = conditionalVariableNames(operation, false)
+		if options.DistinctVariationsLimit > 0 {
+			variations = newDistinctVariations(operation, options.DistinctVariationsLimit)
+		}
+	}
 
 	operation, prepareTimes, err := pl.PrepareOperation(operation)
 	planned.Timings = planned.Timings.Merge(prepareTimes)
@@ -149,13 +164,16 @@ func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputForma
 		return planned, err
 	}
 
-	complexity, err := pl.estimateComplexity(operation)
-	if err != nil {
-		return planned, err
-	}
-	planned.Measurements = &OperationMeasurements{
-		Complexity:               complexity,
-		SkipIncludeVariableNames: variableNames,
+	if options.Measure {
+		complexity, err := pl.estimateComplexity(operation)
+		if err != nil {
+			return planned, err
+		}
+		measurements := &OperationMeasurements{Complexity: complexity, SkipIncludeVariableNames: variableNames}
+		if variations != nil {
+			measurements.DistinctVariationsCount, measurements.DistinctVariationsError = variations.count(ctx, pl.clientDefinition)
+		}
+		planned.Measurements = measurements
 	}
 
 	rawPlan, planTimes, err := pl.PlanPreparedOperation(operation)

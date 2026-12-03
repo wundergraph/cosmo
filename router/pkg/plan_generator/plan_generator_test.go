@@ -471,6 +471,24 @@ func TestPlanGeneratorReportMeasurements(t *testing.T) {
 		}, result.Complexity)
 	})
 
+	t.Run("The batch operation counts fields selected by opposite conditions on the same variable", func(t *testing.T) {
+		result := resultsByFileName["mutually_exclusive_fields.graphql"]
+		require.NotNil(t, result.Complexity)
+		assert.Equal(t, 4, result.Complexity.TotalFields)
+		assert.Equal(t, uint64(2), result.VariationsCount)
+	})
+
+	t.Run("The batch operation counts fields under a literal skip and those fields add no variable combinations", func(t *testing.T) {
+		result := resultsByFileName["statically_skipped_field.graphql"]
+		require.NotNil(t, result.Complexity)
+		assert.Equal(t, 4, result.Complexity.TotalFields)
+		assert.Equal(t, uint64(1), result.VariationsCount)
+	})
+
+	t.Run("A default report omits the experimental distinct variation count", func(t *testing.T) {
+		assert.NotContains(t, string(report), `"distinct_variations_count"`)
+	})
+
 	t.Run("An operation that fails validation has no complexity and no variations count", func(t *testing.T) {
 		result := resultsByFileName["invalid.graphql"]
 
