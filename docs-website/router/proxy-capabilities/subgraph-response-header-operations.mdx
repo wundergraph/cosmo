@@ -111,6 +111,11 @@ One gRPC fetch can make several calls, for example a lookup and a field resolver
 1. Every rule except the most restrictive cache control algorithm runs once, in the order above, over the headers of all calls. A `first_write` rule reads the first call that sent the header, and a `last_write` rule the last. Other algorithms read every call's values. A `default` applies once, when no call sent the header.
 2. Each call then runs its `set` rules and the most restrictive cache control algorithm, from `cache_control_policy` or a rule with `algorithm: most_restrictive_cache_control`, on its own headers, as a separate fetch would.
 
+Because the calls count as one response in the first pass, a few results differ from separate HTTP fetches:
+
+- A `set` followed by an `append` on the same header gives the value once.
+- When any call fails, the fetch reports no headers, as a failed HTTP fetch does. The other calls' headers are not propagated.
+
 ## Response Header Set
 
 The `set` operation injects a header value into the subgraph response, making it appear as if the subgraph returned it. This value is then processed by downstream rules (e.g., `propagate` rules or the [restrictive cache control algorithm](/router/proxy-capabilities/adjusting-cache-control)).

@@ -253,23 +253,26 @@ func describe(s paritySetup) string {
 		slices.Sort(fields)
 		parts = append(parts, "'"+strings.Join(fields, "; ")+"'")
 	}
-	out := strings.Join(parts, " and ")
-	if s.authorization {
-		out += ", Authorization forwarded"
-	}
-	if s.missingNoStore {
-		out += ", missing_no_store on"
-	}
-	if s.noUser {
-		out += ", no private id"
-	}
-	if s.requestCacheControl != "" {
-		out += ", request Cache-Control '" + s.requestCacheControl + "'"
+	var conditions []string
+	if len(parts) > 0 {
+		conditions = append(conditions, strings.Join(parts, " and "))
 	}
 	if s.expiresIn > 0 {
-		out += ", Expires in " + s.expiresIn.String()
+		conditions = append(conditions, "Expires in "+s.expiresIn.String())
 	}
-	return out
+	if s.authorization {
+		conditions = append(conditions, "Authorization forwarded")
+	}
+	if s.missingNoStore {
+		conditions = append(conditions, "missing_no_store on")
+	}
+	if s.noUser {
+		conditions = append(conditions, "no private id")
+	}
+	if s.requestCacheControl != "" {
+		conditions = append(conditions, "request Cache-Control '"+s.requestCacheControl+"'")
+	}
+	return strings.Join(conditions, ", ")
 }
 
 // A gRPC subgraph's cache metadata must have the effect the same headers have

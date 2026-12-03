@@ -213,7 +213,7 @@ topk(10,
 )
 ```
 
-A gRPC subgraph or router plugin that sends no `cache-control` metadata appears here with `no_directive`, as a GraphQL subgraph without `Cache-Control` does. See [gRPC subgraphs and plugins](/router/response-cache/limitations#grpc-subgraphs-and-plugins).
+A gRPC subgraph or router plugin that sends neither `cache-control` nor `expires` metadata appears here with `no_directive`, as a GraphQL subgraph without `Cache-Control` does. See [gRPC subgraphs and plugins](/router/response-cache/limitations#grpc-subgraphs-and-plugins).
 
 ### Evictions
 

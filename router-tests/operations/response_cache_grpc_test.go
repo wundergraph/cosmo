@@ -13,7 +13,9 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	projects "github.com/wundergraph/cosmo/demo/pkg/subgraphs/projects/generated"
 	"github.com/wundergraph/cosmo/router-tests/testenv"
@@ -320,7 +322,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	})
 
-	t.Run("a propagate rule on Cache-Control cannot undo the merged policy for a gRPC fetch of several calls", func(t *testing.T) {
+	t.Run("with cache_control_policy on, a last_write propagate rule on Cache-Control cannot undo the merged policy for a gRPC fetch of several calls", func(t *testing.T) {
 		t.Parallel()
 		cfg := responseCacheConfig(t, time.Minute)
 		var calls atomic.Int32
@@ -339,7 +341,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	})
 
-	t.Run("a propagate rule on Cache-Control leaves the shortest lifetime of a gRPC fetch's calls", func(t *testing.T) {
+	t.Run("with cache_control_policy on, an append propagate rule on Cache-Control leaves the shortest lifetime of a gRPC fetch's calls", func(t *testing.T) {
 		t.Parallel()
 		cfg := responseCacheConfig(t, time.Minute)
 		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
@@ -460,5 +462,32 @@ func TestResponseCacheGRPC(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("a gRPC fetch of several calls where one call fails is not cached and the client gets no-store", func(t *testing.T) {
+		t.Parallel()
+		cfg := responseCacheConfig(t, time.Minute)
+		var calls atomic.Int32
+		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			calls.Add(1)
+			if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", "max-age=60")); err != nil {
+				return nil, err
+			}
+			if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+				return nil, status.Error(codes.Unavailable, "down")
+			}
+			return handler(ctx, req)
+		})
+		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			const query = `query { project(id: 1) { id taskCount } }`
+			for range 2 {
+				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{Query: query})
+				require.NoError(t, err)
+				require.Contains(t, res.Body, `"errors"`)
+				require.Contains(t, res.Response.Header.Get("Cache-Control"), "no-store")
+			}
+			require.EqualValues(t, 4, calls.Load(), "nothing was stored, so the second request calls again")
+		})
 	})
 }

@@ -218,6 +218,10 @@ func (f *engineLoaderHooks) applyCallResponseHeaderRules(ctx context.Context, su
 	}
 	responseInfo.ResponseHeaders = combinedHeaders(parts)
 	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, responseInfo.Request, false, otherResponseRules, views)
+	// The per-call pass only decides caching.
+	if !mostRestrictive && !f.headerPropagation.missingNoStore {
+		return
+	}
 	for i, headers := range parts {
 		f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, responseInfo.Request, silent[i], cacheControlRules, nil)
 	}

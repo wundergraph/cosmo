@@ -46,7 +46,11 @@ A subgraph declares what a response is about by returning a tag extension. Clien
 - `cache-tag`: comma-separated tags for everything the call returned. On an entity fetch they apply to every entity the call answered.
 - `cache-entity-tags`: JSON with one tag list per item the call answered, in request order. A list for an item of a field resolver below an entity applies to that entity.
 
-A call's `cache-tag` over the limits below, or a `cache-entity-tags` value over 256 KiB, is dropped. A fetch whose tags exceed 4 MiB in total declares none.
+Limits:
+
+- A call's `cache-tag` over the per-list limits below, or over 1 MiB of raw metadata, is dropped. So is a `cache-entity-tags` value over 256 KiB.
+- A root fetch's calls together are held to the per-list limits, since the fetch is one entry.
+- An entity fetch whose tags, counted once per entity, exceed 4 MiB or 100,000 tags declares none.
 
 Rules:
 
