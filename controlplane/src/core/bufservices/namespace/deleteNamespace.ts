@@ -10,7 +10,7 @@ import { DefaultNamespace, NamespaceRepository } from '../../repositories/Namesp
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError } from '../../util.js';
+import { assertOrganizationAdmin, enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import type { PlainMessage } from '../../../types/index.js';
 
@@ -55,24 +55,8 @@ export function deleteNamespace(
       throw new UnauthorizedError();
     }
 
-    const orgMember = await orgRepo.getOrganizationMember({
-      organizationID: authContext.organizationId,
-      userID: authContext.userId,
-    });
-
-    if (!orgMember) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR,
-          details: 'User is not a part of this organization.',
-        },
-      };
-    }
-
-    // Ensure that only admin can delete a namespace because it will delete all underlying resources
-    if (!orgMember.rbac.isOrganizationAdmin) {
-      throw new UnauthorizedError();
-    }
+    // Ensure that only admin can delete a namespace because it will delete all underlying resources.
+    await assertOrganizationAdmin(orgRepo, authContext, authContext.userId);
 
     await opts.db.transaction(async (tx) => {
       const federatedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);

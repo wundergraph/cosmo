@@ -47,6 +47,8 @@ import {
   isClickHouseUnavailableError,
   isPublicError,
   LoginMethodNotAllowedError,
+  NotOrganizationMemberError,
+  UnauthorizedError,
 } from './errors/errors.js';
 import { GraphKeyAuthContext } from './services/GraphApiTokenAuthenticator.js';
 import { RBACEvaluator } from './services/RBACEvaluator.js';
@@ -1162,6 +1164,31 @@ export async function resolveLoginMethod(
     }
   }
   return { type: 'password' };
+}
+
+/**
+ * Throws unless the actor is an admin of the organization. An API key is judged by the member record of the user it
+ * belongs to.
+ */
+export async function assertOrganizationAdmin(
+  orgRepo: OrganizationRepository,
+  authContext: Pick<AuthContext, 'auth' | 'organizationId' | 'rbac'>,
+  userId: string,
+): Promise<void> {
+  if (authContext.auth !== 'api_key') {
+    if (!authContext.rbac.isOrganizationAdmin) {
+      throw new UnauthorizedError();
+    }
+    return;
+  }
+
+  const orgMember = await orgRepo.getOrganizationMember({ organizationID: authContext.organizationId, userID: userId });
+  if (!orgMember) {
+    throw new NotOrganizationMemberError();
+  }
+  if (!orgMember.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
 }
 
 /**

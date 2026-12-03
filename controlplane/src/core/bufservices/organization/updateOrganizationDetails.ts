@@ -7,7 +7,7 @@ import {
 import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError } from '../../util.js';
+import { assertOrganizationAdmin, enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { organizationSchema } from '../../constants.js';
 import type { PlainMessage } from '../../../types/index.js';
@@ -40,24 +40,7 @@ export function updateOrganizationDetails(
       };
     }
 
-    const orgMember = await orgRepo.getOrganizationMember({
-      organizationID: authContext.organizationId,
-      userID: authContext.userId || req.userID,
-    });
-
-    if (!orgMember) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR,
-          details: 'User is not a part of this organization.',
-        },
-      };
-    }
-
-    // non admins cannot update the organization name
-    if (!orgMember.rbac.isOrganizationAdmin) {
-      throw new UnauthorizedError();
-    }
+    await assertOrganizationAdmin(orgRepo, authContext, authContext.userId || req.userID);
 
     const validatedReq = organizationSchema.safeParse({ name: req.organizationName, slug: req.organizationSlug });
     if (!validatedReq.success) {
