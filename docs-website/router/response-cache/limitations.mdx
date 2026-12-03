@@ -92,21 +92,29 @@ Any client can send `Cache-Control: no-cache` to skip the cache, and these direc
 
 Mutations, subscriptions, WebSocket operations, file uploads and introspection are never cached. See [Which fetches are cached](/router/response-cache/how-it-works#which-fetches-are-cached).
 
-### gRPC subgraphs and plugins are not supported
+### gRPC subgraphs and plugins
 
-The response cache does not support gRPC subgraphs or router plugins. Nothing they return is stored.
+gRPC subgraphs and router plugins are cached like GraphQL subgraphs. Their caching information comes from response metadata, in headers or trailers, instead of HTTP headers:
 
-- **Root fetches** are not looked up. They report `not_cacheable`.
-- **Entity fetches** are still looked up in the store on every request, which costs a round trip each. Their responses carry no `Cache-Control` or `Expires`, so they are never stored. They report `miss` with store decision `no_directive`.
+- `cache-control`, `expires`, `age`, `date`, `last-modified` and `vary`, read as the HTTP headers of the same name.
+- `cache-tag`: comma-separated tags for everything the call returned.
+- `cache-entity-tags`: JSON, one tag list per item the call answered, in request order.
 
-Turn the cache off for these subgraphs to skip the lookups:
-
-```yaml config.yaml
-response_cache:
-  subgraphs:
-    my-grpc-subgraph:
-      enabled: false
+```go
+grpc.SetHeader(ctx, metadata.Pairs(
+    "cache-control", "max-age=60",
+    "cache-tag", "projects",
+))
 ```
+
+A gRPC subgraph that sends no `cache-control` is not cached, like a GraphQL subgraph without `Cache-Control`. Its fetches are still looked up, which costs a round trip each. Set `enabled: false` for it under `response_cache.subgraphs` to skip the lookups.
+
+After an upgrade, gRPC subgraphs that already send `cache-control` metadata start being cached under `all`.
+
+One gRPC fetch can make several calls, for example a lookup and a field resolver. Each call's metadata is judged as its own response, and the fetch is stored as one entry under the most restrictive of them. A GraphQL subgraph would keep one entry per fetch, so a cache hit can differ when the calls send different `Cache-Control`:
+
+- When one call is shared-only (`s-maxage`) and another gives clients a `max-age`, the client lifetime on a hit is capped at the entry's lifetime.
+- When one call sends no `cache-control`, nothing of the fetch is stored.
 
 ### Cache-Control on the client response
 

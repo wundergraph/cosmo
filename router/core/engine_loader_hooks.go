@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -192,10 +193,34 @@ func capStoredLifetimes(origin *cachedirective.ResponseCacheDirectives, stored t
 	markStale(origin)
 }
 
+// combinedHeaders is every response's headers in one set, as repeated lines.
+func combinedHeaders(parts []http.Header) http.Header {
+	out := make(http.Header)
+	for _, h := range parts {
+		for name, values := range h {
+			out[name] = append(out[name], values...)
+		}
+	}
+	return out
+}
+
+// partResponseInfo is responseInfo as part i alone would have it: stored, or
+// not, as that part alone would have been, as a separate fetch is.
+func partResponseInfo(responseInfo *resolve.ResponseInfo, i int) *resolve.ResponseInfo {
+	if i >= len(responseInfo.ResponseCache.Parts) {
+		return responseInfo
+	}
+	part := *responseInfo
+	part.ResponseCache.StoreDecision = responseInfo.ResponseCache.Parts[i].StoreDecision
+	part.ResponseCache.StoredTTL = responseInfo.ResponseCache.Parts[i].StoredTTL
+	return &part
+}
+
 // applyResponseCacheLifetime puts the life of the entries a fetch was served
 // from, or was stored as, into its Cache-Control, where the most restrictive
-// algorithm reads it.
-func applyResponseCacheLifetime(headers http.Header, info *resolve.ResponseInfo) {
+// algorithm reads it. anyPublic takes a hit as public when any response stored
+// in it was, as the router merges fetches with cache_control_any_public.
+func applyResponseCacheLifetime(headers http.Header, info *resolve.ResponseInfo, anyPublic bool) {
 	rc := info.ResponseCache
 	hit := rc.Status == resolve.ResponseCacheStatusHit || rc.Status == resolve.ResponseCacheStatusPartialHit
 	stored := rc.StoreDecision == caching.StoreDecisionStored
@@ -220,8 +245,12 @@ func applyResponseCacheLifetime(headers http.Header, info *resolve.ResponseInfo)
 		if stored {
 			client, shared = min(client, rc.StoredTTL), min(shared, rc.StoredTTL)
 		}
+		public := rc.Public
+		if anyPublic {
+			public = rc.AnyPublic
+		}
 		policies = append(policies, &cachedirective.Object{
-			RespDirectives: hitDirectives(client, shared, info.ResponseCachePrivate, rc.Public, rc.SharedOnly),
+			RespDirectives: hitDirectives(client, shared, info.ResponseCachePrivate, public, rc.SharedOnly),
 		})
 	}
 
@@ -243,10 +272,12 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 	reqContext := getRequestContext(ctx)
 
 	// A no-store request writes nothing, whatever the engine decided.
-	if reqContext != nil && reqContext.cacheControl != nil && reqContext.cacheControl.NoStore &&
-		responseInfo.ResponseCache.StoreDecision == caching.StoreDecisionStored {
-		responseInfo.ResponseCache.StoreDecision = caching.StoreDecisionNone
-		responseInfo.ResponseCache.StoredTTL = 0
+	if reqContext != nil && reqContext.cacheControl != nil && reqContext.cacheControl.NoStore {
+		responseInfo.ResponseCache.Parts = nil
+		if responseInfo.ResponseCache.StoreDecision == caching.StoreDecisionStored {
+			responseInfo.ResponseCache.StoreDecision = caching.StoreDecisionNone
+			responseInfo.ResponseCache.StoredTTL = 0
+		}
 	}
 
 	// Apply response header rules for ALL fetches (primary, entity resolution,
@@ -256,16 +287,39 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		if responseInfo.ResponseHeaders == nil {
 			responseInfo.ResponseHeaders = make(http.Header)
 		}
-		headers := responseInfo.ResponseHeaders
-		// Judged before a hit's lifetime hides it. A full hit has no origin.
-		silent := f.headerPropagation.missingNoStore &&
-			responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
-			silentOrigin(headers, responseInfo.StatusCode)
-		// The TTL is only for the most restrictive algorithm.
-		if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
-			applyResponseCacheLifetime(headers, responseInfo)
+		// A source without HTTP (gRPC) decides as an HTTP subgraph would: its
+		// 200 or 500 stand-in, and each call's headers as their own response.
+		status := responseInfo.StatusCode
+		if status == 0 {
+			status = responseInfo.DecisionStatusCode
 		}
-		f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, responseInfo.StatusCode, responseInfo.Request, silent)
+		parts := responseInfo.ResponseHeaderParts
+		scope := cacheControlRules
+		if len(parts) == 0 {
+			parts = []http.Header{responseInfo.ResponseHeaders}
+			scope = allResponseRules
+		}
+		anyPublic := f.headerPropagation.publicMode == publicRequiresAny
+		silent := make([]bool, len(parts))
+		for i, headers := range parts {
+			// Judged before a hit's lifetime hides it. A full hit has no origin.
+			silent[i] = f.headerPropagation.missingNoStore &&
+				responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
+				silentOrigin(headers, status)
+			// The TTL is only for the most restrictive algorithm.
+			if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
+				applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i), anyPublic)
+			}
+		}
+		if scope == cacheControlRules {
+			// Every other rule once per fetch over the calls' headers. They run
+			// before the calls' policies commit, as rules do for one response.
+			responseInfo.ResponseHeaders = combinedHeaders(parts)
+			f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, ds.Name, status, responseInfo.Request, false, otherResponseRules)
+		}
+		for i, headers := range parts {
+			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent[i], scope)
+		}
 	}
 
 	if reqContext == nil {
@@ -412,7 +466,8 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		}
 		fields = append(fields, f.accessLogger.RequestFields(ctx, responseInfo, exprCtx)...)
 		path := ds.Name
-		if responseInfo.Request != nil && responseInfo.Request.URL != nil {
+		// A source without HTTP (gRPC) reports an empty URL: keep the name.
+		if responseInfo.Request != nil && responseInfo.Request.URL != nil && *responseInfo.Request.URL != (url.URL{}) {
 			path = responseInfo.Request.URL.Path
 		}
 

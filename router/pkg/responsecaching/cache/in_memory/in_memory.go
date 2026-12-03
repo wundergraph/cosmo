@@ -22,6 +22,7 @@ type entry struct {
 	surrogateKeys []enginecache.SurrogateKey
 	vary          [][]string
 	public        bool
+	anyPublic     bool
 	sharedOnly    bool
 	// clientTTLGap is TTL less ClientTTL; both count down together.
 	clientTTLGap time.Duration
@@ -109,6 +110,7 @@ func (c *InMemoryCache) GetMany(ctx context.Context, keys []string) (map[string]
 			SurrogateKeys: slices.Clone(value.surrogateKeys),
 			Vary:          cloneSets(value.vary),
 			Public:        value.public,
+			AnyPublic:     value.anyPublic,
 			SharedOnly:    value.sharedOnly,
 			ClientTTL:     max(ttl-value.clientTTLGap, 0),
 		}
@@ -152,6 +154,7 @@ func (c *InMemoryCache) SetMany(ctx context.Context, items []enginecache.Item) e
 			surrogateKeys: slices.Clone(item.SurrogateKeys),
 			vary:          cloneSets(item.Vary),
 			public:        item.Public,
+			anyPublic:     item.AnyPublic,
 			sharedOnly:    item.SharedOnly,
 			clientTTLGap:  max(item.TTL-item.ClientTTL, 0),
 		}
