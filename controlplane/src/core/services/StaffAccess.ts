@@ -148,15 +148,12 @@ const staffWriteMethods = new Set<keyof ServiceImpl<typeof PlatformService>>([
   'deleteRouterToken',
   'removeOrganizationMember',
   'removeInvitation',
-  'deleteOIDCProvider',
   'deleteOrganizationWebhookConfig',
   'deleteIntegration',
   'deleteAuditLogStreamConfig',
   // Reproducing a customer's problem without changing what they have built.
-  'checkSubgraphSchema',
   'checkFederatedGraph',
   'testAuditLogStreamConfig',
-  'redeliverWebhook',
 ]);
 
 /**

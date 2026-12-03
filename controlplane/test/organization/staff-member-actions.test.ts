@@ -41,7 +41,8 @@ type PlatformMethod = keyof ServiceImpl<typeof PlatformService>;
 
 /**
  * Changes staff acting as staff may not make, because they are not on the staff allow list. Each would leave behind
- * members, credentials, sign-in configuration or event deliveries that outlive staff access.
+ * members, credentials, sign-in configuration or event deliveries that outlive staff access, or would act on the
+ * customer's behalf where they can see it.
  */
 const changesStaffMayNotMake: [string, PlatformMethod][] = [
   ['invite a user', 'inviteUser'],
@@ -61,6 +62,11 @@ const changesStaffMayNotMake: [string, PlatformMethod][] = [
   ['change the rules of a group', 'updateOrganizationGroup'],
   ['stream the audit log', 'upsertAuditLogStreamConfig'],
   ['send subgraph checks to an endpoint', 'configureSubgraphCheckExtensions'],
+  // Deleting the provider also deletes the login rules that require it, which opens the organization to every method.
+  ['delete the OIDC provider', 'deleteOIDCProvider'],
+  // A check can post a commit status to the customer's pull request and call their check extension.
+  ['check a subgraph schema', 'checkSubgraphSchema'],
+  ["send a delivery to the customer's webhook endpoint", 'redeliverWebhook'],
 ];
 
 /**
@@ -72,14 +78,11 @@ const changesStaffMayMakeForSupport: [string, PlatformMethod][] = [
   ['delete a router token', 'deleteRouterToken'],
   ['remove a member', 'removeOrganizationMember'],
   ['remove an invitation', 'removeInvitation'],
-  ['delete the OIDC provider', 'deleteOIDCProvider'],
   ['delete a webhook', 'deleteOrganizationWebhookConfig'],
   ['delete an integration', 'deleteIntegration'],
   ['delete the audit log stream', 'deleteAuditLogStreamConfig'],
-  ['check a subgraph schema', 'checkSubgraphSchema'],
   ['check a federated graph', 'checkFederatedGraph'],
   ['test the audit log stream', 'testAuditLogStreamConfig'],
-  ['redeliver a webhook', 'redeliverWebhook'],
   ["change which login methods reach the organization's namespaces", 'updateNamespaceLoginMethods'],
 ];
 
