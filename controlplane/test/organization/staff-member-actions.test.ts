@@ -3,7 +3,7 @@ import type { ServiceImpl } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { ExpiresAt, type PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, type TestContext, vi } from 'vitest';
 import { createNamespace, SetupTest } from '../test-util.js';
 import { afterAllSetup, beforeAllSetup, genID, TestUser } from '../../src/core/test-util.js';
 import * as schema from '../../src/db/schema.js';
@@ -96,6 +96,28 @@ const changesToOwnAccount: [string, PlatformMethod][] = [
   ['finish signing up', 'initializeCosmoUser'],
 ];
 
+/**
+ * Creates an organization as a staff admin while they have company B open, and returns the new organization's audit
+ * entries.
+ */
+async function createOrganizationFromCompanyB(dbname: string, testContext: TestContext) {
+  const setup = await SetupTest({ dbname, enableMultiUsers: true });
+  testContext.onTestFinished(() => setup.server.close());
+  actAsStaffAdminIn(setup, setup.users.adminJimCompanyB!);
+  const slug = genID('stafforg');
+  const response = await setup.client.createOrganization({ name: slug, slug });
+  const auditEntries = await setup.server.db
+    .select({
+      auditAction: schema.auditLogs.auditAction,
+      organizationId: schema.auditLogs.organizationId,
+      actorType: schema.auditLogs.actorType,
+    })
+    .from(schema.auditLogs)
+    .where(eq(schema.auditLogs.organizationSlug, response.organization!.slug))
+    .orderBy(schema.auditLogs.auditAction);
+  return { organizationId: response.organization!.id, auditEntries };
+}
+
 const restrictToGoogleLogin = {
   allowedSsoProviderIds: [],
   allowPasswordLogin: false,
@@ -155,6 +177,26 @@ describe('Staff member actions, with company A as the WunderGraph organization, 
     const response = await setup.client.deleteAPIKey({ name: 'key' });
 
     expect(response.response?.code).not.toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+  });
+
+  describe('When a staff admin creates an organization while they have company B open', () => {
+    test("The organization and namespace creation are recorded in the new organization's audit log", async (testContext) => {
+      const { organizationId, auditEntries } = await createOrganizationFromCompanyB(dbname, testContext);
+
+      expect(auditEntries.map(({ auditAction, organizationId }) => ({ auditAction, organizationId }))).toEqual([
+        { auditAction: 'namespace.created', organizationId },
+        { auditAction: 'organization.created', organizationId },
+      ]);
+    });
+
+    test('The organization and namespace creation record them as a user, because they are its member', async (testContext) => {
+      const { auditEntries } = await createOrganizationFromCompanyB(dbname, testContext);
+
+      expect(auditEntries.map(({ auditAction, actorType }) => ({ auditAction, actorType }))).toEqual([
+        { auditAction: 'namespace.created', actorType: 'user' },
+        { auditAction: 'organization.created', actorType: 'user' },
+      ]);
+    });
   });
 
   test('A staff admin who is not a member of company B can rename company B', async (testContext) => {
