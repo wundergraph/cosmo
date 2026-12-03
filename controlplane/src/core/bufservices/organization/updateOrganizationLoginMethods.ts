@@ -103,7 +103,7 @@ export function updateOrganizationLoginMethods(
       }
 
       // Self-lockout block: the actor's current method must stay allowed.
-      if (!isLoginMethodAllowedToUpdate(allow, actorMethod)) {
+      if (!authContext.isActingAsStaff && !isLoginMethodAllowedToUpdate(allow, actorMethod)) {
         return {
           response: {
             code: EnumStatusCode.ERR,

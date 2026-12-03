@@ -23,8 +23,6 @@ import { ApiKeyRepository } from '../src/core/repositories/ApiKeyRepository.js';
 import { BillingRepository, billingSchema } from '../src/core/repositories/BillingRepository.js';
 import { NamespaceLoginMethodRepository } from '../src/core/repositories/NamespaceLoginMethodRepository.js';
 import { OrganizationRepository } from '../src/core/repositories/OrganizationRepository.js';
-import { StaffAccess } from '../src/core/services/StaffAccess.js';
-import { OrganizationGroupRepository } from '../src/core/repositories/OrganizationGroupRepository.js';
 import { UserRepository } from '../src/core/repositories/UserRepository.js';
 import { RBACEvaluator } from '../src/core/services/RBACEvaluator.js';
 import routes from '../src/core/routes.js';
@@ -89,7 +87,6 @@ export const SetupTest = async function ({
   setupBilling,
   organizationId,
   enableSplitConfigLoadingByDefault = true,
-  staffAccessGroupId,
 }: {
   dbname: string;
   chClient?: ClickHouseClient;
@@ -101,7 +98,6 @@ export const SetupTest = async function ({
   };
   organizationId?: UUID;
   enableSplitConfigLoadingByDefault?: boolean;
-  staffAccessGroupId?: string;
 }) {
   const log = pino();
   const databaseConnectionUrl = `postgresql://postgres:changeme@localhost:5432/${dbname}`;
@@ -194,7 +190,6 @@ export const SetupTest = async function ({
         deleteBatchPublishJobDetailsQueue,
       },
       lockAdapter: server.lockAdapter,
-      staffAccess: new StaffAccess(new OrganizationGroupRepository(server.db), staffAccessGroupId),
     }),
   });
 

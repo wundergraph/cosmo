@@ -53,8 +53,8 @@ export function deleteOrganization(
 
       await assertOrganizationAdmin(orgRepo, authContext, authContext.userId || req.userID);
 
-      // Minimum one organization is required for a user
-      if (memberships.length <= 1) {
+      // Minimum one organization is required for a user. Staff acting as staff keep their own organizations.
+      if (!authContext.isActingAsStaff && memberships.length <= 1) {
         return {
           response: {
             code: EnumStatusCode.ERR_NOT_FOUND,

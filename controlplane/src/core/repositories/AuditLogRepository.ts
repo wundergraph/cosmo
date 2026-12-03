@@ -25,10 +25,15 @@ export type AddAuditLogInput = {
 };
 
 /**
- * The actor type to record for a request.
+ * The actor type to record for a request. WunderGraph staff acting through staff access are recorded as `staff` so an
+ * organization can tell their changes apart from its own members'.
  */
-export function auditActorType(authContext: Pick<AuthContext, 'auth'>): AuditActorType {
-  return authContext.auth === 'api_key' ? 'api_key' : 'user';
+export function auditActorType(authContext: Pick<AuthContext, 'auth' | 'isActingAsStaff'>): AuditActorType {
+  if (authContext.auth === 'api_key') {
+    return 'api_key';
+  }
+
+  return authContext.isActingAsStaff ? 'staff' : 'user';
 }
 
 /**
