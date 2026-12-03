@@ -29,6 +29,7 @@ import Keycloak from '../services/Keycloak.js';
 import { IPlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
 import { AuthenticationError } from '../errors/errors.js';
 import { OrganizationInvitationRepository } from '../repositories/OrganizationInvitationRepository.js';
+import { StaffAccess } from '../services/StaffAccess.js';
 
 export type AuthControllerOptions = {
   db: PostgresJsDatabase<typeof schema>;
@@ -48,6 +49,7 @@ export type AuthControllerOptions = {
   keycloakRealm: string;
   platformWebhooks: IPlatformWebhookService;
   defaultBillingPlanId?: string;
+  staffAccess: StaffAccess;
 };
 
 type SessionRequest = FastifyRequest;
@@ -98,6 +100,8 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
       const orgs = await opts.organizationRepository.memberships({
         userId: userSession.userId,
       });
+
+      const hasStaffAccess = await opts.staffAccess.hasStaffAccess({ auth: 'cookie', userId: userSession.userId });
 
       const invitations = await opts.orgInvitationRepository.getPendingInvitationsOfUser({
         userId: userSession.userId,
@@ -166,6 +170,7 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         invitations,
         expiresAt: userSession.expiresAt,
         loginMethod,
+        hasStaffAccess,
       };
     } catch (err: any) {
       if (err instanceof AuthenticationError) {
