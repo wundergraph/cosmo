@@ -1196,17 +1196,17 @@ export async function resolveLogin(
 
 /**
  * Throws unless the actor is an admin of the organization. A person's auth context already covers WunderGraph staff,
- * who have no member record. An API key is judged by the member record of the user it belongs to.
+ * who have no member record. An API key must be in an admin group, and the user it belongs to must still be an admin.
  */
 export async function assertOrganizationAdmin(
   orgRepo: OrganizationRepository,
   authContext: Pick<AuthContext, 'auth' | 'organizationId' | 'rbac'>,
   userId: string,
 ): Promise<void> {
+  if (!authContext.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
   if (authContext.auth !== 'api_key') {
-    if (!authContext.rbac.isOrganizationAdmin) {
-      throw new UnauthorizedError();
-    }
     return;
   }
 
