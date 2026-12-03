@@ -648,8 +648,8 @@ func (h *HeaderPropagation) usesMostRestrictiveCacheControl(subgraphName string)
 }
 
 // silentOrigin reports whether a subgraph's own response has no caching
-// directives. Status 0 is no response to judge, e.g. introspection; gRPC
-// passes its 200/500 stand-in. Failed fetches are no-store already.
+// directives. Status 0 is no response to judge; gRPC passes its 200/500
+// stand-in. Failed fetches are no-store already.
 func silentOrigin(headers http.Header, statusCode int) bool {
 	if statusCode == 0 || statusCode >= http.StatusBadRequest {
 		return false

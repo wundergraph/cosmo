@@ -35,7 +35,7 @@ func grpcCacheMetadata(calls *atomic.Int32, md metadata.MD) grpc.UnaryServerInte
 	}
 }
 
-func grpcCacheEnv(t *testing.T, cfg *config.ResponseCacheConfiguration, interceptor grpc.UnaryServerInterceptor) *testenv.Config {
+func grpcCacheEnv(cfg *config.ResponseCacheConfiguration, interceptor grpc.UnaryServerInterceptor) *testenv.Config {
 	return &testenv.Config{
 		RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
 		EnableGRPC:               true,
@@ -55,7 +55,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60"))), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60"))), func(t *testing.T, xEnv *testenv.Environment) {
 			first := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			second := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			require.Equal(t, `{"data":{"project":{"id":"1","name":"Cloud Migration Overhaul"}}}`, first.Body)
@@ -73,7 +73,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "no-store"))), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "no-store"))), func(t *testing.T, xEnv *testenv.Environment) {
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			require.EqualValues(t, 2, calls.Load())
@@ -84,7 +84,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, nil)), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, nil)), func(t *testing.T, xEnv *testenv.Environment) {
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			require.EqualValues(t, 2, calls.Load())
@@ -95,7 +95,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "vary", "x-tenant")))
+		env := grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "vary", "x-tenant")))
 		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
 			All: &config.GlobalHeaderRule{Request: []*config.RequestHeaderRule{{Operation: config.HeaderRuleOperationPropagate, Named: "X-Tenant"}}},
 		}))
@@ -115,7 +115,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60"))), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60"))), func(t *testing.T, xEnv *testenv.Environment) {
 			const query = `query { employees { id projects { id name } } }`
 			first := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
 			require.Contains(t, first.Body, `"Cloud Migration Overhaul"`)
@@ -132,7 +132,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg, addr := makeCacheAsConfig(t)
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60"))), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60"))), func(t *testing.T, xEnv *testenv.Environment) {
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			require.EqualValues(t, 1, calls.Load())
@@ -153,7 +153,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		cfg, addr := makeCacheAsConfig(t)
 		cfg.TagHeader = config.ResponseCacheTagHeaderConfig{Enabled: true, Name: "Cache-Tag", Delimiter: ",", MaxBytes: 16384}
 		md := metadata.Pairs("cache-control", "max-age=60", "cache-tag", "project-1,projects")
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, md)), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, md)), func(t *testing.T, xEnv *testenv.Environment) {
 			first := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery})
 			require.Equal(t, `{"data":{"project":{"id":"1","name":"Cloud Migration Overhaul"}}}`, first.Body, "extensions are not forwarded to the client")
 			header := first.Response.Header.Get("Cache-Tag")
@@ -200,7 +200,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 			}
 			return handler(ctx, req)
 		}
-		testenv.Run(t, grpcCacheEnv(t, cfg, interceptor), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, interceptor), func(t *testing.T, xEnv *testenv.Environment) {
 			const query = `query { employees { id projects { id } } }`
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
 			_, tags := responseCacheStored(t, cfg.KeyPrefix)
@@ -226,7 +226,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "vary", "x-tenant")))
+		env := grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "vary", "x-tenant")))
 		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
 			All: &config.GlobalHeaderRule{Request: []*config.RequestHeaderRule{{Operation: config.HeaderRuleOperationPropagate, Named: "X-Tenant"}}},
 		}))
@@ -250,7 +250,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		testenv.Run(t, grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "vary", "x-tenant"))), func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "vary", "x-tenant"))), func(t *testing.T, xEnv *testenv.Environment) {
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery, Header: http.Header{"X-Tenant": {"a"}}})
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: projectQuery, Header: http.Header{"X-Tenant": {"b"}}})
 			require.EqualValues(t, 1, calls.Load(), "the subgraph never saw the header, so its answer cannot differ by it")
@@ -261,7 +261,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60")))
+		env := grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60")))
 		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
 			All: &config.GlobalHeaderRule{Request: []*config.RequestHeaderRule{{Operation: config.HeaderRuleOperationPropagate, Named: "X-Tenant"}}},
 		}))
@@ -284,7 +284,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
 		cfg := responseCacheConfig(t, time.Minute)
-		env := grpcCacheEnv(t, cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60", "x-custom", "v")))
+		env := grpcCacheEnv(cfg, grpcCacheMetadata(&calls, metadata.Pairs("cache-control", "max-age=60")))
 		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
 			All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
 				{Operation: config.HeaderRuleOperationPropagate, Named: "X-Missing", Default: "d", Algorithm: config.ResponseHeaderRuleAlgorithmAppend},
@@ -300,7 +300,7 @@ func TestResponseCacheGRPC(t *testing.T) {
 	t.Run("a propagate rule before a set rule reads a gRPC fetch's own value, as for an HTTP subgraph", func(t *testing.T) {
 		t.Parallel()
 		cfg := responseCacheConfig(t, time.Minute)
-		env := grpcCacheEnv(t, cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 			if strings.HasSuffix(info.FullMethod, "/QueryProject") {
 				if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", "max-age=60", "last-modified", "Wed, 01 Jan 2025 00:00:00 GMT")); err != nil {
 					return nil, err
@@ -317,6 +317,77 @@ func TestResponseCacheGRPC(t *testing.T) {
 		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
 			require.Equal(t, []string{"Wed, 01 Jan 2025 00:00:00 GMT"}, res.Response.Header.Values("Last-Modified"))
+		})
+	})
+
+	t.Run("a propagate rule on Cache-Control cannot undo the merged policy for a gRPC fetch of several calls", func(t *testing.T) {
+		t.Parallel()
+		cfg := responseCacheConfig(t, time.Minute)
+		env := grpcCacheEnv(cfg, grpcCacheMetadata(new(atomic.Int32), metadata.Pairs("cache-control", "max-age=60")))
+		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+		env.Subgraphs.Employees.Middleware = cacheControlMiddleware("no-store")
+		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+			All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+				{Operation: config.HeaderRuleOperationPropagate, Named: "Cache-Control", Algorithm: config.ResponseHeaderRuleAlgorithmLastWrite},
+			}},
+		}))
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { employees { id projects { id taskCount } } }`})
+			require.Equal(t, []string{"no-store"}, res.Response.Header.Values("Cache-Control"))
+		})
+	})
+
+	t.Run("a propagate rule on Cache-Control leaves the shortest lifetime of a gRPC fetch's calls", func(t *testing.T) {
+		t.Parallel()
+		cfg := responseCacheConfig(t, time.Minute)
+		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			cc := "max-age=60"
+			if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+				cc = "max-age=30"
+			}
+			if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", cc)); err != nil {
+				return nil, err
+			}
+			return handler(ctx, req)
+		})
+		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+		env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+			All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+				{Operation: config.HeaderRuleOperationPropagate, Named: "Cache-Control", Algorithm: config.ResponseHeaderRuleAlgorithmAppend},
+			}},
+		}))
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
+			require.Equal(t, []string{"max-age=30"}, res.Response.Header.Values("Cache-Control"))
+		})
+	})
+
+	t.Run("with cache_control_any_public, a hit on a gRPC fetch of several calls stays public when one call was", func(t *testing.T) {
+		t.Parallel()
+		cfg := responseCacheConfig(t, time.Minute)
+		var calls atomic.Int32
+		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			calls.Add(1)
+			cc := "max-age=60"
+			if strings.HasSuffix(info.FullMethod, "/QueryProject") {
+				cc = "public, max-age=60"
+			}
+			if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", cc)); err != nil {
+				return nil, err
+			}
+			return handler(ctx, req)
+		})
+		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+		env.RouterOptions = append(env.RouterOptions, core.WithApolloRouterCompatibilityFlags(config.ApolloRouterCompatibilityFlags{
+			CacheControlAnyPublic: config.ApolloCompatibilityFlag{Enabled: true},
+		}))
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			const query = `query { project(id: 1) { id taskCount } }`
+			miss := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+			hit := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+			require.EqualValues(t, 2, calls.Load(), "the second request is a hit")
+			require.Contains(t, miss.Response.Header.Get("Cache-Control"), "public")
+			require.Contains(t, hit.Response.Header.Get("Cache-Control"), "public")
 		})
 	})
 }

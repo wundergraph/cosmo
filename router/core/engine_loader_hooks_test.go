@@ -592,7 +592,7 @@ func TestApplyResponseCacheLifetime(t *testing.T) {
 					ClientTTL: tt.ttl,
 					Public:    tt.hit || tt.partial,
 				},
-			})
+			}, false)
 
 			if tt.want == nil {
 				require.Empty(t, headers.Values(cacheControlKey))
@@ -658,7 +658,7 @@ func TestStoredResponseCacheLifetime(t *testing.T) {
 				Status:        resolve.ResponseCacheStatusMiss,
 				StoreDecision: caching.StoreDecisionStored,
 				StoredTTL:     tt.stored,
-			}})
+			}}, false)
 			require.Equal(t, tt.wantMiss, miss.Get(cacheControlKey), "miss")
 			require.Empty(t, miss.Get("Age"), "Age is netted out")
 
@@ -675,7 +675,7 @@ func TestStoredResponseCacheLifetime(t *testing.T) {
 					Public:     o.Public,
 					SharedOnly: tt.sharedOnly,
 				},
-			})
+			}, false)
 			wantHit := tt.wantHit
 			if wantHit == "" {
 				wantHit = tt.wantMiss
