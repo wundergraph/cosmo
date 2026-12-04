@@ -65,6 +65,8 @@ import {
   MUTATION,
   OUTPUT_NODE_KINDS,
   PERSISTED_CLIENT_DIRECTIVES,
+  POLICIES,
+  POLICY,
   QUERY,
   REASON,
   REQUIRES_SCOPES,
@@ -381,6 +383,11 @@ export function propagateAuthDirectives(parentData: ParentDefinitionData, authDa
       generateAuthorizationDirective(authData.requiredScopes, REQUIRES_SCOPES, SCOPES),
     ]);
   }
+  if (authData.requiredPolicies.length > 0) {
+    parentData.federatedDirectivesData.directivesByName.set(POLICY, [
+      generateAuthorizationDirective(authData.requiredPolicies, POLICY, POLICIES),
+    ]);
+  }
 }
 
 export function propagateFieldAuthDirectives(fieldData: FieldData, authData?: AuthorizationData) {
@@ -397,6 +404,11 @@ export function propagateFieldAuthDirectives(fieldData: FieldData, authData?: Au
   if (fieldAuthData.originalData.requiredScopes.length > 0) {
     fieldData.federatedDirectivesData.directivesByName.set(REQUIRES_SCOPES, [
       generateAuthorizationDirective(fieldAuthData.originalData.requiredScopes, REQUIRES_SCOPES, SCOPES),
+    ]);
+  }
+  if (fieldAuthData.originalData.requiredPolicies.length > 0) {
+    fieldData.federatedDirectivesData.directivesByName.set(POLICY, [
+      generateAuthorizationDirective(fieldAuthData.originalData.requiredPolicies, POLICY, POLICIES),
     ]);
   }
 }
