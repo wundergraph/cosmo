@@ -5,7 +5,7 @@ import {
   UpdateNamespaceLoginMethodsResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PlainMessage } from '../../../types/index.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { NamespaceLoginMethodRepository } from '../../repositories/NamespaceLoginMethodRepository.js';
 import { OidcRepository } from '../../repositories/OidcRepository.js';
@@ -152,7 +152,7 @@ export function updateNamespaceLoginMethods(
         auditableType: 'namespace_sso_mapping',
         auditableDisplayName: namespace.name,
         actorDisplayName: authContext.userDisplayName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         apiKeyName: authContext.apiKeyName,
         targetNamespaceId: namespace.id,
         targetNamespaceDisplayName: namespace.name,

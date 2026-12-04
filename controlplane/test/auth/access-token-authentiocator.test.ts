@@ -7,6 +7,8 @@ import { OidcRepository } from '../../src/core/repositories/OidcRepository.js';
 import { NamespaceLoginMethodRepository } from '../../src/core/repositories/NamespaceLoginMethodRepository.js';
 import { OrganizationLoginMethodRepository } from '../../src/core/repositories/OrganizationLoginMethodRepository.js';
 import { UserInfoEndpointResponse } from '../../src/types/index.js';
+import { StaffAccess } from '../../src/core/services/StaffAccess.js';
+import { OrganizationGroupRepository } from '../../src/core/repositories/OrganizationGroupRepository.js';
 import { SetupTest } from './../test-util.js';
 
 let dbname = '';
@@ -54,12 +56,19 @@ describe('AccessTokenAuthenticator', () => {
       } as UserInfoEndpointResponse),
     );
 
+    const orgRepo = new OrganizationRepository(server.log, server.db);
+    const oidcRepo = new OidcRepository(server.db);
+    const orgLoginMethodRepo = new OrganizationLoginMethodRepository(server.db);
     const authenticator = new AccessTokenAuthenticator(
-      new OrganizationRepository(server.log, server.db),
+      orgRepo,
       authUtils,
-      new OidcRepository(server.db),
+      oidcRepo,
       new NamespaceLoginMethodRepository(server.db),
-      new OrganizationLoginMethodRepository(server.db),
+      orgLoginMethodRepo,
+      new StaffAccess(
+        { groupRepo: new OrganizationGroupRepository(server.db), orgRepo, oidcRepo, orgLoginMethodRepo },
+        undefined,
+      ),
     );
 
     const context = await authenticator.authenticate('', null);
