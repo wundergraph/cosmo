@@ -182,6 +182,8 @@ func TestGetSubscriptionResponseWriter(t *testing.T) {
 	})
 
 	t.Run("sets the negotiated JSON Content-Type and Vary: Accept for a wg_subscribe_once subscription, and no Content-Type for a streamed one without SSE or multipart", func(t *testing.T) {
+		t.Parallel()
+
 		for _, tc := range []struct {
 			query       string
 			accept      string
@@ -283,6 +285,8 @@ func TestGetSubscriptionResponseWriter(t *testing.T) {
 }
 
 func TestAcceptsGraphQLResponseJSON(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name   string
 		accept string
@@ -302,7 +306,9 @@ func TestAcceptsGraphQLResponseJSON(t *testing.T) {
 		{name: "returns false when graphql-response+json has q=0 and */* has q=1", accept: "application/graphql-response+json;q=0, */*;q=1", want: false},
 		{name: "returns true when application/json has q=0 and */* has a higher q-value than graphql-response+json", accept: "application/json;q=0, application/graphql-response+json;q=0.8, */*;q=1", want: true},
 		{name: "returns true when */* comes before application/json with q=0 and graphql-response+json has a positive q-value", accept: "*/*, application/json;q=0, application/graphql-response+json;q=0.5", want: true},
-		{name: "returns false when application/json has q=0 and only */* is accepted otherwise", accept: "application/json;q=0, */*", want: false},
+		{name: "returns true when application/json has q=0 and */* accepts everything else", accept: "application/json;q=0, */*", want: true},
+		{name: "returns true when */* has a higher q-value than application/json and graphql-response+json is not listed", accept: "application/json;q=0.5, */*", want: true},
+		{name: "returns false when application/json has a higher q-value than */* and graphql-response+json is not listed", accept: "application/json, */*;q=0.5", want: false},
 		{name: "returns false when */* has a higher q-value than graphql-response+json", accept: "*/*, application/graphql-response+json;q=0.5", want: false},
 		{name: "returns false when application/* has a higher q-value than graphql-response+json", accept: "application/*, application/graphql-response+json;q=0.5", want: false},
 		{name: "returns true when graphql-response+json has a higher q-value than */*", accept: "application/graphql-response+json, */*;q=0.8", want: true},
@@ -310,6 +316,8 @@ func TestAcceptsGraphQLResponseJSON(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			r := &http.Request{URL: &url.URL{}, Header: http.Header{}}
 			if tt.accept != "" {
 				r.Header.Set("Accept", tt.accept)

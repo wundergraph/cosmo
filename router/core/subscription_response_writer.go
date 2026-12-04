@@ -322,10 +322,14 @@ func NegotiateSubscriptionParams(r *http.Request, preferJson bool) SubscriptionP
 		bestType = jsonContent
 	}
 
-	// application/json is more specific than a wildcard, so the wildcard only sets its
-	// q-value when the client does not list application/json
+	// A listed media type is more specific than a wildcard, so the wildcard only sets the
+	// q-value of a type the client does not list. It counts for graphql-response+json only
+	// when the client rates application/json lower, so a plain */* keeps application/json
 	if jsonQ < 0 {
 		jsonQ = wildcardQ
+	}
+	if graphqlResponseQ < 0 && wildcardQ > jsonQ {
+		graphqlResponseQ = wildcardQ
 	}
 
 	subscribeOnce := q.Has(WgSubscribeOnceParam)
