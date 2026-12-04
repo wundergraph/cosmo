@@ -19,11 +19,14 @@ import {
 import {
   AUTHENTICATED_DIRECTIVE,
   OPENFED_SCOPE,
+  INACCESSIBLE_DIRECTIVE,
   REQUIRES_SCOPES_DIRECTIVE,
   SCHEMA_QUERY_DEFINITION,
+  TAG_DIRECTIVE,
 } from '../utils/utils';
 import {
   federateSubgraphsContractFailure,
+  federateSubgraphsContractSuccess,
   federateSubgraphsFailure,
   federateSubgraphsSuccess,
   normalizeString,
@@ -973,16 +976,344 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      test('that @requiresScopes of implementation fields is merged by AND onto the Interface field', () => {
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [fraa],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes: [['a']],
+            requiredScopesByOR: [['a']],
+            requiresAuthentication: false,
+            typeName: 'Engineer',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes: [['b'], ['c']],
+            requiredScopesByOR: [['b'], ['c']],
+            requiresAuthentication: false,
+            typeName: 'Marketer',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes: [
+              ['b', 'a'],
+              ['c', 'a'],
+            ],
+            requiredScopesByOR: [
+              ['b', 'a'],
+              ['c', 'a'],
+            ],
+            requiresAuthentication: false,
+            typeName: 'RoleType',
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              REQUIRES_SCOPES_DIRECTIVE +
+              TAG_DIRECTIVE +
+              `
+            type Engineer implements RoleType {
+              title: String! @requiresScopes(scopes: [["a"]])
+            }
+
+            type Marketer implements RoleType @tag(name: "excluded") {
+              title: String! @requiresScopes(scopes: [["b"], ["c"]])
+            }
+
+            type Operator implements RoleType {
+              title: String!
+            }
+
+            type Query {
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              title: String! @requiresScopes(scopes: [["b", "a"], ["c", "a"]])
+            }
+          ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
+      test('that a contract keeps the @requiresScopes of an excluded implementation on the Interface field', () => {
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsContractSuccess(
+          [fraa],
+          { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes: [['a']],
+            requiredScopesByOR: [['a']],
+            requiresAuthentication: false,
+            typeName: 'Engineer',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes: [['b'], ['c']],
+            requiredScopesByOR: [['b'], ['c']],
+            requiresAuthentication: false,
+            typeName: 'Marketer',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes: [
+              ['b', 'a'],
+              ['c', 'a'],
+            ],
+            requiredScopesByOR: [
+              ['b', 'a'],
+              ['c', 'a'],
+            ],
+            requiresAuthentication: false,
+            typeName: 'RoleType',
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              INACCESSIBLE_DIRECTIVE +
+              REQUIRES_SCOPES_DIRECTIVE +
+              TAG_DIRECTIVE +
+              `
+            type Engineer implements RoleType {
+              title: String! @requiresScopes(scopes: [["a"]])
+            }
+
+            type Marketer implements RoleType @tag(name: "excluded") @inaccessible {
+              title: String! @requiresScopes(scopes: [["b"], ["c"]])
+            }
+
+            type Operator implements RoleType {
+              title: String!
+            }
+
+            type Query {
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              title: String! @requiresScopes(scopes: [["b", "a"], ["c", "a"]])
+            }
+          ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
+      test('that @requiresScopes of entity Interface implementations is merged across subgraphs', () => {
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [frba, frbb],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'name',
+            requiredScopes: [['book:name']],
+            requiredScopesByOR: [['book:name']],
+            requiresAuthentication: false,
+            typeName: 'Book',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'price',
+            requiredScopes: [['book:price']],
+            requiredScopesByOR: [['book:price']],
+            requiresAuthentication: false,
+            typeName: 'Book',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'price',
+            requiredScopes: [['film:price'], ['admin']],
+            requiredScopesByOR: [['film:price'], ['admin']],
+            requiresAuthentication: false,
+            typeName: 'Film',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'name',
+            requiredScopes: [['book:name']],
+            requiredScopesByOR: [['book:name']],
+            requiresAuthentication: false,
+            typeName: 'Media',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'price',
+            requiredScopes: [
+              ['film:price', 'book:price'],
+              ['admin', 'book:price'],
+            ],
+            requiredScopesByOR: [
+              ['film:price', 'book:price'],
+              ['admin', 'book:price'],
+            ],
+            requiresAuthentication: false,
+            typeName: 'Media',
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              REQUIRES_SCOPES_DIRECTIVE +
+              `
+            type Book implements Media {
+              id: ID!
+              name: String! @requiresScopes(scopes: [["book:name"]])
+              price: Int! @requiresScopes(scopes: [["book:price"]])
+            }
+
+            type Film implements Media {
+              id: ID!
+              name: String!
+              price: Int! @requiresScopes(scopes: [["film:price"], ["admin"]])
+            }
+
+            interface Media {
+              id: ID!
+              name: String! @requiresScopes(scopes: [["book:name"]])
+              price: Int! @requiresScopes(scopes: [["film:price", "book:price"], ["admin", "book:price"]])
+            }
+
+            type Query {
+              media: [Media!]!
+            }
+          ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
+      test('that @requiresScopes on an @interfaceObject field protects the other Interfaces of its implementations', () => {
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [frda, frdb],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'secret',
+            requiredScopes: [['editor', 'admin']],
+            requiredScopesByOR: [['admin'], ['editor']],
+            requiresAuthentication: false,
+            typeName: 'User',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'secret',
+            requiredScopes: [['editor', 'admin']],
+            requiredScopesByOR: [['editor']],
+            requiresAuthentication: false,
+            typeName: 'Node',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'secret',
+            requiredScopes: [['editor', 'admin']],
+            requiredScopesByOR: [['admin'], ['editor']],
+            requiresAuthentication: false,
+            typeName: 'Other',
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              REQUIRES_SCOPES_DIRECTIVE +
+              `
+            interface Node {
+              id: ID!
+              secret: String @requiresScopes(scopes: [["editor", "admin"]])
+            }
+
+            interface Other {
+              secret: String @requiresScopes(scopes: [["editor", "admin"]])
+            }
+
+            type Query {
+              node: Node
+              other: Other
+            }
+
+            type User implements Node & Other {
+              id: ID!
+              secret: String @requiresScopes(scopes: [["editor", "admin"]])
+            }
+          ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
+      test('that @requiresScopes on an implementation protects the fields that return its Interface', () => {
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [frca],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'roles',
+            requiredScopes: [['eng']],
+            requiredScopesByOR: [['eng']],
+            requiresAuthentication: false,
+            typeName: 'Query',
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              REQUIRES_SCOPES_DIRECTIVE +
+              `
+            type Engineer implements RoleType @requiresScopes(scopes: [["eng"]]) {
+              title: String!
+            }
+
+            type Marketer implements RoleType {
+              title: String!
+            }
+
+            type Query {
+              roles: [RoleType!]!
+            }
+
+            interface RoleType @requiresScopes(scopes: [["eng"]]) {
+              title: String!
+            }
+          ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
       test('that an error is returned if the limit of @requiresScopes scopes is exceeded after federation #1.1', () => {
         const result = federateSubgraphsFailure([fba, fbb], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toHaveLength(1);
-        expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface.enum']));
+        expect(result.errors[0]).toStrictEqual(
+          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Interface.enum']),
+        );
       });
 
       test('that an error is returned if the limit of @requiresScopes scopes is exceeded after federation #1.2', () => {
         const result = federateSubgraphsFailure([fbb, fba], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toHaveLength(1);
-        expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface.enum']));
+        expect(result.errors[0]).toStrictEqual(
+          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Interface.enum']),
+        );
       });
 
       test('that an empty alternative satisfies its @requiresScopes when scopes are merged across subgraphs', () => {
@@ -1170,7 +1501,9 @@ describe('Authorization directives tests', () => {
     test('that an error is returned if the limit of @requiresScopes scopes is exceeded by named type auth data', () => {
       const result = federateSubgraphsFailure([fda], ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.enum', 'Query.scalar']));
+      expect(result.errors[0]).toStrictEqual(
+        orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.enum', 'Query.scalar']),
+      );
     });
 
     test('that a contract graph returns the OR limit error if a type @requiresScopes merges into a field @requiresScopes', () => {
@@ -1180,7 +1513,9 @@ describe('Authorization directives tests', () => {
         ROUTER_COMPATIBILITY_VERSION_ONE,
       );
       expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.enum', 'Query.scalar']));
+      expect(result.errors[0]).toStrictEqual(
+        orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.enum', 'Query.scalar']),
+      );
     });
 
     test('that the federated graph and its router configuration are generated correctly for interfaces #1.1', () => {
@@ -1224,11 +1559,11 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [
-            ['i', 'c', 'd'],
-            ['h', 'c', 'g'],
-            ['h', 'c', 'd'],
+            ['b', 'h', 'c', 'g'],
+            ['d', 'i', 'c'],
+            ['d', 'h', 'c'],
           ],
-          requiredScopesByOR: [['g', 'h'], ['d'], ['i', 'c'], ['h', 'c']],
+          requiredScopesByOR: [['b', 'g', 'h'], ['b', 'i', 'c'], ['b', 'h', 'c'], ['d']],
         },
         {
           argumentNames: [],
@@ -1260,7 +1595,7 @@ describe('Authorization directives tests', () => {
           scalarTwo: Scalar!
         }
         
-        interface Interface @authenticated @requiresScopes(scopes: [["i", "c", "d"], ["h", "c", "g"], ["h", "c", "d"]]) {
+        interface Interface @authenticated @requiresScopes(scopes: [["b", "h", "c", "g"], ["d", "i", "c"], ["d", "h", "c"]]) {
           age: Int!
           id: ID!
           scalar: Scalar!
@@ -1321,11 +1656,11 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [
-            ['g', 'h', 'c'],
+            ['b', 'g', 'h', 'c'],
             ['d', 'i', 'c'],
             ['d', 'h', 'c'],
           ],
-          requiredScopesByOR: [['i', 'c'], ['h', 'c'], ['g', 'h'], ['d']],
+          requiredScopesByOR: [['b', 'i', 'c'], ['b', 'h', 'c'], ['b', 'g', 'h'], ['d']],
         },
         {
           argumentNames: [],
@@ -1357,7 +1692,7 @@ describe('Authorization directives tests', () => {
           scalarTwo: Scalar!
         }
         
-        interface Interface @authenticated @requiresScopes(scopes: [["g", "h", "c"], ["d", "i", "c"], ["d", "h", "c"]]) {
+        interface Interface @authenticated @requiresScopes(scopes: [["b", "g", "h", "c"], ["d", "i", "c"], ["d", "h", "c"]]) {
           age: Int!
           id: ID!
           scalar: Scalar!
@@ -1591,8 +1926,11 @@ describe('Authorization directives tests', () => {
           fieldName: 'entities',
           typeName: 'Query',
           requiresAuthentication: false,
-          requiredScopes: [['c', 'a']],
-          requiredScopesByOR: [['a'], ['c']],
+          requiredScopes: [['b', 'c', 'a']],
+          requiredScopesByOR: [
+            ['b', 'a'],
+            ['b', 'c'],
+          ],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1622,7 +1960,7 @@ describe('Authorization directives tests', () => {
           scalar: Scalar!
         }
 
-        interface Interface @requiresScopes(scopes: [["c", "a"]]) {
+        interface Interface @requiresScopes(scopes: [["b", "c", "a"]]) {
           id: ID!
           newField: String! @authenticated
           scalar: Scalar!
@@ -1727,8 +2065,11 @@ describe('Authorization directives tests', () => {
           fieldName: 'entities',
           typeName: 'Query',
           requiresAuthentication: false,
-          requiredScopes: [['a', 'c']],
-          requiredScopesByOR: [['c'], ['a']],
+          requiredScopes: [['b', 'a', 'c']],
+          requiredScopesByOR: [
+            ['b', 'c'],
+            ['b', 'a'],
+          ],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1758,7 +2099,7 @@ describe('Authorization directives tests', () => {
           scalar: Scalar!
         }
 
-        interface Interface @requiresScopes(scopes: [["a", "c"]]) {
+        interface Interface @requiresScopes(scopes: [["b", "a", "c"]]) {
           id: ID!
           newField: String! @authenticated
           scalar: Scalar!
@@ -2635,12 +2976,141 @@ const ftaa: Subgraph = {
   `),
 };
 
+const fraa: Subgraph = {
+  name: 'fraa',
+  url: '',
+  definitions: parse(`
+    type Query {
+      roles: [RoleType!]!
+    }
+
+    interface RoleType {
+      title: String!
+    }
+
+    type Engineer implements RoleType {
+      title: String! @requiresScopes(scopes: [["a"]])
+    }
+
+    type Marketer implements RoleType @tag(name: "excluded") {
+      title: String! @requiresScopes(scopes: [["b"], ["c"]])
+    }
+
+    type Operator implements RoleType {
+      title: String!
+    }
+  `),
+};
+
 const ftab: Subgraph = {
   name: 'ftab',
   url: '',
   definitions: parse(`
     type Query @shareable {
       secret: ID @requiresScopes(scopes: [["b"], []])
+    }
+  `),
+};
+
+const frba: Subgraph = {
+  name: 'frba',
+  url: '',
+  definitions: parse(`
+    type Query {
+      media: [Media!]!
+    }
+
+    interface Media @key(fields: "id") {
+      id: ID!
+      name: String!
+    }
+
+    type Book implements Media @key(fields: "id") {
+      id: ID!
+      name: String! @requiresScopes(scopes: [["book:name"]])
+    }
+
+    type Film implements Media @key(fields: "id") {
+      id: ID!
+      name: String!
+    }
+  `),
+};
+
+const frbb: Subgraph = {
+  name: 'frbb',
+  url: '',
+  definitions: parse(`
+    interface Media @key(fields: "id") {
+      id: ID!
+      price: Int!
+    }
+
+    type Book implements Media @key(fields: "id") {
+      id: ID!
+      price: Int! @requiresScopes(scopes: [["book:price"]])
+    }
+
+    type Film implements Media @key(fields: "id") {
+      id: ID!
+      price: Int! @requiresScopes(scopes: [["film:price"], ["admin"]])
+    }
+  `),
+};
+
+const frca: Subgraph = {
+  name: 'frca',
+  url: '',
+  definitions: parse(`
+    type Query {
+      roles: [RoleType!]!
+    }
+
+    interface RoleType {
+      title: String!
+    }
+
+    type Engineer implements RoleType @requiresScopes(scopes: [["eng"]]) {
+      title: String!
+    }
+
+    type Marketer implements RoleType {
+      title: String!
+    }
+  `),
+};
+
+const frda: Subgraph = {
+  name: 'frda',
+  url: '',
+  definitions: parse(`
+    type Query {
+      node: Node
+      other: Other
+    }
+
+    interface Node @key(fields: "id") {
+      id: ID!
+    }
+
+    interface Other {
+      secret: String
+    }
+
+    type User implements Node & Other @key(fields: "id") {
+      id: ID!
+      secret: String @shareable @requiresScopes(scopes: [["admin"]])
+    }
+  `),
+};
+
+const frdb: Subgraph = {
+  name: 'frdb',
+  url: '',
+  definitions: parse(`
+    type Node @key(fields: "id") @interfaceObject {
+      id: ID!
+      secret: String @shareable @requiresScopes(scopes: [["editor"]])
     }
   `),
 };

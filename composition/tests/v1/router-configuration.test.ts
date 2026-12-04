@@ -588,8 +588,14 @@ describe('Router Configuration tests', () => {
         {
           argumentNames: [],
           fieldName: 'topSecretFederationFacts',
-          requiredScopes: [['read:fact'], ['read:all']],
-          requiredScopesByOR: [['read:fact'], ['read:all']],
+          requiredScopes: [
+            ['read:entity', 'read:fact'],
+            ['read:entity', 'read:all'],
+          ],
+          requiredScopesByOR: [
+            ['read:entity', 'read:fact'],
+            ['read:entity', 'read:all'],
+          ],
           requiresAuthentication: true,
           typeName: 'Query',
         },
@@ -603,18 +609,24 @@ describe('Router Configuration tests', () => {
         },
         {
           argumentNames: [],
-          fieldName: 'factType',
-          requiredScopes: [],
-          requiredScopesByOR: [],
-          requiresAuthentication: true,
+          fieldName: 'description',
+          requiredScopes: [
+            ['read:scalar', 'read:miscellaneous'],
+            ['read:all', 'read:miscellaneous'],
+          ],
+          requiredScopesByOR: [
+            ['read:scalar', 'read:miscellaneous'],
+            ['read:all', 'read:miscellaneous'],
+          ],
+          requiresAuthentication: false,
           typeName: 'TopSecretFact',
         },
         {
           argumentNames: [],
-          fieldName: 'description',
-          requiredScopes: [['read:scalar'], ['read:all']],
-          requiredScopesByOR: [['read:scalar'], ['read:all']],
-          requiresAuthentication: false,
+          fieldName: 'factType',
+          requiredScopes: [],
+          requiredScopesByOR: [],
+          requiresAuthentication: true,
           typeName: 'TopSecretFact',
         },
         {
