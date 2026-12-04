@@ -13,6 +13,7 @@
     "group:lerna-liteMonorepo",
     "group:commitlintMonorepo"
   ],
+  "minimumReleaseAgePackageManagerSync": true,
   "packageRules": [
     {
       "groupName": "Protobuf-ES runtime and generator",
