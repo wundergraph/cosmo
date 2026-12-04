@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wundergraph/cosmo/router-tests/testenv"
@@ -345,9 +346,10 @@ func TestGraphQLResponseMediaType(t *testing.T) {
 				}
 				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{Query: tt.query, Header: header})
 				require.NoError(t, err)
-				require.Equal(t, tt.expectedBody, res.Body)
-				require.Equal(t, tt.expectedStatus, res.Response.StatusCode)
-				require.Equal(t, tt.expectedContentType, res.Response.Header.Get("Content-Type"))
+				assert.Equal(t, tt.expectedBody, res.Body)
+				assert.Equal(t, tt.expectedStatus, res.Response.StatusCode)
+				assert.Equal(t, tt.expectedContentType, res.Response.Header.Get("Content-Type"))
+				assert.Contains(t, res.Response.Header.Values("Vary"), "Accept")
 			})
 		}
 
@@ -359,8 +361,8 @@ func TestGraphQLResponseMediaType(t *testing.T) {
 				Header: http.Header{"Accept": []string{"text/event-stream, application/graphql-response+json"}},
 			})
 			require.NoError(t, err)
-			require.Equal(t, http.StatusOK, res.Response.StatusCode)
-			require.Equal(t, "text/event-stream", res.Response.Header.Get("Content-Type"))
+			assert.Equal(t, http.StatusOK, res.Response.StatusCode)
+			assert.Equal(t, "text/event-stream", res.Response.Header.Get("Content-Type"))
 		})
 
 		t.Run("returns status 200 for a blocked subscription when the error is streamed as text/event-stream", func(t *testing.T) {
@@ -374,9 +376,9 @@ func TestGraphQLResponseMediaType(t *testing.T) {
 				},
 			})
 			require.NoError(t, err)
-			require.Equal(t, "event: next\ndata: {\"errors\":[{\"message\":\"operation type 'subscription' is blocked\"}]}", res.Body)
-			require.Equal(t, http.StatusOK, res.Response.StatusCode)
-			require.Equal(t, "text/event-stream", res.Response.Header.Get("Content-Type"))
+			assert.Equal(t, "event: next\ndata: {\"errors\":[{\"message\":\"operation type 'subscription' is blocked\"}]}", res.Body)
+			assert.Equal(t, http.StatusOK, res.Response.StatusCode)
+			assert.Equal(t, "text/event-stream", res.Response.Header.Get("Content-Type"))
 		})
 	})
 }

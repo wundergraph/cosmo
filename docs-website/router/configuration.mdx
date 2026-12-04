@@ -3054,6 +3054,9 @@ The router picks the media type of a response from the `Accept` header of the re
 - `application/graphql-response+json` when the client prefers it over `application/json`. The response uses `Content-Type: application/graphql-response+json; charset=utf-8` and the status codes of the spec, whatever `status_codes` is set to.
 - `application/json` in every other case, including requests without an `Accept` header or with `*/*`.
 
+When both media types have the same q-value, the router picks `application/graphql-response+json`.
+A wildcard (`*/*` or `application/*`) counts as `application/json`, unless the client also lists `application/json`.
+
 The spec recommends that clients send this header:
 
 ```

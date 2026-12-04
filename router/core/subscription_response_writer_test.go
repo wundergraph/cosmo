@@ -181,15 +181,17 @@ func TestGetSubscriptionResponseWriter(t *testing.T) {
 		assert.True(t, recorder.Flushed, "expected the SSE response head to be flushed before any message is written")
 	})
 
-	t.Run("sets the Content-Type to graphql-response+json for a non-streamed subscription when Accept is graphql-response+json", func(t *testing.T) {
+	t.Run("sets the negotiated JSON Content-Type and Vary: Accept for a wg_subscribe_once subscription, and no Content-Type for a streamed one without SSE or multipart", func(t *testing.T) {
 		for _, tc := range []struct {
 			query       string
 			accept      string
 			contentType string
+			vary        string
 		}{
-			{query: WgSubscribeOnceParam, accept: graphqlResponseMime, contentType: "application/graphql-response+json; charset=utf-8"},
-			{query: WgSubscribeOnceParam, accept: jsonContent, contentType: ""},
-			{accept: graphqlResponseMime, contentType: "application/graphql-response+json; charset=utf-8"},
+			{query: WgSubscribeOnceParam, accept: graphqlResponseMime, contentType: "application/graphql-response+json; charset=utf-8", vary: "Accept"},
+			{query: WgSubscribeOnceParam, accept: jsonContent, contentType: "application/json; charset=utf-8", vary: "Accept"},
+			// Several JSON documents are streamed, so the body is not one graphql-response+json document
+			{accept: graphqlResponseMime, contentType: ""},
 			{accept: jsonContent, contentType: ""},
 		} {
 			recorder := httptest.NewRecorder()
@@ -200,6 +202,7 @@ func TestGetSubscriptionResponseWriter(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.contentType, recorder.Header().Get("Content-Type"), "query %q, accept %q", tc.query, tc.accept)
+			assert.Equal(t, tc.vary, recorder.Header().Get("Vary"), "query %q, accept %q", tc.query, tc.accept)
 		}
 	})
 
@@ -290,12 +293,16 @@ func TestAcceptsGraphQLResponseJSON(t *testing.T) {
 		{name: "returns false when Accept is application/json", accept: "application/json", want: false},
 		{name: "returns true when Accept is application/graphql-response+json", accept: "application/graphql-response+json", want: true},
 		{name: "returns true when Accept is the header recommended by the spec", accept: "application/graphql-response+json, application/json;q=0.9", want: true},
-		{name: "returns false when application/json is listed first with an equal q-value", accept: "application/json, application/graphql-response+json", want: false},
+		{name: "returns true when application/json is listed first with an equal q-value", accept: "application/json, application/graphql-response+json", want: true},
+		{name: "returns true when */* is listed first with an equal q-value", accept: "*/*, application/graphql-response+json", want: true},
 		{name: "returns false when application/json has a higher q-value", accept: "application/graphql-response+json;q=0.5, application/json", want: false},
 		{name: "returns true when graphql-response+json has the highest q-value among the JSON types and text/event-stream is preferred", accept: "text/event-stream, application/json;q=0.5, application/graphql-response+json;q=0.8", want: true},
 		{name: "returns true when the media type uses mixed case", accept: "Application/GraphQL-Response+JSON", want: true},
 		{name: "returns false when graphql-response+json has q=0", accept: "application/graphql-response+json;q=0", want: false},
 		{name: "returns false when graphql-response+json has q=0 and */* has q=1", accept: "application/graphql-response+json;q=0, */*;q=1", want: false},
+		{name: "returns true when application/json has q=0 and */* has a higher q-value than graphql-response+json", accept: "application/json;q=0, application/graphql-response+json;q=0.8, */*;q=1", want: true},
+		{name: "returns true when */* comes before application/json with q=0 and graphql-response+json has a positive q-value", accept: "*/*, application/json;q=0, application/graphql-response+json;q=0.5", want: true},
+		{name: "returns false when application/json has q=0 and only */* is accepted otherwise", accept: "application/json;q=0, */*", want: false},
 		{name: "returns false when */* has a higher q-value than graphql-response+json", accept: "*/*, application/graphql-response+json;q=0.5", want: false},
 		{name: "returns false when application/* has a higher q-value than graphql-response+json", accept: "application/*, application/graphql-response+json;q=0.5", want: false},
 		{name: "returns true when graphql-response+json has a higher q-value than */*", accept: "application/graphql-response+json, */*;q=0.8", want: true},

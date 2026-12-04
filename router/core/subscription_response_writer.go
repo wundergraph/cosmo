@@ -248,10 +248,8 @@ func wrapMultipartMessage(resp []byte, wrapPayload bool) ([]byte, error) {
 // setSubscriptionHeaders sets the headers for the subscription response. Only used for non-websocket subscriptions.
 func setSubscriptionHeaders(wgParams SubscriptionParams, r *http.Request, w http.ResponseWriter) {
 	if wgParams.SubscribeOnce {
-		// The single response is plain JSON. Only set the media type when the client negotiated it
-		if wgParams.UseGraphQLResponseJSON {
-			w.Header().Set("Content-Type", jsonResponseContentType(true))
-		}
+		// The single response is one JSON document, so it gets the negotiated JSON media type
+		setJSONResponseContentType(w, wgParams.UseGraphQLResponseJSON)
 		return
 	}
 
@@ -262,8 +260,6 @@ func setSubscriptionHeaders(wgParams SubscriptionParams, r *http.Request, w http
 		}
 	} else if wgParams.UseSse {
 		w.Header().Set("Content-Type", sseMimeType)
-	} else if wgParams.UseGraphQLResponseJSON {
-		w.Header().Set("Content-Type", jsonResponseContentType(true))
 	}
 
 	w.Header().Set("Cache-Control", "no-cache")
@@ -287,14 +283,11 @@ func NegotiateSubscriptionParams(r *http.Request, preferJson bool) SubscriptionP
 		useSse       = q.Has(WgSseParam)
 		bestType     = ""
 		bestQ        = 0.0 // A q-value of 0 rejects a media type, so only a higher q-value can select one
-		acceptsJSON  bool
 
-		// jsonResponseType is the JSON media type the client prefers for a non-streamed response:
-		// application/json or application/graphql-response+json. Empty when the client accepts neither.
-		jsonResponseType = ""
-		// jsonResponseQ is the q-value of jsonResponseType. It starts at 0 because a q-value
-		// of 0 rejects a media type, so only a higher q-value can select one.
-		jsonResponseQ = 0.0
+		// q-values of the JSON media types. -1 means the client did not list the type
+		graphqlResponseQ = -1.0
+		jsonQ            = -1.0
+		wildcardQ        = -1.0
 	)
 
 	for _, acceptHeader := range elements {
@@ -307,26 +300,13 @@ func NegotiateSubscriptionParams(r *http.Request, preferJson bool) SubscriptionP
 			}
 		}
 
-		// jsonType is the JSON media type this entry accepts. Empty when it accepts none
-		jsonType := ""
 		switch mediaType {
-		case jsonContent, graphqlResponseMime:
-			jsonType = mediaType
-
-			// We also have an exception where we prioritize json over higher priority media types
-			if preferJson && qValue > 0 {
-				acceptsJSON = true
-			}
+		case jsonContent:
+			jsonQ = max(jsonQ, qValue)
+		case graphqlResponseMime:
+			graphqlResponseQ = max(graphqlResponseQ, qValue)
 		case "*/*", "application/*":
-			// A wildcard also matches application/json, so treat it as application/json at its
-			// q-value. Then application/graphql-response+json is only chosen when the client
-			// prefers it over the wildcard.
-			jsonType = jsonContent
-		}
-
-		if jsonType != "" && qValue > jsonResponseQ {
-			jsonResponseQ = qValue
-			jsonResponseType = jsonType
+			wildcardQ = max(wildcardQ, qValue)
 		}
 
 		// Find the media type with the highest q-value. If none is provided, it will default to the first option
@@ -337,19 +317,30 @@ func NegotiateSubscriptionParams(r *http.Request, preferJson bool) SubscriptionP
 		}
 	}
 
-	if acceptsJSON {
+	// We also have an exception where we prioritize json over higher priority media types
+	if preferJson && (jsonQ > 0 || graphqlResponseQ > 0) {
 		bestType = jsonContent
+	}
+
+	// application/json is more specific than a wildcard, so the wildcard only sets its
+	// q-value when the client does not list application/json
+	if jsonQ < 0 {
+		jsonQ = wildcardQ
 	}
 
 	subscribeOnce := q.Has(WgSubscribeOnceParam)
 	useSse = useSse || bestType == sseMimeType
 	useMultipart = bestType == multipartMime
 
+	// On equal q-values application/graphql-response+json wins, because only clients
+	// that support the GraphQL over HTTP spec list it
+	useGraphQLResponseJSON := !useSse && !useMultipart && graphqlResponseQ > 0 && graphqlResponseQ >= jsonQ
+
 	return SubscriptionParams{
 		UseSse:                 useSse,
 		SubscribeOnce:          subscribeOnce,
 		UseMultipart:           useMultipart,
-		UseGraphQLResponseJSON: !useSse && !useMultipart && jsonResponseType == graphqlResponseMime,
+		UseGraphQLResponseJSON: useGraphQLResponseJSON,
 	}
 }
 
@@ -368,12 +359,15 @@ func acceptsGraphQLResponseJSON(r *http.Request) bool {
 	return NegotiateSubscriptionParams(r, true).UseGraphQLResponseJSON
 }
 
-// jsonResponseContentType returns the Content-Type header of a non-streaming GraphQL response.
-func jsonResponseContentType(useGraphQLResponseJSON bool) string {
+// setJSONResponseContentType sets the Content-Type of a non-streaming GraphQL response.
+// It depends on the Accept header, so the response also varies on it.
+func setJSONResponseContentType(w http.ResponseWriter, useGraphQLResponseJSON bool) {
+	contentType := jsonContent
 	if useGraphQLResponseJSON {
-		return graphqlResponseMime + "; charset=utf-8"
+		contentType = graphqlResponseMime
 	}
-	return jsonContent + "; charset=utf-8"
+	w.Header().Set("Content-Type", contentType+"; charset=utf-8")
+	w.Header().Add("Vary", "Accept")
 }
 
 func GetWriterPrefix(sse bool, multipart bool, firstMessage bool) string {

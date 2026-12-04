@@ -311,7 +311,7 @@ func writeRequestErrors(params writeRequestErrorsParams) {
 		}
 	} else {
 		// Regular request
-		params.writer.Header().Set("Content-Type", jsonResponseContentType(wgRequestParams.UseGraphQLResponseJSON))
+		setJSONResponseContentType(params.writer, wgRequestParams.UseGraphQLResponseJSON)
 		if params.statusCode != 0 {
 			params.writer.WriteHeader(params.statusCode)
 		}
