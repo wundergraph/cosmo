@@ -71,6 +71,8 @@ import {
   createDeleteBatchPublishJobDetailsWorker,
   DeleteBatchPublishJobDetailsQueue,
 } from './workers/DeleteBatchPublishJobDetailsWorker.js';
+import { StaffAccess } from './services/StaffAccess.js';
+import { OrganizationGroupRepository } from './repositories/OrganizationGroupRepository.js';
 import { configureComposeGraphsPool, destroyComposeGraphsPool } from './composition/composeGraphs.pool.js';
 
 export interface BuildConfig {
@@ -175,6 +177,7 @@ export interface BuildConfig {
     httpVersion?: string;
     token?: string;
   };
+  staffAccessGroupId?: string;
 }
 
 export interface MetricsOptions {
@@ -309,12 +312,22 @@ export default async function build(opts: BuildConfig) {
   const oidcRepository = new OidcRepository(fastify.db);
   const namespaceLoginMethodRepository = new NamespaceLoginMethodRepository(fastify.db);
   const organizationLoginMethodRepository = new OrganizationLoginMethodRepository(fastify.db);
+  const staffAccess = new StaffAccess(
+    {
+      groupRepo: new OrganizationGroupRepository(fastify.db),
+      orgRepo: organizationRepository,
+      oidcRepo: oidcRepository,
+      orgLoginMethodRepo: organizationLoginMethodRepository,
+    },
+    opts.staffAccessGroupId,
+  );
   const accessTokenAuth = new AccessTokenAuthenticator(
     organizationRepository,
     authUtils,
     oidcRepository,
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
+    staffAccess,
   );
   const authenticator = new Authentication(
     webAuth,
@@ -325,6 +338,7 @@ export default async function build(opts: BuildConfig) {
     oidcRepository,
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
+    staffAccess,
     logger,
   );
 
@@ -586,6 +600,7 @@ export default async function build(opts: BuildConfig) {
     keycloakRealm: opts.keycloak.realm,
     platformWebhooks,
     defaultBillingPlanId: opts.stripe?.defaultPlanId,
+    staffAccess,
   });
 
   await fastify.register(ScimController, {

@@ -37,6 +37,7 @@ export function whoAmI(
         organizationName: '',
         organizationSlug: '',
         organizationId: '',
+        hasStaffAccess: false,
       };
     }
 
@@ -51,10 +52,8 @@ export function whoAmI(
     switch (lm?.type) {
       case 'sso': {
         const oidcRepo = new OidcRepository(opts.db);
-        const provider = await oidcRepo.getOidcProviderById({
-          id: lm.ssoProviderId,
-          organizationId: authContext.organizationId,
-        });
+        // A staff member's provider belongs to the WunderGraph organization, not this one.
+        const provider = await oidcRepo.getOidcProviderByAliasUnscoped({ alias: lm.alias });
         loginMethod = {
           ...emptyLoginMethod,
           type: LoginMethodType.SSO,
@@ -98,6 +97,7 @@ export function whoAmI(
       organizationName: organization.name,
       organizationSlug: organization.slug,
       loginMethod,
+      hasStaffAccess: authContext.hasStaffAccess,
     };
   });
 }

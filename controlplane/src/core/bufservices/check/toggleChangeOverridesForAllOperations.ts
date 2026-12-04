@@ -5,7 +5,7 @@ import {
   ToggleChangeOverridesForAllOperationsResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { UnauthorizedError, PublicError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OperationsRepository } from '../../repositories/OperationsRepository.js';
 import { SchemaCheckRepository } from '../../repositories/SchemaCheckRepository.js';
@@ -126,7 +126,7 @@ export function toggleChangeOverridesForAllOperations(
           auditableDisplayName: affectedOperation.hash,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: graph.namespaceId,
           targetNamespaceDisplayName: graph.namespace,
         });

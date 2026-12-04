@@ -1351,6 +1351,8 @@ message WhoAmIResponse {
   string organizationSlug = 4;
   string organizationId = 5;
   LoginMethod login_method = 6;
+  // Whether the caller has staff access to every organization. API keys never do.
+  bool has_staff_access = 7;
 }
 
 enum LoginMethodType {
