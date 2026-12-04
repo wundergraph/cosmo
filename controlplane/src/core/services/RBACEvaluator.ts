@@ -174,7 +174,8 @@ export class RBACEvaluator {
       checkedSubgraphs.every((subgraph) =>
         subgraph === null
           ? this.isCheckApproverOfNamespace(graph.namespaceId)
-          : this.checkTargetAccess(subgraph, ['subgraph-check-approver']) && this.isAllowedByIdpGate(subgraph.namespaceId),
+          : this.checkTargetAccess(subgraph, ['subgraph-check-approver']) &&
+            this.isAllowedByIdpGate(subgraph.namespaceId),
       )
     );
   }
