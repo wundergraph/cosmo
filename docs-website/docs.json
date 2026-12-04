@@ -852,6 +852,34 @@
     {
       "source": "/router/mcp/operations",
       "destination": "/router/mcp/tools"
+    },
+    {
+      "source": "/router/persisted-operations",
+      "destination": "/router/persisted-queries/persisted-operations"
+    },
+    {
+      "source": "/tutorial/cosmo-cloud-onboarding",
+      "destination": "/getting-started/cosmo-cloud-onboarding"
+    },
+    {
+      "source": "/tutorial/switch-from-apollo-to-cosmo",
+      "destination": "/getting-started/switch-from-apollo-to-cosmo"
+    },
+    {
+      "source": "/router/plugins",
+      "destination": "/router/gRPC/plugins"
+    },
+    {
+      "source": "/studio/distributed-tracing",
+      "destination": "/studio/analytics/distributed-tracing"
+    },
+    {
+      "source": "/connect/intro",
+      "destination": "/connect/overview"
+    },
+    {
+      "source": "/studio/policies/linter-rules",
+      "destination": "/studio/lint-policy/linter-rules"
     }
   ]
 }
