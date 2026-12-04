@@ -8,6 +8,8 @@ import { DefaultHeadersDialog } from '@/components/playground/default-headers/de
 import { GraphCollectionsProvider } from '@/components/playground/graph-collections/graph-collections-provider';
 import { collectionDeepLinkParams } from '@/lib/graph-collections';
 import { collectionsPlugin } from '@/components/playground/graph-collections/collections-panel';
+import { promptToQueryPlugin } from '@/components/playground/prompt-to-query-panel';
+import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { SaveOperationControl } from '@/components/playground/graph-collections/save-operation-control';
 import { PlanView } from '@/components/playground/plan-view';
 import { SharePlaygroundModal } from '@/components/playground/share-playground-modal';
@@ -738,7 +740,19 @@ const PlaygroundPage: NextPageWithLayout = () => {
     tabs: [],
   });
 
-  const plugins = useMemo(() => [collectionsPlugin, explorerPlugin({ showAttribution: false })], []);
+  // The backend generates operations for federated graph schemas only, and only for
+  // organizations that have the feature enabled.
+  const isPromptToQueryEnabled =
+    !!useCurrentOrganization()?.features.find((f) => f.id === 'prompt-to-query')?.enabled && configType === 'graph';
+
+  const plugins = useMemo(
+    () => [
+      collectionsPlugin,
+      ...(isPromptToQueryEnabled ? [promptToQueryPlugin] : []),
+      explorerPlugin({ showAttribution: false }),
+    ],
+    [isPromptToQueryEnabled],
+  );
 
   const [visiblePlugin, setVisiblePlugin] = useState<string | undefined>(undefined);
 
@@ -1094,6 +1108,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
         setIsHydrated,
         routingUrl,
         featureFlagName,
+        schemaVersionId: data?.versionId,
       }}
     >
       <TraceContext.Provider

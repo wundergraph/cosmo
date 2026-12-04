@@ -14,6 +14,8 @@ message GenerateQueryRequest {
   // Copied from RouterConfig.version in the active router configuration.
   string version = 1;
   string prompt = 2;
+  // Required for user authentication. A router token already identifies the graph.
+  optional string federated_graph_id = 3;
 }
 
 message GenerateQueryResponse {
