@@ -1363,7 +1363,7 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                         {!data.check.isForcedSuccess ? (
                           <div className="mt-2 flex space-x-2">
                             <ForceSuccess
-                              disabled={!data.canApproveChecks}
+                              disabled={!data.canOverrideCheckChanges}
                               onSubmit={() =>
                                 forceSuccess({
                                   checkId: id,
@@ -1390,7 +1390,7 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                         {data.check.isForcedSuccess ? (
                           <div className="mt-2 flex space-x-2">
                             <ForceSuccess
-                              disabled={!data.canApproveChecks}
+                              disabled={!data.canOverrideCheckChanges}
                               onSubmit={() =>
                                 forceSuccess({
                                   checkId: id,
@@ -1413,7 +1413,7 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                               caption={`${data.changes.length} subgraph changes found`}
                               trafficCheckDays={data.trafficCheckDays}
                               createdAt={data.check.timestamp}
-                              canApproveChecks={data.canApproveChecks}
+                              canOverrideCheckChanges={data.canOverrideCheckChanges}
                             />
                           </>
                         )}
