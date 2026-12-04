@@ -686,7 +686,7 @@ func TestNatsEvents(t *testing.T) {
 			defer resp.Body.Close()
 			reader := bufio.NewReader(resp.Body)
 
-			require.Equal(t, "text/plain; charset=utf-8", resp.Header.Get("Content-Type"))
+			require.Equal(t, "application/json; charset=utf-8", resp.Header.Get("Content-Type"))
 			emptyHeaders := []string{"Cache-Control", "Connection", "X-Accel-Buffering"}
 			for _, header := range emptyHeaders {
 				_, exists := resp.Header[header]

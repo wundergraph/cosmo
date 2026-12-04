@@ -4,7 +4,7 @@ import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notificat
 import { MoveGraphRequest, MoveGraphResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import type { PlainMessage } from '../../../types/index.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { NamespaceRepository } from '../../repositories/NamespaceRepository.js';
@@ -182,7 +182,7 @@ export function moveFederatedGraph(
           auditableDisplayName: movedGraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: newNamespace.id,
           targetNamespaceDisplayName: newNamespace.name,
         });

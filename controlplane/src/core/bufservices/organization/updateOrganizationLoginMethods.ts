@@ -5,7 +5,7 @@ import {
   UpdateOrganizationLoginMethodsResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PlainMessage } from '../../../types/index.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { NamespaceLoginMethodRepository } from '../../repositories/NamespaceLoginMethodRepository.js';
 import { OidcRepository } from '../../repositories/OidcRepository.js';
 import { OrganizationLoginMethodRepository } from '../../repositories/OrganizationLoginMethodRepository.js';
@@ -103,7 +103,7 @@ export function updateOrganizationLoginMethods(
       }
 
       // Self-lockout block: the actor's current method must stay allowed.
-      if (!isLoginMethodAllowedToUpdate(allow, actorMethod)) {
+      if (!authContext.isActingAsStaff && !isLoginMethodAllowedToUpdate(allow, actorMethod)) {
         return {
           response: {
             code: EnumStatusCode.ERR,
@@ -151,7 +151,7 @@ export function updateOrganizationLoginMethods(
       auditableType: 'organization_login_methods',
       auditableDisplayName: authContext.organizationSlug,
       actorDisplayName: authContext.userDisplayName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       apiKeyName: authContext.apiKeyName,
     });
 
