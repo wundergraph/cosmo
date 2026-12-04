@@ -6530,7 +6530,7 @@ type GetCheckSummaryResponse struct {
 	ProposalMatches               []*GetCheckSummaryResponse_ProposalSchemaMatch `protobuf:"bytes,14,rep,name=proposalMatches,proto3" json:"proposalMatches,omitempty"`
 	IsProposalsEnabled            bool                                           `protobuf:"varint,15,opt,name=isProposalsEnabled,proto3" json:"isProposalsEnabled,omitempty"`
 	ComposedSchemaBreakingChanges []*FederatedGraphSchemaChange                  `protobuf:"bytes,16,rep,name=composedSchemaBreakingChanges,proto3" json:"composedSchemaBreakingChanges,omitempty"`
-	CanApproveChecks              bool                                           `protobuf:"varint,17,opt,name=can_approve_checks,json=canApproveChecks,proto3" json:"can_approve_checks,omitempty"`
+	CanOverrideCheckChanges       bool                                           `protobuf:"varint,17,opt,name=can_override_check_changes,json=canOverrideCheckChanges,proto3" json:"can_override_check_changes,omitempty"`
 	unknownFields                 protoimpl.UnknownFields
 	sizeCache                     protoimpl.SizeCache
 }
@@ -6670,9 +6670,9 @@ func (x *GetCheckSummaryResponse) GetComposedSchemaBreakingChanges() []*Federate
 	return nil
 }
 
-func (x *GetCheckSummaryResponse) GetCanApproveChecks() bool {
+func (x *GetCheckSummaryResponse) GetCanOverrideCheckChanges() bool {
 	if x != nil {
-		return x.CanApproveChecks
+		return x.CanOverrideCheckChanges
 	}
 	return false
 }
@@ -6771,7 +6771,7 @@ type GetCheckOperationsResponse struct {
 	TotalOperationsCount                         int32                                        `protobuf:"varint,6,opt,name=totalOperationsCount,proto3" json:"totalOperationsCount,omitempty"`
 	DoAllOperationsHaveIgnoreAllOverride         bool                                         `protobuf:"varint,7,opt,name=doAllOperationsHaveIgnoreAllOverride,proto3" json:"doAllOperationsHaveIgnoreAllOverride,omitempty"`
 	DoAllOperationsHaveAllTheirChangesMarkedSafe bool                                         `protobuf:"varint,8,opt,name=doAllOperationsHaveAllTheirChangesMarkedSafe,proto3" json:"doAllOperationsHaveAllTheirChangesMarkedSafe,omitempty"`
-	CanApproveChecks                             bool                                         `protobuf:"varint,9,opt,name=can_approve_checks,json=canApproveChecks,proto3" json:"can_approve_checks,omitempty"`
+	CanOverrideCheckChanges                      bool                                         `protobuf:"varint,9,opt,name=can_override_check_changes,json=canOverrideCheckChanges,proto3" json:"can_override_check_changes,omitempty"`
 	CanIgnoreOperations                          bool                                         `protobuf:"varint,10,opt,name=can_ignore_operations,json=canIgnoreOperations,proto3" json:"can_ignore_operations,omitempty"`
 	unknownFields                                protoimpl.UnknownFields
 	sizeCache                                    protoimpl.SizeCache
@@ -6863,9 +6863,9 @@ func (x *GetCheckOperationsResponse) GetDoAllOperationsHaveAllTheirChangesMarked
 	return false
 }
 
-func (x *GetCheckOperationsResponse) GetCanApproveChecks() bool {
+func (x *GetCheckOperationsResponse) GetCanOverrideCheckChanges() bool {
 	if x != nil {
-		return x.CanApproveChecks
+		return x.CanOverrideCheckChanges
 	}
 	return false
 }
@@ -37265,7 +37265,7 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\tnamespace\x18\x03 \x01(\tR\tnamespace\"J\n" +
 	"\fChangeCounts\x12\x1c\n" +
 	"\tadditions\x18\x01 \x01(\x05R\tadditions\x12\x1c\n" +
-	"\tdeletions\x18\x02 \x01(\x05R\tdeletions\"\x9d\r\n" +
+	"\tdeletions\x18\x02 \x01(\x05R\tdeletions\"\xac\r\n" +
 	"\x17GetCheckSummaryResponse\x12:\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1e.wg.cosmo.platform.v1.ResponseR\bresponse\x127\n" +
 	"\x05check\x18\x02 \x01(\v2!.wg.cosmo.platform.v1.SchemaCheckR\x05check\x12d\n" +
@@ -37286,8 +37286,8 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\fproposalName\x18\r \x01(\tH\x02R\fproposalName\x88\x01\x01\x12k\n" +
 	"\x0fproposalMatches\x18\x0e \x03(\v2A.wg.cosmo.platform.v1.GetCheckSummaryResponse.ProposalSchemaMatchR\x0fproposalMatches\x12.\n" +
 	"\x12isProposalsEnabled\x18\x0f \x01(\bR\x12isProposalsEnabled\x12v\n" +
-	"\x1dcomposedSchemaBreakingChanges\x18\x10 \x03(\v20.wg.cosmo.platform.v1.FederatedGraphSchemaChangeR\x1dcomposedSchemaBreakingChanges\x12,\n" +
-	"\x12can_approve_checks\x18\x11 \x01(\bR\x10canApproveChecks\x1a\xdb\x02\n" +
+	"\x1dcomposedSchemaBreakingChanges\x18\x10 \x03(\v20.wg.cosmo.platform.v1.FederatedGraphSchemaChangeR\x1dcomposedSchemaBreakingChanges\x12;\n" +
+	"\x1acan_override_check_changes\x18\x11 \x01(\bR\x17canOverrideCheckChanges\x1a\xdb\x02\n" +
 	"\rAffectedGraph\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x12traffic_check_days\x18\x02 \x01(\x05R\x10trafficCheckDays\x12\x12\n" +
@@ -37317,7 +37317,7 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x05limit\x18\x04 \x01(\x05R\x05limit\x12\x16\n" +
 	"\x06offset\x18\x05 \x01(\x05R\x06offset\x12\x1b\n" +
 	"\x06search\x18\x06 \x01(\tH\x00R\x06search\x88\x01\x01B\t\n" +
-	"\a_search\"\xc8\a\n" +
+	"\a_search\"\xd7\a\n" +
 	"\x1aGetCheckOperationsResponse\x12:\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1e.wg.cosmo.platform.v1.ResponseR\bresponse\x12_\n" +
 	"\n" +
@@ -37329,8 +37329,8 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x1cclient_traffic_check_skipped\x18\x05 \x01(\bR\x19clientTrafficCheckSkipped\x122\n" +
 	"\x14totalOperationsCount\x18\x06 \x01(\x05R\x14totalOperationsCount\x12R\n" +
 	"$doAllOperationsHaveIgnoreAllOverride\x18\a \x01(\bR$doAllOperationsHaveIgnoreAllOverride\x12b\n" +
-	",doAllOperationsHaveAllTheirChangesMarkedSafe\x18\b \x01(\bR,doAllOperationsHaveAllTheirChangesMarkedSafe\x12,\n" +
-	"\x12can_approve_checks\x18\t \x01(\bR\x10canApproveChecks\x122\n" +
+	",doAllOperationsHaveAllTheirChangesMarkedSafe\x18\b \x01(\bR,doAllOperationsHaveAllTheirChangesMarkedSafe\x12;\n" +
+	"\x1acan_override_check_changes\x18\t \x01(\bR\x17canOverrideCheckChanges\x122\n" +
 	"\x15can_ignore_operations\x18\n" +
 	" \x01(\bR\x13canIgnoreOperations\x1a\xb0\x02\n" +
 	"\x0eCheckOperation\x12\x12\n" +

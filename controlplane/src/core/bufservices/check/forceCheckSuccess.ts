@@ -12,7 +12,7 @@ import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { findCheckToApprove } from '../../util/check/permissions.js';
+import { findCheckToOverride } from '../../util/check/permissions.js';
 import type { PlainMessage } from '../../../types/index.js';
 
 export function forceCheckSuccess(
@@ -49,7 +49,7 @@ export function forceCheckSuccess(
       throw new UnauthorizedError();
     }
 
-    const check = await findCheckToApprove({
+    const check = await findCheckToOverride({
       subgraphRepo,
       schemaCheckRepo: new SchemaCheckRepository(opts.db),
       authContext,

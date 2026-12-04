@@ -79,8 +79,8 @@ async function permissionFlags(client: Client<typeof PlatformService>, graphName
   const overrides = await client.getOperationOverrides({ ...graph, operationHash: 'hash1' });
 
   return {
-    summaryCanApproveChecks: summary.canApproveChecks,
-    operationsCanApproveChecks: operations.canApproveChecks,
+    summaryCanOverrideCheckChanges: summary.canOverrideCheckChanges,
+    operationsCanOverrideCheckChanges: operations.canOverrideCheckChanges,
     operationsCanIgnoreOperations: operations.canIgnoreOperations,
     overridesCanManageOverrides: overrides.canManageOverrides,
   };
@@ -166,6 +166,9 @@ describe('Check approval RBAC', () => {
     const employees = await client.getSubgraphByName({ name: employeesName, namespace: DEFAULT_NAMESPACE });
     const teams = await client.getSubgraphByName({ name: teamsName, namespace: DEFAULT_NAMESPACE });
 
+    const namespaces = await client.getNamespaces({});
+    const namespaceId = namespaces.namespaces.find((n) => n.name === DEFAULT_NAMESPACE)!.id;
+
     const graphTargetId = graph.graph!.targetId;
     const employeesTargetId = employees.graph!.targetId;
     const teamsTargetId = teams.graph!.targetId;
@@ -202,6 +205,8 @@ describe('Check approval RBAC', () => {
       graphViewer: { role: 'graph-viewer', resources: [graphTargetId] },
       graphAdmin: { role: 'graph-admin', resources: [graphTargetId] },
       approverOf: (...targetIds: string[]) => ({ role: 'subgraph-check-approver', resources: targetIds }),
+      namespaceApprover: { role: 'subgraph-check-approver', namespaces: [namespaceId] },
+      everyNamespaceApprover: { role: 'subgraph-check-approver' },
     };
   }
 
@@ -318,15 +323,112 @@ describe('Check approval RBAC', () => {
     expect(operationNotInCheck.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
   });
 
-  test('Only graph writers can ignore operations', async () => {
-    const { client, graphName, checkId, employeesTargetId, graphViewer, graphAdmin, approverOf, loginAs } =
+  test('Check approver granted specific subgraphs cannot ignore operations, even when they are every subgraph of the namespace', async () => {
+    const { client, graphName, checkId, employeesTargetId, teamsTargetId, graphViewer, approverOf, loginAs } =
       await setup();
 
-    loginAs(graphViewer, approverOf(employeesTargetId));
+    loginAs(graphViewer, approverOf(employeesTargetId, teamsTargetId));
+
     expect(await ignoreOperations(client, graphName, checkId)).toEqual(ignoreDenied);
+  });
+
+  test('Graph admin can ignore operations', async () => {
+    const { client, graphName, checkId, graphAdmin, loginAs } = await setup();
 
     loginAs(graphAdmin);
+
     expect(await ignoreOperations(client, graphName, checkId)).toEqual(ignoreAllowed);
+  });
+
+  test('Check approver granted the namespace of the graph with graph read access can ignore operations', async () => {
+    const { client, graphName, checkId, graphViewer, namespaceApprover, loginAs } = await setup();
+
+    loginAs(graphViewer, namespaceApprover);
+
+    expect(await ignoreOperations(client, graphName, checkId)).toEqual(ignoreAllowed);
+  });
+
+  test('Check approver granted every namespace with graph read access can ignore operations', async () => {
+    const { client, graphName, checkId, graphViewer, everyNamespaceApprover, loginAs } = await setup();
+
+    loginAs(graphViewer, everyNamespaceApprover);
+
+    expect(await ignoreOperations(client, graphName, checkId)).toEqual(ignoreAllowed);
+  });
+
+  test('Check approver granted the namespace of the graph without graph read access cannot ignore operations', async () => {
+    const { client, graphName, checkId, namespaceApprover, loginAs } = await setup();
+
+    loginAs(namespaceApprover);
+
+    expect(await ignoreOperations(client, graphName, checkId)).toEqual(ignoreDenied);
+  });
+
+  test('Check approver granted another namespace cannot ignore operations or approve checks of the graph', async () => {
+    const { client, graphName, checkId, graphViewer, loginAs } = await setup();
+
+    const otherNamespace = genID('namespace').toLowerCase();
+    const createNamespaceResp = await client.createNamespace({ name: otherNamespace });
+    expect(createNamespaceResp.response?.code).toBe(EnumStatusCode.OK);
+    const namespaces = await client.getNamespaces({});
+    const otherNamespaceId = namespaces.namespaces.find((n) => n.name === otherNamespace)!.id;
+
+    loginAs(graphViewer, { role: 'subgraph-check-approver', namespaces: [otherNamespaceId] });
+
+    expect(await ignoreOperations(client, graphName, checkId)).toEqual(ignoreDenied);
+    expect(await approveCheck(client, graphName, checkId)).toEqual(denied);
+  });
+
+  test('Check approver granted the namespace of the graph can approve the check', async () => {
+    const { client, graphName, checkId, graphViewer, namespaceApprover, loginAs } = await setup();
+
+    loginAs(graphViewer, namespaceApprover);
+
+    expect(await approveCheck(client, graphName, checkId)).toEqual(allowed);
+  });
+
+  test('Check approver granted the namespace of the graph can manage operation overrides without a check', async () => {
+    const { client, graphName, graphViewer, namespaceApprover, loginAs } = await setup();
+    // An operation and a change that no check reported, as on the Overrides page of the graph.
+    const operation = { graphName, namespace: DEFAULT_NAMESPACE, operationHash: 'hash2' };
+    const teamsChange = { changeType: 'FIELD_REMOVED', path: 'Query.teams' };
+
+    loginAs(graphViewer, namespaceApprover);
+
+    const created = await client.createOperationOverrides({
+      ...operation,
+      operationName: 'op2',
+      changes: [teamsChange],
+    });
+    expect(created.response?.code).toBe(EnumStatusCode.OK);
+
+    const overrides = await client.getOperationOverrides(operation);
+    expect(overrides.changes.map((c) => ({ changeType: c.changeType, path: c.path }))).toEqual([teamsChange]);
+
+    const removed = await client.removeOperationOverrides({ ...operation, changes: [teamsChange] });
+    expect(removed.response?.code).toBe(EnumStatusCode.OK);
+  });
+
+  test('Ignoring all operations of a check through a graph the check does not belong to is not found', async () => {
+    const { client, checkId, loginAs } = await setup();
+
+    const otherGraphName = genID('otherFedGraph');
+    await createFederatedGraph(
+      client,
+      otherGraphName,
+      DEFAULT_NAMESPACE,
+      [joinLabel(genUniqueLabel())],
+      'http://localhost:3003',
+    );
+
+    loginAs({ role: 'graph-admin' });
+
+    const response = await client.createIgnoreOverridesForAllOperations({
+      graphName: otherGraphName,
+      namespace: DEFAULT_NAMESPACE,
+      checkId,
+    });
+    expect(response.response?.code).toBe(EnumStatusCode.ERR_NOT_FOUND);
   });
 
   test('Check approver must be granted every subgraph of a multi-subgraph check', async () => {
@@ -397,7 +499,7 @@ describe('Check approval RBAC', () => {
     expect(await forceCheckSuccess(client, graphName, proposal.checkId)).toBe(EnumStatusCode.OK);
   });
 
-  test('Only graph writers can approve a check that includes a new subgraph', async () => {
+  test('Check approver granted specific subgraphs cannot approve a check that includes a new subgraph', async () => {
     const {
       client,
       graphName,
@@ -426,36 +528,68 @@ describe('Check approval RBAC', () => {
     expect(await forceCheckSuccess(client, graphName, checkId)).toBe(EnumStatusCode.OK);
   });
 
-  test('Check responses report what the user can do with the check', async () => {
-    const { client, graphName, checkId, employeesTargetId, graphViewer, graphAdmin, approverOf, loginAs } =
+  test('Check approver granted the namespace of the graph can approve a check that includes a new subgraph', async () => {
+    const { client, graphName, employeesName, graphViewer, namespaceApprover, createProposalCheck, loginAs } =
       await setup();
-    const graphWriter = {
-      summaryCanApproveChecks: true,
-      operationsCanApproveChecks: true,
+    const checkId = await createProposalCheck([
+      {
+        name: employeesName,
+        schemaSDL: 'type Query { employees: [Employee] } type Employee { id: Int! }',
+        isNew: false,
+      },
+      { name: genID('products'), schemaSDL: 'type Query { products: [String!]! }', isNew: true },
+    ]);
+
+    loginAs(graphViewer, namespaceApprover);
+
+    expect(await forceCheckSuccess(client, graphName, checkId)).toBe(EnumStatusCode.OK);
+    const summary = await client.getCheckSummary({ graphName, namespace: DEFAULT_NAMESPACE, checkId });
+    expect(summary.canOverrideCheckChanges).toBe(true);
+    expect(summary.check?.isForcedSuccess).toBe(true);
+  });
+
+  test('Check responses report what the user can do with the check', async () => {
+    const {
+      client,
+      graphName,
+      checkId,
+      employeesTargetId,
+      graphViewer,
+      graphAdmin,
+      approverOf,
+      namespaceApprover,
+      loginAs,
+    } = await setup();
+    const everythingAllowed = {
+      summaryCanOverrideCheckChanges: true,
+      operationsCanOverrideCheckChanges: true,
       operationsCanIgnoreOperations: true,
       overridesCanManageOverrides: true,
     };
     const checkApprover = {
-      summaryCanApproveChecks: true,
-      operationsCanApproveChecks: true,
+      summaryCanOverrideCheckChanges: true,
+      operationsCanOverrideCheckChanges: true,
       operationsCanIgnoreOperations: false,
       overridesCanManageOverrides: false,
     };
     const reader = {
-      summaryCanApproveChecks: false,
-      operationsCanApproveChecks: false,
+      summaryCanOverrideCheckChanges: false,
+      operationsCanOverrideCheckChanges: false,
       operationsCanIgnoreOperations: false,
       overridesCanManageOverrides: false,
     };
 
     loginAs({ role: 'organization-admin' });
-    expect(await permissionFlags(client, graphName, checkId)).toEqual(graphWriter);
+    expect(await permissionFlags(client, graphName, checkId)).toEqual(everythingAllowed);
 
     loginAs(graphAdmin);
-    expect(await permissionFlags(client, graphName, checkId)).toEqual(graphWriter);
+    expect(await permissionFlags(client, graphName, checkId)).toEqual(everythingAllowed);
 
     loginAs(graphViewer, approverOf(employeesTargetId));
     expect(await permissionFlags(client, graphName, checkId)).toEqual(checkApprover);
+
+    loginAs(graphViewer, namespaceApprover);
+    expect(await permissionFlags(client, graphName, checkId)).toEqual(everythingAllowed);
 
     loginAs(graphViewer);
     expect(await permissionFlags(client, graphName, checkId)).toEqual(reader);

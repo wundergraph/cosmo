@@ -33,7 +33,7 @@ export function getCheckOperations(
 
     if (!graph) {
       return {
-        canApproveChecks: false,
+        canOverrideCheckChanges: false,
         canIgnoreOperations: false,
         response: {
           code: EnumStatusCode.ERR_NOT_FOUND,
@@ -68,7 +68,7 @@ export function getCheckOperations(
 
     if (!check || !checkDetails) {
       return {
-        canApproveChecks: false,
+        canOverrideCheckChanges: false,
         canIgnoreOperations: false,
         response: {
           code: EnumStatusCode.ERR_NOT_FOUND,
@@ -121,8 +121,8 @@ export function getCheckOperations(
     const checkedSubgraphTargets = await schemaCheckRepo.getCheckedSubgraphTargets({ checkId: check.id });
 
     return {
-      canApproveChecks: authContext.rbac.canApproveCheck(graph, checkedSubgraphTargets),
-      canIgnoreOperations: authContext.rbac.hasFederatedGraphWriteAccess(graph),
+      canOverrideCheckChanges: authContext.rbac.canOverrideCheckChanges(graph, checkedSubgraphTargets),
+      canIgnoreOperations: authContext.rbac.canManageOverrides(graph),
       response: {
         code: EnumStatusCode.OK,
       },
