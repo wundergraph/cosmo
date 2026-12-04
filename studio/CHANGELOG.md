@@ -4,6 +4,16 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.192.0](https://github.com/wundergraph/cosmo/compare/studio@0.191.1...studio@0.192.0) (2026-12-02)
+
+### Features
+
+* add HubSpot CSP rule and disable session recording by default ([#3624](https://github.com/wundergraph/cosmo/issues/3624)) ([e431c8f](https://github.com/wundergraph/cosmo/commit/e431c8f0dd7638b2907ee521800c4eb101168da2)) (@wilsonrivera)
+
+## [0.191.1](https://github.com/wundergraph/cosmo/compare/studio@0.191.0...studio@0.191.1) (2026-12-02)
+
+**Note:** Version bump only for package studio
+
 ## [0.191.0](https://github.com/wundergraph/cosmo/compare/studio@0.190.0...studio@0.191.0) (2026-11-30)
 
 ### Features

@@ -4,6 +4,14 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.25.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.25.1...@wundergraph/protographic@0.25.2) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.25.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.25.0...@wundergraph/protographic@0.25.1) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
 ## [0.25.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.32...@wundergraph/protographic@0.25.0) (2026-11-30)
 
 ### Features

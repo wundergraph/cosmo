@@ -4,6 +4,28 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.273.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.272.0...controlplane@0.273.0) (2026-12-04)
+
+### Features
+
+* let WunderGraph staff act in every organization ([#3626](https://github.com/wundergraph/cosmo/issues/3626)) ([8d2f64e](https://github.com/wundergraph/cosmo/commit/8d2f64e112d4930ff93fd0c62f5585a94f0c1b10)) (@gausie)
+
+## [0.272.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.271.1...controlplane@0.272.0) (2026-12-02)
+
+### Features
+
+* add staff access group and report it from whoami and the session ([#3625](https://github.com/wundergraph/cosmo/issues/3625)) ([df3ad96](https://github.com/wundergraph/cosmo/commit/df3ad968587cb74f8f24afaf087cfb9f82e00c9b)) (@gausie)
+
+## [0.271.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.271.0...controlplane@0.271.1) (2026-12-02)
+
+**Note:** Version bump only for package controlplane
+
+## [0.271.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.270.1...controlplane@0.271.0) (2026-12-01)
+
+### Features
+
+* add marketing opt-in feature to user signup process ([#3610](https://github.com/wundergraph/cosmo/issues/3610)) ([1d2bdd0](https://github.com/wundergraph/cosmo/commit/1d2bdd036497ea1504fb4ef5ed6481c3d603aebf)) (@JivusAyrus)
+
 ## [0.270.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.270.0...controlplane@0.270.1) (2026-11-30)
 
 **Note:** Version bump only for package controlplane

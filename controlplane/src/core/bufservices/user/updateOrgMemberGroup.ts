@@ -4,7 +4,7 @@ import {
   UpdateOrgMemberGroupRequest,
   UpdateOrgMemberGroupResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { OidcRepository } from '../../repositories/OidcRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
@@ -190,7 +190,7 @@ export function updateOrgMemberGroup(
           targetId: orgMember.userID,
           targetType: 'user',
           targetDisplayName: orgMember.email,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
         });
       }
 
@@ -221,7 +221,7 @@ export function updateOrgMemberGroup(
           targetId: orgMember.userID,
           targetType: 'user',
           targetDisplayName: orgMember.email,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
         });
       }
 

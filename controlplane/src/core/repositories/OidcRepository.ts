@@ -18,7 +18,7 @@ export class OidcRepository {
   constructor(private db: PostgresJsDatabase<typeof schema>) {}
 
   public async addOidcProvider(input: { name: string; organizationId: string; endpoint: string; alias: string }) {
-    await this.db
+    const [provider] = await this.db
       .insert(oidcProviders)
       .values({
         name: input.name,
@@ -26,7 +26,9 @@ export class OidcRepository {
         endpoint: input.endpoint,
         alias: input.alias,
       })
+      .returning({ id: oidcProviders.id })
       .execute();
+    return provider;
   }
 
   public listOidcProvidersByOrganizationId(input: { organizationId: string }) {

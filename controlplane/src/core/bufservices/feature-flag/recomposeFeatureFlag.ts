@@ -13,7 +13,7 @@ import { CompositionService } from '../../services/CompositionService.js';
 import { RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { maxRowLimitForChecks } from '../../constants.js';
 
 export function recomposeFeatureFlag(
@@ -132,7 +132,7 @@ export function recomposeFeatureFlag(
       auditableDisplayName: featureFlag.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: featureFlag.namespaceId,
       targetNamespaceDisplayName: featureFlag.namespace,
     });
