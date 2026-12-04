@@ -1,4 +1,48 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["schedule:weekly"]
+  "extends": [
+    "schedule:weekly",
+    "group:reactMonorepo",
+    "group:react",
+    "group:nextjsMonorepo",
+    "group:vitestMonorepo",
+    "group:radix-ui-primitivesMonorepo",
+    "group:tiptapMonorepo",
+    "group:graphiqlMonorepo",
+    "group:parcelMonorepo",
+    "group:lerna-liteMonorepo",
+    "group:commitlintMonorepo"
+  ],
+  "packageRules": [
+    {
+      "groupName": "Protobuf-ES runtime and generator",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@bufbuild/protobuf", "@bufbuild/protoc-gen-es"]
+    },
+    {
+      "groupName": "Connect RPC transports",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": [
+        "@connectrpc/connect",
+        "@connectrpc/connect-fastify",
+        "@connectrpc/connect-node",
+        "@connectrpc/connect-web"
+      ]
+    },
+    {
+      "groupName": "Connect Query runtime and generator",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@connectrpc/connect-query", "@connectrpc/protoc-gen-connect-query"]
+    },
+    {
+      "groupName": "Drizzle ORM and migration tooling",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"]
+    },
+    {
+      "groupName": "Sentry for Node.js",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@sentry/node", "@sentry/node-native", "@sentry/profiling-node"]
+    }
+  ]
 }
