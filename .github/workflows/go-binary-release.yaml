@@ -51,6 +51,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # to attach the binaries to the release
+    # Restore and save no cache, so that a poisoned cache entry cannot end up
+    # in a published binary.
+    cache-mode: none
     strategy:
       # A failed target must not cancel the other targets.
       fail-fast: false
