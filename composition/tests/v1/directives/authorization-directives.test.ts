@@ -2,13 +2,18 @@ import { describe, expect, test } from 'vitest';
 import {
   type AuthorizationData,
   type FieldAuthorizationData,
+  FIRST_ORDINAL,
   INTERFACE,
+  invalidArgumentValueErrorMessage,
+  invalidDirectiveError,
   MAX_OR_SCOPES,
   OBJECT,
   orScopesLimitError,
   parse,
   QUERY,
+  REQUIRES_SCOPES,
   ROUTER_COMPATIBILITY_VERSION_ONE,
+  SCOPES,
   type Subgraph,
 } from '../../../src';
 import {
@@ -18,6 +23,7 @@ import {
   SCHEMA_QUERY_DEFINITION,
 } from '../utils/utils';
 import {
+  federateSubgraphsContractFailure,
   federateSubgraphsFailure,
   federateSubgraphsSuccess,
   normalizeString,
@@ -326,6 +332,21 @@ describe('Authorization directives tests', () => {
       expect(result.errors[0]).toStrictEqual(
         orScopesLimitError(MAX_OR_SCOPES, ['Query', 'Interface', 'Enum', 'Scalar']),
       );
+    });
+
+    test('that an error is returned if @requiresScopes scopes are not a list of lists', () => {
+      const { errors } = normalizeSubgraphFailure(nk, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(REQUIRES_SCOPES, 'Query.a', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('"a"', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+        ]),
+        invalidDirectiveError(REQUIRES_SCOPES, 'Query.b', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('["a", "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+        ]),
+        invalidDirectiveError(REQUIRES_SCOPES, 'Query.c', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage('[["a"], "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+        ]),
+      ]);
     });
 
     test('that merged scopes remove any superfluous scopes #1', () => {
@@ -964,6 +985,32 @@ describe('Authorization directives tests', () => {
         expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface.enum']));
       });
 
+      test('that an empty alternative satisfies its @requiresScopes when scopes are merged across subgraphs', () => {
+        const result = federateSubgraphsSuccess([ftaa, ftab], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(result.fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'secret',
+            typeName: QUERY,
+            requiresAuthentication: false,
+            requiredScopes: [['a']],
+            requiredScopesByOR: [[]],
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              REQUIRES_SCOPES_DIRECTIVE +
+              `
+          type Query {
+            secret: ID @requiresScopes(scopes: [["a"]])
+          }
+        ` +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
       test('that inter-subgraph scopes reduce correctly #1', () => {
         const result = federateSubgraphsSuccess([fqab, fqaa], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.fieldConfigurations).toStrictEqual([
@@ -1122,6 +1169,16 @@ describe('Authorization directives tests', () => {
 
     test('that an error is returned if the limit of @requiresScopes scopes is exceeded by named type auth data', () => {
       const result = federateSubgraphsFailure([fda], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.enum', 'Query.scalar']));
+    });
+
+    test('that a contract graph returns the OR limit error if a type @requiresScopes merges into a field @requiresScopes', () => {
+      const result = federateSubgraphsContractFailure(
+        [fda],
+        { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
+        ROUTER_COMPATIBILITY_VERSION_ONE,
+      );
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.enum', 'Query.scalar']));
     });
@@ -1956,6 +2013,18 @@ const nj: Subgraph = {
   `),
 };
 
+const nk: Subgraph = {
+  name: 'nk',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @requiresScopes(scopes: "a")
+      b: ID @requiresScopes(scopes: ["a", "b"])
+      c: ID @requiresScopes(scopes: [["a"], "b"])
+    }
+  `),
+};
+
 const faa: Subgraph = {
   name: 'faa',
   url: '',
@@ -2552,6 +2621,26 @@ const fqac: Subgraph = {
   definitions: parse(`
     type Query @shareable {
       ids: [ID!]! @requiresScopes(scopes: [["a"], ["b"], ["c"]])
+    }
+  `),
+};
+
+const ftaa: Subgraph = {
+  name: 'ftaa',
+  url: '',
+  definitions: parse(`
+    type Query @shareable {
+      secret: ID @requiresScopes(scopes: [["a"]])
+    }
+  `),
+};
+
+const ftab: Subgraph = {
+  name: 'ftab',
+  url: '',
+  definitions: parse(`
+    type Query @shareable {
+      secret: ID @requiresScopes(scopes: [["b"], []])
     }
   `),
 };
