@@ -465,6 +465,40 @@ describe('Authorization directives tests', () => {
       ]);
     });
 
+    test('that @policy is normalized without a warning', () => {
+      const { schema, warnings } = normalizeSubgraphSuccess(ns, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(schemaToSortedNormalizedString(schema)).toBe(
+        normalizeString(
+          SCHEMA_QUERY_DEFINITION +
+            POLICY_DIRECTIVE +
+            `
+          type Query {
+            a: ID @policy(policies: [["test:test"]])
+          }
+        ` +
+            FEDERATION_POLICY_SCALAR,
+        ),
+      );
+      expect(warnings).toHaveLength(0);
+    });
+
+    test('that manually defining the federation__Policy scalar does not duplicate the definition', () => {
+      const { schema, warnings } = normalizeSubgraphSuccess(nt, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(schemaToSortedNormalizedString(schema)).toBe(
+        normalizeString(
+          SCHEMA_QUERY_DEFINITION +
+            POLICY_DIRECTIVE +
+            `
+          type Query {
+            a: ID @policy(policies: [["test:test"]])
+          }
+        ` +
+            FEDERATION_POLICY_SCALAR,
+        ),
+      );
+      expect(warnings).toHaveLength(0);
+    });
+
     test('that @policy is valid on an @interfaceObject field', () => {
       const { schema } = normalizeSubgraphSuccess(no, ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(schemaToSortedNormalizedString(schema)).toBe(
@@ -3134,6 +3168,28 @@ const nr: Subgraph = {
     }
 
     scalar Scalar @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]])
+  `),
+};
+
+const ns: Subgraph = {
+  name: 'ns',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @policy(policies: [["test:test"]])
+    }
+  `),
+};
+
+const nt: Subgraph = {
+  name: 'nt',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @policy(policies: [["test:test"]])
+    }
+
+    scalar federation__Policy
   `),
 };
 

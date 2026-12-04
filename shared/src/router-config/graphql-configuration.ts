@@ -17,6 +17,7 @@ import {
   KafkaEventConfigurationSchema,
   NatsEventConfigurationSchema,
   NatsStreamConfigurationSchema,
+  PoliciesSchema,
   RedisEventConfigurationSchema,
   RequiredFieldSchema,
   ScopesSchema,
@@ -287,11 +288,17 @@ export function generateFieldConfigurations(
         create(ScopesSchema, { requiredAndScopes: andScopes }),
       ) || [];
     const hasRequiredOrScopes = requiredOrScopes.length > 0;
-    if (compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes) {
+    const requiredOrPolicies =
+      compositionFieldConfiguration.requiredPolicies?.map((andPolicies: string[]) =>
+        create(PoliciesSchema, { requiredAndPolicies: andPolicies }),
+      ) || [];
+    // A policy decision does not need a token, so only scopes imply authentication.
+    if (compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes || requiredOrPolicies.length > 0) {
       fieldConfiguration.authorizationConfiguration = create(AuthorizationConfigurationSchema, {
         requiresAuthentication: compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes,
         requiredOrScopes,
         requiredOrScopesByOr,
+        requiredOrPolicies,
       });
     }
     if (compositionFieldConfiguration.subscriptionFilterCondition) {
