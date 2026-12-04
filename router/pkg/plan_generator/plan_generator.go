@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,6 +38,8 @@ type QueryPlanConfig struct {
 	EnableMultiFetch bool
 	// EnableScheduleFetches mirrors the engine.enable_schedule_fetches router setting.
 	EnableScheduleFetches bool
+	// DistinctVariationsLimit opts a report into enumerating up to this many assignments per operation.
+	DistinctVariationsLimit uint64
 }
 
 type QueryPlanResults struct {
@@ -50,6 +53,29 @@ type QueryPlanResult struct {
 	Error    string              `json:"error,omitempty"`
 	Warning  string              `json:"warning,omitempty"`
 	Timings  core.OperationTimes `json:"timings"`
+	// Complexity is missing when the operation did not pass validation.
+	Complexity *QueryPlanComplexity `json:"complexity,omitempty"`
+	// VariationsCount is the number of Boolean assignments to distinct @skip and @include variables.
+	VariationsCount uint64 `json:"variations_count,omitempty"`
+	// DistinctVariationsCount counts distinct router plan-cache keys within the requested enumeration budget.
+	DistinctVariationsCount uint64 `json:"distinct_variations_count,omitempty"`
+}
+
+// QueryPlanComplexity measures field selections in the normalized operation supplied to the batch planner.
+type QueryPlanComplexity struct {
+	Depth            int `json:"depth"`
+	TotalFields      int `json:"total_fields"`
+	RootFields       int `json:"root_fields"`
+	RootFieldAliases int `json:"root_field_aliases"`
+}
+
+// variationsCount returns how many combinations of values the given number of boolean
+// variables has, capped at the highest value that fits.
+func variationsCount(skipIncludeVariables int) uint64 {
+	if skipIncludeVariables >= 64 {
+		return math.MaxUint64
+	}
+	return 1 << skipIncludeVariables
 }
 
 // PlanGenerator reads GraphQL operation files from cfg.SourceDir,
@@ -157,11 +183,28 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 						return
 					}
 
-					outContent, opTimes, err := planner.PlanOperation(queryFilePath, cfg.OutputFormat)
+					planned, err := planner.PlanOperationWithOptions(ctxError, queryFilePath, cfg.OutputFormat, core.PlanReportOptions{
+						Measure:                 cfg.OutputReport,
+						DistinctVariationsLimit: cfg.DistinctVariationsLimit,
+					})
+					outContent := planned.Plan
 					res := QueryPlanResult{
 						FileName: queryFile.Name(),
-						Plan:     outContent,
-						Timings:  opTimes,
+						Plan:     planned.Plan,
+						Timings:  planned.Timings,
+					}
+					if measurements := planned.Measurements; measurements != nil {
+						res.Complexity = &QueryPlanComplexity{
+							Depth:            measurements.Complexity.Depth,
+							TotalFields:      measurements.Complexity.TotalFields,
+							RootFields:       measurements.Complexity.RootFields,
+							RootFieldAliases: measurements.Complexity.RootFieldAliases,
+						}
+						res.VariationsCount = variationsCount(len(measurements.SkipIncludeVariableNames))
+						res.DistinctVariationsCount = measurements.DistinctVariationsCount
+						if measurements.DistinctVariationsError != nil {
+							res.Warning = fmt.Sprintf("could not count distinct variations: %v", measurements.DistinctVariationsError)
+						}
 					}
 					if err != nil {
 						if _, ok := err.(*core.PlannerOperationValidationError); ok {
@@ -184,9 +227,11 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 							cancelError(fmt.Errorf("failed to write file: %w", err))
 						}
 					}
-					resultsMux.Lock()
-					results = append(results, res)
-					resultsMux.Unlock()
+					if cfg.OutputReport {
+						resultsMux.Lock()
+						results = append(results, res)
+						resultsMux.Unlock()
+					}
 				}
 			}
 		}(i)

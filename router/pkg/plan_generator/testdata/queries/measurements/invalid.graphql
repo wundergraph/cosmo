@@ -1,0 +1,5 @@
+query Invalid($withTag: Boolean!) {
+    employees {
+        doesNotExist @include(if: $withTag)
+    }
+}
