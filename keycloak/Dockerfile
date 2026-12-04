@@ -1,4 +1,4 @@
-ARG KEYCLOAK_VERSION=26.7.5
+ARG KEYCLOAK_VERSION=26.8.2
 
 FROM --platform=${BUILDPLATFORM} node:22.23.4-bookworm AS themebuilder
 
