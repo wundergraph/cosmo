@@ -152,12 +152,16 @@ func TestResponseCacheRedis(t *testing.T) {
 			client := redis.NewClient(&redis.Options{Addr: responseCacheRedisAddr})
 			defer func() { _ = client.Close() }()
 			monitorClient := redis.NewClient(&redis.Options{Addr: responseCacheRedisAddr})
-			defer func() { _ = monitorClient.Close() }()
 			ctx := context.Background()
 			lines := make(chan string, 1024)
 			monitor := monitorClient.Monitor(ctx, lines)
 			monitor.Start()
-			defer monitor.Stop()
+			// Close the client first: the monitor goroutine holds the lock
+			// Stop needs while it waits on an idle connection.
+			defer func() {
+				_ = monitorClient.Close()
+				monitor.Stop()
+			}()
 
 			// MONITOR starts asynchronously: wait for it to see a command.
 			started := cfg.KeyPrefix + "started"
@@ -181,9 +185,19 @@ func TestResponseCacheRedis(t *testing.T) {
 			done := cfg.KeyPrefix + "done"
 			require.NoError(t, client.Echo(ctx, done).Err())
 			var commands []string
-			for line := range lines {
+			// go-redis never closes lines, so a dropped monitor connection
+			// would otherwise block until the package times out.
+			timeout := time.After(5 * time.Second)
+		collect:
+			for {
+				var line string
+				select {
+				case line = <-lines:
+				case <-timeout:
+					require.FailNow(t, "MONITOR never reported the done sentinel", "commands so far: %v", commands)
+				}
 				if strings.Contains(line, done) {
-					break
+					break collect
 				}
 				if !strings.Contains(line, `"`+cfg.KeyPrefix) || strings.Contains(line, started) {
 					continue
