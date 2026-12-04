@@ -932,6 +932,37 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      test('that @authenticated on an implementation type applies to its Interface type', () => {
+        const { federatedGraphSchema } = federateSubgraphsSuccess([fkba], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              AUTHENTICATED_DIRECTIVE +
+              POLICY_DIRECTIVE +
+              `
+            type Engineer implements RoleType @authenticated {
+              title: String
+            }
+
+            type Operator implements RoleType {
+              title: String
+            }
+
+            type Query {
+              engineer: Engineer
+              policyMessage: String @policy(policies: [["view-message"]])
+              roles: [RoleType!]!
+            }
+
+            interface RoleType @authenticated {
+              title: String
+            }
+          ` +
+              FEDERATION_POLICY_SCALAR,
+          ),
+        );
+      });
+
       test('that @authenticated on a Scalar type generates the correct router configuration', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [flaa, flab],
@@ -980,7 +1011,7 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that @authenticated on an Interface field generates the correct router configuration', () => {
+      test('that @authenticated on an Interface field protects its implementation field', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fmaa, fmab],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -994,6 +1025,14 @@ describe('Authorization directives tests', () => {
             requiresAuthentication: true,
             typeName: INTERFACE,
           },
+          {
+            argumentNames: [],
+            fieldName: 'a',
+            requiredScopes: [],
+            requiredScopesByOR: [],
+            requiresAuthentication: true,
+            typeName: OBJECT,
+          },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
           normalizeString(
@@ -1005,7 +1044,7 @@ describe('Authorization directives tests', () => {
             }
             
             type Object implements Interface {
-              a: ID
+              a: ID @authenticated
             }
             
             type Query {
@@ -1107,7 +1146,7 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that @requiresScopes defined on an Interface field does not affect its implementations', () => {
+      test('that @requiresScopes and @policy on an Interface field propagate before implementation rules merge', () => {
         const { fieldConfigurations, federatedGraphClientSchema, federatedGraphSchema } = federateSubgraphsSuccess(
           [foaa],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -1115,33 +1154,59 @@ describe('Authorization directives tests', () => {
         expect(fieldConfigurations).toStrictEqual([
           {
             argumentNames: [],
-            fieldName: 'id',
-            typeName: INTERFACE,
+            fieldName: 'title',
+            typeName: 'StaffRole',
             requiresAuthentication: false,
-            requiredScopes: [['read:id']],
-            requiredScopesByOR: [['read:id']],
+            requiredPolicies: [['staff']],
+            requiredScopes: [['staff']],
+            requiredScopesByOR: [['staff']],
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            typeName: 'Engineer',
+            requiresAuthentication: false,
+            requiredPolicies: [['staff']],
+            requiredScopes: [['staff']],
+            requiredScopesByOR: [['staff']],
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            typeName: 'RoleType',
+            requiresAuthentication: false,
+            requiredPolicies: [['staff']],
+            requiredScopes: [['staff']],
+            requiredScopesByOR: [['staff']],
           },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
           normalizeString(
             SCHEMA_QUERY_DEFINITION +
+              POLICY_DIRECTIVE +
               REQUIRES_SCOPES_DIRECTIVE +
               `
-            interface Interface {
-              id: ID! @requiresScopes(scopes: [["read:id"]])
-              name: String!
+            type Engineer implements RoleType & StaffRole {
+              title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
             }
-            
-            type Object implements Interface {
-              id: ID!
-              name: String!
+
+            type Operator implements RoleType {
+              title: String!
             }
-            
+
             type Query {
-              interfaces: [Interface!]!
-              objects: [Object!]!
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
+            }
+
+            interface StaffRole {
+              title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
             }
         ` +
+              FEDERATION_POLICY_SCALAR +
               OPENFED_SCOPE,
           ),
         );
@@ -1149,23 +1214,57 @@ describe('Authorization directives tests', () => {
           normalizeString(
             SCHEMA_QUERY_DEFINITION +
               `
-            interface Interface {
-              id: ID!
-              name: String!
+            type Engineer implements RoleType & StaffRole {
+              title: String!
             }
-            
-            type Object implements Interface {
-              id: ID!
-              name: String!
+
+            type Operator implements RoleType {
+              title: String!
             }
-            
+
             type Query {
-              interfaces: [Interface!]!
-              objects: [Object!]!
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              title: String!
+            }
+
+            interface StaffRole {
+              title: String!
             }
         `,
           ),
         );
+      });
+
+      test('that an implementation field requires its own scope with each Interface field alternative', () => {
+        const { fieldConfigurations } = federateSubgraphsSuccess([foab], ROUTER_COMPATIBILITY_VERSION_ONE);
+        const requiredScopes = [
+          ['staff', 'engineer'],
+          ['contractor', 'engineer'],
+          ['manager', 'engineer'],
+          ['support', 'engineer'],
+          ['auditor', 'engineer'],
+        ];
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes,
+            requiredScopesByOR: requiredScopes,
+            requiresAuthentication: false,
+            typeName: 'StaffRole',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredScopes,
+            requiredScopesByOR: requiredScopes,
+            requiresAuthentication: false,
+            typeName: 'Engineer',
+          },
+        ]);
       });
 
       test('that @requiresScopes of implementation fields is merged by AND onto the Interface field', () => {
@@ -1496,7 +1595,7 @@ describe('Authorization directives tests', () => {
         const result = federateSubgraphsFailure([fba, fbb], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0]).toStrictEqual(
-          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Interface.enum']),
+          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Entity.enum', 'Interface.enum']),
         );
       });
 
@@ -1504,7 +1603,7 @@ describe('Authorization directives tests', () => {
         const result = federateSubgraphsFailure([fbb, fba], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0]).toStrictEqual(
-          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Interface.enum']),
+          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Interface.enum', 'Entity.enum']),
         );
       });
 
@@ -1681,7 +1780,7 @@ describe('Authorization directives tests', () => {
         ]);
       });
 
-      test('that @policy defined on an Interface field does not affect its implementations', () => {
+      test('that @policy defined on an Interface field applies to the matching implementation fields', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fvaa],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -1696,6 +1795,15 @@ describe('Authorization directives tests', () => {
             requiresAuthentication: false,
             typeName: 'RoleType',
           },
+          {
+            argumentNames: [],
+            fieldName: 'title',
+            requiredPolicies: [['staff']],
+            requiredScopes: [],
+            requiredScopesByOR: [],
+            requiresAuthentication: false,
+            typeName: 'Engineer',
+          },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
           normalizeString(
@@ -1703,7 +1811,7 @@ describe('Authorization directives tests', () => {
               POLICY_DIRECTIVE +
               `
             type Engineer implements RoleType {
-              title: String!
+              title: String! @policy(policies: [["staff"]])
             }
 
             type Query {
@@ -2541,6 +2649,14 @@ describe('Authorization directives tests', () => {
         },
         {
           argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Interface',
+          requiresAuthentication: true,
+          requiredScopes: [],
+          requiredScopesByOR: [],
+        },
+        {
+          argumentNames: [],
           fieldName: 'scalar',
           typeName: 'Interface',
           requiresAuthentication: true,
@@ -2615,7 +2731,7 @@ describe('Authorization directives tests', () => {
           argumentNames: [],
           fieldName: 'entities',
           typeName: 'Query',
-          requiresAuthentication: false,
+          requiresAuthentication: true,
           requiredScopes: [['b', 'c', 'a']],
           requiredScopesByOR: [
             ['b', 'a'],
@@ -2650,8 +2766,8 @@ describe('Authorization directives tests', () => {
           scalar: Scalar!
         }
 
-        interface Interface @requiresScopes(scopes: [["b", "c", "a"]]) {
-          id: ID!
+        interface Interface @authenticated @requiresScopes(scopes: [["b", "c", "a"]]) {
+          id: ID! @authenticated
           newField: String! @authenticated
           scalar: Scalar!
         }
@@ -2673,6 +2789,14 @@ describe('Authorization directives tests', () => {
         {
           argumentNames: [],
           fieldName: 'newField',
+          typeName: 'Interface',
+          requiresAuthentication: true,
+          requiredScopes: [],
+          requiredScopesByOR: [],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
           typeName: 'Interface',
           requiresAuthentication: true,
           requiredScopes: [],
@@ -2754,7 +2878,7 @@ describe('Authorization directives tests', () => {
           argumentNames: [],
           fieldName: 'entities',
           typeName: 'Query',
-          requiresAuthentication: false,
+          requiresAuthentication: true,
           requiredScopes: [['b', 'a', 'c']],
           requiredScopesByOR: [
             ['b', 'c'],
@@ -2789,8 +2913,8 @@ describe('Authorization directives tests', () => {
           scalar: Scalar!
         }
 
-        interface Interface @requiresScopes(scopes: [["b", "a", "c"]]) {
-          id: ID!
+        interface Interface @authenticated @requiresScopes(scopes: [["b", "a", "c"]]) {
+          id: ID! @authenticated
           newField: String! @authenticated
           scalar: Scalar!
         }
@@ -3625,6 +3749,32 @@ const fkab: Subgraph = {
   `),
 };
 
+const fkba: Subgraph = {
+  name: 'fkba',
+  url: '',
+  definitions: parse(`
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@authenticated", "@policy"])
+
+    type Query {
+      roles: [RoleType!]!
+      engineer: Engineer
+      policyMessage: String @policy(policies: [["view-message"]])
+    }
+
+    interface RoleType {
+      title: String
+    }
+
+    type Engineer implements RoleType @authenticated {
+      title: String
+    }
+
+    type Operator implements RoleType {
+      title: String
+    }
+  `),
+};
+
 const flaa: Subgraph = {
   name: 'flaa',
   url: '',
@@ -3722,19 +3872,42 @@ const foaa: Subgraph = {
   name: 'foaa',
   url: '',
   definitions: parse(`
-    interface Interface {
-      id: ID! @requiresScopes(scopes: [["read:id"]])
-      name: String!
+    interface RoleType {
+      title: String!
     }
-    
-    type Object implements Interface {
-      id: ID!
-      name: String!
+
+    interface StaffRole {
+      title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
     }
-    
+
+    type Engineer implements RoleType & StaffRole {
+      title: String!
+    }
+
+    type Operator implements RoleType {
+      title: String!
+    }
+
     type Query {
-      interfaces: [Interface!]!
-      objects: [Object!]!
+      roles: [RoleType!]!
+    }
+  `),
+};
+
+const foab: Subgraph = {
+  name: 'foab',
+  url: '',
+  definitions: parse(`
+    interface StaffRole {
+      title: String! @requiresScopes(scopes: [["staff"], ["contractor"], ["manager"], ["support"], ["auditor"]])
+    }
+
+    type Engineer implements StaffRole {
+      title: String! @requiresScopes(scopes: [["engineer"]])
+    }
+
+    type Query {
+      roles: [StaffRole!]!
     }
   `),
 };

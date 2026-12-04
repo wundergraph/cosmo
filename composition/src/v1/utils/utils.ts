@@ -8,6 +8,7 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
+  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -287,6 +288,10 @@ export function newAuthorizationData(typeName: string): AuthorizationData {
   };
 }
 
+export function hasAuthorizationRequirements(data: OriginalAuthorizationData): boolean {
+  return data.requiresAuthentication || data.requiredScopes.length > 0 || data.requiredPolicies.length > 0;
+}
+
 export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: Set<string>) {
   for (let i = targetORScopes.length - 1; i > -1; i--) {
     if (targetORScopes[i].isSubsetOf(sourceANDScopes)) {
@@ -319,9 +324,7 @@ export function mergeRequiredScopesByAND(
   return mergedANDScopes;
 }
 
-type Requirements = {
-  requiredPolicies: Array<Set<string>>;
-  requiredScopes: Array<Set<string>>;
+type Requirements = OriginalAuthorizationData & {
   requiredScopesByOR?: Array<Set<string>>;
 };
 
@@ -335,6 +338,7 @@ export type ORLimitResult = {
  * The legacy OR scopes are merged by AND too, as for a requirement that a field inherits from its return type.
  * */
 export function mergeRequirementsByANDWithinLimit(target: Requirements, source: Requirements): ORLimitResult {
+  target.requiresAuthentication ||= source.requiresAuthentication;
   const isOrScopesLimitExceeded = target.requiredScopes.length * source.requiredScopes.length > MAX_OR_SCOPES;
   if (!isOrScopesLimitExceeded) {
     target.requiredScopes = mergeRequiredScopesByAND(target.requiredScopes, source.requiredScopes);
