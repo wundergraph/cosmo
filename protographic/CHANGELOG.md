@@ -4,6 +4,52 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.25.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.25.1...@wundergraph/protographic@0.25.2) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.25.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.25.0...@wundergraph/protographic@0.25.1) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.25.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.32...@wundergraph/protographic@0.25.0) (2026-11-30)
+
+### Features
+
+* use proto3 optional fields for nullable scalars in Cosmo Connect ([#3601](https://github.com/wundergraph/cosmo/issues/3601)) ([b6921e9](https://github.com/wundergraph/cosmo/commit/b6921e93fd3d177f854075328854e2436374dc53)) (@Noroth)
+
+## [0.24.32](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.31...@wundergraph/protographic@0.24.32) (2026-11-24)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.31](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.30...@wundergraph/protographic@0.24.31) (2026-11-18)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.30](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.29...@wundergraph/protographic@0.24.30) (2026-11-16)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.29](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.28...@wundergraph/protographic@0.24.29) (2026-11-13)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.28](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.27...@wundergraph/protographic@0.24.28) (2026-11-12)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.27](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.26...@wundergraph/protographic@0.24.27) (2026-11-10)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.26](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.25...@wundergraph/protographic@0.24.26) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
+## [0.24.25](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.24...@wundergraph/protographic@0.24.25) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/protographic
+
 ## [0.24.24](https://github.com/wundergraph/cosmo/compare/@wundergraph/protographic@0.24.23...@wundergraph/protographic@0.24.24) (2026-11-05)
 
 **Note:** Version bump only for package @wundergraph/protographic

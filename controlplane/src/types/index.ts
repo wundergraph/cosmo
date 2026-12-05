@@ -50,6 +50,7 @@ export type FeatureIds =
   | 'persisted-operations'
   // Boolean features
   | 'ai'
+  | 'audit-log-streaming'
   | 'cache-warmer'
   | 'composition-ignore-external-keys' // COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID
   | 'field-pruning-grace-period'
@@ -546,6 +547,11 @@ export type AuthContext = {
   userDisplayName: string;
   apiKeyName?: string;
   loginMethod?: LoginMethod;
+  // Whether the actor is WunderGraph staff. Always false for API keys.
+  hasStaffAccess: boolean;
+  // Whether the actor is WunderGraph staff in an organization other than the WunderGraph one. They then act only as
+  // staff, and the organization's login-method rules don't apply to them.
+  isActingAsStaff: boolean;
 };
 
 /**

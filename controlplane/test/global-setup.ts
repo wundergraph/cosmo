@@ -51,6 +51,18 @@ export default async function setup() {
       if (!found) {
         throw new Error(`Realm "${TEST_REALM}" is not yet readable`);
       }
+
+      // Make sure that existing realms use the same settings as a new realm.
+      await keycloakClient.client.realms.update(
+        {
+          realm: TEST_REALM,
+        },
+        {
+          enabled: true,
+          displayName: TEST_REALM,
+          registrationEmailAsUsername: true,
+        },
+      );
     },
     { attempts: 30, baseInterval: 500, maxInterval: 500 },
   );
@@ -60,7 +72,9 @@ export default async function setup() {
     async () => {
       const profile = await keycloakClient.client.users.getProfile({ realm: TEST_REALM });
       const existing = new Set((profile.attributes ?? []).map((attribute) => attribute.name));
-      const missing = ['company_name', 'use_case', 'current_setup'].filter((name) => !existing.has(name));
+      const missing = ['company_name', 'use_case', 'current_setup', 'marketing_opt_in'].filter(
+        (name) => !existing.has(name),
+      );
       if (missing.length === 0) {
         return;
       }

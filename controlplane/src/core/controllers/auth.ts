@@ -17,7 +17,7 @@ import {
   OrganizationAcceptedFeatureTermDTO,
 } from '../../types/index.js';
 import { cosmoIdpHintCookieName, decodeJWT, DEFAULT_SESSION_MAX_AGE_SEC, encrypt } from '../crypto/jwt.js';
-import { isSocialLoginProvider, resolveLoginMethod } from '../util.js';
+import { isSocialLoginProvider, resolveLogin } from '../util.js';
 import * as schema from '../../db/schema.js';
 import { sessions } from '../../db/schema.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
@@ -29,6 +29,7 @@ import Keycloak from '../services/Keycloak.js';
 import { IPlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
 import { AuthenticationError } from '../errors/errors.js';
 import { OrganizationInvitationRepository } from '../repositories/OrganizationInvitationRepository.js';
+import { StaffAccess } from '../services/StaffAccess.js';
 
 export type AuthControllerOptions = {
   db: PostgresJsDatabase<typeof schema>;
@@ -48,6 +49,7 @@ export type AuthControllerOptions = {
   keycloakRealm: string;
   platformWebhooks: IPlatformWebhookService;
   defaultBillingPlanId?: string;
+  staffAccess: StaffAccess;
 };
 
 type SessionRequest = FastifyRequest;
@@ -95,13 +97,15 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         keycloakUserInfoCache.set(userSession.accessToken, userInfoData);
       }
 
-      const orgs = await opts.organizationRepository.memberships({
-        userId: userSession.userId,
-      });
-
-      const invitations = await opts.orgInvitationRepository.getPendingInvitationsOfUser({
-        userId: userSession.userId,
-      });
+      const [orgs, staffMembership, invitations] = await Promise.all([
+        opts.organizationRepository.memberships({ userId: userSession.userId }),
+        opts.staffAccess.staffMembership({
+          auth: 'cookie',
+          userId: userSession.userId,
+          idpAlias: userSession.idpAlias,
+        }),
+        opts.orgInvitationRepository.getPendingInvitationsOfUser({ userId: userSession.userId }),
+      ]);
 
       const oidcRepo = new OidcRepository(opts.db);
       const orgLoginMethodRepo = new OrganizationLoginMethodRepository(opts.db);
@@ -110,12 +114,14 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
       const acceptedTermsByOrganizationId = new Map<string, OrganizationAcceptedFeatureTermDTO[]>();
       await Promise.all(
         orgs.map(async (o) => {
-          const method = await resolveLoginMethod(
-            { oidcRepo },
-            { organizationId: o.id, idpAlias: userSession.idpAlias },
-          );
-          const allowed = await orgLoginMethodRepo.isLoginMethodAllowed({ organizationId: o.id, loginMethod: method });
-          loginMethodAllowedByOrg.set(o.id, allowed);
+          // Staff access means the WunderGraph organization allows the login, and other organizations' rules are skipped.
+          if (!staffMembership) {
+            const { isAllowed } = await resolveLogin(
+              { oidcRepo, orgLoginMethodRepo },
+              { organizationId: o.id, idpAlias: userSession.idpAlias },
+            );
+            loginMethodAllowedByOrg.set(o.id, isAllowed);
+          }
 
           acceptedTermsByOrganizationId.set(o.id, await opts.organizationRepository.getAcceptedFeatureTerms(o.id));
         }),
@@ -166,6 +172,7 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         invitations,
         expiresAt: userSession.expiresAt,
         loginMethod,
+        hasStaffAccess: staffMembership !== undefined,
       };
     } catch (err: any) {
       if (err instanceof AuthenticationError) {

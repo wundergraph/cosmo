@@ -1,5 +1,10 @@
-import { ServiceImpl } from '@connectrpc/connect';
+import { HandlerContext, ServiceImpl } from '@connectrpc/connect';
 import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import type { AuthContext } from '../../types/index.js';
+import type { Authenticator } from '../services/Authentication.js';
+import { isAllowedWhileActingAsStaff } from '../services/StaffAccess.js';
+import { UnauthorizedError } from '../errors/errors.js';
+import { handleError } from '../util.js';
 import type { RouterOptions } from '../routes.js';
 import { getAnalyticsView } from './analytics/getAnalyticsView.js';
 import { getDashboardAnalyticsView } from './analytics/getDashboardAnalyticsView.js';
@@ -100,6 +105,10 @@ import { renameNamespace } from './namespace/renameNamespace.js';
 import { createIntegration } from './notification/createIntegration.js';
 import { createOrganizationWebhookConfig } from './notification/createOrganizationWebhookConfig.js';
 import { deleteIntegration } from './notification/deleteIntegration.js';
+import { getAuditLogStreamConfig } from './audit-log-stream/getAuditLogStreamConfig.js';
+import { upsertAuditLogStreamConfig } from './audit-log-stream/upsertAuditLogStreamConfig.js';
+import { deleteAuditLogStreamConfig } from './audit-log-stream/deleteAuditLogStreamConfig.js';
+import { testAuditLogStreamConfig } from './audit-log-stream/testAuditLogStreamConfig.js';
 import { deleteOrganizationWebhookConfig } from './notification/deleteOrganizationWebhookConfig.js';
 import { getOrganizationIntegrations } from './notification/getOrganizationIntegrations.js';
 import { getOrganizationWebhookConfigs } from './notification/getOrganizationWebhookConfigs.js';
@@ -211,7 +220,65 @@ import { initializeCosmoUser } from './user/initializeCosmoUser.js';
 import { listOrganizations } from './organization/listOrganizations.js';
 import { recomposeGraph } from './graph/recomposeGraph.js';
 
+/**
+ * The platform service, closed to staff acting as staff except for the RPCs they may call. Checking here, by method
+ * name, covers every handler, including ones added later.
+ */
 export default function (opts: RouterOptions): Partial<ServiceImpl<typeof PlatformService>> {
+  const authenticator = authenticateOncePerRequest(opts.authenticator);
+  const service = platformService({ ...opts, authenticator });
+
+  return Object.fromEntries(
+    Object.entries(service).map(([methodName, method]) => {
+      if (isAllowedWhileActingAsStaff(methodName)) {
+        return [methodName, method];
+      }
+
+      const gatedMethod = (req: never, ctx: HandlerContext) =>
+        handleError(ctx, opts.logger, async () => {
+          if (await isRequestFromStaffActingAsStaff(authenticator, ctx)) {
+            throw new UnauthorizedError();
+          }
+          return (method as (req: never, ctx: HandlerContext) => unknown)(req, ctx);
+        });
+      return [methodName, gatedMethod];
+    }),
+  ) as Partial<ServiceImpl<typeof PlatformService>>;
+}
+
+/**
+ * Handlers authenticate on their own, so the gate's authentication is shared with the handler's to avoid running it
+ * twice for one request.
+ */
+function authenticateOncePerRequest(authenticator: Authenticator): Authenticator {
+  const authContexts = new WeakMap<Headers, Promise<AuthContext>>();
+  return {
+    authenticate(headers) {
+      let authContext = authContexts.get(headers);
+      if (!authContext) {
+        authContext = authenticator.authenticate(headers);
+        authContexts.set(headers, authContext);
+      }
+      return authContext;
+    },
+    authenticateRouter: (headers) => authenticator.authenticateRouter(headers),
+    getUserInfo: (token) => authenticator.getUserInfo(token),
+  };
+}
+
+/**
+ * A request that fails to authenticate is left to its handler, which reports the failure in its own response.
+ */
+async function isRequestFromStaffActingAsStaff(authenticator: Authenticator, ctx: HandlerContext): Promise<boolean> {
+  try {
+    const authContext = await authenticator.authenticate(ctx.requestHeader);
+    return authContext.isActingAsStaff;
+  } catch {
+    return false;
+  }
+}
+
+function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof PlatformService>> {
   return {
     /*
     Mutations
@@ -463,6 +530,22 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     deleteIntegration: (req, ctx) => {
       return deleteIntegration(opts, req, ctx);
+    },
+
+    getAuditLogStreamConfig: (req, ctx) => {
+      return getAuditLogStreamConfig(opts, req, ctx);
+    },
+
+    upsertAuditLogStreamConfig: (req, ctx) => {
+      return upsertAuditLogStreamConfig(opts, req, ctx);
+    },
+
+    deleteAuditLogStreamConfig: (req, ctx) => {
+      return deleteAuditLogStreamConfig(opts, req, ctx);
+    },
+
+    testAuditLogStreamConfig: (req, ctx) => {
+      return testAuditLogStreamConfig(opts, req, ctx);
     },
 
     createOIDCProvider: (req, ctx) => {

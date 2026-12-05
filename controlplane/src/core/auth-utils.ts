@@ -494,13 +494,16 @@ export default class AuthUtils {
     keycloakRealm: string;
     userId: string;
     logger: FastifyBaseLogger;
-  }): Promise<{ company_name?: string; use_case?: string; current_setup?: string }> {
+  }): Promise<{ company_name?: string; use_case?: string; current_setup?: string; marketing_opt_in?: boolean }> {
+    // marketing_opt_in stays optional: a failed lookup sends the webhook without any signup details
     try {
       const attributes = await keycloakClient.getUserAttributes({ realm: keycloakRealm, userID: userId });
       return {
         company_name: attributes.company_name?.[0],
         use_case: attributes.use_case?.[0],
         current_setup: attributes.current_setup?.[0],
+        // Keycloak stores attributes as strings
+        marketing_opt_in: attributes.marketing_opt_in?.[0] === 'true',
       };
     } catch (error: unknown) {
       logger.error(error, 'Failed to retrieve the signup details from Keycloak');

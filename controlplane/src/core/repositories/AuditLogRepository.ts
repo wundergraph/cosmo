@@ -2,6 +2,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { desc, eq, gt, lt, and, sql, count } from 'drizzle-orm';
 import * as schema from '../../db/schema.js';
 import { AuditableType, AuditActorType, AuditLogAction, AuditLogFullAction, AuditTargetType } from '../../db/models.js';
+import type { AuthContext } from '../../types/index.js';
 import { traced } from '../tracing.js';
 
 export type AddAuditLogInput = {
@@ -22,6 +23,18 @@ export type AddAuditLogInput = {
   targetNamespaceId?: string;
   targetNamespaceDisplayName?: string;
 };
+
+/**
+ * The actor type to record for a request. WunderGraph staff acting through staff access are recorded as `staff` so an
+ * organization can tell their changes apart from its own members'.
+ */
+export function auditActorType(authContext: Pick<AuthContext, 'auth' | 'isActingAsStaff'>): AuditActorType {
+  if (authContext.auth === 'api_key') {
+    return 'api_key';
+  }
+
+  return authContext.isActingAsStaff ? 'staff' : 'user';
+}
 
 /**
  * Repository for audit log related operations.
