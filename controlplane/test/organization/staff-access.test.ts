@@ -121,14 +121,16 @@ function authenticatorFor(
   );
 }
 
-/** The `/session` route as Studio calls it, for a user signed in with a password. */
-async function getSession(setup: Setup, user: TestUserData, staffAccessGroupId: string) {
-  const authUtils = authUtilsFor(setup, user, undefined);
+/**
+ * The `/session` route as Studio calls it. The user signed in with a password unless an identity provider is given.
+ */
+async function getSession(setup: Setup, user: TestUserData, staffAccessGroupId: string, identityProvider?: string) {
+  const authUtils = authUtilsFor(setup, user, identityProvider);
   authUtils.renewSession = vi.fn(() =>
     Promise.resolve({
       userId: user.userId,
       accessToken: 'token',
-      idpAlias: null,
+      idpAlias: identityProvider ?? null,
       expiresAt: new Date(),
     } as Awaited<ReturnType<AuthUtils['renewSession']>>),
   );
@@ -310,6 +312,23 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
       );
     });
 
+    test("A company A admin signed in through company B's SSO provider cannot authenticate to company A", async () => {
+      const authenticator = authenticatorFor(setup, setup.users.adminBobCompanyA!, staffAccessGroupId, 'company-b-sso');
+
+      await expect(
+        authenticator.authenticate('token', setup.users.adminAliceCompanyA.organizationSlug),
+      ).rejects.toThrow('Your login method is not permitted for this organization');
+    });
+
+    test("Studio is told that a company A admin signed in through company B's SSO provider may not use company A", async () => {
+      const session = await getSession(setup, setup.users.adminBobCompanyA!, staffAccessGroupId, 'company-b-sso');
+
+      expect(
+        session.organizations.find((o) => o.slug === setup.users.adminAliceCompanyA.organizationSlug)
+          ?.loginMethodAllowed,
+      ).toBe(false);
+    });
+
     test('Staff access is looked up once when the same staff member signs in twice in a row', async (testContext) => {
       const activeMembership = vi.spyOn(OrganizationGroupRepository.prototype, 'activeMembership');
       testContext.onTestFinished(() => activeMembership.mockRestore());
@@ -457,41 +476,47 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
     ).toBe(false);
   });
 
-  test('Each web request from a company A admin acting as staff in company B checks their staff access again', async (testContext) => {
-    const setup = await SetupTest({ dbname, enableMultiUsers: true });
-    testContext.onTestFinished(() => setup.server.close());
-    const alice = setup.users.adminAliceCompanyA;
-    const staffAccessGroupId = await createStaffAccessGroup(setup, [alice]);
-    const staffAccess = staffAccessFor(setup, staffAccessGroupId);
-    const staffMembership = vi.spyOn(staffAccess, 'staffMembership');
-    const sessionId = randomUUID();
-    const webAuth = {
-      authenticate: () =>
-        Promise.resolve({
-          auth: 'cookie',
-          userId: alice.userId,
-          organizationSlug: setup.users.adminJimCompanyB!.organizationSlug,
-          userDisplayName: alice.email,
-          sessionId,
-          idpAlias: null,
-        }),
-    } as unknown as WebSessionAuthenticator;
-    const authentication = new Authentication(
-      webAuth,
-      {} as ApiKeyAuthenticator,
-      {} as AccessTokenAuthenticator,
-      {} as GraphApiTokenAuthenticator,
-      new OrganizationRepository(setup.server.log, setup.server.db),
-      new OidcRepository(setup.server.db),
-      new NamespaceLoginMethodRepository(setup.server.db),
-      new OrganizationLoginMethodRepository(setup.server.db),
-      staffAccess,
-      setup.server.log,
-    );
+  test.for([
+    ['company B', (setup: Setup) => setup.users.adminJimCompanyB!.organizationSlug],
+    ['company A', (setup: Setup) => setup.users.adminAliceCompanyA.organizationSlug],
+  ] as const)(
+    'Each web request from a company A admin in the staff access group to %s checks their staff access again',
+    async ([, organizationSlugOf], testContext) => {
+      const setup = await SetupTest({ dbname, enableMultiUsers: true });
+      testContext.onTestFinished(() => setup.server.close());
+      const alice = setup.users.adminAliceCompanyA;
+      const staffAccessGroupId = await createStaffAccessGroup(setup, [alice]);
+      const staffAccess = staffAccessFor(setup, staffAccessGroupId);
+      const staffMembership = vi.spyOn(staffAccess, 'staffMembership');
+      const sessionId = randomUUID();
+      const webAuth = {
+        authenticate: () =>
+          Promise.resolve({
+            auth: 'cookie',
+            userId: alice.userId,
+            organizationSlug: organizationSlugOf(setup),
+            userDisplayName: alice.email,
+            sessionId,
+            idpAlias: null,
+          }),
+      } as unknown as WebSessionAuthenticator;
+      const authentication = new Authentication(
+        webAuth,
+        {} as ApiKeyAuthenticator,
+        {} as AccessTokenAuthenticator,
+        {} as GraphApiTokenAuthenticator,
+        new OrganizationRepository(setup.server.log, setup.server.db),
+        new OidcRepository(setup.server.db),
+        new NamespaceLoginMethodRepository(setup.server.db),
+        new OrganizationLoginMethodRepository(setup.server.db),
+        staffAccess,
+        setup.server.log,
+      );
 
-    await authentication.authenticate(new Headers());
-    await authentication.authenticate(new Headers());
+      await authentication.authenticate(new Headers());
+      await authentication.authenticate(new Headers());
 
-    expect(staffMembership).toHaveBeenCalledTimes(2);
-  });
+      expect(staffMembership).toHaveBeenCalledTimes(2);
+    },
+  );
 });
