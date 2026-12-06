@@ -104,6 +104,7 @@ import {
   isObjectDefinitionData,
   mapToArrayOfValues,
   mergeRequiredScopesByAND,
+  mergeRequirementsByANDWithinLimit,
   newAuthorizationData,
   newEntityInterfaceFederationData,
   newFieldAuthorizationData,
@@ -2666,9 +2667,59 @@ export class FederationFactory {
     }
   }
 
+  /* A selection on an interface can resolve to any implementation, so the interface requires the requirements of
+   * each implementation. This runs after handleEntityInterfaces adds the @interfaceObject fields to the
+   * implementations, and before pushNamedTypeAuthDataToFields pushes the type requirements to the returning fields.
+   * */
+  pushImplementationAuthDataToInterfaces() {
+    for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
+      if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
+        continue;
+      }
+      for (const concreteTypeName of this.concreteTypeNamesByAbstractTypeName.get(interfaceData.name) ?? []) {
+        const concreteAuthData = this.authorizationDataByParentTypeName.get(concreteTypeName);
+        if (concreteAuthData) {
+          this.mergeImplementationAuthData(interfaceData, concreteAuthData);
+        }
+      }
+    }
+  }
+
+  mergeImplementationAuthData(interfaceData: InterfaceDefinitionData, concreteAuthData: AuthorizationData) {
+    const interfaceTypeName = interfaceData.name;
+    const getInterfaceAuthData = () =>
+      getValueOrDefault(this.authorizationDataByParentTypeName, interfaceTypeName, () =>
+        newAuthorizationData(interfaceTypeName),
+      );
+    if (concreteAuthData.requiredScopes.length > 0) {
+      const interfaceAuthData = getInterfaceAuthData();
+      if (!mergeRequirementsByANDWithinLimit(interfaceAuthData, concreteAuthData)) {
+        this.invalidORScopesCoords.add(interfaceTypeName);
+      }
+    }
+    for (const [fieldName, concreteFieldAuthData] of concreteAuthData.fieldAuthDataByFieldName) {
+      if (
+        concreteFieldAuthData.inheritedData.requiredScopes.length < 1 ||
+        !interfaceData.fieldDataByName.has(fieldName)
+      ) {
+        continue;
+      }
+      const interfaceFieldAuthData = getValueOrDefault(getInterfaceAuthData().fieldAuthDataByFieldName, fieldName, () =>
+        newFieldAuthorizationData(fieldName),
+      );
+      if (
+        !mergeRequirementsByANDWithinLimit(interfaceFieldAuthData.inheritedData, concreteFieldAuthData.inheritedData) ||
+        !mergeRequirementsByANDWithinLimit(interfaceFieldAuthData.originalData, concreteFieldAuthData.originalData)
+      ) {
+        this.invalidORScopesCoords.add(`${interfaceTypeName}.${fieldName}`);
+      }
+    }
+  }
+
   federateSubgraphData() {
     this.federateInternalSubgraphData();
     this.handleEntityInterfaces();
+    this.pushImplementationAuthDataToInterfaces();
     // generate the map of tag data that is used by contracts
     this.generateTagData();
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();
