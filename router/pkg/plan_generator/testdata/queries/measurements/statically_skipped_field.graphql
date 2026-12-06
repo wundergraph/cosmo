@@ -1,0 +1,6 @@
+query StaticallySkippedField {
+    employees {
+        id
+        details @skip(if: true) { forename }
+    }
+}

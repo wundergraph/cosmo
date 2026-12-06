@@ -3,6 +3,7 @@ package plan_generator
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -406,6 +407,117 @@ func TestPlanGenerator(t *testing.T) {
 		}
 	})
 
+}
+
+func TestPlanGeneratorReportMeasurements(t *testing.T) {
+	tempDir := t.TempDir()
+
+	cfg := QueryPlanConfig{
+		SourceDir:       path.Join(getTestDataDir(), "queries", "measurements"),
+		OutDir:          tempDir,
+		ExecutionConfig: path.Join(getTestDataDir(), "execution_config", "base.json"),
+		Timeout:         "30s",
+		OutputReport:    true,
+	}
+
+	require.NoError(t, PlanGenerator(context.Background(), cfg))
+
+	report, err := os.ReadFile(path.Join(tempDir, ReportFileName))
+	require.NoError(t, err)
+	var results QueryPlanResults
+	require.NoError(t, json.Unmarshal(report, &results))
+
+	resultsByFileName := make(map[string]QueryPlanResult, len(results.Plans))
+	for _, result := range results.Plans {
+		resultsByFileName[result.FileName] = result
+	}
+
+	t.Run("The complexity of an operation counts a root field selected under an alias as a root field alias", func(t *testing.T) {
+		result := resultsByFileName["aliased_root_field.graphql"]
+
+		require.NotEmpty(t, result.Plan)
+		assert.Equal(t, &QueryPlanComplexity{
+			Depth:            3,
+			TotalFields:      7,
+			RootFields:       1,
+			RootFieldAliases: 1,
+		}, result.Complexity)
+	})
+
+	t.Run("An operation without skip and include directives has a variations count of 1", func(t *testing.T) {
+		result := resultsByFileName["aliased_root_field.graphql"]
+
+		assert.Equal(t, uint64(1), result.VariationsCount)
+	})
+
+	t.Run("An operation whose skip and include directives use three different variables has a variations count of 8", func(t *testing.T) {
+		// The operation and the fragment it spreads use $withTag and $withoutDetails twice
+		// each and $withNotes once. The literal in @include(if: true) and the variable of the
+		// second operation in the file, which is not planned, add no variations.
+		result := resultsByFileName["skip_include_variables.graphql"]
+
+		require.NotEmpty(t, result.Plan)
+		assert.Equal(t, uint64(8), result.VariationsCount)
+	})
+
+	t.Run("The complexity of an operation with skip and include directives counts the fields they could remove", func(t *testing.T) {
+		result := resultsByFileName["skip_include_variables.graphql"]
+
+		assert.Equal(t, &QueryPlanComplexity{
+			Depth:            3,
+			TotalFields:      9,
+			RootFields:       1,
+			RootFieldAliases: 0,
+		}, result.Complexity)
+	})
+
+	t.Run("The batch operation counts fields selected by opposite conditions on the same variable", func(t *testing.T) {
+		result := resultsByFileName["mutually_exclusive_fields.graphql"]
+		require.NotNil(t, result.Complexity)
+		assert.Equal(t, 4, result.Complexity.TotalFields)
+		assert.Equal(t, uint64(2), result.VariationsCount)
+	})
+
+	t.Run("The batch operation counts fields under a literal skip and those fields add no variable combinations", func(t *testing.T) {
+		result := resultsByFileName["statically_skipped_field.graphql"]
+		require.NotNil(t, result.Complexity)
+		assert.Equal(t, 4, result.Complexity.TotalFields)
+		assert.Equal(t, uint64(1), result.VariationsCount)
+	})
+
+	t.Run("A default report omits the experimental distinct variation count", func(t *testing.T) {
+		assert.NotContains(t, string(report), `"distinct_variations_count"`)
+	})
+
+	t.Run("An operation that fails validation has no complexity and no variations count", func(t *testing.T) {
+		result := resultsByFileName["invalid.graphql"]
+
+		require.NotEmpty(t, result.Warning)
+		assert.Nil(t, result.Complexity)
+		assert.Zero(t, result.VariationsCount)
+
+		var rawResults struct {
+			Plans []map[string]json.RawMessage `json:"plans"`
+		}
+		require.NoError(t, json.Unmarshal(report, &rawResults))
+		for _, rawResult := range rawResults.Plans {
+			if string(rawResult["file_name"]) != `"invalid.graphql"` {
+				continue
+			}
+			assert.NotContains(t, rawResult, "complexity")
+			assert.NotContains(t, rawResult, "variations_count")
+		}
+	})
+}
+
+func TestVariationsCount(t *testing.T) {
+	t.Run("63 skip and include variables give 2 to the power of 63 variations", func(t *testing.T) {
+		assert.Equal(t, uint64(1)<<63, variationsCount(63))
+	})
+
+	t.Run("64 skip and include variables give the highest count that fits in 64 bits", func(t *testing.T) {
+		assert.Equal(t, uint64(math.MaxUint64), variationsCount(64))
+	})
 }
 
 func BenchmarkPlanGenerator(b *testing.B) {

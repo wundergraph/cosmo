@@ -1,0 +1,9 @@
+query NestedIncludes($withDetails: Boolean!, $withSurname: Boolean!) {
+    employees {
+        id
+        details @include(if: $withDetails) {
+            forename
+            surname @include(if: $withSurname)
+        }
+    }
+}
