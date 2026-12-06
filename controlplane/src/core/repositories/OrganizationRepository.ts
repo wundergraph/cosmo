@@ -14,6 +14,7 @@ import {
   OrganizationMemberDTO,
   WebhooksConfigDTO,
   OrganizationAcceptedFeatureTermDTO,
+  OrganizationBillingDTO,
 } from '../../types/index.js';
 import { NewOrganizationFeature } from '../../db/models.js';
 import * as schema from '../../db/schema.js';
@@ -41,13 +42,23 @@ import {
 } from '../constants.js';
 import { DeleteOrganizationAuditLogsQueue } from '../workers/DeleteOrganizationAuditLogsWorker.js';
 import { RBACEvaluator } from '../services/RBACEvaluator.js';
-import { EffectiveFeature, EffectiveFeatures, effectiveFeature, FeatureOverride, featureIds } from '../features.js';
+import {
+  EffectiveFeature,
+  EffectiveFeatures,
+  effectiveFeature,
+  effectiveFeatures,
+  FeatureOverride,
+} from '../features.js';
 import { traced } from '../tracing.js';
 import { escapeLikePattern } from '../util.js';
 import { BillingRepository } from './BillingRepository.js';
 import { FederatedGraphRepository } from './FederatedGraphRepository.js';
 import { TargetRepository } from './TargetRepository.js';
 import { OrganizationGroupRepository } from './OrganizationGroupRepository.js';
+
+function featuresOfPlan(plan: { features: Feature[] } | undefined): Map<string, Feature> {
+  return new Map((plan?.features ?? []).map((feature) => [feature.id, feature]));
+}
 
 /**
  * Repository for organization related operations.
@@ -656,8 +667,7 @@ export class OrganizationRepository {
       return new Map();
     }
 
-    const billingPlan = await this.billing.getPlanById(plan);
-    return new Map((billingPlan?.features ?? []).map((feature) => [feature.id, feature]));
+    return featuresOfPlan(await this.billing.getPlanById(plan));
   }
 
   private async getFeatureOverrides(input: {
@@ -730,13 +740,32 @@ export class OrganizationRepository {
   /** Every feature as enforced for the organization. See {@link getEffectiveFeature}. */
   public async getEffectiveFeatures(input: { organizationId: string }): Promise<EffectiveFeatures> {
     const [planFeatures, overrides] = await Promise.all([this.getPlanFeatures(input), this.getFeatureOverrides(input)]);
+    return effectiveFeatures(planFeatures, overrides);
+  }
 
-    return Object.fromEntries(
-      featureIds.map((id) => [
-        id,
-        effectiveFeature(id, { override: overrides.get(id), planFeature: planFeatures.get(id) }),
-      ]),
-    ) as EffectiveFeatures;
+  /** The organization's plan, bill and latest subscription, and every feature as enforced. */
+  public async getBilling(organizationId: string): Promise<OrganizationBillingDTO> {
+    const billing = await this.db.query.organizationBilling.findFirst({
+      where: eq(organizationBilling.organizationId, organizationId),
+      columns: {
+        plan: true,
+        isBillDue: true,
+      },
+    });
+
+    const planId = this.planOrDefault(billing?.plan);
+    const [plan, subscription, overrides] = await Promise.all([
+      planId ? this.billing.getPlanById(planId) : undefined,
+      this.billing.getLatestSubscriptionOfOrganization(organizationId),
+      this.getFeatureOverrides({ organizationId }),
+    ]);
+
+    return {
+      plan: plan ? { id: plan.id, name: plan.name, price: plan.price } : undefined,
+      isBillDue: Boolean(billing?.isBillDue),
+      subscription,
+      features: Object.values(effectiveFeatures(featuresOfPlan(plan), overrides)),
+    };
   }
 
   public async updateFeature(

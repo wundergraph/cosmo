@@ -1716,6 +1716,52 @@ message GetBillingPlansResponse {
   repeated BillingPlan plans = 2;
 }
 
+message GetOrganizationBillingRequest {
+}
+
+message GetOrganizationBillingResponse {
+  message Plan {
+    string id = 1;
+    string name = 2;
+    int32 price = 3;
+  }
+
+  message Subscription {
+    string status = 1;
+    optional string trialEnd = 2;
+    string currentPeriodStart = 3;
+    string currentPeriodEnd = 4;
+    bool cancelAtPeriodEnd = 5;
+    optional string cancelAt = 6;
+    optional string canceledAt = 7;
+  }
+
+  // Where the enforced value of a feature comes from.
+  enum FeatureSource {
+    // The organization's own value for the feature.
+    OVERRIDE = 0;
+    // The organization's plan's entry for the feature.
+    PLAN = 1;
+    // Neither has a value, so the feature's default applies.
+    DEFAULT = 2;
+  }
+
+  // A feature as enforced for the organization.
+  message Feature {
+    string id = 1;
+    bool enabled = 2;
+    // Unset when the feature is unlimited or has no limit.
+    optional double limit = 3;
+    FeatureSource source = 4;
+  }
+
+  Response response = 1;
+  optional Plan plan = 2;
+  bool isBillDue = 3;
+  optional Subscription subscription = 4;
+  repeated Feature features = 5;
+}
+
 message CreateCheckoutSessionRequest {
   string plan = 1;
 }
@@ -4260,6 +4306,8 @@ service PlatformService {
   //-----------------------------------------------------------------------------------------------------------------------------
   // Return the available billing plans
   rpc GetBillingPlans(GetBillingPlansRequest) returns (GetBillingPlansResponse) { }
+  // Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+  rpc GetOrganizationBilling(GetOrganizationBillingRequest) returns (GetOrganizationBillingResponse) { }
   // Create a Stripe checkout session
   rpc CreateCheckoutSession(CreateCheckoutSessionRequest) returns (CreateCheckoutSessionResponse) { }
   // Create a Stripe billing portal session

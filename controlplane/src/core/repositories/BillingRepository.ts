@@ -1,4 +1,4 @@
-import { and, asc, eq, not } from 'drizzle-orm';
+import { and, asc, desc, eq, not } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/index.js';
 import { billingPlans, billingSubscriptions, organizationBilling } from '../../db/schema.js';
@@ -105,6 +105,26 @@ export class BillingRepository {
     });
 
     return subscription;
+  }
+
+  /**
+   * The organization's most recently created subscription. Stripe's `customer.subscription.deleted` event removes a
+   * subscription's row, so an organization whose subscription has ended may have none.
+   */
+  public getLatestSubscriptionOfOrganization(organizationId: string) {
+    return this.db.query.billingSubscriptions.findFirst({
+      where: eq(billingSubscriptions.organizationId, organizationId),
+      columns: {
+        status: true,
+        trialEnd: true,
+        currentPeriodStart: true,
+        currentPeriodEnd: true,
+        cancelAtPeriodEnd: true,
+        cancelAt: true,
+        canceledAt: true,
+      },
+      orderBy: [desc(billingSubscriptions.createdAt)],
+    });
   }
 
   public async cancelSubscription(organizationId: string) {
