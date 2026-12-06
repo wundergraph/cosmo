@@ -332,6 +332,14 @@ export interface OrganizationDTO {
   kcGroupId: string | undefined;
 }
 
+export type OrganizationListingDTO = Pick<
+  OrganizationDTO,
+  'id' | 'name' | 'slug' | 'createdAt' | 'deactivation' | 'deletion'
+> & {
+  plan?: string;
+  activeMemberCount: number;
+};
+
 export interface UserDTO {
   id: string;
   email: string;

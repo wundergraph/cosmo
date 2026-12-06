@@ -679,6 +679,14 @@ export function getFederatedGraphRouterCompatibilityVersion(federatedGraphDTOs: 
   return federatedGraphDTOs[0].routerCompatibilityVersion;
 }
 
+/**
+ * Escapes the wildcards of a (I)LIKE pattern, so user input only matches itself. Postgres escapes with a backslash by
+ * default.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replaceAll(/[%\\_]/g, '\\$&');
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
