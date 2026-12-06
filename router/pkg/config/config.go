@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -1613,6 +1614,34 @@ type MCPConfiguration struct {
 	ResourceDocumentation string `yaml:"resource_documentation,omitempty" env:"MCP_RESOURCE_DOCUMENTATION"`
 	// OutputSchema configures MCP structured tool output (outputSchema + structuredContent).
 	OutputSchema MCPOutputSchemaConfiguration `yaml:"output_schema,omitempty"`
+	// Servers adds MCP servers by name. The router serves each server on the path /mcp/<name>
+	// of the shared listener, next to the server of the options above on /mcp.
+	Servers map[string]MCPServerEntry `yaml:"servers,omitempty"`
+}
+
+// MCPServerEntry holds the options that a server in mcp.servers sets for itself. The server
+// takes all other options from the top-level mcp options.
+type MCPServerEntry struct {
+	Storage MCPStorageConfig      `yaml:"storage,omitempty"`
+	OAuth   MCPOAuthConfiguration `yaml:"oauth,omitempty"`
+}
+
+// ServersByPath returns the configuration of each MCP server that the router starts, by the
+// path of the server. The server of the top-level options is always on /mcp.
+func (c MCPConfiguration) ServersByPath() map[string]MCPConfiguration {
+	servers := map[string]MCPConfiguration{"/mcp": c}
+	for name, entry := range c.Servers {
+		server := c
+		server.Servers = nil
+		server.GraphName = name
+		server.Storage = entry.Storage
+		server.OAuth = entry.OAuth
+		// Environment defaults do not reach a map entry, so take them from the top level.
+		server.Storage.PollInterval = cmp.Or(entry.Storage.PollInterval, c.Storage.PollInterval)
+		server.OAuth.MaxScopeCombinations = cmp.Or(entry.OAuth.MaxScopeCombinations, c.OAuth.MaxScopeCombinations)
+		servers["/mcp/"+name] = server
+	}
+	return servers
 }
 
 // MCPOutputSchemaConfiguration configures MCP structured tool output (spec revision 2025-06-18):

@@ -387,7 +387,8 @@ type Config struct {
 	NoShutdownTestServer               bool
 	MCP                                config.MCPConfiguration
 	MCPOperationsPath                  string
-	MCPAuthToken                       string // Optional Bearer token for MCP authentication
+	MCPStorageProviders                []config.FileSystemStorageProvider // Storage providers of the servers in MCP.Servers
+	MCPAuthToken                       string                             // Optional Bearer token for MCP authentication
 	EnableRedis                        bool
 	EnableRedisCluster                 bool
 	Plugins                            PluginConfig
@@ -875,7 +876,8 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		}
 	}
 
-	if cfg.MCP.Enabled {
+	// With mcp.servers, no server is on /mcp. The test connects to each path.
+	if cfg.MCP.Enabled && len(cfg.MCP.Servers) == 0 {
 		// Create MCP client connecting to the MCP server
 		mcpAddr := fmt.Sprintf("http://%s/mcp", cfg.MCP.Server.ListenAddr)
 
@@ -1311,7 +1313,8 @@ func CreateTestEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		return nil, err
 	}
 
-	if cfg.MCP.Enabled {
+	// With mcp.servers, no server is on /mcp. The test connects to each path.
+	if cfg.MCP.Enabled && len(cfg.MCP.Servers) == 0 {
 		// Create MCP client connecting to the MCP server
 		mcpAddr := fmt.Sprintf("http://%s/mcp", cfg.MCP.Server.ListenAddr)
 
@@ -1550,12 +1553,12 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 			mcpOperationsPath = testConfig.MCPOperationsPath
 		}
 		routerOpts = append(routerOpts, core.WithStorageProviders(config.StorageProviders{
-			FileSystem: []config.FileSystemStorageProvider{
+			FileSystem: append([]config.FileSystemStorageProvider{
 				{
 					ID:   "test",
 					Path: mcpOperationsPath,
 				},
-			},
+			}, testConfig.MCPStorageProviders...),
 		}))
 
 		testConfig.MCP.Storage.ProviderID = "test"
@@ -1991,6 +1994,11 @@ func (e *Environment) GetMCPServerAddr() string {
 		return fmt.Sprintf("http://%s/mcp", e.cfg.MCP.Server.ListenAddr)
 	}
 	return ""
+}
+
+// MCPServerURL returns the URL of the MCP server on path, for a server in MCP.Servers.
+func (e *Environment) MCPServerURL(path string) string {
+	return fmt.Sprintf("http://%s%s", e.cfg.MCP.Server.ListenAddr, path)
 }
 
 // Shutdown closes all resources associated with the test environment. Can be called multiple times but will only

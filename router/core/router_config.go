@@ -109,8 +109,7 @@ type Config struct {
 	cdnConfig                       config.CDNConfiguration
 	persistedOperationClient        *persistedoperation.Client
 	pqlPoller                       *operationmanifest.Poller
-	mcpManifestStore                *operationmanifest.Store
-	mcpManifestPoller               *operationmanifest.Poller
+	mcpManifestPollers              []*operationmanifest.Poller
 	persistedOperationsConfig       config.PersistedOperationsConfig
 	automaticPersistedQueriesConfig config.AutomaticPersistedQueriesConfig
 	apolloCompatibilityFlags        config.ApolloCompatibilityFlags
@@ -143,7 +142,7 @@ type Config struct {
 	responseCache                   ResponseCache
 	responseCacheMetrics            rmetric.ResponseCacheMetricStore
 	responseCacheInvalidationServer *http.Server
-	mcpServer                       *mcpserver.GraphQLSchemaServer
+	mcpHost                         *mcpserver.Host
 	connectRPCServer                *connectrpc.Server
 	processStartTime                time.Time
 	developmentMode                 bool
