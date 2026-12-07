@@ -349,13 +349,12 @@ type Employee {
 
 		core, logs := observer.New(zap.ErrorLevel)
 		loader := NewOperationLoader(zap.New(core), &schemaDoc)
-		operations, err := loader.LoadOperationsFromManifest(map[string]string{
+		operations := loader.LoadOperationsFromManifest(map[string]string{
 			"a": namedOp,
 			"b": duplicateOp,
 			"c": anonymousOp,
 		})
 
-		require.NoError(t, err)
 		require.Len(t, operations, 1)
 		require.Equal(t, "ListEmployees", operations[0].Name)
 		require.Equal(t, namedOp, operations[0].OperationString)
@@ -370,11 +369,10 @@ type Employee {
 
 	t.Run("skips unsupported subscriptions when the manifest is otherwise valid", func(t *testing.T) {
 		loader := NewOperationLoader(zap.NewNop(), &schemaDoc)
-		operations, err := loader.LoadOperationsFromManifest(map[string]string{
+		operations := loader.LoadOperationsFromManifest(map[string]string{
 			"subscription": `subscription Updates { employeeUpdated { id } }`,
 		})
 
-		require.NoError(t, err)
 		require.Empty(t, operations)
 	})
 
@@ -382,17 +380,17 @@ type Employee {
 		name string
 		body string
 	}{
-		{"returns an error when an operation cannot be parsed", `query {`},
-		{"returns an error when an operation fails validation", `query Invalid { unknownField }`},
+		{"skips an operation that cannot be parsed and keeps the other operations", `query {`},
+		{"skips an operation that fails validation and keeps the other operations", `query Invalid { unknownField }`},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
 			loader := NewOperationLoader(zap.NewNop(), &schemaDoc)
-			operations, err := loader.LoadOperationsFromManifest(map[string]string{
+			operations := loader.LoadOperationsFromManifest(map[string]string{
 				"a": `query Valid { employees { id } }`,
 				"b": candidate.body,
 			})
-			require.Error(t, err)
-			require.Nil(t, operations)
+			require.Len(t, operations, 1)
+			require.Equal(t, "Valid", operations[0].Name)
 		})
 	}
 }

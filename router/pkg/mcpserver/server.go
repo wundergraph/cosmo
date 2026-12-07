@@ -167,8 +167,6 @@ type GraphQLSchemaServer struct {
 	fieldConfigs    []*nodev1.FieldConfiguration
 	registeredTools []string
 	toolScopes      map[string][][]string
-	// The generic manifest store may contain a candidate rejected by MCP.
-	acceptedManifest map[string]string
 }
 
 type graphqlRequest struct {
@@ -654,11 +652,7 @@ func (s *GraphQLSchemaServer) Reload(schema *ast.Document, fieldConfigs []*nodev
 	s.rebuildMu.Lock()
 	defer s.rebuildMu.Unlock()
 
-	manifest := s.acceptedManifest
-	if s.manifestOperations != nil && s.operationsManager.Load() == nil {
-		manifest = maps.Clone(s.manifestOperations())
-	}
-	if err := s.rebuild(schema, fieldConfigs, manifest); err != nil {
+	if err := s.rebuild(schema, fieldConfigs); err != nil {
 		return err
 	}
 	s.schema = schema
@@ -669,13 +663,11 @@ func (s *GraphQLSchemaServer) Reload(schema *ast.Document, fieldConfigs []*nodev
 
 // rebuild prepares all fallible work before publishing replacement MCP state.
 // The caller must hold rebuildMu.
-func (s *GraphQLSchemaServer) rebuild(schema *ast.Document, fieldConfigs []*nodev1.FieldConfiguration, manifest map[string]string) error {
+func (s *GraphQLSchemaServer) rebuild(schema *ast.Document, fieldConfigs []*nodev1.FieldConfiguration) error {
 	operationsManager := NewOperationsManager(schema, s.logger, s.excludeMutations)
 
 	if s.manifestOperations != nil {
-		if err := operationsManager.LoadOperationsFromManifest(manifest); err != nil {
-			return fmt.Errorf("failed to load manifest operations: %w", err)
-		}
+		operationsManager.LoadOperationsFromManifest(s.manifestOperations())
 	} else if s.operationsDir != "" {
 		if err := operationsManager.LoadOperationsFromDirectory(s.operationsDir); err != nil {
 			return fmt.Errorf("failed to load operations: %w", err)
@@ -688,21 +680,15 @@ func (s *GraphQLSchemaServer) rebuild(schema *ast.Document, fieldConfigs []*node
 	var scopeExtractor *ScopeExtractor
 	if s.oauthConfig != nil && len(fieldConfigs) > 0 {
 		maxScopeCombinations := s.oauthConfig.MaxScopeCombinations
-		if err := operationsManager.ComputeToolScopes(fieldConfigs, maxScopeCombinations); err != nil {
-			return err
-		}
+		operationsManager.ComputeToolScopes(fieldConfigs, maxScopeCombinations)
 		scopeExtractor = NewScopeExtractor(fieldConfigs, schema, maxScopeCombinations)
 	}
 
-	if err := s.registerTools(operationsManager, scopeExtractor); err != nil {
-		return fmt.Errorf("failed to register tools: %w", err)
-	}
-	s.acceptedManifest = manifest
+	s.registerTools(operationsManager, scopeExtractor)
 	return nil
 }
 
-// ManifestUpdated rebuilds the tools from the current manifest operations. It only logs
-// errors, so a bad manifest does not affect graph reloads.
+// ManifestUpdated rebuilds the tools from the current manifest operations.
 func (s *GraphQLSchemaServer) ManifestUpdated() {
 	s.rebuildMu.Lock()
 	defer s.rebuildMu.Unlock()
@@ -712,7 +698,7 @@ func (s *GraphQLSchemaServer) ManifestUpdated() {
 		return
 	}
 
-	if err := s.rebuild(s.schema, s.fieldConfigs, maps.Clone(s.manifestOperations())); err != nil {
+	if err := s.rebuild(s.schema, s.fieldConfigs); err != nil {
 		s.logger.Error("Failed to rebuild MCP tools after manifest update", zap.Error(err))
 	}
 }
@@ -728,7 +714,7 @@ func (s *GraphQLSchemaServer) close() {
 // Tools that keep their name are replaced in place and tools that disappeared are removed afterwards,
 // so clients never see a missing tool for an operation that stays. The caller must hold
 // rebuildMu.
-func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager, scopeExtractor *ScopeExtractor) error {
+func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager, scopeExtractor *ScopeExtractor) {
 	type toolRegistration struct {
 		tool    *mcp.Tool
 		handler mcp.ToolHandler
@@ -847,9 +833,6 @@ func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager
 			schemaName := fmt.Sprintf("schema-%s.json", op.Name)
 			compiledSchema, err = s.schemaCompiler.CompileJSONSchema(op.JSONSchema, schemaName)
 			if err != nil {
-				if operationsManager.fromManifest {
-					return fmt.Errorf("failed to compile input schema for operation %q: %w", op.Name, err)
-				}
 				s.logger.Error("failed to compile schema for operation",
 					zap.String("operation", op.Name),
 					zap.Error(err))
@@ -982,8 +965,6 @@ func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager
 	if s.authMiddleware != nil {
 		s.authMiddleware.SetToolScopes(toolScopes)
 	}
-
-	return nil
 }
 
 // transitionToolScopes returns the scopes to enforce until a tool swap completes. A call

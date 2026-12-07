@@ -54,6 +54,19 @@ func TestMCPServers(t *testing.T) {
 		return names
 	}
 
+	// writeManifest writes a manifest with one operation to dir.
+	writeManifest := func(t *testing.T, dir, revision, operation string) {
+		t.Helper()
+		manifest, err := json.Marshal(map[string]any{
+			"version":     1,
+			"revision":    revision,
+			"generatedAt": "2026-01-01T00:00:00Z",
+			"operations":  map[string]string{"operation": operation},
+		})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), manifest, 0o644))
+	}
+
 	supportDir := func(t *testing.T) string {
 		return operationsDir(t, map[string]string{"EmployeeIds": `query EmployeeIds { employees { id } }`})
 	}
@@ -159,14 +172,7 @@ func TestMCPServers(t *testing.T) {
 		t.Parallel()
 
 		manifestDir := t.TempDir()
-		manifest, err := json.Marshal(map[string]any{
-			"version":     1,
-			"revision":    "1",
-			"generatedAt": "2026-01-01T00:00:00Z",
-			"operations":  map[string]string{"moods": `query EmployeeMoods { employees { currentMood } }`},
-		})
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(manifestDir, "manifest.json"), manifest, 0o644))
+		writeManifest(t, manifestDir, "1", `query EmployeeMoods { employees { currentMood } }`)
 
 		testenv.Run(t, &testenv.Config{
 			MCPStorageProviders: []config.FileSystemStorageProvider{
@@ -188,6 +194,46 @@ func TestMCPServers(t *testing.T) {
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			require.Equal(t, []string{"employee_ids", "get_operation_info"}, toolNames(t, connect(t, xEnv, "/mcp/support", "")))
 			require.Equal(t, []string{"employee_moods", "get_operation_info"}, toolNames(t, connect(t, xEnv, "/mcp/billing", "")))
+		})
+	})
+
+	t.Run("starts with the other servers when the manifest of one server is not valid for the schema, and loads a later valid manifest", func(t *testing.T) {
+		t.Parallel()
+
+		manifestDir := t.TempDir()
+		writeManifest(t, manifestDir, "1", `query Invalid { unknownField }`)
+
+		testenv.Run(t, &testenv.Config{
+			MCPStorageProviders: []config.FileSystemStorageProvider{
+				{ID: "support-ops", Path: supportDir(t)},
+				{ID: "billing-ops", Path: manifestDir},
+			},
+			MCP: config.MCPConfiguration{
+				Enabled:            true,
+				OmitToolNamePrefix: true,
+				Servers: map[string]config.MCPServerEntry{
+					"support": {
+						Storage: config.MCPStorageConfig{ProviderID: "support-ops"},
+					},
+					"billing": {
+						Storage: config.MCPStorageConfig{ProviderID: "billing-ops", ObjectPath: "manifest.json", PollInterval: time.Second},
+					},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			require.Equal(t, []string{"employee_ids", "get_operation_info"}, toolNames(t, connect(t, xEnv, "/mcp/support", "")))
+
+			billing := connect(t, xEnv, "/mcp/billing", "")
+			require.NotContains(t, toolNames(t, billing), "employee_moods")
+
+			writeManifest(t, manifestDir, "2", `query EmployeeMoods { employees { currentMood } }`)
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				resp, err := billing.session.ListTools(context.Background(), nil)
+				if assert.NoError(c, err) {
+					assert.Len(c, resp.Tools, 2)
+				}
+			}, 10*time.Second, 100*time.Millisecond)
+			require.Equal(t, []string{"employee_moods", "get_operation_info"}, toolNames(t, billing))
 		})
 	})
 

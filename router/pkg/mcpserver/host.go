@@ -99,15 +99,15 @@ func (h *Host) Start() {
 	}()
 }
 
-// Reload reloads the operations and the schema of all mounted servers. It
-// stops at the first server that fails.
-func (h *Host) Reload(schema *ast.Document, fieldConfigs []*nodev1.FieldConfiguration, schemaVersionID string) error {
+// Reload reloads the operations and the schema of all mounted servers. A server
+// that fails keeps its last accepted tools and does not stop the other servers.
+func (h *Host) Reload(schema *ast.Document, fieldConfigs []*nodev1.FieldConfiguration, schemaVersionID string) {
 	for path, s := range h.servers {
 		if err := s.Reload(schema, fieldConfigs, schemaVersionID); err != nil {
-			return fmt.Errorf("mcp server on path %q: %w", path, err)
+			h.logger.Error("Failed to reload MCP server. It keeps its last accepted tools.",
+				zap.String("path", path), zap.Error(err))
 		}
 	}
-	return nil
 }
 
 // Stop stops the background work of all mounted servers and gracefully shuts

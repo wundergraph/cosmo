@@ -142,11 +142,11 @@ storage_providers:
 Keep these points in mind:
 
 - Change the `revision` on every edit. If the revision stays the same, the router ignores the edit.
-- At startup, the router does not start if it cannot read, parse, or prepare the manifest's MCP operations.
+- At startup, the router does not start if it cannot read or parse the manifest.
 - If the router cannot read or parse a new manifest, it logs a warning and keeps the previous tools.
-- If an operation fails GraphQL parsing or validation, input-schema building or compilation, or scope computation (for example, exceeding `max_scope_combinations`), the entire candidate manifest is rejected. The router logs an error and keeps the last accepted tools and authorization requirements. A later valid revision can replace them.
-- Graph-config reloads revalidate the last accepted manifest against the new schema, not a newer rejected candidate. An incompatible schema causes the MCP reload to fail.
-- Anonymous operations, duplicate operation names, normalized tool-name collisions, unsupported subscriptions, and mutations excluded by configuration are still skipped rather than registered.
+- If an operation fails GraphQL parsing or validation, input-schema building or compilation, or scope computation (for example, exceeding `max_scope_combinations`), the router logs an error and skips that operation. The other operations in the manifest still become tools. This is the same rule as for a directory of operations.
+- A graph-config reload checks the current manifest against the new schema. If an operation is not valid for the new schema, the router logs an error and removes its tool.
+- Anonymous operations, duplicate operation names, normalized tool-name collisions, unsupported subscriptions, and mutations excluded by configuration are also skipped.
 - Stateless MCP sessions see tool changes on their next `tools/list` request.
 - On S3, the router sends `If-None-Match` with the last ETag, so it only downloads a changed manifest. S3-compatible stores that do not support `If-None-Match` still work, but the router then downloads the manifest on every poll.
 
@@ -234,7 +234,7 @@ A server takes all other options from the top-level `mcp` options, for example `
 - Environment variables cannot set the options of a server in `servers`. Use the YAML config.
 - The router does not start if a storage provider of a server does not exist.
 - A load balancer in front of the router can change the host. It must keep the path, because the router selects the server by the path.
-- A graph reload applies to all servers. If the operations of one server are not valid for the new schema, the reload fails for all servers.
+- A graph reload applies to all servers. An operation that is not valid for the new schema loses its tool. The other tools and the other servers do not change.
 
 ### OAuth with multiple servers
 
