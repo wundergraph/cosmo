@@ -1,7 +1,7 @@
 import { EventMeta, OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { Integration, IntegrationType, WebhookDelivery } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { addDays } from 'date-fns';
-import { and, asc, count, desc, eq, gt, inArray, like, lt, not, SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, like, lt, not, or, SQL, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import {
@@ -11,6 +11,7 @@ import {
   FeatureIds,
   OrganizationDTO,
   OrganizationGroupDTO,
+  OrganizationListingDTO,
   OrganizationMemberDTO,
   WebhooksConfigDTO,
   OrganizationAcceptedFeatureTermDTO,
@@ -42,6 +43,7 @@ import {
 import { DeleteOrganizationAuditLogsQueue } from '../workers/DeleteOrganizationAuditLogsWorker.js';
 import { RBACEvaluator } from '../services/RBACEvaluator.js';
 import { traced } from '../tracing.js';
+import { escapeLikePattern } from '../util.js';
 import { BillingRepository } from './BillingRepository.js';
 import { FederatedGraphRepository } from './FederatedGraphRepository.js';
 import { TargetRepository } from './TargetRepository.js';
@@ -60,6 +62,11 @@ export class OrganizationRepository {
     private defaultBillingPlanId?: string,
   ) {
     this.billing = new BillingRepository(db);
+  }
+
+  /** An organization without a plan of its own is on the default plan, when billing is configured. */
+  private planOrDefault(plan: string | null | undefined): string | undefined {
+    return plan || this.defaultBillingPlanId;
   }
 
   public async createOrganization(input: {
@@ -153,7 +160,7 @@ export class OrganizationRepository {
       return null;
     }
 
-    const plan = org[0].billing?.plan || this.defaultBillingPlanId;
+    const plan = this.planOrDefault(org[0].billing?.plan);
 
     return {
       id: org[0].id,
@@ -219,7 +226,7 @@ export class OrganizationRepository {
       return null;
     }
 
-    const plan = org[0].billing?.plan || this.defaultBillingPlanId;
+    const plan = this.planOrDefault(org[0].billing?.plan);
 
     return {
       id: org[0].id,
@@ -250,6 +257,73 @@ export class OrganizationRepository {
           }
         : undefined,
       kcGroupId: org[0].kcGroupId || undefined,
+    };
+  }
+
+  /**
+   * Every organization, oldest first, optionally only those whose name or slug contains the query, ignoring case.
+   */
+  public async listAll(input: {
+    limit: number;
+    offset: number;
+    query?: string;
+  }): Promise<{ organizations: OrganizationListingDTO[]; totalCount: number }> {
+    const query = input.query?.trim();
+    const queryPattern = query ? `%${escapeLikePattern(query)}%` : undefined;
+    const matchesQuery = queryPattern
+      ? or(ilike(organizations.name, queryPattern), ilike(organizations.slug, queryPattern))
+      : undefined;
+
+    const [rows, [total]] = await Promise.all([
+      this.db
+        .select({
+          id: organizations.id,
+          name: organizations.name,
+          slug: organizations.slug,
+          createdAt: organizations.createdAt,
+          isDeactivated: organizations.isDeactivated,
+          deactivationReason: organizations.deactivationReason,
+          deactivatedAt: organizations.deactivatedAt,
+          queuedForDeletionAt: organizations.queuedForDeletionAt,
+          queuedForDeletionBy: organizations.queuedForDeletionBy,
+          plan: organizationBilling.plan,
+          activeMemberCount: sql<number>`(
+            select cast(count(*) as int) from ${organizationsMembers}
+            where ${organizationsMembers.organizationId} = ${organizations.id} and ${organizationsMembers.active}
+          )`,
+        })
+        .from(organizations)
+        .leftJoin(organizationBilling, eq(organizations.id, organizationBilling.organizationId))
+        .where(matchesQuery)
+        .orderBy(asc(organizations.createdAt), asc(organizations.id))
+        .limit(input.limit)
+        .offset(input.offset)
+        .execute(),
+      this.db.select({ count: count() }).from(organizations).where(matchesQuery).execute(),
+    ]);
+
+    return {
+      organizations: rows.map((org) => ({
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        createdAt: org.createdAt.toISOString(),
+        plan: this.planOrDefault(org.plan),
+        activeMemberCount: org.activeMemberCount,
+        deactivation: org.isDeactivated
+          ? {
+              reason: org.deactivationReason || undefined,
+              initiatedAt: org.deactivatedAt?.toISOString() ?? '',
+            }
+          : undefined,
+        deletion: org.queuedForDeletionAt
+          ? {
+              queuedAt: org.queuedForDeletionAt.toISOString(),
+              queuedBy: org.queuedForDeletionBy || undefined,
+            }
+          : undefined,
+      })),
+      totalCount: total?.count ?? 0,
     };
   }
 
@@ -314,7 +388,7 @@ export class OrganizationRepository {
       userOrganizations
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
         .map(async (org) => {
-          const plan = org.billing?.plan || this.defaultBillingPlanId;
+          const plan = this.planOrDefault(org.billing?.plan);
           const groups = await this.getOrganizationMemberGroups({
             userID: input.userId,
             organizationID: org.id,
@@ -580,7 +654,7 @@ export class OrganizationRepository {
       });
 
       // if no plan is set, we use the default plan
-      plan = billing?.plan || this.defaultBillingPlanId;
+      plan = this.planOrDefault(billing?.plan);
     }
 
     const orgFeatures = await this.db
@@ -637,7 +711,7 @@ export class OrganizationRepository {
       },
     });
 
-    const plan = billing?.plan || this.defaultBillingPlanId;
+    const plan = this.planOrDefault(billing?.plan);
 
     const feature = await this.db.query.organizationFeatures.findFirst({
       where: and(

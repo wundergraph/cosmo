@@ -19,7 +19,6 @@ import { IPlatformWebhookService } from './webhooks/PlatformWebhookService.js';
 import { BlobStorage } from './blobstorage/index.js';
 import Mailer from './services/Mailer.js';
 import { Authorization } from './services/Authorization.js';
-import { StaffAccess } from './services/StaffAccess.js';
 import { AIGraphReadmeQueue } from './workers/AIGraphReadmeWorker.js';
 import { DeleteOrganizationQueue } from './workers/DeleteOrganizationWorker.js';
 import { DeactivateOrganizationQueue } from './workers/DeactivateOrganizationWorker.js';
@@ -62,7 +61,6 @@ export interface RouterOptions {
   cdnBaseUrl: string;
   lockAdapter: Redlock;
   promptToQueryClient?: Client<typeof PromptToQueryService>;
-  staffAccess: StaffAccess;
 }
 const handlerOptions: Partial<ConnectRouterOptions> = {
   maxTimeoutMs: 120_000,
