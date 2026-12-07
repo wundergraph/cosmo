@@ -485,10 +485,6 @@ func TestPlanGeneratorReportMeasurements(t *testing.T) {
 		assert.Equal(t, uint64(1), result.VariationsCount)
 	})
 
-	t.Run("A default report omits the experimental distinct variation count", func(t *testing.T) {
-		assert.NotContains(t, string(report), `"distinct_variations_count"`)
-	})
-
 	t.Run("An operation that fails validation has no complexity and no variations count", func(t *testing.T) {
 		result := resultsByFileName["invalid.graphql"]
 

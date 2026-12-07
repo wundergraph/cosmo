@@ -38,8 +38,6 @@ type QueryPlanConfig struct {
 	EnableMultiFetch bool
 	// EnableScheduleFetches mirrors the engine.enable_schedule_fetches router setting.
 	EnableScheduleFetches bool
-	// DistinctVariationsLimit opts a report into enumerating up to this many assignments per operation.
-	DistinctVariationsLimit uint64
 }
 
 type QueryPlanResults struct {
@@ -57,8 +55,6 @@ type QueryPlanResult struct {
 	Complexity *QueryPlanComplexity `json:"complexity,omitempty"`
 	// VariationsCount is the number of Boolean assignments to distinct @skip and @include variables.
 	VariationsCount uint64 `json:"variations_count,omitempty"`
-	// DistinctVariationsCount counts distinct router plan-cache keys within the requested enumeration budget.
-	DistinctVariationsCount uint64 `json:"distinct_variations_count,omitempty"`
 }
 
 // QueryPlanComplexity measures field selections in the normalized operation supplied to the batch planner.
@@ -183,9 +179,8 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 						return
 					}
 
-					planned, err := planner.PlanOperationWithOptions(ctxError, queryFilePath, cfg.OutputFormat, core.PlanReportOptions{
-						Measure:                 cfg.OutputReport,
-						DistinctVariationsLimit: cfg.DistinctVariationsLimit,
+					planned, err := planner.PlanOperationWithOptions(queryFilePath, cfg.OutputFormat, core.PlanReportOptions{
+						Measure: cfg.OutputReport,
 					})
 					outContent := planned.Plan
 					res := QueryPlanResult{
@@ -201,10 +196,6 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 							RootFieldAliases: measurements.Complexity.RootFieldAliases,
 						}
 						res.VariationsCount = variationsCount(len(measurements.SkipIncludeVariableNames))
-						res.DistinctVariationsCount = measurements.DistinctVariationsCount
-						if measurements.DistinctVariationsError != nil {
-							res.Warning = fmt.Sprintf("could not count distinct variations: %v", measurements.DistinctVariationsError)
-						}
 					}
 					if err != nil {
 						if _, ok := err.(*core.PlannerOperationValidationError); ok {

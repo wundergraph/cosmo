@@ -114,31 +114,26 @@ type OperationMeasurements struct {
 	Complexity ComplexityCacheEntry
 	// SkipIncludeVariableNames lists distinct variables in reachable @skip and @include directives.
 	SkipIncludeVariableNames []string
-	DistinctVariationsCount  uint64
-	DistinctVariationsError  error
 }
 
 type PlanReportOptions struct {
-	// Measure enables report measurements, including any requested enumeration.
+	// Measure enables report measurements.
 	Measure bool
-	// DistinctVariationsLimit is the maximum number of conditional assignments to normalize.
-	// Zero disables the experimental count.
-	DistinctVariationsLimit uint64
 }
 
 // PlanOperation creates a query plan without collecting report measurements.
 func (pl *Planner) PlanOperation(operationFilePath string, outputFormat PlanOutputFormat) (string, OperationTimes, error) {
-	planned, err := pl.PlanOperationWithOptions(context.Background(), operationFilePath, outputFormat, PlanReportOptions{})
+	planned, err := pl.PlanOperationWithOptions(operationFilePath, outputFormat, PlanReportOptions{})
 	return planned.Plan, planned.Timings, err
 }
 
 // PlanAndMeasureOperation also measures the prepared operation, including when planning fails.
 func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputFormat PlanOutputFormat) (PlannedOperation, error) {
-	return pl.PlanOperationWithOptions(context.Background(), operationFilePath, outputFormat, PlanReportOptions{Measure: true})
+	return pl.PlanOperationWithOptions(operationFilePath, outputFormat, PlanReportOptions{Measure: true})
 }
 
 // PlanOperationWithOptions creates a query plan and collects the requested report measurements.
-func (pl *Planner) PlanOperationWithOptions(ctx context.Context, operationFilePath string, outputFormat PlanOutputFormat, options PlanReportOptions) (PlannedOperation, error) {
+func (pl *Planner) PlanOperationWithOptions(operationFilePath string, outputFormat PlanOutputFormat, options PlanReportOptions) (PlannedOperation, error) {
 	var planned PlannedOperation
 
 	start := time.Now()
@@ -149,13 +144,9 @@ func (pl *Planner) PlanOperationWithOptions(ctx context.Context, operationFilePa
 	}
 
 	var variableNames []string
-	var variations *distinctVariations
 	if options.Measure {
 		// Preparation inlines fragments and can remove their directives.
-		variableNames = conditionalVariableNames(operation, false)
-		if options.DistinctVariationsLimit > 0 {
-			variations = newDistinctVariations(operation, options.DistinctVariationsLimit)
-		}
+		variableNames = skipIncludeVariableNames(operation)
 	}
 
 	operation, prepareTimes, err := pl.PrepareOperation(operation)
@@ -169,11 +160,7 @@ func (pl *Planner) PlanOperationWithOptions(ctx context.Context, operationFilePa
 		if err != nil {
 			return planned, err
 		}
-		measurements := &OperationMeasurements{Complexity: complexity, SkipIncludeVariableNames: variableNames}
-		if variations != nil {
-			measurements.DistinctVariationsCount, measurements.DistinctVariationsError = variations.count(ctx, pl.clientDefinition)
-		}
-		planned.Measurements = measurements
+		planned.Measurements = &OperationMeasurements{Complexity: complexity, SkipIncludeVariableNames: variableNames}
 	}
 
 	rawPlan, planTimes, err := pl.PlanPreparedOperation(operation)

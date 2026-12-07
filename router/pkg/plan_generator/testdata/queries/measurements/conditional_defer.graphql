@@ -1,8 +1,0 @@
-query ConditionalDefer($later: Boolean! = true) {
-    employees {
-        id
-        ... @defer(if: $later) {
-            details { forename }
-        }
-    }
-}

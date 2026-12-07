@@ -7,13 +7,14 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 )
 
-// conditionalVariableNames collects conditions from the first operation and its reachable fragments.
-func conditionalVariableNames(operation *ast.Document, includeDeliveryDirectives bool) []string {
-	collector := conditionalVariableCollector{
-		operation:                 operation,
-		includeDeliveryDirectives: includeDeliveryDirectives,
-		variableNames:             make(map[string]struct{}),
-		visitedFragments:          make(map[int]struct{}),
+// skipIncludeVariableNames returns the sorted names of the variables that decide an @skip or
+// @include directive in the first operation of the document, which is the one that gets
+// planned. Directives inside the fragments that operation spreads count as well.
+func skipIncludeVariableNames(operation *ast.Document) []string {
+	collector := skipIncludeVariableCollector{
+		operation:        operation,
+		variableNames:    make(map[string]struct{}),
+		visitedFragments: make(map[int]struct{}),
 	}
 	for i := range operation.RootNodes {
 		if operation.RootNodes[i].Kind != ast.NodeKindOperationDefinition {
@@ -28,16 +29,15 @@ func conditionalVariableNames(operation *ast.Document, includeDeliveryDirectives
 	return slices.Sorted(maps.Keys(collector.variableNames))
 }
 
-type conditionalVariableCollector struct {
-	includeDeliveryDirectives bool
-	operation                 *ast.Document
-	variableNames             map[string]struct{}
+type skipIncludeVariableCollector struct {
+	operation     *ast.Document
+	variableNames map[string]struct{}
 	// visitedFragments holds the fragment definitions already collected, so a fragment
 	// spread more than once, or spreading itself, is walked a single time.
 	visitedFragments map[int]struct{}
 }
 
-func (c *conditionalVariableCollector) collectSelectionSet(selectionSetRef int) {
+func (c *skipIncludeVariableCollector) collectSelectionSet(selectionSetRef int) {
 	for _, selectionRef := range c.operation.SelectionSets[selectionSetRef].SelectionRefs {
 		selection := c.operation.Selections[selectionRef]
 		switch selection.Kind {
@@ -78,14 +78,10 @@ func (c *conditionalVariableCollector) collectSelectionSet(selectionSetRef int) 
 	}
 }
 
-func (c *conditionalVariableCollector) collectDirectives(directiveRefs []int) {
+func (c *skipIncludeVariableCollector) collectDirectives(directiveRefs []int) {
 	for _, directiveRef := range directiveRefs {
 		switch string(c.operation.DirectiveNameBytes(directiveRef)) {
 		case "skip", "include":
-		case "defer", "stream":
-			if !c.includeDeliveryDirectives {
-				continue
-			}
 		default:
 			continue
 		}

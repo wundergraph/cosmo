@@ -1,6 +1,0 @@
-query DuplicateSelection($showID: Boolean!) {
-    employees {
-        id
-        id @include(if: $showID)
-    }
-}

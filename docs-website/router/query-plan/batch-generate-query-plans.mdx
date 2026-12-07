@@ -111,14 +111,6 @@ The `complexity` object gives the depth, total field count, root field count and
 
 Operations that fail validation omit these measurements.
 
-#### Experimental distinct variation count
-
-Add `-distinct-variations-limit 256` to `-print-report` to include `distinct_variations_count` for operations with at most 256 combinations. The default limit of 0 disables this measurement. Operations above the limit omit this field and retain the other measurements.
-
-The command varies Boolean conditions on `@skip`, `@include`, `@defer` and `@stream`. For each assignment it runs the router's request normalization with defer and variable remapping enabled. Other variables keep their defaults or remain unset. The count is the number of distinct plan-cache keys across these assignments. With two nested include conditions, the four assignments can produce three keys because the inner condition has no effect when the outer selection is excluded. A conditional defer can produce two keys even when `variations_count` is 1.
-
-Each additional variable doubles the number of normalization passes. The counter stores one key per distinct normalized operation. If a pass fails, the report includes a warning and omits the experimental count.
-
 ### Fail on planning error
 
 If you want the command to exit with an error if at least one query fails to be planned, you can use the option `-fail-on-error`.
@@ -153,8 +145,6 @@ You can see all the options available launching the command without any argument
 ./router query-plan
   -concurrency int
         how many query plan run concurrently
-  -distinct-variations-limit uint
-        maximum conditional variable combinations to normalize per operation for the experimental report count (0 disables)
   -enable-multi-fetch
         mirrors engine.enable_multi_fetch, merging entity fetches to the same subgraph in the same wave; pass -enable-multi-fetch=false to plan one request per entity fetch (default true)
   -enable-schedule-fetches

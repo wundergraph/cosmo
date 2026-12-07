@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
@@ -17,27 +16,23 @@ func TestPlanOperationReportOptions(t *testing.T) {
 	require.NoError(t, err)
 	operation := filepath.Join(testData, "queries", "measurements", "nested_includes.graphql")
 
-	t.Run("Planning without a report skips measurements even when an enumeration limit is set", func(t *testing.T) {
+	t.Run("Planning without measuring returns the plan and no measurements", func(t *testing.T) {
 		planner, err := generator.GetPlanner()
 		require.NoError(t, err)
-		planned, err := planner.PlanOperationWithOptions(t.Context(), operation, PlanOutputFormatText, PlanReportOptions{DistinctVariationsLimit: 4})
+		planned, err := planner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{})
 		require.NoError(t, err)
 		require.NotEmpty(t, planned.Plan)
 		assert.Nil(t, planned.Measurements)
 	})
 
-	t.Run("Canceling enumeration preserves the plan and omits the partial count", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
+	t.Run("Planning with measuring returns the two variables used by the nested include directives", func(t *testing.T) {
 		planner, err := generator.GetPlanner()
 		require.NoError(t, err)
-		planned, err := planner.PlanOperationWithOptions(ctx, operation, PlanOutputFormatText, PlanReportOptions{Measure: true, DistinctVariationsLimit: 4})
+		planned, err := planner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{Measure: true})
 		require.NoError(t, err)
 		require.NotEmpty(t, planned.Plan)
 		require.NotNil(t, planned.Measurements)
 		assert.Equal(t, []string{"withDetails", "withSurname"}, planned.Measurements.SkipIncludeVariableNames)
-		assert.ErrorIs(t, planned.Measurements.DistinctVariationsError, context.Canceled)
-		assert.Zero(t, planned.Measurements.DistinctVariationsCount)
 	})
 }
 
