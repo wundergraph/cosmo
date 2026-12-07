@@ -37,11 +37,11 @@ export function updateOrganizationLoginMethods(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db);
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'login-method-restrictions',
     });
-    if (!feature?.enabled) {
+    if (!feature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
