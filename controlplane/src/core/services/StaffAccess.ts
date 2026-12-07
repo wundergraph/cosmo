@@ -32,6 +32,7 @@ const staffMembershipCacheTtl = 30 * 1000;
 export class StaffAccess {
   // Keyed by user and IdP alias. Holds misses too, so most users, who aren't staff, are only looked up once.
   #cache = lru<{ staffMembership: StaffMembership | undefined }>(1000, staffMembershipCacheTtl);
+  #wunderGraphOrganizationId: string | undefined;
 
   constructor(
     private deps: {
@@ -49,8 +50,7 @@ export class StaffAccess {
    *
    * API keys never have staff access, even when they belong to the WunderGraph organization, so that a leaked CI key
    * cannot reach every organization. The actor must also have signed in with a login method the WunderGraph
-   * organization allows, and not through another organization's SSO, because staff access applies in organizations
-   * whose own login rules are skipped for staff.
+   * organization allows, because staff access applies in organizations whose own login rules are skipped for staff.
    */
   public async staffMembership(actor: {
     auth: AuthContext['auth'];
@@ -83,13 +83,14 @@ export class StaffAccess {
     }
 
     const [{ loginMethod, isAllowed }, wunderGraphOrganizationGroups] = await Promise.all([
-      resolveLogin(this.deps, { organizationId: membership.organizationId, idpAlias }),
+      resolveLogin(this.deps, {
+        organizationId: membership.organizationId,
+        idpAlias,
+        refusesOtherOrganizationsSso: true,
+      }),
       this.deps.orgRepo.getOrganizationMemberGroups({ organizationID: membership.organizationId, userID: userId }),
     ]);
-    // An alias the WunderGraph organization doesn't know reads as a password login, but it is another organization's
-    // SSO, which the WunderGraph organization's rules cannot vouch for.
-    const isSignedInThroughAnotherOrganization = Boolean(idpAlias) && loginMethod.type === 'password';
-    if (!isAllowed || isSignedInThroughAnotherOrganization) {
+    if (!isAllowed) {
       return undefined;
     }
 
@@ -103,6 +104,20 @@ export class StaffAccess {
     }
 
     return { role, wunderGraphOrganizationId: membership.organizationId, wunderGraphOrganizationGroups, loginMethod };
+  }
+
+  /**
+   * Whether the organization owns the staff access group. Its login rules decide who has staff access, so it refuses
+   * sign-ins through another organization's SSO, which it cannot vouch for.
+   */
+  public async isWunderGraphOrganization(organizationId: string): Promise<boolean> {
+    if (!this.groupId) {
+      return false;
+    }
+
+    // The staff access group doesn't move between organizations, so once found it is looked up only once.
+    this.#wunderGraphOrganizationId ??= await this.deps.groupRepo.organizationIdOf(this.groupId);
+    return this.#wunderGraphOrganizationId === organizationId;
   }
 }
 
@@ -148,15 +163,12 @@ const staffWriteMethods = new Set<keyof ServiceImpl<typeof PlatformService>>([
   'deleteRouterToken',
   'removeOrganizationMember',
   'removeInvitation',
-  'deleteOIDCProvider',
   'deleteOrganizationWebhookConfig',
   'deleteIntegration',
   'deleteAuditLogStreamConfig',
   // Reproducing a customer's problem without changing what they have built.
-  'checkSubgraphSchema',
   'checkFederatedGraph',
   'testAuditLogStreamConfig',
-  'redeliverWebhook',
 ]);
 
 /**
