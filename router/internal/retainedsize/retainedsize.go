@@ -111,8 +111,8 @@ func (e *Estimator) traitsOf(t reflect.Type) typeTraits {
 	case reflect.Struct:
 		traits.followed = e.followsPackage(t.PkgPath())
 		if traits.followed {
-			for i := range t.NumField() {
-				if e.traitsOf(t.Field(i).Type).hasReferences {
+			for field := range t.Fields() {
+				if e.traitsOf(field.Type).hasReferences {
 					traits.hasReferences = true
 					break
 				}
@@ -233,8 +233,8 @@ func (w *walker) value(v reflect.Value) {
 			}
 		}
 	case reflect.Struct:
-		for i := range v.NumField() {
-			w.value(v.Field(i))
+		for _, field := range v.Fields() {
+			w.value(field)
 		}
 	case reflect.Array:
 		for i := range v.Len() {
