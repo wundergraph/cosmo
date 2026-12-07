@@ -2943,9 +2943,14 @@
             }
           }
         },
+        "servers_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Serve only the MCP servers in 'servers'. The router then serves no MCP server on '/mcp'. The router does not start if this option is set and 'servers' has no entries."
+        },
         "servers": {
           "type": "object",
-          "description": "More MCP servers, by name. The router serves each server on the path '/mcp/<name>' of the shared listener, with its own operations and its own OAuth configuration. A server takes all other options from the top-level 'mcp' options. The server of the top-level options stays on '/mcp'. Environment variables cannot set the options of a server in this map.",
+          "description": "More MCP servers, by name. The router serves each server on the path '/mcp/<name>' of the shared listener, with its own operations and its own OAuth configuration. A server takes all other options from the top-level 'mcp' options. The server of the top-level options stays on '/mcp', unless 'servers_only' is set. Environment variables cannot set the options of a server in this map.",
           "propertyNames": {
             "pattern": "^[a-zA-Z0-9_-]+$"
           },

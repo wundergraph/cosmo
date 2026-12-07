@@ -123,6 +123,38 @@ func TestMCPServers(t *testing.T) {
 		})
 	})
 
+	t.Run("serves no server on /mcp when servers only is set", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{
+			MCPStorageProviders: []config.FileSystemStorageProvider{{ID: "support-ops", Path: supportDir(t)}},
+			MCP: config.MCPConfiguration{
+				Enabled:     true,
+				ServersOnly: true,
+				Servers: map[string]config.MCPServerEntry{
+					"support": {Storage: config.MCPStorageConfig{ProviderID: "support-ops"}},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			connect(t, xEnv, "/mcp/support", "")
+
+			resp, err := http.Post(xEnv.MCPServerURL("/mcp"), "application/json", nil)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusNotFound, resp.StatusCode)
+		})
+	})
+
+	t.Run("does not start the router when servers only is set and servers has no entries", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.FailsOnStartup(t, &testenv.Config{
+			MCP: config.MCPConfiguration{Enabled: true, ServersOnly: true},
+		}, func(t *testing.T, err error) {
+			require.ErrorContains(t, err, "mcp.servers_only is set, but mcp.servers has no entries")
+		})
+	})
+
 	t.Run("serves one server from a directory and one server from a manifest", func(t *testing.T) {
 		t.Parallel()
 

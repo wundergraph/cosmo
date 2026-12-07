@@ -3560,6 +3560,18 @@ func TestMCPServersByPath(t *testing.T) {
 		require.Contains(t, servers, "/mcp/billing")
 	})
 
+	t.Run("returns no server on /mcp when servers only is set", func(t *testing.T) {
+		t.Parallel()
+
+		servers := MCPConfiguration{
+			ServersOnly: true,
+			Servers:     map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()
+
+		require.Len(t, servers, 1)
+		require.Contains(t, servers, "/mcp/support")
+	})
+
 	t.Run("replaces the top-level value of each option that a server has", func(t *testing.T) {
 		t.Parallel()
 

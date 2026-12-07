@@ -1617,6 +1617,9 @@ type MCPConfiguration struct {
 	// Servers adds MCP servers by name. The router serves each server on the path /mcp/<name>
 	// of the shared listener, next to the server of the options above on /mcp.
 	Servers map[string]MCPServerEntry `yaml:"servers,omitempty"`
+	// ServersOnly removes the server of the options above from /mcp. The router then serves
+	// only the servers in Servers.
+	ServersOnly bool `yaml:"servers_only" envDefault:"false" env:"MCP_SERVERS_ONLY"`
 }
 
 // MCPServerEntry holds the options that a server in mcp.servers sets for itself. The server
@@ -1627,9 +1630,12 @@ type MCPServerEntry struct {
 }
 
 // ServersByPath returns the configuration of each MCP server that the router starts, by the
-// path of the server. The server of the top-level options is always on /mcp.
+// path of the server. The server of the top-level options is on /mcp, unless ServersOnly is set.
 func (c MCPConfiguration) ServersByPath() map[string]MCPConfiguration {
-	servers := map[string]MCPConfiguration{"/mcp": c}
+	servers := map[string]MCPConfiguration{}
+	if !c.ServersOnly {
+		servers["/mcp"] = c
+	}
 	for name, entry := range c.Servers {
 		server := c
 		server.Servers = nil

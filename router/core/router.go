@@ -1452,6 +1452,9 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 	// Build and mount all servers before the listener starts, so that an
 	// invalid config stops the router before it serves a request.
 	servers := r.mcp.ServersByPath()
+	if len(servers) == 0 {
+		return errors.New("mcp.servers_only is set, but mcp.servers has no entries")
+	}
 	for _, path := range slices.Sorted(maps.Keys(servers)) {
 		mcpss, err := r.buildMCPServer(ctx, path, servers[path])
 		if err != nil {

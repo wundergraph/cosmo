@@ -242,7 +242,8 @@
     "OutputSchema": {
       "Enabled": false
     },
-    "Servers": null
+    "Servers": null,
+    "ServersOnly": false
   },
   "ConnectRPC": {
     "Enabled": false,

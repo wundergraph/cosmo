@@ -876,8 +876,8 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		}
 	}
 
-	// With mcp.servers, no server is on /mcp. The test connects to each path.
-	if cfg.MCP.Enabled && len(cfg.MCP.Servers) == 0 {
+	// With mcp.servers_only, no server is on /mcp. The test connects to each path.
+	if cfg.MCP.Enabled && !cfg.MCP.ServersOnly {
 		// Create MCP client connecting to the MCP server
 		mcpAddr := fmt.Sprintf("http://%s/mcp", cfg.MCP.Server.ListenAddr)
 
@@ -1313,8 +1313,8 @@ func CreateTestEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		return nil, err
 	}
 
-	// With mcp.servers, no server is on /mcp. The test connects to each path.
-	if cfg.MCP.Enabled && len(cfg.MCP.Servers) == 0 {
+	// With mcp.servers_only, no server is on /mcp. The test connects to each path.
+	if cfg.MCP.Enabled && !cfg.MCP.ServersOnly {
 		// Create MCP client connecting to the MCP server
 		mcpAddr := fmt.Sprintf("http://%s/mcp", cfg.MCP.Server.ListenAddr)
 

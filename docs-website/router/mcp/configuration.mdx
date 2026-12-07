@@ -30,6 +30,7 @@ storage_providers:
 |--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------|
 | `enabled`                      | Enable or disable the MCP server                                                                                                                                                                                                                                                                                                                                                              | `false`          |
 | `servers`                      | A map of MCP servers by name. Each server has its own path, operations, and OAuth configuration. See [Multiple MCP Servers](#multiple-mcp-servers).                                                                                                                                                                                                                                           | -                |
+| `servers_only`                 | Serve only the servers in `servers`. The router then serves nothing on `/mcp`.                                                                                                                                                                                                                                                                                                                | `false`          |
 | `server.listen_addr`           | The address and port where the MCP server will listen for requests                                                                                                                                                                                                                                                                                                                            | `localhost:5025` |
 | `server.base_url`              | The public base URL of the MCP server. **Required when OAuth is enabled.** Used for the RFC 9728 metadata endpoint and `resource_metadata` in `WWW-Authenticate` headers. Set this to your externally-reachable URL when behind a reverse proxy or load balancer.                                                                                                                             | -                |
 | `server.version`               | The version reported to MCP clients as the server version in `serverInfo`, alongside the server name derived from `graph_name`. Use this to expose your own API version to AI agents.                                                                                                                                                                                                         | Router version   |
@@ -71,6 +72,7 @@ All MCP options can also be set via environment variables:
 | `MCP_SESSION_STATELESS`            | `mcp.session.stateless`            |
 | `MCP_GRAPH_NAME`                   | `mcp.graph_name`                   |
 | `MCP_EXCLUDE_MUTATIONS`            | `mcp.exclude_mutations`            |
+| `MCP_SERVERS_ONLY`                 | `mcp.servers_only`                 |
 | `MCP_ENABLE_ARBITRARY_OPERATIONS`  | `mcp.enable_arbitrary_operations`  |
 | `MCP_EXPOSE_SCHEMA`                | `mcp.expose_schema`                |
 | `MCP_OMIT_TOOL_NAME_PREFIX`        | `mcp.omit_tool_name_prefix`        |
@@ -228,6 +230,7 @@ A server takes all other options from the top-level `mcp` options, for example `
 ### Rules
 
 - The server of the top-level options stays on `/mcp`. The servers in `servers` are additions to it.
+- To serve only the servers in `servers`, set `servers_only: true`. The router then serves nothing on `/mcp`. The router does not start if `servers_only` is set and `servers` has no entries.
 - Environment variables cannot set the options of a server in `servers`. Use the YAML config.
 - The router does not start if a storage provider of a server does not exist.
 - A load balancer in front of the router can change the host. It must keep the path, because the router selects the server by the path.
