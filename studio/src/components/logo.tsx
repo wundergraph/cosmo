@@ -1,11 +1,13 @@
 type LogoProps = {
   width?: number;
   height?: number;
+  title?: string;
 };
 
-export const Logo = ({ width = 24, height = 24 }: LogoProps) => {
+export const Logo = ({ width = 24, height = 24, title }: LogoProps) => {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width={width} height={height} fill="none">
+      {title && <title>{title}</title>}
       <path
         fill="currentColor"
         fillRule="evenodd"

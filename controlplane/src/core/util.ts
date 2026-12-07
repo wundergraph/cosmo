@@ -4,6 +4,7 @@ import { S3ClientConfig } from '@aws-sdk/client-s3';
 import { Code, ConnectError, HandlerContext } from '@connectrpc/connect';
 import * as Sentry from '@sentry/node';
 import {
+  EnumStatusCode,
   GraphQLSubscriptionProtocol,
   GraphQLWebsocketSubprotocol,
 } from '@wundergraph/cosmo-connect/dist/common/common_pb';
@@ -42,14 +43,18 @@ import {
 } from '../types/index.js';
 import { paginationDefaults } from './constants.js';
 import {
+  AuthenticationError,
   isAuthenticationError,
   isAuthorizationError,
   isClickHouseUnavailableError,
   isPublicError,
   LoginMethodNotAllowedError,
+  NotOrganizationMemberError,
+  UnauthorizedError,
 } from './errors/errors.js';
 import { GraphKeyAuthContext } from './services/GraphApiTokenAuthenticator.js';
 import { RBACEvaluator } from './services/RBACEvaluator.js';
+import { isActingAsStaff, staffGroup, type StaffAccess } from './services/StaffAccess.js';
 import type { OidcRepository } from './repositories/OidcRepository.js';
 import type { OrganizationRepository } from './repositories/OrganizationRepository.js';
 import type { NamespaceLoginMethodRepository } from './repositories/NamespaceLoginMethodRepository.js';
@@ -674,6 +679,14 @@ export function getFederatedGraphRouterCompatibilityVersion(federatedGraphDTOs: 
   return federatedGraphDTOs[0].routerCompatibilityVersion;
 }
 
+/**
+ * Escapes the wildcards of a (I)LIKE pattern, so user input only matches itself. Postgres escapes with a backslash by
+ * default.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replaceAll(/[%\\_]/g, '\\$&');
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -1142,10 +1155,9 @@ export function applyIdpNamespaceGate(
  * Resolves the login method from a session's IdP alias, scoped to a specific
  * organization. Returns an `sso` method when the alias matches an org OIDC
  * provider, a `social` method for built-in social brokers, or `password` as
- * the default. Extracted so callers outside of `buildAuthState` (e.g. the
- * `/session` endpoint) can reuse the identical resolution logic.
+ * the default.
  */
-export async function resolveLoginMethod(
+async function resolveLoginMethod(
   deps: { oidcRepo: OidcRepository },
   input: { organizationId: string; idpAlias: string | null | undefined },
 ): Promise<LoginMethod> {
@@ -1165,6 +1177,81 @@ export async function resolveLoginMethod(
 }
 
 /**
+ * How the actor signed in, as the organization sees it, and whether the organization's login rules allow it.
+ */
+export async function resolveLogin(
+  deps: { oidcRepo: OidcRepository; orgLoginMethodRepo: OrganizationLoginMethodRepository },
+  input: {
+    organizationId: string;
+    idpAlias: string | null | undefined;
+    // An alias the organization doesn't know otherwise reads as a password login, so that members of an organization
+    // whose provider was removed can still reach its default-open namespaces.
+    refusesOtherOrganizationsSso?: boolean;
+  },
+): Promise<{ loginMethod: LoginMethod; isAllowed: boolean }> {
+  const loginMethod = await resolveLoginMethod({ oidcRepo: deps.oidcRepo }, input);
+  const isSignedInThroughAnotherOrganization = Boolean(input.idpAlias) && loginMethod.type === 'password';
+  if (input.refusesOtherOrganizationsSso && isSignedInThroughAnotherOrganization) {
+    return { loginMethod, isAllowed: false };
+  }
+
+  const isAllowed = await deps.orgLoginMethodRepo.isLoginMethodAllowed({
+    organizationId: input.organizationId,
+    loginMethod,
+  });
+  return { loginMethod, isAllowed };
+}
+
+/**
+ * Throws unless the actor is an admin of the organization. A person's auth context already covers WunderGraph staff,
+ * who have no member record. An API key must be in an admin group, and the user it belongs to must still be an admin.
+ */
+export async function assertOrganizationAdmin(
+  orgRepo: OrganizationRepository,
+  authContext: Pick<AuthContext, 'auth' | 'organizationId' | 'rbac'>,
+  userId: string,
+): Promise<void> {
+  if (!authContext.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
+  if (authContext.auth !== 'api_key') {
+    return;
+  }
+
+  const orgMember = await orgRepo.getOrganizationMember({ organizationID: authContext.organizationId, userID: userId });
+  if (!orgMember) {
+    throw new NotOrganizationMemberError();
+  }
+  if (!orgMember.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
+}
+
+/**
+ * How a member signed in and their groups in the organization. Throws when the organization's login rules don't allow
+ * the login.
+ */
+async function resolveMemberLogin(
+  deps: {
+    oidcRepo: OidcRepository;
+    orgRepo: OrganizationRepository;
+    orgLoginMethodRepo: OrganizationLoginMethodRepository;
+    staffAccess: StaffAccess;
+  },
+  input: { organizationId: string; userId: string; idpAlias: string | null | undefined },
+) {
+  const refusesOtherOrganizationsSso = await deps.staffAccess.isWunderGraphOrganization(input.organizationId);
+  const [{ loginMethod, isAllowed }, groups] = await Promise.all([
+    resolveLogin(deps, { ...input, refusesOtherOrganizationsSso }),
+    deps.orgRepo.getOrganizationMemberGroups({ organizationID: input.organizationId, userID: input.userId }),
+  ]);
+  if (!isAllowed) {
+    throw new LoginMethodNotAllowedError();
+  }
+  return { loginMethod, groups };
+}
+
+/**
  * Derives the full auth state for an interactive (web-session or access-token)
  * login from the session's IdP alias:
  *  1. Resolves the login method — a custom OIDC app when the alias matches an
@@ -1173,9 +1260,13 @@ export async function resolveLoginMethod(
  *  2. Applies the IdP namespace gate for that login method.
  *  3. Builds the RBAC evaluator from the org's member groups plus the gate.
  *
- * Returns the login method and the evaluator. The namespace gate is baked into
- * the evaluator (`rbac.idpNamespaceAccess`), which is the single source of
- * truth for it. Shared by both authenticators.
+ * Outside the WunderGraph organization, staff act only as staff: they skip
+ * both gates and get their staff role, whether or not they are also members.
+ * Everyone else must be an active member.
+ *
+ * Returns the login method, the evaluator, and the actor's staff status. The
+ * namespace gate is baked into the evaluator (`rbac.idpNamespaceAccess`),
+ * which is the single source of truth for it. Shared by both authenticators.
  */
 export async function buildAuthState(
   deps: {
@@ -1183,39 +1274,61 @@ export async function buildAuthState(
     orgRepo: OrganizationRepository;
     namespaceLoginMethodRepo: NamespaceLoginMethodRepository;
     orgLoginMethodRepo: OrganizationLoginMethodRepository;
+    staffAccess: StaffAccess;
   },
-  input: { organizationId: string; userId: string; idpAlias: string | null | undefined },
-): Promise<{ loginMethod: LoginMethod; rbac: RBACEvaluator }> {
-  const loginMethod = await resolveLoginMethod(
-    { oidcRepo: deps.oidcRepo },
-    { organizationId: input.organizationId, idpAlias: input.idpAlias },
-  );
+  input: {
+    auth: 'access_token' | 'cookie';
+    organizationId: string;
+    userId: string;
+    idpAlias: string | null | undefined;
+    // Set when the organization came from the user's own active memberships, so there is no need to look it up.
+    isKnownActiveMember?: boolean;
+  },
+): Promise<{
+  loginMethod: LoginMethod;
+  rbac: RBACEvaluator;
+  hasStaffAccess: boolean;
+  isActingAsStaff: boolean;
+}> {
+  const [isActiveMember, staffMembership] = await Promise.all([
+    input.isKnownActiveMember
+      ? true
+      : deps.orgRepo.isMemberOf({ organizationId: input.organizationId, userId: input.userId }),
+    deps.staffAccess.staffMembership({ auth: input.auth, userId: input.userId, idpAlias: input.idpAlias }),
+  ]);
 
-  // Org-level login-method gate: deny the whole org when the method is not allowed.
-  const isOrgLoginMethodAllowed = await deps.orgLoginMethodRepo.isLoginMethodAllowed({
-    organizationId: input.organizationId,
-    loginMethod,
-  });
-  if (!isOrgLoginMethodAllowed) {
-    throw new LoginMethodNotAllowedError();
+  if (staffMembership && isActingAsStaff(staffMembership, input.organizationId)) {
+    return {
+      // A staff member may have signed in through the WunderGraph organization's SSO, which this organization doesn't have.
+      loginMethod: staffMembership.loginMethod,
+      // Without a user ID, the evaluator doesn't give creators full access to what they made, which would exceed the
+      // staff role.
+      rbac: new RBACEvaluator([staffGroup(staffMembership.role)], undefined, /* isApiKey */ false, { kind: 'all' }),
+      hasStaffAccess: true,
+      isActingAsStaff: true,
+    };
   }
+
+  if (!isActiveMember) {
+    throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'User is not a member of the organization');
+  }
+
+  // In the WunderGraph organization, staff access has already checked the login against its rules and read the groups.
+  const { loginMethod, groups } = staffMembership
+    ? { loginMethod: staffMembership.loginMethod, groups: staffMembership.wunderGraphOrganizationGroups }
+    : await resolveMemberLogin(deps, input);
 
   const namespaceAccess = await deps.namespaceLoginMethodRepo.allowedNamespaces({
     organizationId: input.organizationId,
     loginMethod,
   });
 
-  const rbac = new RBACEvaluator(
-    await deps.orgRepo.getOrganizationMemberGroups({
-      organizationID: input.organizationId,
-      userID: input.userId,
-    }),
-    input.userId,
-    /* isApiKey */ false,
-    namespaceAccess,
-  );
-
-  return { loginMethod, rbac };
+  return {
+    loginMethod,
+    rbac: new RBACEvaluator(groups, input.userId, /* isApiKey */ false, namespaceAccess),
+    hasStaffAccess: staffMembership !== undefined,
+    isActingAsStaff: false,
+  };
 }
 
 /**

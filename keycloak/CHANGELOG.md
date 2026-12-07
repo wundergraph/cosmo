@@ -4,6 +4,20 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.18.1](https://github.com/wundergraph/cosmo/compare/keycloak@0.18.0...keycloak@0.18.1) (2026-12-02)
+
+**Note:** Version bump only for package keycloak
+
+## [0.18.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.17.0...keycloak@0.18.0) (2026-12-01)
+
+### Features
+
+* add marketing opt-in feature to user signup process ([#3610](https://github.com/wundergraph/cosmo/issues/3610)) ([1d2bdd0](https://github.com/wundergraph/cosmo/commit/1d2bdd036497ea1504fb4ef5ed6481c3d603aebf)) (@JivusAyrus)
+
+### Bug Fixes
+
+* **info.ftl:** sanitize messageHeader output in login info template ([#3608](https://github.com/wundergraph/cosmo/issues/3608)) ([81f8897](https://github.com/wundergraph/cosmo/commit/81f8897e2922861b29e77460a8bbf04283fa9eff)) (@JivusAyrus)
+
 ## [0.17.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.16.3...keycloak@0.17.0) (2026-10-27)
 
 ### Features

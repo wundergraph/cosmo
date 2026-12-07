@@ -4,6 +4,14 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.50.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.4...@wundergraph/cosmo-shared@0.50.5) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.50.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.3...@wundergraph/cosmo-shared@0.50.4) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
 ## [0.50.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.2...@wundergraph/cosmo-shared@0.50.3) (2026-11-24)
 
 **Note:** Version bump only for package @wundergraph/cosmo-shared

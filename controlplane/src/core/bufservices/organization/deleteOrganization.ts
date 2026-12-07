@@ -8,10 +8,9 @@ import { addDays } from 'date-fns';
 import { BillingRepository } from '../../repositories/BillingRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError } from '../../util.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { assertOrganizationAdmin, enrichLogger, getLogger, handleError } from '../../util.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { delayForManualOrgDeletionInDays } from '../../constants.js';
-import { UnauthorizedError } from '../../errors/errors.js';
 import type { PlainMessage } from '../../../types/index.js';
 
 export function deleteOrganization(
@@ -31,7 +30,6 @@ export function deleteOrganization(
       const billingRepo = new BillingRepository(tx);
 
       const memberships = await orgRepo.memberships({ userId: authContext.userId });
-      const orgCount = memberships.length;
 
       const org = await orgRepo.byId(authContext.organizationId);
       if (!org) {
@@ -53,27 +51,10 @@ export function deleteOrganization(
         };
       }
 
-      const user = await orgRepo.getOrganizationMember({
-        organizationID: authContext.organizationId,
-        userID: authContext.userId || req.userID,
-      });
+      await assertOrganizationAdmin(orgRepo, authContext, authContext.userId || req.userID);
 
-      if (!user) {
-        return {
-          response: {
-            code: EnumStatusCode.ERR,
-            details: 'User is not a part of this organization.',
-          },
-        };
-      }
-
-      // non admins cannot delete the organization
-      if (!user.rbac.isOrganizationAdmin) {
-        throw new UnauthorizedError();
-      }
-
-      // Minimum one organization is required for a user
-      if (orgCount <= 1) {
+      // Minimum one organization is required for a user. Staff acting as staff keep their own organizations.
+      if (!authContext.isActingAsStaff && memberships.length <= 1) {
         return {
           response: {
             code: EnumStatusCode.ERR_NOT_FOUND,
@@ -113,7 +94,7 @@ export function deleteOrganization(
         auditableDisplayName: org.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
 
       if (opts.mailerClient && orgAdmins.length > 0) {

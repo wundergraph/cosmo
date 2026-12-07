@@ -1,0 +1,5 @@
+# Loaded on top of mise.toml in CI, where .github/actions/mise sets MISE_ENV=ci.
+
+[settings]
+# Only editors and debuggers use these tools.
+disable_tools = ["go:golang.org/x/tools/gopls", "aqua:go-delve/delve"]
