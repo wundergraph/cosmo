@@ -1738,19 +1738,23 @@ message GetOrganizationBillingResponse {
 
   // Where the enforced value of a feature comes from.
   enum FeatureSource {
+    FEATURE_SOURCE_UNSPECIFIED = 0;
     // The organization's own value for the feature.
-    OVERRIDE = 0;
+    FEATURE_SOURCE_OVERRIDE = 1;
     // The organization's plan's entry for the feature.
-    PLAN = 1;
+    FEATURE_SOURCE_PLAN = 2;
     // Neither has a value, so the feature's default applies.
-    DEFAULT = 2;
+    FEATURE_SOURCE_DEFAULT = 3;
   }
 
   // A feature as enforced for the organization.
   message Feature {
     string id = 1;
+    // Whether a flag feature, such as rbac, is on. A limit feature is enforced by its limit alone, so it can be
+    // disabled and still have a limit.
     bool enabled = 2;
-    // Unset when the feature is unlimited or has no limit.
+    // The enforced limit of a limit feature, in that feature's own unit. Unset when the feature is unlimited, and
+    // always unset for a flag feature. Can be negative for a feature whose code reads a stored negative value itself.
     optional double limit = 3;
     FeatureSource source = 4;
   }

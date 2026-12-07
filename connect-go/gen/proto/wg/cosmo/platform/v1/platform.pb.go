@@ -960,25 +960,28 @@ func (SortDirection) EnumDescriptor() ([]byte, []int) {
 type GetOrganizationBillingResponse_FeatureSource int32
 
 const (
+	GetOrganizationBillingResponse_FEATURE_SOURCE_UNSPECIFIED GetOrganizationBillingResponse_FeatureSource = 0
 	// The organization's own value for the feature.
-	GetOrganizationBillingResponse_OVERRIDE GetOrganizationBillingResponse_FeatureSource = 0
+	GetOrganizationBillingResponse_FEATURE_SOURCE_OVERRIDE GetOrganizationBillingResponse_FeatureSource = 1
 	// The organization's plan's entry for the feature.
-	GetOrganizationBillingResponse_PLAN GetOrganizationBillingResponse_FeatureSource = 1
+	GetOrganizationBillingResponse_FEATURE_SOURCE_PLAN GetOrganizationBillingResponse_FeatureSource = 2
 	// Neither has a value, so the feature's default applies.
-	GetOrganizationBillingResponse_DEFAULT GetOrganizationBillingResponse_FeatureSource = 2
+	GetOrganizationBillingResponse_FEATURE_SOURCE_DEFAULT GetOrganizationBillingResponse_FeatureSource = 3
 )
 
 // Enum value maps for GetOrganizationBillingResponse_FeatureSource.
 var (
 	GetOrganizationBillingResponse_FeatureSource_name = map[int32]string{
-		0: "OVERRIDE",
-		1: "PLAN",
-		2: "DEFAULT",
+		0: "FEATURE_SOURCE_UNSPECIFIED",
+		1: "FEATURE_SOURCE_OVERRIDE",
+		2: "FEATURE_SOURCE_PLAN",
+		3: "FEATURE_SOURCE_DEFAULT",
 	}
 	GetOrganizationBillingResponse_FeatureSource_value = map[string]int32{
-		"OVERRIDE": 0,
-		"PLAN":     1,
-		"DEFAULT":  2,
+		"FEATURE_SOURCE_UNSPECIFIED": 0,
+		"FEATURE_SOURCE_OVERRIDE":    1,
+		"FEATURE_SOURCE_PLAN":        2,
+		"FEATURE_SOURCE_DEFAULT":     3,
 	}
 )
 
@@ -36039,10 +36042,13 @@ func (x *GetOrganizationBillingResponse_Subscription) GetCanceledAt() string {
 
 // A feature as enforced for the organization.
 type GetOrganizationBillingResponse_Feature struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Enabled bool                   `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// Unset when the feature is unlimited or has no limit.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Whether a flag feature, such as rbac, is on. A limit feature is enforced by its limit alone, so it can be
+	// disabled and still have a limit.
+	Enabled bool `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// The enforced limit of a limit feature, in that feature's own unit. Unset when the feature is unlimited, and
+	// always unset for a flag feature. Can be negative for a feature whose code reads a stored negative value itself.
 	Limit         *float64                                     `protobuf:"fixed64,3,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
 	Source        GetOrganizationBillingResponse_FeatureSource `protobuf:"varint,4,opt,name=source,proto3,enum=wg.cosmo.platform.v1.GetOrganizationBillingResponse_FeatureSource" json:"source,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -36104,7 +36110,7 @@ func (x *GetOrganizationBillingResponse_Feature) GetSource() GetOrganizationBill
 	if x != nil {
 		return x.Source
 	}
-	return GetOrganizationBillingResponse_OVERRIDE
+	return GetOrganizationBillingResponse_FEATURE_SOURCE_UNSPECIFIED
 }
 
 type GetAllOverridesResponse_Override struct {
@@ -38741,7 +38747,7 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05price\x18\x03 \x01(\x05R\x05price\x12\\\n" +
 	"\bfeatures\x18\x04 \x03(\v2@.wg.cosmo.platform.v1.GetBillingPlansResponse.BillingPlanFeatureR\bfeatures\"\x1f\n" +
-	"\x1dGetOrganizationBillingRequest\"\xa0\b\n" +
+	"\x1dGetOrganizationBillingRequest\"\xee\b\n" +
 	"\x1eGetOrganizationBillingResponse\x12:\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1e.wg.cosmo.platform.v1.ResponseR\bresponse\x12R\n" +
 	"\x04plan\x18\x02 \x01(\v29.wg.cosmo.platform.v1.GetOrganizationBillingResponse.PlanH\x00R\x04plan\x88\x01\x01\x12\x1c\n" +
@@ -38770,11 +38776,12 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\aenabled\x18\x02 \x01(\bR\aenabled\x12\x19\n" +
 	"\x05limit\x18\x03 \x01(\x01H\x00R\x05limit\x88\x01\x01\x12Z\n" +
 	"\x06source\x18\x04 \x01(\x0e2B.wg.cosmo.platform.v1.GetOrganizationBillingResponse.FeatureSourceR\x06sourceB\b\n" +
-	"\x06_limit\"4\n" +
-	"\rFeatureSource\x12\f\n" +
-	"\bOVERRIDE\x10\x00\x12\b\n" +
-	"\x04PLAN\x10\x01\x12\v\n" +
-	"\aDEFAULT\x10\x02B\a\n" +
+	"\x06_limit\"\x81\x01\n" +
+	"\rFeatureSource\x12\x1e\n" +
+	"\x1aFEATURE_SOURCE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17FEATURE_SOURCE_OVERRIDE\x10\x01\x12\x17\n" +
+	"\x13FEATURE_SOURCE_PLAN\x10\x02\x12\x1a\n" +
+	"\x16FEATURE_SOURCE_DEFAULT\x10\x03B\a\n" +
 	"\x05_planB\x0f\n" +
 	"\r_subscription\"2\n" +
 	"\x1cCreateCheckoutSessionRequest\x12\x12\n" +

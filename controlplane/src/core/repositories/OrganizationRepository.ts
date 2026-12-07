@@ -743,7 +743,7 @@ export class OrganizationRepository {
     return effectiveFeatures(planFeatures, overrides);
   }
 
-  /** The organization's plan, bill and latest subscription, and every feature as enforced. */
+  /** The organization's plan, bill and current subscription, and every feature as enforced. */
   public async getBilling(organizationId: string): Promise<OrganizationBillingDTO> {
     const billing = await this.db.query.organizationBilling.findFirst({
       where: eq(organizationBilling.organizationId, organizationId),
@@ -756,7 +756,7 @@ export class OrganizationRepository {
     const planId = this.planOrDefault(billing?.plan);
     const [plan, subscription, overrides] = await Promise.all([
       planId ? this.billing.getPlanById(planId) : undefined,
-      this.billing.getLatestSubscriptionOfOrganization(organizationId),
+      this.billing.getCurrentSubscriptionOfOrganization(organizationId),
       this.getFeatureOverrides({ organizationId }),
     ]);
 

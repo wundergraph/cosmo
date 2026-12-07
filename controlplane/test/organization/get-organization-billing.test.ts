@@ -5,18 +5,28 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { SetupTest } from '../test-util.js';
 import { afterAllSetup, beforeAllSetup, TestUser } from '../../src/core/test-util.js';
 import * as schema from '../../src/db/schema.js';
+import { featureIds } from '../../src/core/features.js';
 import { OrganizationRepository } from '../../src/core/repositories/OrganizationRepository.js';
 import { RBACEvaluator } from '../../src/core/services/RBACEvaluator.js';
-import { staffGroup } from '../../src/core/services/StaffAccess.js';
+import { staffGroup, StaffRole } from '../../src/core/services/StaffAccess.js';
 
 type Setup = Awaited<ReturnType<typeof SetupTest>>;
 
-const olderSubscriptionPeriodStart = new Date('2026-01-01T00:00:00.000Z');
-const latestSubscriptionPeriodStart = new Date('2026-06-01T00:00:00.000Z');
+/** A subscription row with the fields these tests don't care about filled in. */
+function subscription(
+  values: Pick<
+    typeof schema.billingSubscriptions.$inferInsert,
+    'id' | 'organizationId' | 'status' | 'createdAt' | 'currentPeriodStart' | 'currentPeriodEnd'
+  > &
+    Partial<typeof schema.billingSubscriptions.$inferInsert>,
+): typeof schema.billingSubscriptions.$inferInsert {
+  return { metadata: {}, priceId: `price_${values.id}`, quantity: 1, cancelAtPeriodEnd: false, ...values };
+}
 
 describe('GetOrganizationBilling', () => {
   let dbname = '';
   let setup: Setup;
+  let organizationWithoutPlan: { id: string; slug: string; name: string };
 
   beforeAll(async () => {
     dbname = await beforeAllSetup();
@@ -28,37 +38,59 @@ describe('GetOrganizationBilling', () => {
     });
 
     const companyAOrganizationId = setup.users.adminAliceCompanyA.organizationId;
+    const orgRepo = new OrganizationRepository(setup.server.log, setup.server.db);
 
-    // The older subscription is inserted first, so a query without an order would return it.
+    organizationWithoutPlan = await orgRepo.createOrganization({
+      organizationName: 'Organization whose billing row has no plan',
+      organizationSlug: 'billing-row-without-plan',
+      ownerID: setup.users.adminJimCompanyB!.userId,
+      enableSplitConfigLoading: false,
+    });
+    await setup.server.db
+      .insert(schema.organizationBilling)
+      .values({ organizationId: organizationWithoutPlan.id, plan: null });
+
     await setup.server.db.insert(schema.billingSubscriptions).values([
-      {
-        id: 'sub_older',
+      // Company A pays for an older subscription, and a later checkout's payment failed.
+      subscription({
+        id: 'sub_live',
         organizationId: companyAOrganizationId,
-        metadata: {},
-        status: 'canceled',
-        priceId: 'price_older',
-        quantity: 1,
-        cancelAtPeriodEnd: false,
-        canceledAt: new Date('2026-02-01T00:00:00.000Z'),
-        currentPeriodStart: olderSubscriptionPeriodStart,
-        currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
-        createdAt: olderSubscriptionPeriodStart,
-      },
-      {
-        id: 'sub_latest',
-        organizationId: companyAOrganizationId,
-        metadata: {},
         status: 'active',
-        priceId: 'price_latest',
-        quantity: 1,
-        cancelAtPeriodEnd: true,
-        currentPeriodStart: latestSubscriptionPeriodStart,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        trialEnd: new Date('2026-01-15T00:00:00.000Z'),
+        currentPeriodStart: new Date('2026-06-01T00:00:00.000Z'),
         currentPeriodEnd: new Date('2026-07-01T00:00:00.000Z'),
-        createdAt: latestSubscriptionPeriodStart,
-      },
+        cancelAtPeriodEnd: true,
+        cancelAt: new Date('2026-07-01T00:00:00.000Z'),
+        canceledAt: new Date('2026-05-20T00:00:00.000Z'),
+      }),
+      subscription({
+        id: 'sub_failed_checkout',
+        organizationId: companyAOrganizationId,
+        status: 'incomplete_expired',
+        createdAt: new Date('2026-06-10T00:00:00.000Z'),
+        currentPeriodStart: new Date('2026-06-10T00:00:00.000Z'),
+        currentPeriodEnd: new Date('2026-07-10T00:00:00.000Z'),
+      }),
+      // Neither subscription of the organization without a plan is live.
+      subscription({
+        id: 'sub_canceled',
+        organizationId: organizationWithoutPlan.id,
+        status: 'canceled',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
+        currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
+      }),
+      subscription({
+        id: 'sub_expired',
+        organizationId: organizationWithoutPlan.id,
+        status: 'incomplete_expired',
+        createdAt: new Date('2026-03-01T00:00:00.000Z'),
+        currentPeriodStart: new Date('2026-03-01T00:00:00.000Z'),
+        currentPeriodEnd: new Date('2026-04-01T00:00:00.000Z'),
+      }),
     ]);
 
-    const orgRepo = new OrganizationRepository(setup.server.log, setup.server.db);
     await orgRepo.updateFeature({ organizationId: companyAOrganizationId, id: 'federated-graphs', limit: 5 });
     // An override of -1 is stored as is, but the feature flags feature enforces it as unlimited.
     await orgRepo.updateFeature({
@@ -67,6 +99,18 @@ describe('GetOrganizationBilling', () => {
       enabled: true,
       limit: -1,
     });
+    await orgRepo.updateFeature({
+      organizationId: companyAOrganizationId,
+      id: 'trace-sampling-rate',
+      enabled: true,
+      limit: 0.1,
+    });
+    await orgRepo.updateFeature({
+      organizationId: companyAOrganizationId,
+      id: 'persisted-operations',
+      enabled: false,
+      limit: 500,
+    });
 
     await setup.server.db
       .update(schema.organizationBilling)
@@ -74,20 +118,18 @@ describe('GetOrganizationBilling', () => {
       .where(eq(schema.organizationBilling.organizationId, companyAOrganizationId));
   });
 
-  /** Acts as Jim, an admin of company B, in an organization Jim owns whose billing row has no plan. */
-  async function actInOrganizationWithoutPlan() {
-    const jim = setup.users.adminJimCompanyB!;
-    const org = await new OrganizationRepository(setup.server.log, setup.server.db).createOrganization({
-      organizationName: 'Organization whose billing row has no plan',
-      organizationSlug: 'billing-row-without-plan',
-      ownerID: jim.userId,
-    });
-    await setup.server.db.insert(schema.organizationBilling).values({ organizationId: org.id, plan: null });
+  afterAll(async () => {
+    await setup.server.close();
+    await afterAllSetup(dbname);
+  });
+
+  /** Acts as Jim, an admin of company B, in the organization Jim owns whose billing row has no plan. */
+  function actInOrganizationWithoutPlan() {
     setup.authenticator.changeUserWithSuppliedContext({
-      ...jim,
-      organizationId: org.id,
-      organizationSlug: org.slug,
-      organizationName: org.name,
+      ...setup.users.adminJimCompanyB!,
+      organizationId: organizationWithoutPlan.id,
+      organizationSlug: organizationWithoutPlan.slug,
+      organizationName: organizationWithoutPlan.name,
     });
   }
 
@@ -103,10 +145,32 @@ describe('GetOrganizationBilling', () => {
     });
   }
 
-  afterAll(async () => {
-    await setup.server.close();
-    await afterAllSetup(dbname);
-  });
+  /** Acts as Jim, a staff member with the given role, acting as staff in company A. */
+  function actAsStaffInCompanyA(role: StaffRole) {
+    const jim = setup.users.adminJimCompanyB!;
+    const companyA = setup.users.adminAliceCompanyA;
+    setup.authenticator.changeUserWithSuppliedContext({
+      ...jim,
+      organizationId: companyA.organizationId,
+      organizationSlug: companyA.organizationSlug,
+      organizationName: companyA.organizationName,
+      auth: 'access_token',
+      rbac: new RBACEvaluator([staffGroup(role)], jim.userId),
+      hasStaffAccess: true,
+      isActingAsStaff: true,
+    });
+  }
+
+  /** An organization's billing, read by a repository that has no default billing plan. */
+  function billingWithoutDefaultPlan(organizationId: string) {
+    return new OrganizationRepository(setup.server.log, setup.server.db).getBilling(organizationId);
+  }
+
+  async function featureOfCompanyA(id: string) {
+    setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
+    const response = await setup.client.getOrganizationBilling({});
+    return response.features.find((feature) => feature.id === id);
+  }
 
   test('An organization admin gets the plan of the organization', async () => {
     setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
@@ -116,26 +180,49 @@ describe('GetOrganizationBilling', () => {
     expect(response.plan).toMatchObject({ id: 'launch@1', name: 'Launch', price: 499 });
   });
 
-  test('An organization admin gets the most recently created subscription of an organization with two subscriptions', async () => {
+  test('An organization admin gets the live subscription rather than a newer subscription whose checkout failed', async () => {
     setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
 
     const response = await setup.client.getOrganizationBilling({});
 
     expect(response.subscription).toMatchObject({
       status: 'active',
-      currentPeriodStart: latestSubscriptionPeriodStart.toISOString(),
+      currentPeriodStart: '2026-06-01T00:00:00.000Z',
       currentPeriodEnd: '2026-07-01T00:00:00.000Z',
-      cancelAtPeriodEnd: true,
     });
   });
 
-  test("An organization admin gets the plan's limit for a feature the organization has no value of its own for", async () => {
+  test('An organization admin gets the trial end and cancellation of the subscription', async () => {
     setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
 
     const response = await setup.client.getOrganizationBilling({});
 
-    expect(response.features.find((feature) => feature.id === 'users')).toMatchObject({
-      id: 'users',
+    expect(response.subscription).toMatchObject({
+      trialEnd: '2026-01-15T00:00:00.000Z',
+      cancelAtPeriodEnd: true,
+      cancelAt: '2026-07-01T00:00:00.000Z',
+      canceledAt: '2026-05-20T00:00:00.000Z',
+    });
+  });
+
+  test('An organization with no live subscription gets its most recently created subscription', async () => {
+    actInOrganizationWithoutPlan();
+
+    const response = await setup.client.getOrganizationBilling({});
+
+    expect(response.subscription?.status).toBe('incomplete_expired');
+  });
+
+  test('An organization admin gets every feature', async () => {
+    setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
+
+    const response = await setup.client.getOrganizationBilling({});
+
+    expect(response.features.map((feature) => feature.id).sort()).toEqual([...featureIds].sort());
+  });
+
+  test("An organization admin gets the plan's limit for a feature the organization has no value of its own for", async () => {
+    expect(await featureOfCompanyA('users')).toMatchObject({
       enabled: true,
       limit: 10,
       source: FeatureSource.PLAN,
@@ -143,12 +230,7 @@ describe('GetOrganizationBilling', () => {
   });
 
   test("An organization admin gets the organization's own limit for a feature, with the override as its source", async () => {
-    setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
-
-    const response = await setup.client.getOrganizationBilling({});
-
-    expect(response.features.find((feature) => feature.id === 'federated-graphs')).toMatchObject({
-      id: 'federated-graphs',
+    expect(await featureOfCompanyA('federated-graphs')).toMatchObject({
       enabled: true,
       limit: 5,
       source: FeatureSource.OVERRIDE,
@@ -156,19 +238,23 @@ describe('GetOrganizationBilling', () => {
   });
 
   test('An organization admin gets no limit for the feature flags feature the organization overrides with a limit of -1', async () => {
-    setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
+    expect((await featureOfCompanyA('feature-flags'))?.limit).toBeUndefined();
+  });
 
-    const response = await setup.client.getOrganizationBilling({});
+  test('An organization admin gets the fractional trace sampling rate the organization overrides', async () => {
+    expect((await featureOfCompanyA('trace-sampling-rate'))?.limit).toBeCloseTo(0.1);
+  });
 
-    expect(response.features.find((feature) => feature.id === 'feature-flags')?.limit).toBeUndefined();
+  test('An organization admin gets the limit of a disabled persisted operations override, which still applies', async () => {
+    expect(await featureOfCompanyA('persisted-operations')).toMatchObject({
+      enabled: false,
+      limit: 500,
+      source: FeatureSource.OVERRIDE,
+    });
   });
 
   test('An organization admin gets the RBAC feature, which neither the organization nor its plan sets, disabled', async () => {
-    setup.authenticator.changeUser(TestUser.adminAliceCompanyA);
-
-    const response = await setup.client.getOrganizationBilling({});
-
-    expect(response.features.find((feature) => feature.id === 'rbac')).toMatchObject({
+    expect(await featureOfCompanyA('rbac')).toMatchObject({
       enabled: false,
       source: FeatureSource.DEFAULT,
     });
@@ -207,11 +293,37 @@ describe('GetOrganizationBilling', () => {
   });
 
   test('An organization whose billing row has no plan gets the default billing plan', async () => {
-    await actInOrganizationWithoutPlan();
+    actInOrganizationWithoutPlan();
 
     const response = await setup.client.getOrganizationBilling({});
 
     expect(response.plan?.id).toBe('developer@1');
+  });
+
+  describe('Without a default billing plan configured', () => {
+    test('An organization without a billing row has no plan', async () => {
+      const billing = await billingWithoutDefaultPlan(setup.users.adminJimCompanyB!.organizationId);
+
+      expect(billing.plan).toBeUndefined();
+    });
+
+    test('An organization whose billing row has no plan, and which has no overrides, gets every feature from its default', async () => {
+      const billing = await billingWithoutDefaultPlan(organizationWithoutPlan.id);
+      const sources = new Set(billing.features.map((feature) => feature.source));
+
+      expect([...sources]).toEqual(['default']);
+    });
+  });
+
+  test('An admin of a deactivated organization gets its billing plan', async () => {
+    setup.authenticator.changeUserWithSuppliedContext({
+      ...setup.users.adminAliceCompanyA,
+      organizationDeactivated: true,
+    });
+
+    const response = await setup.client.getOrganizationBilling({});
+
+    expect(response.plan?.id).toBe('launch@1');
   });
 
   test('An API key with the organization admin role gets the billing plan of the organization', async () => {
@@ -260,22 +372,14 @@ describe('GetOrganizationBilling', () => {
     expect(response.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
   });
 
-  test('A staff member with the viewer role acting as staff in the organization gets its billing plan', async () => {
-    const jim = setup.users.adminJimCompanyB!;
-    const companyA = setup.users.adminAliceCompanyA;
-    setup.authenticator.changeUserWithSuppliedContext({
-      ...jim,
-      organizationId: companyA.organizationId,
-      organizationSlug: companyA.organizationSlug,
-      organizationName: companyA.organizationName,
-      auth: 'access_token',
-      rbac: new RBACEvaluator([staffGroup('organization-viewer')], jim.userId),
-      hasStaffAccess: true,
-      isActingAsStaff: true,
-    });
+  test.each<StaffRole>(['organization-viewer', 'organization-developer'])(
+    'A staff member with the %s role acting as staff in the organization gets its billing plan',
+    async (role) => {
+      actAsStaffInCompanyA(role);
 
-    const response = await setup.client.getOrganizationBilling({});
+      const response = await setup.client.getOrganizationBilling({});
 
-    expect(response.plan?.id).toBe('launch@1');
-  });
+      expect(response.plan?.id).toBe('launch@1');
+    },
+  );
 });
