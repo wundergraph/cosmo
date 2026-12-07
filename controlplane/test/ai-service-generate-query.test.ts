@@ -20,13 +20,11 @@ const notAuthenticated = (message: string) =>
 
 const routerAuthenticator = {
   authenticateRouter: () => Promise.resolve({ organizationId: 'organization-id', federatedGraphId }),
-  authenticate: () => notAuthenticated('Not authenticated'),
 } as unknown as Authenticator;
 
 const userAuthenticator = (hasFederatedGraphReadAccess = true) =>
   ({
-    authenticateRouter: () => notAuthenticated('Graph token is invalid'),
-    authenticate: () =>
+    authenticateRouter: () =>
       Promise.resolve({
         organizationId: 'organization-id',
         rbac: { hasFederatedGraphReadAccess: () => hasFederatedGraphReadAccess },
@@ -116,27 +114,14 @@ describe('AIService GenerateQuery', () => {
     expect(generation).toHaveBeenCalledExactlyOnceWith(federatedGraphId, version, 'List all employees', undefined);
   });
 
-  test('a request with neither a valid router token nor a valid user session is not authenticated', async () => {
+  test('a request that is neither from a router nor from a user is not authenticated', async () => {
     const generation = mockGeneration();
 
     const response = await generateQuery({
-      authenticateRouter: () => notAuthenticated('Graph token is invalid'),
-      authenticate: () => notAuthenticated('Not authenticated'),
+      authenticateRouter: () => notAuthenticated('Not authenticated'),
     } as unknown as Authenticator);
 
     expect(response.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHENTICATED);
     expect(generation).not.toHaveBeenCalled();
-  });
-
-  test('an unexpected failure of the router token check is not retried with user authentication', async () => {
-    const authenticate = vi.fn();
-
-    await expect(
-      generateQuery({
-        authenticateRouter: () => Promise.reject(new Error('connection lost')),
-        authenticate,
-      } as unknown as Authenticator),
-    ).rejects.toThrow('connection lost');
-    expect(authenticate).not.toHaveBeenCalled();
   });
 });

@@ -9,9 +9,10 @@ import { OidcRepository } from '../repositories/OidcRepository.js';
 import { NamespaceLoginMethodRepository } from '../repositories/NamespaceLoginMethodRepository.js';
 import { OrganizationLoginMethodRepository } from '../repositories/OrganizationLoginMethodRepository.js';
 import { traced } from '../tracing.js';
+import { decodeJWT } from '../crypto/jwt.js';
 import AccessTokenAuthenticator from './AccessTokenAuthenticator.js';
 import ApiKeyAuthenticator from './ApiKeyAuthenticator.js';
-import GraphApiTokenAuthenticator, { GraphKeyAuthContext } from './GraphApiTokenAuthenticator.js';
+import GraphApiTokenAuthenticator, { GraphApiJwtPayload, GraphKeyAuthContext } from './GraphApiTokenAuthenticator.js';
 import WebSessionAuthenticator from './WebSessionAuthenticator.js';
 import { StaffAccess } from './StaffAccess.js';
 
@@ -157,5 +158,29 @@ export class Authentication implements Authenticator {
     } catch {
       throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'Not authenticated');
     }
+  }
+}
+
+/**
+ * Whether the `Authorization` header carries a graph token, the JWT a router authenticates with. Only the shape of the
+ * token is read here; its signature is verified by the router authentication.
+ */
+export function hasGraphToken(headers: Headers): boolean {
+  const authorization = headers.get('authorization');
+  if (!authorization) {
+    return false;
+  }
+
+  const token = authorization.replace(/^bearer\s+/i, '');
+  if (token.toLowerCase().startsWith('cosmo')) {
+    // An API key.
+    return false;
+  }
+
+  try {
+    return typeof decodeJWT<Partial<GraphApiJwtPayload>>(token).federated_graph_id === 'string';
+  } catch {
+    // Not a JWT, so not a graph token.
+    return false;
   }
 }

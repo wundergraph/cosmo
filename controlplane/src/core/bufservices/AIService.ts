@@ -2,27 +2,27 @@ import { ServiceImpl } from '@connectrpc/connect';
 import { AIService } from '@wundergraph/cosmo-connect/dist/ai/v1/ai_pb';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import * as z from 'zod';
-import { AuthenticationError, UnauthorizedError } from '../errors/errors.js';
+import { UnauthorizedError } from '../errors/errors.js';
 import { FederatedGraphRepository } from '../repositories/FederatedGraphRepository.js';
 import type { RouterOptions } from '../routes.js';
 import { PromptToQueryService } from '../services/PromptToQueryService.js';
 import { enrichLogger, getLogger, handleError } from '../util.js';
+import { hasGraphToken } from '../services/Authentication.js';
 
 export default function (opts: RouterOptions): Partial<ServiceImpl<typeof AIService>> {
   return {
     generateQuery(req, ctx) {
       let logger = getLogger(ctx, opts.logger);
       return handleError(ctx, logger, async () => {
-        // A router authenticates with its graph token. Any other caller must be a user.
-        const routerAuthContext = await opts.authenticator.authenticateRouter(ctx.requestHeader).catch((error) => {
-          if (error instanceof AuthenticationError) {
-            return undefined;
-          }
-          throw error;
-        });
-        const authContext = routerAuthContext ?? (await opts.authenticator.authenticate(ctx.requestHeader));
-        logger = enrichLogger(ctx, logger, authContext);
+        /*
+         * To prevent double authentication check, and that we don't get an error when the bearer token is an API key,
+         * we pre-check whether the requested header contains a valid graph token.
+         */
+        const authContext = hasGraphToken(ctx.requestHeader)
+          ? await opts.authenticator.authenticateRouter(ctx.requestHeader)
+          : await opts.authenticator.authenticate(ctx.requestHeader);
 
+        logger = enrichLogger(ctx, logger, authContext);
         if (!opts.promptToQueryClient) {
           return {
             response: {
