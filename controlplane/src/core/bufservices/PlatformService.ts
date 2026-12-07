@@ -218,6 +218,7 @@ import { getSubgraphCheckExtensionsConfig } from './check-extensions/getSubgraph
 import { configureSubgraphCheckExtensions } from './check-extensions/configureSubgraphCheckExtensions.js';
 import { initializeCosmoUser } from './user/initializeCosmoUser.js';
 import { listOrganizations } from './organization/listOrganizations.js';
+import { listAllOrganizations } from './organization/listAllOrganizations.js';
 import { recomposeGraph } from './graph/recomposeGraph.js';
 
 /**
@@ -234,13 +235,15 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
         return [methodName, method];
       }
 
-      const gatedMethod = (req: never, ctx: HandlerContext) =>
-        handleError(ctx, opts.logger, async () => {
-          if (await isRequestFromStaffActingAsStaff(authenticator, ctx)) {
+      const gatedMethod = async (req: never, ctx: HandlerContext) => {
+        if (await isRequestFromStaffActingAsStaff(authenticator, ctx)) {
+          return handleError(ctx, opts.logger, () => {
             throw new UnauthorizedError();
-          }
-          return (method as (req: never, ctx: HandlerContext) => unknown)(req, ctx);
-        });
+          });
+        }
+        // The handler reports its own errors.
+        return (method as (req: never, ctx: HandlerContext) => unknown)(req, ctx);
+      };
       return [methodName, gatedMethod];
     }),
   ) as Partial<ServiceImpl<typeof PlatformService>>;
@@ -637,6 +640,10 @@ function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     listOrganizations: (req, ctx) => {
       return listOrganizations(opts, req, ctx);
+    },
+
+    listAllOrganizations: (req, ctx) => {
+      return listAllOrganizations(opts, req, ctx);
     },
 
     getFederatedGraphSDLByName: (req, ctx) => {

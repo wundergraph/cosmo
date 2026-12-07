@@ -969,26 +969,11 @@ export class CompositionService {
 
   private async getOrganizationFeatures(splitConfigLoading?: boolean): Promise<OrganizationFeatures> {
     const orgRepo = new OrganizationRepository(this.logger, this.db);
-    const ignoreExternalKeysFeature = await orgRepo.getFeature({
-      organizationId: this.organizationId,
-      featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
-    });
-
-    if (splitConfigLoading !== undefined) {
-      return {
-        ignoreExternalKeys: ignoreExternalKeysFeature?.enabled ?? false,
-        splitConfigLoading,
-      };
-    }
-
-    const splitConfigFeature = await orgRepo.getFeature({
-      organizationId: this.organizationId,
-      featureId: SPLIT_CONFIG_LOADING_FEATURE_ID,
-    });
+    const features = await orgRepo.getEffectiveFeatures({ organizationId: this.organizationId });
 
     return {
-      ignoreExternalKeys: ignoreExternalKeysFeature?.enabled ?? false,
-      splitConfigLoading: splitConfigFeature?.enabled ?? false,
+      ignoreExternalKeys: features[COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID].enabled,
+      splitConfigLoading: splitConfigLoading ?? features[SPLIT_CONFIG_LOADING_FEATURE_ID].enabled,
     };
   }
 

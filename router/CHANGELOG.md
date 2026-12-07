@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.382.0](https://github.com/wundergraph/cosmo/compare/router@0.381.3...router@0.382.0) (2026-12-04)
+
+### Features
+
+* **router:** support application/graphql-response+json ([#3593](https://github.com/wundergraph/cosmo/issues/3593)) ([a5d295b](https://github.com/wundergraph/cosmo/commit/a5d295b038389682d57ab890b34bb80856c2a233)) (@vdatcu)
+
 ## [0.381.3](https://github.com/wundergraph/cosmo/compare/router@0.381.2...router@0.381.3) (2026-12-03)
 
 ### Bug Fixes

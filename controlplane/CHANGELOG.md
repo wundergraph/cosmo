@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.273.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.273.0...controlplane@0.273.1) (2026-12-06)
+
+### Bug Fixes
+
+* tighten staff access and fix issues found reviewing it ([#3636](https://github.com/wundergraph/cosmo/issues/3636)) ([3972992](https://github.com/wundergraph/cosmo/commit/3972992eea3025db0e255a3e1d03ab6d65aaa5ae)) (@gausie)
+
 ## [0.273.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.272.0...controlplane@0.273.0) (2026-12-04)
 
 ### Features
