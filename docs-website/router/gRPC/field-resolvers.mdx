@@ -268,13 +268,13 @@ func (s *CategoryService) ResolveCategoryPopularityScore(_ context.Context, req 
   // and return either nil or the base score.
 	baseScore := 50
 	for range req.GetContext() {
-		if int(threshold.GetValue()) > baseScore {
+		if int(threshold) > baseScore {
 			results = append(results, &categoryv1.ResolveCategoryPopularityScoreResult{
 				PopularityScore: nil,
 			})
 		} else {
 			results = append(results, &categoryv1.ResolveCategoryPopularityScoreResult{
-				PopularityScore: &wrapperspb.Int32Value{Value: int32(baseScore)},
+				PopularityScore: proto.Int32(int32(baseScore)),
 			})
 		}
 	}
