@@ -397,7 +397,7 @@ The headers of the subgraph response, including its `Cache-Control`, are not sto
 
 **Reads.** On a single Redis node, a lookup reads every key with one `MGET`. On Redis Cluster, it sends a `GET` for each key in one batch. Each entry carries the time it expires, and the time it has left becomes the lifetime reported to the client. That time is taken with the reading router's clock, so clock skew between routers shifts the reported lifetime by the same amount. Redis still deletes the entry on its own clock, so an entry is never served after Redis has expired it.
 
-**Upgrading.** Entries written by a router version that stores no expiry are not read. A lookup that meets one fails for its whole batch, is served from the subgraph, and the entries are written again in the current format. While old and new routers run side by side, each fails on the other's entries this way, so expect a lower hit rate and lookup errors until every router runs the same version.
+**Upgrading.** Entries written by an earlier router version are under an older key version and are not read. After an upgrade the cache starts empty and fills as requests come in. While old and new routers run side by side, each reads and writes only its own entries, so the same response can be stored twice until the old entries expire. An invalidation from either version removes both.
 
 **Writes.** An entry without tags is one `SET` with its lifetime. An entry with tags takes up to three round trips, so that an invalidation running at the same time cannot be missed:
 
