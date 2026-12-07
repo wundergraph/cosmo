@@ -36,6 +36,17 @@ async function createOrganization(slug: string, plan?: string) {
   return org.id;
 }
 
+/** Asks to change a federated graph that doesn't exist, so the member can't have created it. */
+function authorizeWithoutGroups(organizationId: string) {
+  const alice = setup.users.adminAliceCompanyA;
+  return new Authorization(setup.server.log).authorize({
+    headers: new Headers(),
+    graph: { targetId: randomUUID(), targetType: 'federatedGraph' },
+    db: setup.server.db,
+    authContext: { ...alice, organizationId, rbac: new RBACEvaluator([], alice.userId) },
+  });
+}
+
 describe('Effective features of an organization on the scale plan', () => {
   let organizationId = '';
   let features: EffectiveFeatures;
@@ -150,17 +161,6 @@ describe('Effective features of an organization without a billing row', () => {
 });
 
 describe('Legacy authorization of a member without groups on the scale plan, which includes RBAC', () => {
-  /** Asks to change a federated graph that doesn't exist, so the member can't have created it. */
-  function authorizeWithoutGroups(organizationId: string) {
-    const alice = setup.users.adminAliceCompanyA;
-    return new Authorization(setup.server.log).authorize({
-      headers: new Headers(),
-      graph: { targetId: randomUUID(), targetType: 'federatedGraph' },
-      db: setup.server.db,
-      authContext: { ...alice, organizationId, rbac: new RBACEvaluator([], alice.userId) },
-    });
-  }
-
   test('A member may change a federated graph they did not create when RBAC comes only from the plan', async () => {
     const organizationId = await createOrganization('rbac-from-plan', 'scale@1');
 
