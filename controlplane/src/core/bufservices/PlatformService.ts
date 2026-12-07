@@ -218,6 +218,7 @@ import { getSubgraphCheckExtensionsConfig } from './check-extensions/getSubgraph
 import { configureSubgraphCheckExtensions } from './check-extensions/configureSubgraphCheckExtensions.js';
 import { initializeCosmoUser } from './user/initializeCosmoUser.js';
 import { listOrganizations } from './organization/listOrganizations.js';
+import { listAllOrganizations } from './organization/listAllOrganizations.js';
 import { recomposeGraph } from './graph/recomposeGraph.js';
 
 /**
@@ -639,6 +640,10 @@ function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     listOrganizations: (req, ctx) => {
       return listOrganizations(opts, req, ctx);
+    },
+
+    listAllOrganizations: (req, ctx) => {
+      return listAllOrganizations(opts, req, ctx);
     },
 
     getFederatedGraphSDLByName: (req, ctx) => {

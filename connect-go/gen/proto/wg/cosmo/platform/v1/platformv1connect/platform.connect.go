@@ -205,6 +205,9 @@ const (
 	// PlatformServiceListOrganizationsProcedure is the fully-qualified name of the PlatformService's
 	// ListOrganizations RPC.
 	PlatformServiceListOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListOrganizations"
+	// PlatformServiceListAllOrganizationsProcedure is the fully-qualified name of the PlatformService's
+	// ListAllOrganizations RPC.
+	PlatformServiceListAllOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListAllOrganizations"
 	// PlatformServiceGetFederatedGraphsProcedure is the fully-qualified name of the PlatformService's
 	// GetFederatedGraphs RPC.
 	PlatformServiceGetFederatedGraphsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetFederatedGraphs"
@@ -770,6 +773,8 @@ type PlatformServiceClient interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -1426,6 +1431,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceListOrganizationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+			connect.WithClientOptions(opts...),
+		),
+		listAllOrganizations: connect.NewClient[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse](
+			httpClient,
+			baseURL+PlatformServiceListAllOrganizationsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphs: connect.NewClient[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse](
@@ -2434,6 +2445,7 @@ type platformServiceClient struct {
 	getAuditLogs                                       *connect.Client[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse]
 	initializeCosmoUser                                *connect.Client[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse]
 	listOrganizations                                  *connect.Client[v1.ListOrganizationsRequest, v1.ListOrganizationsResponse]
+	listAllOrganizations                               *connect.Client[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse]
 	getFederatedGraphs                                 *connect.Client[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse]
 	getFederatedGraphsBySubgraphLabels                 *connect.Client[v1.GetFederatedGraphsBySubgraphLabelsRequest, v1.GetFederatedGraphsBySubgraphLabelsResponse]
 	getFederatedGraphByName                            *connect.Client[v1.GetFederatedGraphByNameRequest, v1.GetFederatedGraphByNameResponse]
@@ -2884,6 +2896,11 @@ func (c *platformServiceClient) InitializeCosmoUser(ctx context.Context, req *co
 // ListOrganizations calls wg.cosmo.platform.v1.PlatformService.ListOrganizations.
 func (c *platformServiceClient) ListOrganizations(ctx context.Context, req *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error) {
 	return c.listOrganizations.CallUnary(ctx, req)
+}
+
+// ListAllOrganizations calls wg.cosmo.platform.v1.PlatformService.ListAllOrganizations.
+func (c *platformServiceClient) ListAllOrganizations(ctx context.Context, req *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return c.listAllOrganizations.CallUnary(ctx, req)
 }
 
 // GetFederatedGraphs calls wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs.
@@ -3801,6 +3818,8 @@ type PlatformServiceHandler interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -4453,6 +4472,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceListOrganizationsProcedure,
 		svc.ListOrganizations,
 		connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceListAllOrganizationsHandler := connect.NewUnaryHandler(
+		PlatformServiceListAllOrganizationsProcedure,
+		svc.ListAllOrganizations,
+		connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphsHandler := connect.NewUnaryHandler(
@@ -5515,6 +5540,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceInitializeCosmoUserHandler.ServeHTTP(w, r)
 		case PlatformServiceListOrganizationsProcedure:
 			platformServiceListOrganizationsHandler.ServeHTTP(w, r)
+		case PlatformServiceListAllOrganizationsProcedure:
+			platformServiceListAllOrganizationsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsProcedure:
 			platformServiceGetFederatedGraphsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure:
@@ -6062,6 +6089,10 @@ func (UnimplementedPlatformServiceHandler) InitializeCosmoUser(context.Context, 
 
 func (UnimplementedPlatformServiceHandler) ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListOrganizations is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListAllOrganizations is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error) {

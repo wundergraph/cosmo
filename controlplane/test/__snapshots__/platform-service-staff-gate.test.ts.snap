@@ -102,6 +102,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "initializeCosmoUser",
   "isGitHubAppInstalled",
   "isMemberLimitReached",
+  "listAllOrganizations",
   "listNamespaceLoginMethods",
   "listOIDCProviders",
   "listOrganizations",
