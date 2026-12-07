@@ -102,7 +102,7 @@ export function getOperations(
           ? 'errors'
           : 'latency'; // default to latency
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
@@ -110,7 +110,7 @@ export function getOperations(
     // Use provided range/dateRange or fall back to default
     const inputRange = req.range ?? (req.dateRange ? undefined : deafultRangeInHoursForGetOperations);
     const { range, dateRange } = validateDateRanges({
-      limit: analyticsRetention?.limit ?? 7,
+      limit: analyticsRetention.limit,
       range: inputRange,
       dateRange: req.dateRange,
     });

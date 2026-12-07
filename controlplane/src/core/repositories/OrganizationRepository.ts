@@ -6,7 +6,6 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import {
   PlainMessage,
-  COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
   Feature,
   FeatureIds,
   OrganizationDTO,
@@ -42,6 +41,7 @@ import {
 } from '../constants.js';
 import { DeleteOrganizationAuditLogsQueue } from '../workers/DeleteOrganizationAuditLogsWorker.js';
 import { RBACEvaluator } from '../services/RBACEvaluator.js';
+import { EffectiveFeature, EffectiveFeatures, effectiveFeature, FeatureOverride, featureIds } from '../features.js';
 import { traced } from '../tracing.js';
 import { escapeLikePattern } from '../util.js';
 import { BillingRepository } from './BillingRepository.js';
@@ -394,7 +394,7 @@ export class OrganizationRepository {
             organizationID: org.id,
           });
 
-          const features = await this.getFeatures({ organizationId: org.id, plan });
+          const features = await this.getStoredFeatures({ organizationId: org.id, plan });
           return {
             id: org.id,
             name: org.name,
@@ -639,108 +639,104 @@ export class OrganizationRepository {
       .execute();
   }
 
-  /**
-   * Get the features for an organization. A feature can be enabled or disabled and can have a limit.
-   * Usually, a feature without a limit is just a boolean flag.
-   */
-  public async getFeatures(input: { organizationId: string; plan?: string }): Promise<Feature[]> {
+  /** The organization's plan's feature entries, keyed by feature, after applying the default plan. */
+  private async getPlanFeatures(input: { organizationId: string; plan?: string }): Promise<Map<string, Feature>> {
     let plan = input.plan;
-    if (!input.plan) {
+    if (!plan) {
       const billing = await this.db.query.organizationBilling.findFirst({
         where: eq(organizationBilling.organizationId, input.organizationId),
         columns: {
           plan: true,
         },
       });
-
-      // if no plan is set, we use the default plan
       plan = this.planOrDefault(billing?.plan);
     }
 
-    const orgFeatures = await this.db
+    if (!plan) {
+      return new Map();
+    }
+
+    const billingPlan = await this.billing.getPlanById(plan);
+    return new Map((billingPlan?.features ?? []).map((feature) => [feature.id, feature]));
+  }
+
+  private async getFeatureOverrides(input: {
+    organizationId: string;
+    featureId?: FeatureIds;
+  }): Promise<Map<string, FeatureOverride>> {
+    const rows = await this.db
       .select({
         id: organizationFeatures.feature,
         enabled: organizationFeatures.enabled,
         limit: organizationFeatures.limit,
       })
       .from(organizationFeatures)
-      .where(eq(organizationFeatures.organizationId, input.organizationId))
+      .where(
+        and(
+          eq(organizationFeatures.organizationId, input.organizationId),
+          input.featureId ? eq(organizationFeatures.feature, input.featureId) : undefined,
+        ),
+      )
       .execute();
 
-    const featureMap = new Map<string, Feature>();
-
-    // Fill the map with the features from the organization
-    for (const feature of orgFeatures) {
-      featureMap.set(feature.id, {
-        enabled: feature.enabled,
-        id: feature.id as FeatureIds,
-        limit: feature.limit,
-      });
-    }
-
-    // Merge the features from the plan with the overrides from the organization
-    if (plan) {
-      const billingPlan = await this.billing.getPlanById(plan);
-      const planFeatures = billingPlan?.features || [];
-      for (const planFeature of planFeatures) {
-        const feature = orgFeatures.find((f) => f.id === planFeature.id);
-        if (feature) {
-          featureMap.set(planFeature.id, {
-            enabled: feature.enabled,
-            id: feature.id as FeatureIds,
-            limit: feature.limit,
-          });
-        } else {
-          featureMap.set(planFeature.id, {
-            enabled: true,
-            id: planFeature.id as FeatureIds,
-            limit: planFeature.limit,
-          });
-        }
-      }
-    }
-
-    return [...featureMap.values()];
+    return new Map(rows.map(({ id, ...override }) => [id, override]));
   }
 
-  public async getFeature(input: { organizationId: string; featureId: FeatureIds }): Promise<Feature | undefined> {
-    const billing = await this.db.query.organizationBilling.findFirst({
-      where: eq(organizationBilling.organizationId, input.organizationId),
-      columns: {
-        plan: true,
-      },
-    });
+  /**
+   * The organization's features as stored, the plan's entries replaced by the organization's overrides.
+   * Studio receives these and applies its own fallbacks; enforcement uses {@link getEffectiveFeatures}.
+   */
+  private async getStoredFeatures(input: { organizationId: string; plan?: string }): Promise<Feature[]> {
+    const [planFeatures, overrides] = await Promise.all([
+      this.getPlanFeatures(input),
+      this.getFeatureOverrides({ organizationId: input.organizationId }),
+    ]);
 
-    const plan = this.planOrDefault(billing?.plan);
-
-    const feature = await this.db.query.organizationFeatures.findFirst({
-      where: and(
-        eq(organizationFeatures.organizationId, input.organizationId),
-        eq(organizationFeatures.feature, input.featureId),
-      ),
-    });
-
-    if (feature) {
-      return {
-        id: feature.feature as FeatureIds,
-        enabled: feature.enabled,
-        limit: feature.limit,
-      };
-    }
-
-    // If the feature is not set for the organization, we try to find it in the plan
-    if (plan) {
-      const billingPlan = await this.billing.getPlanById(plan);
-      const billingFeature = billingPlan?.features?.find((f) => f.id === input.featureId);
-      if (!billingFeature) {
-        return;
+    const features: Feature[] = [...overrides].map(([id, override]) => ({ id: id as FeatureIds, ...override }));
+    for (const [id, planFeature] of planFeatures) {
+      if (!overrides.has(id)) {
+        features.push({ id: id as FeatureIds, enabled: true, limit: planFeature.limit });
       }
-      return {
-        id: billingFeature.id,
-        limit: billingFeature?.limit,
-        enabled: true,
-      };
     }
+
+    return features;
+  }
+
+  /** The organization's own value for the feature, without its plan's entry or the feature's rule. */
+  public async getFeatureOverride(input: {
+    organizationId: string;
+    featureId: FeatureIds;
+  }): Promise<FeatureOverride | undefined> {
+    return (await this.getFeatureOverrides(input)).get(input.featureId);
+  }
+
+  /**
+   * The feature as enforced for the organization: its override, else its plan's entry, else the feature's
+   * default, each interpreted by the feature's rule in `featureRules`.
+   */
+  public async getEffectiveFeature<K extends FeatureIds>(input: {
+    organizationId: string;
+    featureId: K;
+  }): Promise<EffectiveFeature<K>> {
+    const override = await this.getFeatureOverride(input);
+    if (override) {
+      return effectiveFeature(input.featureId, { override });
+    }
+
+    const planFeatures = await this.getPlanFeatures({ organizationId: input.organizationId });
+    return effectiveFeature(input.featureId, { planFeature: planFeatures.get(input.featureId) });
+  }
+
+  /** Every feature as enforced for the organization. See {@link getEffectiveFeature}. */
+  public async getEffectiveFeatures(input: { organizationId: string }): Promise<EffectiveFeatures> {
+    const [planFeatures, overrides] = await Promise.all([this.getPlanFeatures(input), this.getFeatureOverrides(input)]);
+
+    return Object.fromEntries(
+      featureIds.map((id) => [
+        id,
+        effectiveFeature(id, { override: overrides.get(id), planFeature: planFeatures.get(id) }),
+      ]),
+    ) as EffectiveFeatures;
   }
 
   public async updateFeature(
@@ -768,13 +764,6 @@ export class OrganizationRepository {
         target: [organizationFeatures.organizationId, organizationFeatures.feature],
         set: feature,
       });
-  }
-
-  public async isFeatureEnabled(id: string, featureId: FeatureIds) {
-    const feature = await this.db.query.organizationFeatures.findFirst({
-      where: and(eq(organizationFeatures.organizationId, id), eq(organizationFeatures.feature, featureId)),
-    });
-    return !!feature?.enabled;
   }
 
   public async createWebhookConfig(input: {
@@ -1487,56 +1476,6 @@ export class OrganizationRepository {
       );
   }
 
-  public async getOrganizationFeatures(input: {
-    organizationID: string;
-  }): Promise<{ [key in FeatureIds]: number | boolean }> {
-    const features = await this.getFeatures({ organizationId: input.organizationID });
-
-    // Full list of features with default values
-    const list: { [key in FeatureIds]: number | boolean } = {
-      'analytics-retention': 30,
-      'tracing-retention': 30,
-      'changelog-retention': 30,
-      'breaking-change-retention': 30,
-      'trace-sampling-rate': 1,
-      'federated-graphs': 30,
-      'feature-flags': 0,
-      'field-pruning-grace-period': 0,
-      plugins: 0,
-      'persisted-operations': 3000,
-      users: 25,
-      requests: 30,
-      // Boolean features
-      ai: false,
-      'audit-log-streaming': false,
-      [COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID]: false,
-      'cache-warmer': false,
-      oidc: false,
-      proposals: false,
-      rbac: false,
-      scim: false,
-      security: false,
-      sso: false,
-      'subgraph-check-extensions': false,
-      support: false,
-      'split-config-loading': false,
-      'login-method-restrictions': false,
-      'prompt-to-query': false,
-    };
-
-    for (const feature of features) {
-      // Only override the limit if the feature is enabled with a valid limit
-      if (feature.enabled && feature.limit && feature.limit > 0) {
-        list[feature.id] = feature.limit;
-      } else if (typeof list[feature.id] === 'boolean') {
-        // Enable or disable the boolean feature
-        list[feature.id] = feature.enabled || false;
-      }
-    }
-
-    return list;
-  }
-
   public async adminMemberships({ userId }: { userId: string }) {
     const orgs = await this.memberships({ userId });
 
@@ -1804,16 +1743,8 @@ export class OrganizationRepository {
   }
 
   async getOrganizationGraphTokenFeatures(organizationId: string): Promise<string[]> {
-    const features: string[] = [];
-
-    const orgFeatures = await this.getFeatures({ organizationId });
-    for (const feature of orgFeatures) {
-      if (feature.enabled && graphTokenFeatures.includes(feature.id)) {
-        features.push(feature.id);
-      }
-    }
-
-    return features;
+    const features = await this.getEffectiveFeatures({ organizationId });
+    return graphTokenFeatures.filter((id) => features[id].enabled);
   }
 
   async getAcceptedFeatureTerms(organizationId: string): Promise<OrganizationAcceptedFeatureTermDTO[]> {
