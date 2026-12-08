@@ -29,9 +29,8 @@ export function getOrganizationBilling(
     const authContext = await opts.authenticator.authenticate(ctx.requestHeader);
     logger = enrichLogger(ctx, logger, authContext);
 
-    // Staff of any role may read billing, so support can answer billing questions without admin rights. Unlike the
-    // billing handlers that change a subscription, this one also serves deactivated organizations, so staff can
-    // still report on them.
+    // Any staff member may read billing, so support can answer billing questions. Deactivated organizations are
+    // served too, so staff can still report on them.
     if (!authContext.rbac.isOrganizationAdmin && !authContext.isActingAsStaff) {
       throw new UnauthorizedError();
     }
