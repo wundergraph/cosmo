@@ -89,7 +89,7 @@ overrides:
   dompurify: 3.4.17
   postcss: 8.5.26
   sigstore: 4.1.1
-  engine.io: 6.6.9
+  engine.io: 6.6.13
   glob@10.x: 10.5.0
   sharp: 0.35.5
   eslint-plugin-import: 2.27.5
@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: engine.io@6.6.13
+  - engine.io@6.6.13
