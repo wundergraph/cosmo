@@ -586,6 +586,9 @@ const (
 	// PlatformServiceGetBillingPlansProcedure is the fully-qualified name of the PlatformService's
 	// GetBillingPlans RPC.
 	PlatformServiceGetBillingPlansProcedure = "/wg.cosmo.platform.v1.PlatformService/GetBillingPlans"
+	// PlatformServiceGetOrganizationBillingProcedure is the fully-qualified name of the
+	// PlatformService's GetOrganizationBilling RPC.
+	PlatformServiceGetOrganizationBillingProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOrganizationBilling"
 	// PlatformServiceCreateCheckoutSessionProcedure is the fully-qualified name of the
 	// PlatformService's CreateCheckoutSession RPC.
 	PlatformServiceCreateCheckoutSessionProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateCheckoutSession"
@@ -1019,6 +1022,8 @@ type PlatformServiceClient interface {
 	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -2203,6 +2208,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
 			connect.WithClientOptions(opts...),
 		),
+		getOrganizationBilling: connect.NewClient[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse](
+			httpClient,
+			baseURL+PlatformServiceGetOrganizationBillingProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+			connect.WithClientOptions(opts...),
+		),
 		createCheckoutSession: connect.NewClient[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateCheckoutSessionProcedure,
@@ -2572,6 +2583,7 @@ type platformServiceClient struct {
 	getSubgraphCheckExtensionsConfig                   *connect.Client[v1.GetSubgraphCheckExtensionsConfigRequest, v1.GetSubgraphCheckExtensionsConfigResponse]
 	configureSubgraphCheckExtensions                   *connect.Client[v1.ConfigureSubgraphCheckExtensionsRequest, v1.ConfigureSubgraphCheckExtensionsResponse]
 	getBillingPlans                                    *connect.Client[v1.GetBillingPlansRequest, v1.GetBillingPlansResponse]
+	getOrganizationBilling                             *connect.Client[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse]
 	createCheckoutSession                              *connect.Client[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse]
 	createBillingPortalSession                         *connect.Client[v1.CreateBillingPortalSessionRequest, v1.CreateBillingPortalSessionResponse]
 	upgradePlan                                        *connect.Client[v1.UpgradePlanRequest, v1.UpgradePlanResponse]
@@ -3564,6 +3576,11 @@ func (c *platformServiceClient) GetBillingPlans(ctx context.Context, req *connec
 	return c.getBillingPlans.CallUnary(ctx, req)
 }
 
+// GetOrganizationBilling calls wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling.
+func (c *platformServiceClient) GetOrganizationBilling(ctx context.Context, req *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return c.getOrganizationBilling.CallUnary(ctx, req)
+}
+
 // CreateCheckoutSession calls wg.cosmo.platform.v1.PlatformService.CreateCheckoutSession.
 func (c *platformServiceClient) CreateCheckoutSession(ctx context.Context, req *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {
 	return c.createCheckoutSession.CallUnary(ctx, req)
@@ -4064,6 +4081,8 @@ type PlatformServiceHandler interface {
 	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -5244,6 +5263,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceGetOrganizationBillingHandler := connect.NewUnaryHandler(
+		PlatformServiceGetOrganizationBillingProcedure,
+		svc.GetOrganizationBilling,
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+		connect.WithHandlerOptions(opts...),
+	)
 	platformServiceCreateCheckoutSessionHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateCheckoutSessionProcedure,
 		svc.CreateCheckoutSession,
@@ -5794,6 +5819,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceConfigureSubgraphCheckExtensionsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetBillingPlansProcedure:
 			platformServiceGetBillingPlansHandler.ServeHTTP(w, r)
+		case PlatformServiceGetOrganizationBillingProcedure:
+			platformServiceGetOrganizationBillingHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateCheckoutSessionProcedure:
 			platformServiceCreateCheckoutSessionHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateBillingPortalSessionProcedure:
@@ -6597,6 +6624,10 @@ func (UnimplementedPlatformServiceHandler) ConfigureSubgraphCheckExtensions(cont
 
 func (UnimplementedPlatformServiceHandler) GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetBillingPlans is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {

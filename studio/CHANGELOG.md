@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.192.2](https://github.com/wundergraph/cosmo/compare/studio@0.192.1...studio@0.192.2) (2026-12-08)
+
+### Bug Fixes
+
+* **studio:** space the data retention icon and label ([#3646](https://github.com/wundergraph/cosmo/issues/3646)) ([2804f5a](https://github.com/wundergraph/cosmo/commit/2804f5a89587d9d16f57dd1b238d0b5b7427b1b8)) (@comatory)
+
 ## [0.192.1](https://github.com/wundergraph/cosmo/compare/studio@0.192.0...studio@0.192.1) (2026-12-06)
 
 ### Bug Fixes
