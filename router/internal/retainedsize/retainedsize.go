@@ -16,11 +16,15 @@ import (
 
 // Estimator estimates the heap memory retained by values, leaving out the memory that is
 // also reachable from a set of shared values. It is safe for concurrent use as long as the
-// shared values are not modified.
+// data of the shared values is not modified.
+//
+// A struct that holds a lock, an atomic value or a channel is a running component that other
+// goroutines can change at any time, such as a network client. The estimator never reads
+// such a struct, so the values may point to components that are in use.
 type Estimator struct {
 	// followedPackages are the import path prefixes of the struct types the estimator walks
 	// into. A struct of any other package is opaque: its own bytes count when they are part
-	// of a followed value, but nothing it points to does.
+	// of a followed value, but nothing it points to does. A synchronized struct is opaque too.
 	followedPackages []string
 	shared           footprint
 	// typeTraits caches, per reflect.Type, what the walk needs to know about it.
@@ -94,7 +98,8 @@ type typeTraits struct {
 	// hasReferences is false for a type that holds no pointer, slice, string, map or
 	// interface, so its values never lead to more memory.
 	hasReferences bool
-	// followed is false for a struct type of a package that is not followed.
+	// followed is false for a struct type of a package that is not followed, and for a
+	// synchronized struct type.
 	followed bool
 }
 
@@ -109,7 +114,7 @@ func (e *Estimator) traitsOf(t reflect.Type) typeTraits {
 	case reflect.Array:
 		traits.hasReferences = t.Len() > 0 && e.traitsOf(t.Elem()).hasReferences
 	case reflect.Struct:
-		traits.followed = e.followsPackage(t.PkgPath())
+		traits.followed = e.followsPackage(t.PkgPath()) && !isSynchronized(t)
 		if traits.followed {
 			for field := range t.Fields() {
 				if e.traitsOf(field.Type).hasReferences {
@@ -130,6 +135,26 @@ func (e *Estimator) followsPackage(packagePath string) bool {
 	}
 	for _, prefix := range e.followedPackages {
 		if strings.HasPrefix(packagePath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSynchronized reports whether a struct type has a field of the sync or sync/atomic
+// packages, a pointer to a value of those packages, or a channel. Other goroutines change
+// such a struct while it is in use, so reading it without its lock is a data race.
+func isSynchronized(structType reflect.Type) bool {
+	for field := range structType.Fields() {
+		fieldType := field.Type
+		if fieldType.Kind() == reflect.Pointer {
+			fieldType = fieldType.Elem()
+		}
+		if fieldType.Kind() == reflect.Chan {
+			return true
+		}
+		switch fieldType.PkgPath() {
+		case "sync", "sync/atomic":
 			return true
 		}
 	}

@@ -3,6 +3,7 @@ package retainedsize
 import (
 	"bytes"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,13 @@ type node struct {
 }
 
 var followedPackages = []string{"github.com/wundergraph/"}
+
+// lockedClient stands for a running component, like a network client, that changes its
+// fields under a lock.
+type lockedClient struct {
+	lock        sync.Mutex
+	connections map[int64]int64
+}
 
 func TestEstimate(t *testing.T) {
 	t.Run("A pointer to a struct with a string and a slice counts the struct, the string bytes and the slice capacity", func(t *testing.T) {
@@ -97,6 +105,48 @@ func TestEstimate(t *testing.T) {
 		value := &struct{ entries map[int64]string }{entries: map[int64]string{1: strings.Repeat("a", 10)}}
 
 		assert.Equal(t, uint64(8+48+8*(8+16+1)+10), NewEstimator(followedPackages).Estimate(value))
+	})
+
+	t.Run("A pointer to a struct with a mutex counts only the pointer", func(t *testing.T) {
+		value := &struct{ client *lockedClient }{client: &lockedClient{connections: map[int64]int64{1: 1}}}
+
+		assert.Equal(t, uint64(8), NewEstimator(followedPackages).Estimate(value))
+	})
+
+	t.Run("A pointer to a struct with a pointer to a mutex counts only the pointer", func(t *testing.T) {
+		type sharedLockClient struct {
+			lock        *sync.Mutex
+			connections map[int64]int64
+		}
+		value := &struct{ client *sharedLockClient }{client: &sharedLockClient{lock: &sync.Mutex{}, connections: map[int64]int64{1: 1}}}
+
+		assert.Equal(t, uint64(8), NewEstimator(followedPackages).Estimate(value))
+	})
+
+	t.Run("A pointer to a struct with a channel counts only the pointer", func(t *testing.T) {
+		value := &struct{ worker *struct{ done chan struct{} } }{worker: &struct{ done chan struct{} }{done: make(chan struct{})}}
+
+		assert.Equal(t, uint64(8), NewEstimator(followedPackages).Estimate(value))
+	})
+
+	t.Run("A struct with a mutex can replace its map under the lock while a shared value that points to it is walked", func(t *testing.T) {
+		// The race detector fails this test when the estimator reads the map.
+		client := &lockedClient{connections: map[int64]int64{}}
+		shared := &struct{ client *lockedClient }{client: client}
+
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for range 1000 {
+				client.lock.Lock()
+				client.connections = map[int64]int64{}
+				client.lock.Unlock()
+			}
+		}()
+		for range 1000 {
+			NewEstimator(followedPackages, shared).Estimate(shared)
+		}
+		<-stopped
 	})
 
 	t.Run("A nil pointer counts nothing", func(t *testing.T) {
