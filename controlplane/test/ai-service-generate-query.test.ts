@@ -5,6 +5,7 @@ import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb
 import { pino } from 'pino';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import AIServiceImpl from '../src/core/bufservices/AIService.js';
+import { audiences, signJwtHS256 } from '../src/core/crypto/jwt.js';
 import { AuthenticationError } from '../src/core/errors/errors.js';
 import { FederatedGraphRepository } from '../src/core/repositories/FederatedGraphRepository.js';
 import type { RouterOptions } from '../src/core/routes.js';
@@ -20,18 +21,31 @@ const notAuthenticated = (message: string) =>
 
 const routerAuthenticator = {
   authenticateRouter: () => Promise.resolve({ organizationId: 'organization-id', federatedGraphId }),
+  authenticate: () => notAuthenticated('Not authenticated'),
 } as unknown as Authenticator;
 
 const userAuthenticator = (hasFederatedGraphReadAccess = true) =>
   ({
-    authenticateRouter: () =>
+    authenticateRouter: () => notAuthenticated('Graph token is invalid'),
+    authenticate: () =>
       Promise.resolve({
         organizationId: 'organization-id',
         rbac: { hasFederatedGraphReadAccess: () => hasFederatedGraphReadAccess },
       } as unknown as AuthContext),
   }) as unknown as Authenticator;
 
-const generateQuery = (authenticator: Authenticator, request: { federatedGraphId?: string } = {}) => {
+const graphTokenHeaders = async () =>
+  new Headers({
+    authorization: `Bearer ${await signJwtHS256({
+      secret: 'secret',
+      token: { federated_graph_id: federatedGraphId, organization_id: 'organization-id', aud: audiences.cosmoGraphKey },
+    })}`,
+  });
+
+const generateQuery = (
+  authenticator: Authenticator,
+  { request = {}, headers = new Headers() }: { request?: { federatedGraphId?: string }; headers?: Headers } = {},
+) => {
   const service = AIServiceImpl({
     authenticator,
     db: {},
@@ -42,7 +56,7 @@ const generateQuery = (authenticator: Authenticator, request: { federatedGraphId
   return service.generateQuery!(
     create(GenerateQueryRequestSchema, { version, prompt: 'List all employees', ...request }),
     {
-      requestHeader: new Headers(),
+      requestHeader: headers,
       values: createContextValues(),
       service: { typeName: 'wg.cosmo.ai.v1.AIService' },
       method: { name: 'GenerateQuery' },
@@ -67,7 +81,7 @@ describe('AIService GenerateQuery', () => {
     const generation = mockGeneration();
     const byId = mockFederatedGraph(undefined);
 
-    const response = await generateQuery(routerAuthenticator);
+    const response = await generateQuery(routerAuthenticator, { headers: await graphTokenHeaders() });
 
     expect(response.response?.code).toBe(EnumStatusCode.OK);
     expect(generation).toHaveBeenCalledExactlyOnceWith(federatedGraphId, version, 'List all employees', undefined);
@@ -87,7 +101,7 @@ describe('AIService GenerateQuery', () => {
     const generation = mockGeneration();
     mockFederatedGraph(undefined);
 
-    const response = await generateQuery(userAuthenticator(), { federatedGraphId });
+    const response = await generateQuery(userAuthenticator(), { request: { federatedGraphId } });
 
     expect(response.response?.code).toBe(EnumStatusCode.ERR_NOT_FOUND);
     expect(generation).not.toHaveBeenCalled();
@@ -97,7 +111,7 @@ describe('AIService GenerateQuery', () => {
     const generation = mockGeneration();
     mockFederatedGraph({ id: federatedGraphId });
 
-    const response = await generateQuery(userAuthenticator(false), { federatedGraphId });
+    const response = await generateQuery(userAuthenticator(false), { request: { federatedGraphId } });
 
     expect(response.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
     expect(generation).not.toHaveBeenCalled();
@@ -107,18 +121,56 @@ describe('AIService GenerateQuery', () => {
     const generation = mockGeneration();
     const byId = mockFederatedGraph({ id: federatedGraphId });
 
-    const response = await generateQuery(userAuthenticator(), { federatedGraphId });
+    const response = await generateQuery(userAuthenticator(), { request: { federatedGraphId } });
 
     expect(response.response?.code).toBe(EnumStatusCode.OK);
     expect(byId).toHaveBeenCalledWith(federatedGraphId);
     expect(generation).toHaveBeenCalledExactlyOnceWith(federatedGraphId, version, 'List all employees', undefined);
   });
 
-  test('a request that is neither from a router nor from a user is not authenticated', async () => {
+  test('a request with an API key in the Authorization header is authenticated as a user, not as a router', async () => {
+    const generation = mockGeneration();
+    mockFederatedGraph({ id: federatedGraphId });
+    const authenticateRouter = vi.fn();
+    const authenticate = vi.fn().mockResolvedValue({
+      organizationId: 'organization-id',
+      rbac: { hasFederatedGraphReadAccess: () => true },
+    });
+
+    const response = await generateQuery({ authenticateRouter, authenticate } as unknown as Authenticator, {
+      request: { federatedGraphId },
+      headers: new Headers({ authorization: 'Bearer cosmo_0123456789abcdef' }),
+    });
+
+    expect(response.response?.code).toBe(EnumStatusCode.OK);
+    expect(authenticate).toHaveBeenCalledOnce();
+    expect(authenticateRouter).not.toHaveBeenCalled();
+    expect(generation).toHaveBeenCalledOnce();
+  });
+
+  test('a request with an invalid graph token is not authenticated and is not retried as a user', async () => {
+    const generation = mockGeneration();
+    const authenticate = vi.fn();
+
+    const response = await generateQuery(
+      {
+        authenticateRouter: () => notAuthenticated('Graph token is invalid'),
+        authenticate,
+      } as unknown as Authenticator,
+      { headers: await graphTokenHeaders() },
+    );
+
+    expect(response.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHENTICATED);
+    expect(authenticate).not.toHaveBeenCalled();
+    expect(generation).not.toHaveBeenCalled();
+  });
+
+  test('a request without a graph token and without a valid user session is not authenticated', async () => {
     const generation = mockGeneration();
 
     const response = await generateQuery({
-      authenticateRouter: () => notAuthenticated('Not authenticated'),
+      authenticateRouter: vi.fn(),
+      authenticate: () => notAuthenticated('Not authenticated'),
     } as unknown as Authenticator);
 
     expect(response.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHENTICATED);
