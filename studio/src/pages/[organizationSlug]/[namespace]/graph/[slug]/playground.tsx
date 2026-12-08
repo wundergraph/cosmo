@@ -12,6 +12,7 @@ import { promptToQueryPlugin } from '@/components/playground/prompt-to-query-pan
 import { lockedPromptToQueryPlugin } from '@/components/playground/locked-prompt-to-query-panel';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { promptToQueryAccess } from '@/lib/feature-terms';
+import { useGraphiQLPlugins } from '@/components/playground/use-graphiql-plugins';
 import { SaveOperationControl } from '@/components/playground/graph-collections/save-operation-control';
 import { PlanView } from '@/components/playground/plan-view';
 import { SharePlaygroundModal } from '@/components/playground/share-playground-modal';
@@ -566,6 +567,12 @@ const PlaygroundPortal = () => {
   );
 };
 
+/**
+ * Created once, so it keeps its identity when the list of plugins changes, and its open panel is
+ * left open (see `useGraphiQLPlugins`).
+ */
+const queryExplorerPlugin = explorerPlugin({ showAttribution: false });
+
 const PlaygroundPage: NextPageWithLayout = () => {
   const [operation] = useQueryState('operation');
   const [variables] = useQueryState('variables');
@@ -746,16 +753,17 @@ const PlaygroundPage: NextPageWithLayout = () => {
   const organization = useCurrentOrganization();
   const promptToQuery = organization && configType === 'graph' ? promptToQueryAccess(organization) : 'unavailable';
 
-  const plugins = useMemo(
+  const offeredPlugins = useMemo(
     () => [
       collectionsPlugin,
       ...(promptToQuery === 'available' ? [promptToQueryPlugin] : []),
       ...(promptToQuery === 'terms-not-accepted' ? [lockedPromptToQueryPlugin] : []),
-      explorerPlugin({ showAttribution: false }),
+      queryExplorerPlugin,
     ],
     [promptToQuery],
   );
 
+  const plugins = useGraphiQLPlugins(offeredPlugins);
   const [visiblePlugin, setVisiblePlugin] = useState<string | undefined>(undefined);
 
   const [{ collectionId: linkedCollection, operationId: linkedOperation }] = useQueryStates(collectionDeepLinkParams);
