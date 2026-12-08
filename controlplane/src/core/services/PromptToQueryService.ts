@@ -27,9 +27,22 @@ const validationSchema = z.object({
   prompt: z.string().trim().min(1),
 });
 
+/**
+ * How long `generateQuery` waits for a schema that is still indexing: 5 checks with 0.5 s, 1 s, 2 s and 2 s between
+ * them, about 5.5 s in total. The router stops waiting for the control plane after 15 s, and the wait, `EnsureSchema`
+ * and `Resolve` must all fit in that time.
+ */
+const indexWait = { attempts: 5, baseInterval: 500, maxInterval: 2000 };
+
 class StillIndexingError extends Error {
-  constructor(schema: Schema) {
-    super(`Prompt to Query index generation failed${schema.lastError ? `: ${schema.lastError}` : ''}`);
+  constructor() {
+    super('Schema is being indexed');
+  }
+}
+
+class SchemaIndexFailedError extends Error {
+  constructor(readonly schema: Schema) {
+    super('Prompt to Query could not index the schema');
   }
 }
 
@@ -128,7 +141,15 @@ export class PromptToQueryService {
         return create(GenerateQueryResponseSchema, {
           response: {
             code: EnumStatusCode.ERR,
-            details: 'Schema is being indexed',
+            details: e.message,
+          },
+        });
+      } else if (e instanceof SchemaIndexFailedError) {
+        this.logger.error({ schemaId: e.schema.schemaId, lastError: e.schema.lastError }, e.message);
+        return create(GenerateQueryResponseSchema, {
+          response: {
+            code: EnumStatusCode.ERR,
+            details: e.message,
           },
         });
       } else {
@@ -145,62 +166,35 @@ export class PromptToQueryService {
     });
   }
 
-  async indexSchema(schema: string | undefined) {
-    // Ensure that the feature has been enabled for the organization
-    const orgRepo = new OrganizationRepository(this.logger, this.db, this.defaultBillingPlanId);
-    const ptqFeature = await orgRepo.getEffectiveFeature({
-      organizationId: this.organizationId,
-      featureId: 'prompt-to-query',
-    });
-    if (!ptqFeature.enabled || !schema) {
-      return;
+  /**
+   * Returns the ID of the index for the schema, and starts indexing when no index exists. Cosmo does not index schemas
+   * on composition, so the first request for a new client schema waits here for indexing to finish.
+   */
+  private async getSchemaId(schemaSDL: string, signal?: AbortSignal): Promise<string | undefined> {
+    const { schema } = await this.client.ensureSchema({ sdl: schemaSDL }, { signal });
+    if (schema?.status !== SchemaStatus.INDEXING) {
+      return PromptToQueryService.indexedSchemaId(schema);
     }
 
-    // Ensure that the feature terms have been accepted for the organization
-    if (!(await orgRepo.isFeatureTermsAccepted(this.organizationId, 'prompt-to-query'))) {
-      return;
-    }
+    return retryWithBackoff(
+      async (abortSignal) => {
+        const resp = await this.client.getSchema({ schemaId: schema.schemaId }, { signal: abortSignal });
+        if (resp.schema?.status === SchemaStatus.INDEXING) {
+          throw new StillIndexingError();
+        }
 
-    // Fire and forget the schema indexation
-    this.client
-      .ensureSchema({ sdl: schema })
-      .catch((e) => this.logger.error(e, 'Failed to index schema due an unexpected error'));
+        return PromptToQueryService.indexedSchemaId(resp.schema);
+      },
+      { ...indexWait, signal, shouldRetry: PromptToQueryService.isRetryableError },
+    );
   }
 
-  private async getSchemaId(schemaSDL: string, signal?: AbortSignal): Promise<string | undefined> {
-    const resp = await this.client.ensureSchema({ sdl: schemaSDL }, { signal });
-
-    let schemaId = resp.schema?.schemaId;
-    const schemaStatus = resp.schema?.status;
-    if (schemaStatus === SchemaStatus.INDEXING) {
-      /**
-       * Re-fetch the index status every second, if after 180 attempts (roughly 3 minutes) the indexing is still in
-       * progress, instead of waiting indefinitely, we'll just bail and let the client decide if they want to attempt
-       * the request again.
-       *
-       * We do it this way to prevent process hogging
-       */
-      schemaId = await retryWithBackoff(
-        async (abortSignal) => {
-          const schemaResp = await this.client.getSchema({ schemaId: resp.schema?.schemaId }, { signal: abortSignal });
-          if (schemaResp.schema?.status === SchemaStatus.INDEXING) {
-            throw new StillIndexingError(schemaResp.schema!);
-          }
-
-          return schemaResp.schema?.schemaId;
-        },
-        {
-          attempts: 5,
-          baseInterval: 500,
-          maxInterval: 5000,
-          jitter: true,
-          signal,
-          shouldRetry: PromptToQueryService.isRetryableError,
-        },
-      );
+  private static indexedSchemaId(schema: Schema | undefined) {
+    if (schema?.status === SchemaStatus.FAILED) {
+      throw new SchemaIndexFailedError(schema);
     }
 
-    return schemaId;
+    return schema?.schemaId;
   }
 
   private static isRetryableError(error: unknown) {
@@ -208,7 +202,7 @@ export class PromptToQueryService {
       return error.code === Code.Unknown || error.code === Code.Unavailable;
     }
 
-    return !(error instanceof StillIndexingError);
+    return !(error instanceof SchemaIndexFailedError);
   }
 
   private static getOperationType(type: OperationType): SatisfiedOperationType {
