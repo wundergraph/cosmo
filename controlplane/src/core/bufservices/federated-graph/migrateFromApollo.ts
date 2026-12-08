@@ -167,8 +167,6 @@ export function migrateFromApollo(
         opts.chClient,
         opts.webhookProxyUrl,
         true,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 
