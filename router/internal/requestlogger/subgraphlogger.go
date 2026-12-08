@@ -3,7 +3,6 @@ package requestlogger
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"slices"
 
 	"github.com/wundergraph/cosmo/router/internal/expr"
@@ -68,13 +67,12 @@ func (h *SubgraphAccessLogger) RequestFields(
 	}
 
 	request := respInfo.Request
-	// A source without HTTP (gRPC) reports a request with no URL: no URL fields,
-	// but its headers for the attributes.
-	withURL := request != nil && request.URL != nil && *request.URL != (url.URL{})
 	var fields []zap.Field
-	if withURL {
+	if request != nil {
 		fields = h.accessLogger.getRequestFields(request, h.logger)
-		fields = append(fields, zap.String("url", request.URL.String()))
+		if request.URL != nil {
+			fields = append(fields, zap.String("url", request.URL.String()))
+		}
 	} else {
 		fields = slices.Clone(h.accessLogger.baseFields)
 		if ctx == nil {
@@ -85,10 +83,13 @@ func (h *SubgraphAccessLogger) RequestFields(
 				fields = append(fields, logging.WithTraceID(traceID))
 			}
 		}
-		if request == nil {
-			// Carries the context only, for the request scoped fields.
-			request = (&http.Request{Header: http.Header{}}).WithContext(ctx)
+		// Carries the context, and for gRPC the metadata sent, for the request
+		// scoped fields.
+		header := http.Header{}
+		if respInfo.GRPC != nil {
+			header = respInfo.GRPC.Sent
 		}
+		request = (&http.Request{Header: header}).WithContext(ctx)
 	}
 	if h.accessLogger.fieldsHandler != nil {
 		fields = append(fields, h.accessLogger.fieldsHandler(

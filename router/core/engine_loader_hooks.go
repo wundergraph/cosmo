@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -33,6 +32,7 @@ import (
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/cache"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
@@ -193,12 +193,34 @@ func capStoredLifetimes(origin *cachedirective.ResponseCacheDirectives, stored t
 	markStale(origin)
 }
 
-// applyCallResponseHeaderRules applies response rules to a fetch answered by
-// several calls (gRPC). Every rule but the cache control algorithm runs once
-// over all calls' headers; then each call's caching runs as its own fetch's,
-// committing last as a fetch's policy does.
-func (f *engineLoaderHooks) applyCallResponseHeaderRules(ctx context.Context, subgraph string, responseInfo *resolve.ResponseInfo, status int, anyPublic bool) {
-	parts := responseInfo.ResponseHeaderParts
+// applyFetchResponseHeaderRules applies response rules to a fetch with one
+// response, its headers being responseInfo.ResponseHeaders.
+func (f *engineLoaderHooks) applyFetchResponseHeaderRules(ctx context.Context, subgraph string, responseInfo *resolve.ResponseInfo, status int, request *http.Request, anyPublic bool) {
+	headers := responseInfo.ResponseHeaders
+	// Judged before a hit's lifetime hides it. A full hit has no origin.
+	silent := f.headerPropagation.missingNoStore &&
+		responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
+		silentOrigin(headers, status)
+	// The TTL is only for the most restrictive algorithm.
+	if f.headerPropagation.usesMostRestrictiveCacheControl(subgraph) {
+		applyResponseCacheLifetime(headers, responseInfo, anyPublic)
+	}
+	f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, request, silent, allResponseRules, nil)
+}
+
+// applyGRPCResponseHeaderRules applies response rules to a gRPC fetch as to an
+// HTTP one: 200 or 500 by whether every call succeeded, the metadata sent as
+// the request's headers. A fetch of several calls runs every rule but the
+// cache control algorithm once over all calls' headers; then each call's
+// caching runs as its own fetch's, committing last as a fetch's policy does.
+func (f *engineLoaderHooks) applyGRPCResponseHeaderRules(ctx context.Context, subgraph string, responseInfo *resolve.ResponseInfo, g *httpclient.GRPCResponse, anyPublic bool) {
+	status := g.DecisionStatus()
+	request := (&http.Request{Header: g.Sent}).WithContext(ctx)
+	if len(g.Calls) <= 1 {
+		f.applyFetchResponseHeaderRules(ctx, subgraph, responseInfo, status, request, anyPublic)
+		return
+	}
+	parts := g.Calls
 	silent := make([]bool, len(parts))
 	views := &callHeaderViews{first: make(http.Header), last: make(http.Header)}
 	mostRestrictive := f.headerPropagation.usesMostRestrictiveCacheControl(subgraph)
@@ -216,26 +238,15 @@ func (f *engineLoaderHooks) applyCallResponseHeaderRules(ctx context.Context, su
 			views.last[name] = slices.Clone(values)
 		}
 	}
-	responseInfo.ResponseHeaders = combinedHeaders(parts)
-	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, responseInfo.Request, false, otherResponseRules, views)
+	responseInfo.ResponseHeaders = g.Header()
+	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, request, false, otherResponseRules, views)
 	// The per-call pass only decides caching.
 	if !mostRestrictive && !f.headerPropagation.missingNoStore {
 		return
 	}
 	for i, headers := range parts {
-		f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, responseInfo.Request, silent[i], cacheControlRules, nil)
+		f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, request, silent[i], cacheControlRules, nil)
 	}
-}
-
-// combinedHeaders is every response's headers in one set, as repeated lines.
-func combinedHeaders(parts []http.Header) http.Header {
-	out := make(http.Header)
-	for _, h := range parts {
-		for name, values := range h {
-			out[name] = append(out[name], values...)
-		}
-	}
-	return out
 }
 
 // partResponseInfo is responseInfo as part i alone would have it: stored, or
@@ -321,23 +332,11 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		if responseInfo.ResponseHeaders == nil {
 			responseInfo.ResponseHeaders = make(http.Header)
 		}
-		// A source without HTTP (gRPC) decides as an HTTP subgraph would: its
-		// 200 or 500 stand-in, and each call's headers as their own response.
-		status := responseInfo.DecisionStatus()
 		anyPublic := f.headerPropagation.publicMode == publicRequiresAny
-		if len(responseInfo.ResponseHeaderParts) == 0 {
-			headers := responseInfo.ResponseHeaders
-			// Judged before a hit's lifetime hides it. A full hit has no origin.
-			silent := f.headerPropagation.missingNoStore &&
-				responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
-				silentOrigin(headers, status)
-			// The TTL is only for the most restrictive algorithm.
-			if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
-				applyResponseCacheLifetime(headers, responseInfo, anyPublic)
-			}
-			f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, status, responseInfo.Request, silent, allResponseRules, nil)
+		if g := responseInfo.GRPC; g != nil {
+			f.applyGRPCResponseHeaderRules(ctx, ds.Name, responseInfo, g, anyPublic)
 		} else {
-			f.applyCallResponseHeaderRules(ctx, ds.Name, responseInfo, status, anyPublic)
+			f.applyFetchResponseHeaderRules(ctx, ds.Name, responseInfo, responseInfo.StatusCode, responseInfo.Request, anyPublic)
 		}
 	}
 
@@ -485,8 +484,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		}
 		fields = append(fields, f.accessLogger.RequestFields(ctx, responseInfo, exprCtx)...)
 		path := ds.Name
-		// A source without HTTP (gRPC) reports an empty URL: keep the name.
-		if responseInfo.Request != nil && responseInfo.Request.URL != nil && *responseInfo.Request.URL != (url.URL{}) {
+		if responseInfo.Request != nil && responseInfo.Request.URL != nil {
 			path = responseInfo.Request.URL.Path
 		}
 
