@@ -232,3 +232,16 @@ function untypedEffectiveFeature(
   }
   return { id, enabled: false, limit: asEffectiveLimit(rule.unset), source: 'default' };
 }
+
+/** Every feature, resolved from the organization's overrides and its plan's entries. See {@link effectiveFeature}. */
+export function effectiveFeatures(
+  planFeatures: Map<string, Pick<Feature, 'limit'>>,
+  overrides: Map<string, FeatureOverride>,
+): EffectiveFeatures {
+  return Object.fromEntries(
+    featureIds.map((id) => [
+      id,
+      effectiveFeature(id, { override: overrides.get(id), planFeature: planFeatures.get(id) }),
+    ]),
+  ) as EffectiveFeatures;
+}

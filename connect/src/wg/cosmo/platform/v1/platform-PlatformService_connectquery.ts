@@ -1231,6 +1231,13 @@ export const configureSubgraphCheckExtensions = PlatformService.method.configure
 export const getBillingPlans = PlatformService.method.getBillingPlans;
 
 /**
+ * Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling
+ */
+export const getOrganizationBilling = PlatformService.method.getOrganizationBilling;
+
+/**
  * Create a Stripe checkout session
  *
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.CreateCheckoutSession
