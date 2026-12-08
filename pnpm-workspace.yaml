@@ -76,7 +76,7 @@ overrides:
   shell-quote: 1.11.0
   picomatch@2.x: 2.3.2
   picomatch@4.x: 4.0.4
-  brace-expansion@1.x: 1.1.18
+  brace-expansion@1.x: 5.0.12
   brace-expansion@2.x: 2.1.4
   brace-expansion@5.x: 5.0.9
   yaml@2.x: 2.8.3
@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: brace-expansion@5.0.12
+  - brace-expansion@5.0.12
