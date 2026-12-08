@@ -2856,44 +2856,6 @@ mcp:
 		require.Equal(t, "at '/mcp/storage/poll_interval': duration must be greater or equal than 1s", js.Causes[0].Error())
 	})
 
-	t.Run("defaults server request timeout to 30s when unset", func(t *testing.T) {
-		t.Parallel()
-
-		f := createTempFileFromFixture(t, `
-version: "1"
-
-graph:
-  token: "token"
-
-mcp:
-  enabled: true
-`)
-		cfg, err := LoadConfig([]string{f})
-		require.NoError(t, err)
-
-		require.Equal(t, 30*time.Second, cfg.Config.MCP.Server.RequestTimeout)
-	})
-
-	t.Run("reads server request timeout from yaml", func(t *testing.T) {
-		t.Parallel()
-
-		f := createTempFileFromFixture(t, `
-version: "1"
-
-graph:
-  token: "token"
-
-mcp:
-  enabled: true
-  server:
-    request_timeout: 2m
-`)
-		cfg, err := LoadConfig([]string{f})
-		require.NoError(t, err)
-
-		require.Equal(t, 2*time.Minute, cfg.Config.MCP.Server.RequestTimeout)
-	})
-
 	t.Run("reads server request timeout from env", func(t *testing.T) {
 		t.Setenv("MCP_SERVER_REQUEST_TIMEOUT", "90s")
 

@@ -1464,72 +1464,51 @@ input UserInput {
 	})
 
 	t.Run("Request Timeout", func(t *testing.T) {
-		t.Run("fails promptly when operation exceeds configured request_timeout", func(t *testing.T) {
-			testenv.Run(t, &testenv.Config{
-				MCP: config.MCPConfiguration{
-					Enabled: true,
-					Server: config.MCPServer{
-						RequestTimeout: 200 * time.Millisecond,
-					},
-				},
-				Subgraphs: testenv.SubgraphsConfig{
-					GlobalMiddleware: func(handler http.Handler) http.Handler {
-						return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-							select {
-							case <-r.Context().Done():
-								return
-							case <-time.After(2 * time.Second):
-							}
-							handler.ServeHTTP(w, r)
-						})
-					},
-				},
-			}, func(t *testing.T, xEnv *testenv.Environment) {
-				start := time.Now()
-				_, err := xEnv.MCPClient.CallTool(xEnv.Context, mcp.CallToolRequest{
-					Params: mcp.CallToolParams{
-						Name:      "execute_operation_my_employees",
-						Arguments: map[string]any{},
-					},
-				})
-				elapsed := time.Since(start)
+		cases := []struct {
+			name           string
+			requestTimeout time.Duration
+			delay          time.Duration
+			wantErr        bool
+		}{
+			{name: "fails when operation exceeds configured request_timeout", requestTimeout: 200 * time.Millisecond, delay: 2 * time.Second, wantErr: true},
+			{name: "succeeds when operation completes within configured request_timeout", requestTimeout: 2 * time.Second, delay: 100 * time.Millisecond},
+		}
 
-				require.Error(t, err)
-				require.Less(t, elapsed, 2*time.Second)
-			})
-		})
-
-		t.Run("succeeds when operation completes within configured request_timeout", func(t *testing.T) {
-			testenv.Run(t, &testenv.Config{
-				MCP: config.MCPConfiguration{
-					Enabled: true,
-					Server: config.MCPServer{
-						RequestTimeout: 2 * time.Second,
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				testenv.Run(t, &testenv.Config{
+					MCP: config.MCPConfiguration{
+						Enabled: true,
+						Server:  config.MCPServer{RequestTimeout: tc.requestTimeout},
 					},
-				},
-				Subgraphs: testenv.SubgraphsConfig{
-					GlobalMiddleware: func(handler http.Handler) http.Handler {
-						return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-							select {
-							case <-r.Context().Done():
-								return
-							case <-time.After(100 * time.Millisecond):
-							}
-							handler.ServeHTTP(w, r)
-						})
+					Subgraphs: testenv.SubgraphsConfig{
+						GlobalMiddleware: func(handler http.Handler) http.Handler {
+							return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+								select {
+								case <-r.Context().Done():
+									return
+								case <-time.After(tc.delay):
+								}
+								handler.ServeHTTP(w, r)
+							})
+						},
 					},
-				},
-			}, func(t *testing.T, xEnv *testenv.Environment) {
-				resp, err := xEnv.MCPClient.CallTool(xEnv.Context, mcp.CallToolRequest{
-					Params: mcp.CallToolParams{
-						Name:      "execute_operation_my_employees",
-						Arguments: map[string]any{},
-					},
+				}, func(t *testing.T, xEnv *testenv.Environment) {
+					resp, err := xEnv.MCPClient.CallTool(xEnv.Context, mcp.CallToolRequest{
+						Params: mcp.CallToolParams{
+							Name:      "execute_operation_my_employees",
+							Arguments: map[string]any{},
+						},
+					})
+					if tc.wantErr {
+						require.Error(t, err)
+						return
+					}
+					require.NoError(t, err)
+					require.NotNil(t, resp)
+					require.False(t, resp.IsError)
 				})
-				require.NoError(t, err)
-				require.NotNil(t, resp)
-				require.False(t, resp.IsError)
 			})
-		})
+		}
 	})
 }

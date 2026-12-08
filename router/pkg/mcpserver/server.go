@@ -35,8 +35,6 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 )
 
-const defaultRequestTimeout = 30 * time.Second
-
 // reservedToolNames contains tool names that are internally registered by the MCP server
 // and must not be used by operations when omitToolNamePrefix is enabled.
 var reservedToolNames = []string{
@@ -335,7 +333,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 		ListenAddr:     "0.0.0.0:5025",
 		Enabled:        false,
 		Logger:         zap.NewNop(),
-		RequestTimeout: defaultRequestTimeout,
+		RequestTimeout: 30 * time.Second,
 		ExposeSchema:   true,
 		Stateless:      true,
 		ServerVersion:  "dev",
@@ -534,8 +532,7 @@ func WithListenAddr(listenAddr string) func(*Options) {
 	}
 }
 
-// WithRequestTimeout sets the request timeout for the MCP HTTP server and its
-// upstream GraphQL requests. A zero or negative duration keeps the default (30s).
+// WithRequestTimeout sets the request timeout. A non-positive duration keeps the default.
 func WithRequestTimeout(timeout time.Duration) func(*Options) {
 	return func(o *Options) {
 		if timeout > 0 {

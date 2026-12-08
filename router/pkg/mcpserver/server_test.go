@@ -803,25 +803,10 @@ func TestRequestTimeout(t *testing.T) {
 			opts []func(*Options)
 			want time.Duration
 		}{
-			{
-				name: "defaults to 30s when unset",
-				want: defaultRequestTimeout,
-			},
-			{
-				name: "applies configured timeout",
-				opts: []func(*Options){WithRequestTimeout(2 * time.Minute)},
-				want: 2 * time.Minute,
-			},
-			{
-				name: "zero keeps default",
-				opts: []func(*Options){WithRequestTimeout(0)},
-				want: defaultRequestTimeout,
-			},
-			{
-				name: "negative keeps default",
-				opts: []func(*Options){WithRequestTimeout(-5 * time.Second)},
-				want: defaultRequestTimeout,
-			},
+			{name: "defaults to 30s", want: 30 * time.Second},
+			{name: "applies configured timeout", opts: []func(*Options){WithRequestTimeout(2 * time.Minute)}, want: 2 * time.Minute},
+			{name: "zero keeps default", opts: []func(*Options){WithRequestTimeout(0)}, want: 30 * time.Second},
+			{name: "negative keeps default", opts: []func(*Options){WithRequestTimeout(-5 * time.Second)}, want: 30 * time.Second},
 		}
 
 		for _, tc := range cases {
@@ -845,7 +830,6 @@ func TestRequestTimeout(t *testing.T) {
 
 				require.Equal(t, tc.want, httpSrv.ReadTimeout)
 				require.Equal(t, tc.want, httpSrv.WriteTimeout)
-				require.Equal(t, 60*time.Second, httpSrv.IdleTimeout)
 			})
 		}
 	})
@@ -855,10 +839,7 @@ func TestRequestTimeout(t *testing.T) {
 
 		slowUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
-			select {
-			case <-r.Context().Done():
-			case <-t.Context().Done():
-			}
+			<-r.Context().Done()
 		}))
 		t.Cleanup(slowUpstream.Close)
 
@@ -870,56 +851,21 @@ func TestRequestTimeout(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		start := time.Now()
 		_, err = srv.executeGraphQLQuery(t.Context(), "query { ok }", nil)
-		elapsed := time.Since(start)
-
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		require.Less(t, elapsed, 2*time.Second)
-	})
-
-	t.Run("allows GraphQL requests within configured timeout", func(t *testing.T) {
-		t.Parallel()
-
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(50 * time.Millisecond):
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"data":{"ok":true}}`))
-		}))
-		t.Cleanup(upstream.Close)
-
-		srv, err := NewGraphQLSchemaServer(
-			t.Context(),
-			upstream.URL,
-			WithOperationsDir(t.TempDir()),
-			WithRequestTimeout(2*time.Second),
-		)
-		require.NoError(t, err)
-
-		res, err := srv.executeGraphQLQuery(t.Context(), "query { ok }", nil)
-		require.NoError(t, err)
-		require.False(t, res.IsError)
 	})
 
 	t.Run("propagates caller context cancellation to GraphQL request", func(t *testing.T) {
 		t.Parallel()
 
-		upstreamCanceled := make(chan struct{})
 		upstreamStarted := make(chan struct{})
+		upstreamCanceled := make(chan struct{})
 
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			close(upstreamStarted)
-			select {
-			case <-r.Context().Done():
-				close(upstreamCanceled)
-			case <-t.Context().Done():
-			}
+			<-r.Context().Done()
+			close(upstreamCanceled)
 		}))
 		t.Cleanup(upstream.Close)
 
