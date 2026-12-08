@@ -82,6 +82,7 @@ export type HandleOverrideDirectiveParams = {
 
 export type ExtractAuthorizationRequirementsParams = {
   directiveCoords: string;
+  isPolicy: boolean;
   requirementNodes: ReadonlyArray<ValueNode>;
   requirements: Array<Set<string>>;
 };
@@ -89,6 +90,11 @@ export type ExtractAuthorizationRequirementsParams = {
 export type HandleSemanticNonNullDirectiveParams = {
   data: FieldData;
   directiveNode: ConstDirectiveNode;
+  errorMessages: Array<string>;
+};
+
+export type HandlePolicyDirectiveParams = {
+  data: NodeData | SchemaData;
   errorMessages: Array<string>;
 };
 
