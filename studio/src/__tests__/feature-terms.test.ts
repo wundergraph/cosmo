@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { hasAcceptedFeatureTerms, promptToQueryAccess } from '@/lib/feature-terms';
 
-
 const acceptedAtLocalNoon = (year: number, monthIndex: number, day: number) =>
   new Date(year, monthIndex, day, 12).toISOString();
 
