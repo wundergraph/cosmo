@@ -37,12 +37,12 @@ export function recomposeFeatureFlag(
     const featureFlagRepo = new FeatureFlagRepository(logger, opts.db, authContext.organizationId);
 
     // Make sure that the config splitting is enabled for the organization
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'split-config-loading',
     });
 
-    if (!feature?.enabled) {
+    if (!feature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR,

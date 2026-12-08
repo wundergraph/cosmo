@@ -50,13 +50,13 @@ export function getAnalyticsView(
       throw new UnauthorizedError();
     }
 
-    const tracingRetention = await orgRepo.getFeature({
+    const tracingRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'tracing-retention',
     });
 
     const { range, dateRange } = validateDateRanges({
-      limit: tracingRetention?.limit ?? 7,
+      limit: tracingRetention.limit,
       range: req.config?.range,
       dateRange: req.config?.dateRange,
     });

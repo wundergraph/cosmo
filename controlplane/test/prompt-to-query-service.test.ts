@@ -114,9 +114,11 @@ describe('PromptToQueryService', () => {
       },
     });
 
-    vi.spyOn(OrganizationRepository.prototype, 'getFeature').mockResolvedValue({
+    vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature').mockResolvedValue({
       id: 'prompt-to-query',
       enabled: true,
+      limit: undefined,
+      source: 'override',
     });
     vi.spyOn(FederatedGraphRepository.prototype, 'byId').mockResolvedValue({
       targetId: 'target-id',
@@ -136,9 +138,11 @@ describe('PromptToQueryService', () => {
   });
 
   test('does not call the service when the organization feature is disabled', async () => {
-    vi.spyOn(OrganizationRepository.prototype, 'getFeature').mockResolvedValue({
+    vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature').mockResolvedValue({
       id: 'prompt-to-query',
       enabled: false,
+      limit: undefined,
+      source: 'override',
     });
 
     const service = createMockService();
@@ -163,8 +167,8 @@ describe('PromptToQueryService', () => {
       },
     });
 
-    const feature = vi.spyOn(OrganizationRepository.prototype, 'getFeature');
-    feature.mockResolvedValueOnce({ id: 'prompt-to-query', enabled: false });
+    const feature = vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature');
+    feature.mockResolvedValueOnce({ id: 'prompt-to-query', enabled: false, limit: undefined, source: 'override' });
 
     const isFeatureTermsAccepted = vi.spyOn(OrganizationRepository.prototype, 'isFeatureTermsAccepted');
     isFeatureTermsAccepted.mockResolvedValueOnce(true);
@@ -172,7 +176,7 @@ describe('PromptToQueryService', () => {
     await service.indexSchema('type Query { disabled: Boolean! }');
     expect(ensureIndexRequests).toBe(0);
 
-    feature.mockResolvedValueOnce({ id: 'prompt-to-query', enabled: true });
+    feature.mockResolvedValueOnce({ id: 'prompt-to-query', enabled: true, limit: undefined, source: 'override' });
     await service.indexSchema('type Query { enabled: Boolean! }');
     await vi.waitFor(() => expect(ensureIndexRequests).toBe(1));
   });

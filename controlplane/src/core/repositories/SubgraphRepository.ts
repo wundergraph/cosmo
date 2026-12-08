@@ -50,8 +50,8 @@ import {
   SubgraphMemberDTO,
   PlainMessage,
   ComposeAndDeployResult,
-  Feature,
 } from '../../types/index.js';
+import { EffectiveFeature } from '../features.js';
 import { BlobStorage } from '../blobstorage/index.js';
 import { ClickHouseClient } from '../clickhouse/index.js';
 import { CheckSubgraph, Composer } from '../composition/composer.js';
@@ -414,7 +414,7 @@ export class SubgraphRepository {
   private async writeSchemaAndCollectAffected(
     tx: PostgresJsDatabase<typeof schema>,
     data: UpdateSubgraphSchemaData,
-    splitConfigFeature?: Feature,
+    splitConfigFeature?: EffectiveFeature<'split-config-loading'>,
     // When provided (batch path), `listByFederatedGraph` reads are memoized per federated graph across the whole batch.
     // Without it, every changed feature subgraph re-loads ALL subgraphs (with their SDL) of the same federated graph,
     // making the collect step scale with (changed subgraphs × subgraphs in the graph).
@@ -447,7 +447,7 @@ export class SubgraphRepository {
     const featureFlagRepo = new FeatureFlagRepository(this.logger, tx, this.organizationId);
     const orgRepo = new OrganizationRepository(this.logger, tx);
 
-    splitConfigFeature ??= await orgRepo.getFeature({
+    splitConfigFeature ??= await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'split-config-loading',
     });
@@ -650,7 +650,7 @@ export class SubgraphRepository {
            * we need to verify whether the feature subgraph is part of the feature flag, if so, we can consider it
            * as affected.
            */
-          const isLegacyComposition = !splitConfigFeature?.enabled;
+          const isLegacyComposition = !splitConfigFeature.enabled;
           for (const featureFlag of enabledFeatureFlags) {
             if (isLegacyComposition || featureFlag.featureSubgraphs.some((fsg) => fsg.id === subgraph.id)) {
               affectedFeatureFlagIds.add(featureFlag.id);
@@ -735,10 +735,10 @@ export class SubgraphRepository {
     const namespaceId = items[0].namespaceId;
 
     const orgRepo = new OrganizationRepository(this.logger, this.db, this.organizationId);
-    const splitConfigFeature = (await orgRepo.getFeature({
+    const splitConfigFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'split-config-loading',
-    })) || { id: 'split-config-loading', enabled: false };
+    });
 
     await this.db.transaction(async (tx) => {
       // Write every schema version and collect the affected graphs/flags. NO composition happens here.
