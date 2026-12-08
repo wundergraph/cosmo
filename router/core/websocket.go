@@ -1196,7 +1196,8 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 		return nil, nil, operationValidationErr
 	}
 
-	_, _, err = operationKit.ValidateQueryComplexity()
+	_, opContext.complexity, err = operationKit.ValidateQueryComplexity()
+	opContext.complexityMeasured = h.operationProcessor.complexityLimits != nil
 	if err != nil {
 		opContext.validationTime = time.Since(startValidation)
 		return nil, nil, err

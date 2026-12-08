@@ -1279,6 +1279,8 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 	// This check runs if they've configured a max query depth, and it can optionally be turned off for persisted operations
 	if s.h.complexityLimits != nil {
 		cacheHit, complexityCalcs, queryDepthErr := operationKit.ValidateQueryComplexity()
+		requestContext.operation.complexity = complexityCalcs
+		requestContext.operation.complexityMeasured = true
 		requestContext.expressionContext.Request.Operation.QueryDepth = complexityCalcs.Depth
 		stage.span.SetAttributes(otel.WgQueryDepth.Int(complexityCalcs.Depth))
 		requestContext.expressionContext.Request.Operation.QueryTotalFields = complexityCalcs.TotalFields

@@ -165,6 +165,24 @@ func (m *Sha256VerifierModule) Middleware(ctx core.RequestContext, next http.Han
 }
 ```
 
+### Access query complexity
+
+Call `ctx.Operation().Complexity()` in `Middleware` to read the measurements used by `security.complexity_limits`. The router calculates them during validation in both `measure` and `enforce` mode. The second return value is `false` when complexity measurement is disabled or has yet to run.
+
+```go
+func (m *MyModule) Middleware(ctx core.RequestContext, next http.Handler) {
+	if complexity, ok := ctx.Operation().Complexity(); ok {
+		ctx.Logger().Info("query complexity",
+			zap.Int("depth", complexity.Depth),
+			zap.Int("total_fields", complexity.TotalFields),
+			zap.Int("root_fields", complexity.RootFields),
+			zap.Int("root_field_aliases", complexity.RootFieldAliases),
+		)
+	}
+	next.ServeHTTP(ctx.ResponseWriter(), ctx.Request())
+}
+```
+
 ### Access query plan information
 
 In Middleware, you can access some stats about the query plan that will be used for the operation.
