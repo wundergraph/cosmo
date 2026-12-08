@@ -136,7 +136,7 @@ All of these actions are taken from the check page. Members can only override ch
 **When the role applies**
 
 - The role must cover **every subgraph in the check**. A check can include several subgraphs, for example when it comes from a proposal. If the role covers only some of them, members cannot approve the check.
-- A check can include a **subgraph that doesn't exist yet**, for example a new subgraph in a proposal. Members can only force such a check to succeed or override its changes when the role is assigned to the **whole namespace** of the federated graph, or to every namespace. Assigning specific subgraphs is not enough, because a subgraph that doesn't exist cannot be selected.
+- A check that includes a **subgraph that doesn't exist yet**, for example a new subgraph in a proposal, can only be approved when the role is assigned to the **whole namespace** or to every namespace.
 - Like other subgraph roles, the role can be assigned to specific subgraphs or to a namespace, which covers every subgraph in that namespace. If no subgraphs or namespaces are selected, the role covers every namespace.
 
 **What members cannot do**

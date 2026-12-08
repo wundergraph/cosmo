@@ -76,6 +76,88 @@ describe('RBAC Evaluator', () => {
     expect(rbac.resources.includes(id1));
   });
 
+  describe('Merging a rule that grants a role everywhere with scoped rules of the same role', () => {
+    test('A graph admin rule for every namespace keeps write access to every graph when another group grants graph admin for one namespace', () => {
+      const ns = fakeNamespace();
+      const rbac = createTestRBACEvaluator(graphAdmin, createTestGroup({ role: 'graph-admin', namespaces: [ns.id] }));
+
+      expect(rbac.ruleFor('graph-admin')).toEqual({ namespaces: [], resources: [] });
+      expect(rbac.hasFederatedGraphWriteAccess(fakeTarget())).toBe(true);
+      expect(rbac.canCreateFederatedGraph(fakeNamespace())).toBe(true);
+    });
+
+    test('A subgraph publisher rule for every namespace keeps write access to every subgraph when another group grants subgraph publisher for one subgraph', () => {
+      const rbac = createTestRBACEvaluator(
+        subgraphPublisher,
+        createTestGroup({ role: 'subgraph-publisher', resources: [fakeTarget().targetId] }),
+      );
+
+      expect(rbac.ruleFor('subgraph-publisher')).toEqual({ namespaces: [], resources: [] });
+      expect(rbac.hasSubGraphWriteAccess(fakeTarget())).toBe(true);
+    });
+
+    test('A namespace admin rule for every namespace keeps write access to every namespace when another group grants namespace admin for one namespace', () => {
+      const rbac = createTestRBACEvaluator(
+        namespaceAdmin,
+        createTestGroup({ role: 'namespace-admin', namespaces: [fakeNamespace().id] }),
+      );
+
+      expect(rbac.hasNamespaceWriteAccess(fakeNamespace())).toBe(true);
+      expect(rbac.canCreateNamespace).toBe(true);
+    });
+
+    test('A check approver rule for every namespace keeps managing overrides in every namespace when another group grants check approver for one namespace', () => {
+      const rbac = createTestRBACEvaluator(
+        graphViewer,
+        createTestGroup({ role: 'subgraph-check-approver' }),
+        createTestGroup({ role: 'subgraph-check-approver', namespaces: [fakeNamespace().id] }),
+      );
+      const graph = fakeTarget();
+
+      expect(rbac.canManageOverrides(graph)).toBe(true);
+      expect(rbac.canOverrideCheckChanges(graph, [null])).toBe(true);
+    });
+
+    test('A graph viewer rule for every namespace does not widen a graph admin rule for one namespace', () => {
+      const ns = fakeNamespace();
+      const rbac = createTestRBACEvaluator(graphViewer, createTestGroup({ role: 'graph-admin', namespaces: [ns.id] }));
+
+      expect(rbac.ruleFor('graph-viewer')).toEqual({ namespaces: [], resources: [] });
+      expect(rbac.ruleFor('graph-admin')).toEqual({ namespaces: [ns.id], resources: [] });
+      expect(rbac.hasFederatedGraphReadAccess(fakeTarget())).toBe(true);
+      expect(rbac.hasFederatedGraphWriteAccess(fakeTarget({ namespace: ns.id }))).toBe(true);
+      expect(rbac.hasFederatedGraphWriteAccess(fakeTarget())).toBe(false);
+    });
+
+    test('A subgraph admin rule for every namespace does not widen a check approver rule for one namespace', () => {
+      const ns = fakeNamespace();
+      const rbac = createTestRBACEvaluator(
+        graphViewer,
+        subgraphAdmin,
+        createTestGroup({ role: 'subgraph-check-approver', namespaces: [ns.id] }),
+      );
+
+      expect(rbac.ruleFor('subgraph-admin')).toEqual({ namespaces: [], resources: [] });
+      expect(rbac.ruleFor('subgraph-check-approver')).toEqual({ namespaces: [ns.id], resources: [] });
+      expect(rbac.canManageOverrides(fakeTarget({ namespace: ns.id }))).toBe(true);
+      expect(rbac.canManageOverrides(fakeTarget())).toBe(false);
+    });
+
+    test('Scoped rules of the same role from several groups are combined', () => {
+      const ns = fakeNamespace();
+      const subgraph = fakeTarget();
+      const rbac = createTestRBACEvaluator(
+        createTestGroup({ role: 'subgraph-admin', namespaces: [ns.id] }),
+        createTestGroup({ role: 'subgraph-admin', resources: [subgraph.targetId] }),
+      );
+
+      expect(rbac.ruleFor('subgraph-admin')).toEqual({ namespaces: [ns.id], resources: [subgraph.targetId] });
+      expect(rbac.canUpdateSubGraph(fakeTarget({ namespace: ns.id }))).toBe(true);
+      expect(rbac.canUpdateSubGraph(subgraph)).toBe(true);
+      expect(rbac.canUpdateSubGraph(fakeTarget())).toBe(false);
+    });
+  });
+
   test('Should be admin when using legacy API key', () => {
     const rbac = createAPIKeyTestRBACEvaluator();
 
