@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: protobufjs@7.6.5
+  - protobufjs@7.6.5
