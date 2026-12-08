@@ -35,7 +35,6 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 )
 
-// defaultRequestTimeout is used when no request timeout is configured for the MCP server.
 const defaultRequestTimeout = 30 * time.Second
 
 // reservedToolNames contains tool names that are internally registered by the MCP server
@@ -345,10 +344,6 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 	// Apply all option functions
 	for _, opt := range opts {
 		opt(options)
-	}
-
-	if options.RequestTimeout <= 0 {
-		options.RequestTimeout = defaultRequestTimeout
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
