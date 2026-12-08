@@ -58,7 +58,7 @@ overrides:
   js-yaml: 4.3.2
   fast-uri: 3.1.5
   tmp: 0.2.7
-  fast-xml-parser: 5.8.0
+  fast-xml-parser: 5.12.1
   '@aws-sdk/client-sesv2': ^3.996.0
   handlebars: 4.7.10
   socket.io-parser: 4.2.7
@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: fast-xml-parser@5.12.1
+  - fast-xml-parser@5.12.1
