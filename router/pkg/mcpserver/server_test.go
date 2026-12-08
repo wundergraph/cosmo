@@ -33,11 +33,15 @@ type fakePromptToQueryClient struct {
 	response        *aiv1.GenerateQueryResponse
 	schemaVersionID string
 	prompt          string
+	onGenerate      func(ctx context.Context) (*aiv1.GenerateQueryResponse, error)
 }
 
-func (f *fakePromptToQueryClient) GenerateQuery(_ context.Context, schemaVersionID, prompt string) (*aiv1.GenerateQueryResponse, error) {
+func (f *fakePromptToQueryClient) GenerateQuery(ctx context.Context, schemaVersionID, prompt string) (*aiv1.GenerateQueryResponse, error) {
 	f.schemaVersionID = schemaVersionID
 	f.prompt = prompt
+	if f.onGenerate != nil {
+		return f.onGenerate(ctx)
+	}
 	return f.response, nil
 }
 
@@ -891,5 +895,47 @@ func TestRequestTimeout(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("expected upstream request context to be cancelled")
 		}
+	})
+
+	t.Run("cancels tool execution context when request timeout expires", func(t *testing.T) {
+		t.Parallel()
+
+		schemaDoc, report := astparser.ParseGraphqlDocumentString(testSchema)
+		require.False(t, report.HasErrors())
+		require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schemaDoc))
+
+		var generateErr error
+		client := &fakePromptToQueryClient{
+			onGenerate: func(ctx context.Context) (*aiv1.GenerateQueryResponse, error) {
+				<-ctx.Done()
+				generateErr = ctx.Err()
+				return nil, generateErr
+			},
+		}
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			"http://localhost:4000/graphql",
+			WithOperationsDir(t.TempDir()),
+			WithPromptToQueryClient(client),
+			WithRequestTimeout(100*time.Millisecond),
+		)
+		require.NoError(t, err)
+		require.NoError(t, srv.Reload(&schemaDoc, nil, "schema-v1"))
+
+		serverTransport, clientTransport := mcp.NewInMemoryTransports()
+		_, err = srv.server.Connect(t.Context(), serverTransport, nil)
+		require.NoError(t, err)
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), clientTransport, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = session.Close() })
+
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+			Name:      "generate_query",
+			Arguments: map[string]any{"prompt": "list employees"},
+		})
+		require.NoError(t, err)
+		require.True(t, res.IsError)
+		require.ErrorIs(t, generateErr, context.DeadlineExceeded)
 	})
 }

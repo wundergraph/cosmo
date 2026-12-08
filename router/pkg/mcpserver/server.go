@@ -828,7 +828,12 @@ func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager
 	var registrations []toolRegistration
 	var toolNames []string
 	addTool := func(tool *mcp.Tool, handler mcp.ToolHandler) {
-		registrations = append(registrations, toolRegistration{tool: tool, handler: handler})
+		wrapped := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			ctx, cancel := context.WithTimeout(ctx, s.requestTimeout)
+			defer cancel()
+			return handler(ctx, req)
+		}
+		registrations = append(registrations, toolRegistration{tool: tool, handler: wrapped})
 		toolNames = append(toolNames, tool.Name)
 	}
 
