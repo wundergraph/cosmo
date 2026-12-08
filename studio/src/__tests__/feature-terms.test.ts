@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { hasAcceptedFeatureTerms, promptToQueryAccess } from '@/lib/feature-terms';
 
-const acceptedOnRevision = { featureId: 'prompt-to-query', lastAcceptedAt: '2026-09-01T10:00:00.000Z' };
-const acceptedBeforeRevision = { featureId: 'prompt-to-query', lastAcceptedAt: '2026-08-31T10:00:00.000Z' };
+
+const acceptedAtLocalNoon = (year: number, monthIndex: number, day: number) =>
+  new Date(year, monthIndex, day, 12).toISOString();
+
+const acceptedOnRevision = { featureId: 'prompt-to-query', lastAcceptedAt: acceptedAtLocalNoon(2026, 8, 1) };
+const acceptedBeforeRevision = { featureId: 'prompt-to-query', lastAcceptedAt: acceptedAtLocalNoon(2026, 7, 31) };
 const enabledFeature = { id: 'prompt-to-query', enabled: true };
 
 describe('hasAcceptedFeatureTerms', () => {
