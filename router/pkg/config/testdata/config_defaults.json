@@ -199,6 +199,7 @@
     "Server": {
       "ListenAddr": "localhost:5025",
       "BaseURL": "",
+      "RequestTimeout": 30000000000,
       "Version": "",
       "Title": "",
       "Description": "",

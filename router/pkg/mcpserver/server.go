@@ -35,6 +35,9 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 )
 
+// defaultRequestTimeout is used when no request timeout is configured for the MCP server.
+const defaultRequestTimeout = 30 * time.Second
+
 // reservedToolNames contains tool names that are internally registered by the MCP server
 // and must not be used by operations when omitToolNamePrefix is enabled.
 var reservedToolNames = []string{
@@ -333,7 +336,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 		ListenAddr:     "0.0.0.0:5025",
 		Enabled:        false,
 		Logger:         zap.NewNop(),
-		RequestTimeout: 30 * time.Second,
+		RequestTimeout: defaultRequestTimeout,
 		ExposeSchema:   true,
 		Stateless:      true,
 		ServerVersion:  "dev",
@@ -342,6 +345,10 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 	// Apply all option functions
 	for _, opt := range opts {
 		opt(options)
+	}
+
+	if options.RequestTimeout <= 0 {
+		options.RequestTimeout = defaultRequestTimeout
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -431,7 +438,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 	retryClient := retryablehttp.NewClient()
 	retryClient.Logger = nil
 	httpClient := retryClient.StandardClient()
-	httpClient.Timeout = 60 * time.Second
+	httpClient.Timeout = options.RequestTimeout
 
 	gs := &GraphQLSchemaServer{
 		server:                    mcpServer,
@@ -532,6 +539,16 @@ func WithListenAddr(listenAddr string) func(*Options) {
 	}
 }
 
+// WithRequestTimeout sets the request timeout for the MCP HTTP server and its
+// upstream GraphQL requests. A zero or negative duration keeps the default (30s).
+func WithRequestTimeout(timeout time.Duration) func(*Options) {
+	return func(o *Options) {
+		if timeout > 0 {
+			o.RequestTimeout = timeout
+		}
+	}
+}
+
 func WithLogger(logger *zap.Logger) func(*Options) {
 	return func(o *Options) {
 		o.Logger = logger
@@ -628,8 +645,8 @@ func (s *GraphQLSchemaServer) Serve() (*http.Server, error) {
 	// Create custom HTTP server
 	httpServer := &http.Server{
 		Addr:         s.listenAddr,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
+		ReadTimeout:  s.requestTimeout,
+		WriteTimeout: s.requestTimeout,
 		IdleTimeout:  60 * time.Second,
 	}
 
@@ -678,6 +695,7 @@ func (s *GraphQLSchemaServer) Serve() (*http.Server, error) {
 		zap.String("path", "/mcp"),
 		zap.String("operations_dir", s.operationsDir),
 		zap.String("graph_name", s.graphName),
+		zap.Duration("request_timeout", s.requestTimeout),
 		zap.Bool("exclude_mutations", s.excludeMutations),
 		zap.Bool("enable_arbitrary_operations", s.enableArbitraryOperations),
 		zap.Bool("expose_schema", s.exposeSchema),
@@ -1321,7 +1339,7 @@ func (s *GraphQLSchemaServer) executeGraphQLQuery(ctx context.Context, query str
 		return nil, fmt.Errorf("failed to marshal GraphQL request: %w", err)
 	}
 
-	req, err := http.NewRequest("POST", s.routerGraphQLEndpoint, bytes.NewReader(graphqlRequestBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.routerGraphQLEndpoint, bytes.NewReader(graphqlRequestBytes))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

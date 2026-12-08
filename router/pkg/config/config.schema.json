@@ -2834,6 +2834,15 @@
               "description": "The base URL of the MCP server used for OAuth 2.0 discovery (RFC 9728). This URL is advertised in the Protected Resource Metadata endpoint and used to construct the resource metadata URL. Required when OAuth is enabled. The URL is specified as a string with the format 'scheme://host:port'.",
               "format": "http-url"
             },
+            "request_timeout": {
+              "type": "string",
+              "format": "go-duration",
+              "description": "The maximum duration for handling an MCP HTTP request, including executing the underlying GraphQL operation. The period is specified as a string with a number and a unit, e.g. 30s, 1m, 5m. Minimum is 1s.",
+              "default": "30s",
+              "duration": {
+                "minimum": "1s"
+              }
+            },
             "version": {
               "type": "string",
               "description": "The version reported to MCP clients as the server version in serverInfo, alongside the server name derived from graph_name. Use this to expose your own API version to AI agents. Defaults to the router release version when unset."

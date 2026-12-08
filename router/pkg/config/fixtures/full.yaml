@@ -115,6 +115,7 @@ mcp:
   server:
     listen_addr: localhost:5025
     base_url: 'http://localhost:5025'
+    request_timeout: 60s
     version: '1.0.0'
     title: 'Cosmo Graph'
     description: 'Federated graph exposed via MCP.'

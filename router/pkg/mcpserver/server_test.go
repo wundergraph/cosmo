@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -18,6 +20,7 @@ import (
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/common"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"github.com/wundergraph/cosmo/router/pkg/cors"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
@@ -789,4 +792,186 @@ func TestGenerateQueryScopeIncludedInProtectedResourceMetadata(t *testing.T) {
 	var metadata ProtectedResourceMetadata
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &metadata))
 	require.Equal(t, []string{"mcp:query:generate", "mcp:tools:call"}, metadata.ScopesSupported)
+}
+
+func TestRequestTimeout(t *testing.T) {
+	t.Run("defaults to 30s when unset", func(t *testing.T) {
+		t.Parallel()
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			"http://localhost:4000/graphql",
+			WithListenAddr("127.0.0.1:0"),
+			WithOperationsDir(t.TempDir()),
+			WithCORS(cors.Config{}),
+		)
+		require.NoError(t, err)
+		require.Equal(t, defaultRequestTimeout, srv.requestTimeout)
+		require.Equal(t, defaultRequestTimeout, srv.httpClient.Timeout)
+
+		httpSrv, err := srv.Serve()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = httpSrv.Close() })
+
+		require.Equal(t, defaultRequestTimeout, httpSrv.ReadTimeout)
+		require.Equal(t, defaultRequestTimeout, httpSrv.WriteTimeout)
+		require.Equal(t, 60*time.Second, httpSrv.IdleTimeout)
+	})
+
+	t.Run("applies configured timeout to http server and client", func(t *testing.T) {
+		t.Parallel()
+
+		timeout := 2 * time.Minute
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			"http://localhost:4000/graphql",
+			WithListenAddr("127.0.0.1:0"),
+			WithOperationsDir(t.TempDir()),
+			WithCORS(cors.Config{}),
+			WithRequestTimeout(timeout),
+		)
+		require.NoError(t, err)
+		require.Equal(t, timeout, srv.requestTimeout)
+		require.Equal(t, timeout, srv.httpClient.Timeout)
+
+		httpSrv, err := srv.Serve()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = httpSrv.Close() })
+
+		require.Equal(t, timeout, httpSrv.ReadTimeout)
+		require.Equal(t, timeout, httpSrv.WriteTimeout)
+		require.Equal(t, 60*time.Second, httpSrv.IdleTimeout)
+	})
+
+	t.Run("zero and negative timeouts fall back to default", func(t *testing.T) {
+		t.Parallel()
+
+		for _, invalid := range []time.Duration{0, -5 * time.Second} {
+			srv, err := NewGraphQLSchemaServer(
+				t.Context(),
+				"http://localhost:4000/graphql",
+				WithListenAddr("127.0.0.1:0"),
+				WithOperationsDir(t.TempDir()),
+				WithCORS(cors.Config{}),
+				WithRequestTimeout(invalid),
+			)
+			require.NoError(t, err)
+			require.Equal(t, defaultRequestTimeout, srv.requestTimeout)
+			require.Equal(t, defaultRequestTimeout, srv.httpClient.Timeout)
+
+			httpSrv, err := srv.Serve()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = httpSrv.Close() })
+
+			require.Equal(t, defaultRequestTimeout, httpSrv.ReadTimeout)
+			require.Equal(t, defaultRequestTimeout, httpSrv.WriteTimeout)
+		}
+	})
+
+	t.Run("enforces configured timeout on GraphQL requests", func(t *testing.T) {
+		t.Parallel()
+
+		release := make(chan struct{})
+
+		slowUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-release:
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"ok":true}}`))
+		}))
+		// Register Close before close(release) because t.Cleanup runs LIFO.
+		t.Cleanup(slowUpstream.Close)
+		t.Cleanup(func() { close(release) })
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			slowUpstream.URL,
+			WithOperationsDir(t.TempDir()),
+			WithRequestTimeout(150*time.Millisecond),
+		)
+		require.NoError(t, err)
+
+		start := time.Now()
+		_, err = srv.executeGraphQLQuery(t.Context(), "query { ok }", nil)
+		elapsed := time.Since(start)
+
+		require.Error(t, err)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Less(t, elapsed, 2*time.Second)
+	})
+
+	t.Run("allows GraphQL requests within configured timeout", func(t *testing.T) {
+		t.Parallel()
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"ok":true}}`))
+		}))
+		t.Cleanup(upstream.Close)
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			upstream.URL,
+			WithOperationsDir(t.TempDir()),
+			WithRequestTimeout(2*time.Second),
+		)
+		require.NoError(t, err)
+
+		res, err := srv.executeGraphQLQuery(t.Context(), "query { ok }", nil)
+		require.NoError(t, err)
+		require.False(t, res.IsError)
+	})
+
+	t.Run("propagates caller context cancellation to GraphQL request", func(t *testing.T) {
+		t.Parallel()
+
+		upstreamCanceled := make(chan struct{})
+		upstreamStarted := make(chan struct{})
+		release := make(chan struct{})
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			close(upstreamStarted)
+			select {
+			case <-r.Context().Done():
+				close(upstreamCanceled)
+			case <-release:
+			}
+		}))
+		t.Cleanup(upstream.Close)
+		t.Cleanup(func() { close(release) })
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			upstream.URL,
+			WithOperationsDir(t.TempDir()),
+			WithRequestTimeout(5*time.Second),
+		)
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			<-upstreamStarted
+			cancel()
+		}()
+
+		_, err = srv.executeGraphQLQuery(ctx, "query { ok }", nil)
+		require.ErrorIs(t, err, context.Canceled)
+
+		select {
+		case <-upstreamCanceled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected upstream request context to be cancelled")
+		}
+	})
 }

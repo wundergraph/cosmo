@@ -1704,6 +1704,9 @@ type MCPStorageConfig struct {
 type MCPServer struct {
 	ListenAddr string `yaml:"listen_addr" envDefault:"localhost:5025" env:"MCP_SERVER_LISTEN_ADDR"`
 	BaseURL    string `yaml:"base_url,omitempty" env:"MCP_SERVER_BASE_URL"`
+	// RequestTimeout is the maximum duration for handling an MCP HTTP request,
+	// including executing the underlying GraphQL operation. Defaults to 30s.
+	RequestTimeout time.Duration `yaml:"request_timeout,omitempty" envDefault:"30s" env:"MCP_SERVER_REQUEST_TIMEOUT"`
 	// Version is reported to MCP clients as the server version in serverInfo.
 	// Defaults to the router release version when unset.
 	Version string `yaml:"version,omitempty" env:"MCP_SERVER_VERSION"`

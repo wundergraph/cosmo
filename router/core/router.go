@@ -1472,6 +1472,7 @@ func (r *Router) startMCPServer(ctx context.Context) error {
 		mcpserver.WithGraphName(r.mcp.GraphName),
 		mcpserver.WithOperationsDir(operationsDir),
 		mcpserver.WithListenAddr(r.mcp.Server.ListenAddr),
+		mcpserver.WithRequestTimeout(r.mcp.Server.RequestTimeout),
 		mcpserver.WithLogger(r.logger.With(logFields...)),
 		mcpserver.WithExcludeMutations(r.mcp.ExcludeMutations),
 		mcpserver.WithEnableArbitraryOperations(r.mcp.EnableArbitraryOperations),
