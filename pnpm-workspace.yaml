@@ -83,7 +83,7 @@ overrides:
   path-to-regexp@8.x: 8.4.0
   ip-address@10.x: 10.5.0
   socks: 2.8.9
-  ws@8.x: 8.21.0
+  ws@8.x: 8.23.0
   ajv@6.x: 6.14.0
   hono@4.x: 4.12.25
   dompurify: 3.4.17
@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: ws@8.23.0
+  - ws@8.23.0
