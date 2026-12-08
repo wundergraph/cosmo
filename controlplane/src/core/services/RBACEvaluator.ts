@@ -66,18 +66,10 @@ export class RBACEvaluator {
 
       const result = new Map<OrganizationRole, RuleData>();
       for (const [role, ruleData] of Object.entries(rulesGroupedByRole)) {
-        // A rule without namespaces and resources grants the role everywhere. Merging it with scoped rules of the
-        // same role from other groups must not narrow it to their scope.
-        const grantsEverywhere = ruleData.some((r) => r.namespaces.length === 0 && r.resources.length === 0);
-        result.set(
-          role as OrganizationRole,
-          grantsEverywhere
-            ? { namespaces: [], resources: [] }
-            : {
-                namespaces: [...new Set(ruleData.flatMap((r) => r.namespaces))],
-                resources: [...new Set(ruleData.flatMap((r) => r.resources))],
-              },
-        );
+        result.set(role as OrganizationRole, {
+          namespaces: [...new Set(ruleData.flatMap((r) => r.namespaces))],
+          resources: [...new Set(ruleData.flatMap((r) => r.resources))],
+        });
       }
 
       this.roles = Array.from(result.keys(), (k) => k);
