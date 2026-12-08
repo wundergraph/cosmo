@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: nodemailer@10.1.4
+  - nodemailer@10.1.4

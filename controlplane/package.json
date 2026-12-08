@@ -85,7 +85,7 @@
     "isomorphic-dompurify": "^2.33.0",
     "jose": "^5.2.4",
     "lodash-es": "catalog:",
-    "nodemailer": "^9.0.3",
+    "nodemailer": "^10.0.0",
     "nuid": "^1.1.6",
     "octokit": "^4.1.3",
     "openai": "^6.49.0",
