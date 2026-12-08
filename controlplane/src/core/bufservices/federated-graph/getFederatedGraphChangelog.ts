@@ -55,13 +55,13 @@ export function getFederatedGraphChangelog(
       };
     }
 
-    const changelogRetention = await orgRepo.getFeature({
+    const changelogRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'changelog-retention',
     });
 
     const { dateRange } = validateDateRanges({
-      limit: changelogRetention?.limit ?? 7,
+      limit: changelogRetention.limit,
       dateRange: req.dateRange,
     });
 
