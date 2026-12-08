@@ -3,7 +3,7 @@ import { GraphiQLPlugin, useEditorContext } from '@graphiql/react';
 import { ExclamationTriangleIcon } from '@radix-ui/react-icons';
 import { generateQuery } from '@wundergraph/cosmo-connect/dist/ai/v1/ai-AIService_connectquery';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
-import { useContext, useEffect, useReducer, useState } from 'react';
+import { useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { FaMagic } from 'react-icons/fa';
 import { PlaygroundContext } from '@/components/playground/types';
 import { Button } from '@/components/ui/button';
@@ -50,6 +50,9 @@ export const PromptToQueryPanel = () => {
   const { tabs, activeTabIndex, addTab, changeTab, queryEditor, variableEditor, updateActiveTabValues } =
     useEditorContext({ nonNull: true });
 
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
+
   const [prompt, setPrompt] = useState('');
   const [{ description, error, pendingOpen }, dispatch] = useReducer(generationReducer, {
     description: '',
@@ -91,7 +94,7 @@ export const PromptToQueryPanel = () => {
             pendingOpen: {
               query: query.document,
               variables: variablesTemplate(query.variablesSchema),
-              tabIdsBefore: tabs.map((tab) => tab.id),
+              tabIdsBefore: latestTabs.current.map((tab) => tab.id),
             },
           });
           addTab();
