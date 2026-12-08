@@ -6,8 +6,7 @@ import { Link } from '@/components/ui/link';
 import { FaSpinner } from 'react-icons/fa';
 import { Checkbox } from '@/components/ui/checkbox';
 import { TermsDialog } from './terms-dialog';
-import { isBefore, parseJSON, startOfDay } from 'date-fns';
-import { COSMO_AI_TERMS_OF_SERVICE_REVISION_DATE } from './cosmo-ai-terms-of-service';
+import { AiFeatureId, hasAcceptedFeatureTerms } from '@/lib/feature-terms';
 
 export type SimpleAiSegmentProps = {
   organization: Organization;
@@ -28,9 +27,7 @@ export function AiSegment({ children, organization, feature, isEnabled, docsLink
   });
 
   const featureId = getFeatureId(feature);
-  const featureAcceptance = organization.acceptedFeatureTerms.find((aft) => aft.featureId === featureId);
-  const needsToAcceptTermsForFeature =
-    !featureAcceptance || shouldReacceptTermsForFeature(featureAcceptance.lastAcceptedAt);
+  const needsToAcceptTermsForFeature = !featureId || !hasAcceptedFeatureTerms(organization, featureId);
 
   return (
     <>
@@ -81,7 +78,7 @@ export function AiSegment({ children, organization, feature, isEnabled, docsLink
   );
 }
 
-function getFeatureId(feature: Feature): 'ai' | 'prompt-to-query' | undefined {
+function getFeatureId(feature: Feature): AiFeatureId | undefined {
   switch (feature) {
     case Feature.ai: {
       return 'ai';
@@ -92,17 +89,4 @@ function getFeatureId(feature: Feature): 'ai' | 'prompt-to-query' | undefined {
   }
 
   return undefined;
-}
-
-function shouldReacceptTermsForFeature(acceptedAt: string | undefined): boolean {
-  if (!acceptedAt) {
-    return true;
-  }
-
-  try {
-    const parsed = startOfDay(parseJSON(acceptedAt));
-    return isBefore(parsed, COSMO_AI_TERMS_OF_SERVICE_REVISION_DATE);
-  } catch {
-    return true;
-  }
 }
