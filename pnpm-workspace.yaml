@@ -66,7 +66,7 @@ overrides:
   minimatch@4.x: 4.2.5
   minimatch@5.x: 5.1.8
   minimatch@8.x: 8.0.6
-  minimatch@9.x: 9.0.7
+  minimatch@9.x: 11.0.8
   minimatch@10.x: 10.2.4
   express-rate-limit: 8.2.2
   serialize-javascript: 7.0.5
@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: minimatch@11.0.8
+  - minimatch@11.0.8
