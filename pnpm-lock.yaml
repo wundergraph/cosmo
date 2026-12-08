@@ -159,7 +159,7 @@ overrides:
   brace-expansion@5.x: 5.0.9
   yaml@2.x: 2.8.3
   path-to-regexp@8.x: 8.4.0
-  ip-address@10.x: 10.5.0
+  ip-address@10.x: 10.7.1
   socks: 2.8.9
   ws@8.x: 8.21.0
   ajv@6.x: 6.14.0
@@ -10837,8 +10837,8 @@ packages:
     resolution: {integrity: sha512-C6uC+kleiIMmjViJINWk80sOQw5lEzse1ZmvD+S/s8p8CWapftSaC+kocGTx6xrbrJ4WmYQGC08ffHLr6ToR6Q==}
     engines: {node: '>=12.22.0'}
 
-  ip-address@10.5.0:
-    resolution: {integrity: sha512-R5SnVLJmgYYvf2F2ZgwSBnelz5G4q5AxIC277GDfUaNbrZKNANcBC7RHqYYePlszf4kBolVkJauG0ZjHHFh55g==}
+  ip-address@10.7.1:
+    resolution: {integrity: sha512-4OUAqU9Z1i3vCnS05hzGiFnEMDpQ+62pAD/MVQOp83fYyNC8GleCqaS0QikQBmcWCrKFiUs/B8ztRRiYOAXuCA==}
     engines: {node: '>= 12'}
 
   ipaddr.js@1.9.1:
@@ -24942,7 +24942,7 @@ snapshots:
   express-rate-limit@8.2.2(express@5.2.1(supports-color@10.2.0)):
     dependencies:
       express: 5.2.1(supports-color@10.2.0)
-      ip-address: 10.5.0
+      ip-address: 10.7.1
 
   express@5.2.1(supports-color@10.2.0):
     dependencies:
@@ -25919,7 +25919,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  ip-address@10.5.0: {}
+  ip-address@10.7.1: {}
 
   ipaddr.js@1.9.1: {}
 
@@ -29096,7 +29096,7 @@ snapshots:
 
   socks@2.8.9:
     dependencies:
-      ip-address: 10.5.0
+      ip-address: 10.7.1
       smart-buffer: 4.2.0
 
   sonic-boom@4.0.1:
