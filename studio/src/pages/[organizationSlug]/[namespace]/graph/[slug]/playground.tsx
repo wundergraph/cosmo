@@ -13,6 +13,7 @@ import { lockedPromptToQueryPlugin } from '@/components/playground/locked-prompt
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { promptToQueryAccess } from '@/lib/feature-terms';
 import { useGraphiQLPlugins } from '@/components/playground/use-graphiql-plugins';
+import { useRequestedPlugin } from '@/components/playground/requested-plugin';
 import { SaveOperationControl } from '@/components/playground/graph-collections/save-operation-control';
 import { PlanView } from '@/components/playground/plan-view';
 import { SharePlaygroundModal } from '@/components/playground/share-playground-modal';
@@ -763,16 +764,12 @@ const PlaygroundPage: NextPageWithLayout = () => {
     [promptToQuery],
   );
 
+  // When Prompt to Query stops being offered, or switches between locked and unlocked, its open panel is closed;
+  // any other open panel stays open.
   const plugins = useGraphiQLPlugins(offeredPlugins);
-  const [visiblePlugin, setVisiblePlugin] = useState<string | undefined>(undefined);
 
   const [{ collectionId: linkedCollection, operationId: linkedOperation }] = useQueryStates(collectionDeepLinkParams);
-
-  useEffect(() => {
-    if ((linkedCollection || linkedOperation) && !visiblePlugin) {
-      setVisiblePlugin('Collections');
-    }
-  }, [linkedCollection, linkedOperation, visiblePlugin]);
+  const { requestedPlugin, onPanelChange } = useRequestedPlugin(!!(linkedCollection || linkedOperation));
 
   const [isHydrated, setIsHydrated] = useState(false);
   const shouldPassEditorStateProps = !!operation;
@@ -1155,7 +1152,8 @@ const PlaygroundPage: NextPageWithLayout = () => {
                   headers={headers === PLAYGROUND_DEFAULT_HEADERS_TEMPLATE ? undefined : headers}
                   defaultHeaders={effectiveDefaultHeaders}
                   onEditHeaders={setHeaders}
-                  visiblePlugin={visiblePlugin}
+                  visiblePlugin={requestedPlugin}
+                  onTogglePluginVisibility={onPanelChange}
                   plugins={plugins}
                   // Rendered inside GraphiQL's own React tree, unlike the DOM
                   // portals below, so it can reach the editor and tab APIs.
