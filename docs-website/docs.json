@@ -148,6 +148,7 @@
                   },
                   "router/gRPC/grpc-services",
                   "router/gRPC/graphql-support",
+                  "router/gRPC/nullable-handling",
                   "router/gRPC/field-resolvers",
                   "router/gRPC/requires"
                 ]
