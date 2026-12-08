@@ -153,3 +153,5 @@ catalog:
 minimumReleaseAgeExclude:
   # Renovate security update: tar@8.0.2
   - tar@8.0.2
+  # Renovate security update: fastify@5.12.6
+  - fastify@5.12.6
