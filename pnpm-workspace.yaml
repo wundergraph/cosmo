@@ -90,7 +90,7 @@ overrides:
   postcss: 8.5.26
   sigstore: 4.1.1
   engine.io: 6.6.9
-  glob@10.x: 10.5.0
+  glob@10.x: 14.0.6
   sharp: 0.35.5
   eslint-plugin-import: 2.27.5
   eslint-module-utils: 2.8.0
@@ -155,3 +155,5 @@ minimumReleaseAgeExclude:
   - tar@8.0.2
   # Renovate security update: fastify@5.12.6
   - fastify@5.12.6
+  # Renovate security update: glob@14.0.6
+  - glob@14.0.6
