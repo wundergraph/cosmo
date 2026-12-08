@@ -53,12 +53,12 @@ export function getGraphFieldUsage(
       throw new UnauthorizedError();
     }
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
 
-    const analyticsRetentionInDays = analyticsRetention?.limit ?? 7;
+    const analyticsRetentionInDays = analyticsRetention.limit;
     const { range, dateRange: validatedDateRange } = validateDateRanges({
       limit: analyticsRetentionInDays,
       // Explicit dates never fall back to a relative range, or the caller would get a different window.

@@ -9,7 +9,7 @@ import ApiKeyAuthenticator, { ApiKeyAuthContext } from '../services/ApiKeyAuthen
 import Keycloak from '../services/Keycloak.js';
 import { ApiKeyRepository } from '../repositories/ApiKeyRepository.js';
 import Mailer from '../services/Mailer.js';
-import { AddAuditLogInput, AuditLogRepository } from '../repositories/AuditLogRepository.js';
+import { AddAuditLogInput, AuditLogRepository, auditActorType } from '../repositories/AuditLogRepository.js';
 import { UserInviteService } from '../services/UserInviteService.js';
 import { isPublicError } from '../errors/errors.js';
 
@@ -118,11 +118,11 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
       const token = authorization.replace(/^bearer\s+/i, '');
       const authContext = await opts.authenticator.authenticate(token);
 
-      const feature = await opts.organizationRepository.getFeature({
+      const feature = await opts.organizationRepository.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'scim',
       });
-      if (!feature?.enabled) {
+      if (!feature.enabled) {
         return res.code(400).send(
           ScimError({
             detail: 'Scim feature is not enabled for this organization.',
@@ -349,7 +349,7 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
         auditableType: 'user',
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
 
       return res.code(201).send({
@@ -447,7 +447,7 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
       auditableType: 'user',
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
     });
 
     // If the active status has changed, update the organization member's active status to reflect it
@@ -468,7 +468,7 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
         auditableType: 'user',
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
     }
 
@@ -513,7 +513,7 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
       auditableDisplayName: orgMember.email,
       auditableType: 'user',
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
     };
 
     const operations = req.body.Operations;

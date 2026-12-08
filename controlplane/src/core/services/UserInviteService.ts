@@ -69,13 +69,13 @@ export class UserInviteService {
 
       // Determine whether the organization can invite new members
       const memberCount = await orgRepo.memberCount(input.organizationId);
-      const usersFeature = await orgRepo.getFeature({
+      const usersFeature = await orgRepo.getEffectiveFeature({
         organizationId: input.organizationId,
         featureId: 'users',
       });
 
-      const limit = usersFeature?.limit === -1 ? undefined : usersFeature?.limit;
-      if (limit && memberCount >= limit) {
+      const limit = usersFeature.limit;
+      if (limit !== undefined && memberCount >= limit) {
         // The organization has reached the member limit
         throw new PublicError(
           EnumStatusCode.ERR_LIMIT_REACHED,

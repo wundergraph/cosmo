@@ -2,7 +2,7 @@ import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { LinkSubgraphRequest, LinkSubgraphResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
@@ -133,7 +133,7 @@ export function linkSubgraph(
         auditableDisplayName: sourceSubgraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: sourceSubgraph.namespaceId,
         targetNamespaceDisplayName: sourceSubgraph.namespace,
       });

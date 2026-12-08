@@ -1070,7 +1070,7 @@ Configure the response cache. More information on this feature can be found here
 | RESPONSE_CACHE_ENABLED | enabled | <Icon icon="square" /> | Enable the response cache. | `false` |
 | RESPONSE_CACHE_KEY_PREFIX | key_prefix | <Icon icon="square" /> | Prepended to every Redis key. | `cosmo_response_cache:` |
 | RESPONSE_CACHE_ALL_ENABLED | all.enabled | <Icon icon="square" /> | Cache every subgraph without an entry under `subgraphs`. Set to `false` to cache only the subgraphs listed there. | `true` |
-| RESPONSE_CACHE_ALL_FALLBACK_TTL | all.fallback_ttl | <Icon icon="square" /> | Lifetime of a response with a directive that allows a default but no lifetime of its own. Minimum `1s`. | `30s` |
+| RESPONSE_CACHE_ALL_FALLBACK_TTL | all.fallback_ttl | <Icon icon="square" /> | Lifetime of a response with a directive that allows a default but no lifetime of its own. Set to `0s` to disable the fallback. | `30s` |
 | RESPONSE_CACHE_ALL_PRIVATE_ID | all.private_id | <Icon icon="square" /> | [Expression](/router/configuration/template-expressions) naming the private context of a request, so `private` responses can be cached per context. |  |
 |  | subgraphs | <Icon icon="square" /> | Per-subgraph settings keyed by subgraph name: `enabled`, `fallback_ttl`, `private_id`. An entry replaces `all` for that subgraph. Config file only. |  |
 | RESPONSE_CACHE_STORAGE_PROVIDER | storage.provider | <Icon icon="square" /> | `redis`, or `memory`. The memory provider is not suitable for production. | `redis` |
@@ -3030,7 +3030,9 @@ With `status_codes: September2026`, the router returns these status codes for re
 
 Other request errors keep their status code.
 The response body is the same in both modes.
-Error responses keep the `Content-Type: application/json` header.
+
+`status_codes` only applies to responses with `Content-Type: application/json`.
+Responses with `application/graphql-response+json` always use the status codes of the spec. See [Response media type](#response-media-type).
 
 A request with only the hash of an unknown persisted operation returns 200 with `PersistedQueryNotFound` in both modes.
 Clients using automatic persisted queries rely on this response to send the full query.
@@ -3044,6 +3046,30 @@ Clients using automatic persisted queries rely on this response to send the full
 <Info>
   Mutations sent over `GET` return 405 with the `Allow: POST` header in both modes.
 </Info>
+
+### Response media type
+
+The router picks the media type of a response from the `Accept` header of the request:
+
+- `application/graphql-response+json` when the client prefers it over `application/json`. The response uses `Content-Type: application/graphql-response+json; charset=utf-8` and the status codes of the spec, whatever `status_codes` is set to.
+- `application/json` in every other case, including requests without an `Accept` header or with `*/*`.
+
+When both media types have the same q-value, the router picks `application/graphql-response+json`.
+A wildcard (`*/*` or `application/*`) counts as `application/json`, unless the client also lists `application/json`.
+When the client gives `application/json` a lower q-value than the wildcard, the wildcard also counts as `application/graphql-response+json`.
+
+The spec recommends that clients send this header:
+
+```
+Accept: application/graphql-response+json, application/json;q=0.9
+```
+
+`text/event-stream` and `multipart/mixed` still take precedence for subscriptions and `@defer` when the client asks for them.
+Each part of a `multipart/mixed` response always uses `Content-Type: application/json`.
+
+<Warning>
+  When the router selects `application/graphql-response+json`, the request errors in the [table above](#graphql-over-http) get their 4xx status codes, even with `status_codes: legacy`. An unknown persisted operation still returns 200 with `PersistedQueryNotFound`. A client that sends it in its `Accept` header but prefers `application/json` keeps the configured status codes.
+</Warning>
 
 ### Example YAML Configuration
 

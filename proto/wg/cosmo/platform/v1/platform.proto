@@ -1351,6 +1351,8 @@ message WhoAmIResponse {
   string organizationSlug = 4;
   string organizationId = 5;
   LoginMethod login_method = 6;
+  // Whether the caller has staff access to every organization. API keys never do.
+  bool has_staff_access = 7;
 }
 
 enum LoginMethodType {
@@ -3721,6 +3723,41 @@ message ListOrganizationsResponse {
   repeated OrganizationMembership organizations = 2;
 }
 
+message ListAllOrganizationsRequest {
+  Pagination pagination = 1;
+  // Matches organizations whose name or slug contains it, ignoring case.
+  optional string query = 2;
+}
+
+message ListAllOrganizationsResponse {
+  message Organization {
+    message Deactivation {
+      optional string reason = 1;
+      string initiatedAt = 2;
+    }
+
+    message Deletion {
+      string queuedAt = 1;
+      optional string queuedBy = 2;
+    }
+
+    string id = 1;
+    string slug = 2;
+    string name = 3;
+    string createdAt = 4;
+    // Active members only.
+    int32 memberCount = 5;
+    optional Deactivation deactivation = 6;
+    optional Deletion deletion = 7;
+    // The billing plan ID. Unset when billing is not configured.
+    optional string plan = 8;
+  }
+
+  Response response = 1;
+  repeated Organization organizations = 2;
+  int32 totalCount = 3;
+}
+
 message RecomposeGraphRequest {
   string name = 1;
   string namespace = 2;
@@ -3928,6 +3965,9 @@ service PlatformService {
 
   // ListOrganizations returns all the organization the authenticated user is a member of
   rpc ListOrganizations(ListOrganizationsRequest) returns (ListOrganizationsResponse) {}
+
+  // ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+  rpc ListAllOrganizations(ListAllOrganizationsRequest) returns (ListAllOrganizationsResponse) {}
 
   // For Studio and CLI
 

@@ -221,6 +221,8 @@ export function createTestContext(
     organizationDeactivated,
     userDisplayName: userId,
     roles: groups,
+    hasStaffAccess: false,
+    isActingAsStaff: false,
     rbac: createTestRBACEvaluator(...groups.map((g) => createTestGroup({ role: g }))),
   };
 }

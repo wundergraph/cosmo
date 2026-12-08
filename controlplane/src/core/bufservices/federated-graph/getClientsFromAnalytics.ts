@@ -49,12 +49,12 @@ export function getClientsFromAnalytics(
       throw new UnauthorizedError();
     }
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
 
-    const limit = analyticsRetention?.limit ?? 7;
+    const limit = analyticsRetention.limit;
 
     const { range } = validateDateRanges({
       limit,

@@ -2,6 +2,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      force_publish_all:
+        description: 'Version all Lerna packages, including unchanged packages.'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -22,6 +27,8 @@ jobs:
       id-token: write
     timeout-minutes: 30
     runs-on: ubuntu-latest
+    env:
+      LERNA_FORCE_PUBLISH: ${{ inputs.force_publish_all && '--force-publish=*' || '' }}
     steps:
       - name: Authenticate
         id: app-token
@@ -55,7 +62,7 @@ jobs:
         # commits and bumps CHANGELOG.md and package.json files, but does not
         # publish anything.
       - name: Generate next version (dry-run)
-        run: pnpm lerna version --ignore-scripts --dry-run --yes
+        run: pnpm lerna version --ignore-scripts --dry-run --yes ${LERNA_FORCE_PUBLISH:+"$LERNA_FORCE_PUBLISH"}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -73,7 +80,7 @@ jobs:
         run: |
           git config --global user.email "bot@wundergraph.com"
           git config --global user.name "hardworker-bot"
-          pnpm release:version
+          pnpm release:version ${LERNA_FORCE_PUBLISH:+"$LERNA_FORCE_PUBLISH"}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
 
