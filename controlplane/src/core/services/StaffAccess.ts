@@ -1,5 +1,6 @@
+import { MethodOptions_IdempotencyLevel } from '@bufbuild/protobuf/wkt';
 import type { ServiceImpl } from '@connectrpc/connect';
-import type { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { lru } from 'tiny-lru';
 import type { AuthContext, LoginMethod, OrganizationGroupDTO } from '../../types/index.js';
 import { OrganizationGroupRepository } from '../repositories/OrganizationGroupRepository.js';
@@ -183,14 +184,13 @@ const ownAccountMethods = new Set<keyof ServiceImpl<typeof PlatformService>>([
 ]);
 
 /**
- * Whether staff acting as staff may call a platform RPC, by its method name. Reads are recognised by the naming
- * convention every platform RPC follows: getX, listX, isX and whoAmI.
+ * Whether staff acting as staff may call a platform RPC, by its method name. Reads are the RPCs the proto marks as
+ * having no side effects.
  */
 export function isAllowedWhileActingAsStaff(methodName: string): boolean {
   const method = methodName as keyof ServiceImpl<typeof PlatformService>;
   return (
-    /^(get|list|is)[A-Z]/.test(methodName) ||
-    methodName === 'whoAmI' ||
+    PlatformService.method[method]?.idempotency === MethodOptions_IdempotencyLevel.NO_SIDE_EFFECTS ||
     staffWriteMethods.has(method) ||
     ownAccountMethods.has(method)
   );

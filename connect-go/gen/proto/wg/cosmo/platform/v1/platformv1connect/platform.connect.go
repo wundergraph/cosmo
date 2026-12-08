@@ -1118,12 +1118,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetPlaygroundScriptsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundScripts")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getPlaygroundDefaultHeaders: connect.NewClient[v1.GetPlaygroundDefaultHeadersRequest, v1.GetPlaygroundDefaultHeadersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetPlaygroundDefaultHeadersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundDefaultHeaders")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updatePlaygroundDefaultHeaders: connect.NewClient[v1.UpdatePlaygroundDefaultHeadersRequest, v1.UpdatePlaygroundDefaultHeadersResponse](
@@ -1136,12 +1138,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetGraphCollectionsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetGraphCollections")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getGraphCollectionOperation: connect.NewClient[v1.GetGraphCollectionOperationRequest, v1.GetGraphCollectionOperationResponse](
 			httpClient,
 			baseURL+PlatformServiceGetGraphCollectionOperationProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetGraphCollectionOperation")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createGraphCollection: connect.NewClient[v1.CreateGraphCollectionRequest, v1.CreateGraphCollectionResponse](
@@ -1214,18 +1218,21 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetNamespacesProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetNamespaces")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespace: connect.NewClient[v1.GetNamespaceRequest, v1.GetNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetNamespace")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getWorkspace: connect.NewClient[v1.GetWorkspaceRequest, v1.GetWorkspaceResponse](
 			httpClient,
 			baseURL+PlatformServiceGetWorkspaceProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetWorkspace")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createContract: connect.NewClient[v1.CreateContractRequest, v1.CreateContractResponse](
@@ -1316,6 +1323,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetBatchPublishJobStatusProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetBatchPublishJobStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createFederatedGraph: connect.NewClient[v1.CreateFederatedGraphRequest, v1.CreateFederatedGraphResponse](
@@ -1346,6 +1354,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetProposedSchemaOfCheckedSubgraphProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetProposedSchemaOfCheckedSubgraph")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		fixSubgraphSchema: connect.NewClient[v1.FixSubgraphSchemaRequest, v1.FixSubgraphSchemaResponse](
@@ -1376,6 +1385,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceWhoAmIProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("WhoAmI")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		generateRouterToken: connect.NewClient[v1.GenerateRouterTokenRequest, v1.GenerateRouterTokenResponse](
@@ -1388,6 +1398,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetRouterTokensProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetRouterTokens")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		deleteRouterToken: connect.NewClient[v1.DeleteRouterTokenRequest, v1.DeleteRouterTokenResponse](
@@ -1406,6 +1417,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceCheckPersistedOperationTrafficProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("CheckPersistedOperationTraffic")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		deletePersistedOperation: connect.NewClient[v1.DeletePersistedOperationRequest, v1.DeletePersistedOperationResponse](
@@ -1418,12 +1430,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetPersistedOperationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetPersistedOperations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getAuditLogs: connect.NewClient[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetAuditLogsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		initializeCosmoUser: connect.NewClient[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse](
@@ -1436,78 +1450,91 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceListOrganizationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		listAllOrganizations: connect.NewClient[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse](
 			httpClient,
 			baseURL+PlatformServiceListAllOrganizationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphs: connect.NewClient[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphsBySubgraphLabels: connect.NewClient[v1.GetFederatedGraphsBySubgraphLabelsRequest, v1.GetFederatedGraphsBySubgraphLabelsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphsBySubgraphLabels")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphByName: connect.NewClient[v1.GetFederatedGraphByNameRequest, v1.GetFederatedGraphByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphByNameProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphByName")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphSDLByName: connect.NewClient[v1.GetFederatedGraphSDLByNameRequest, v1.GetFederatedGraphSDLByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphSDLByNameProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphSDLByName")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphs: connect.NewClient[v1.GetSubgraphsRequest, v1.GetSubgraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphByName: connect.NewClient[v1.GetSubgraphByNameRequest, v1.GetSubgraphByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphByNameProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphByName")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphSDLFromLatestComposition: connect.NewClient[v1.GetSubgraphSDLFromLatestCompositionRequest, v1.GetSubgraphSDLFromLatestCompositionResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphSDLFromLatestCompositionProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphSDLFromLatestComposition")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getLatestSubgraphSDL: connect.NewClient[v1.GetLatestSubgraphSDLRequest, v1.GetLatestSubgraphSDLResponse](
 			httpClient,
 			baseURL+PlatformServiceGetLatestSubgraphSDLProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetLatestSubgraphSDL")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getChecksByFederatedGraphName: connect.NewClient[v1.GetChecksByFederatedGraphNameRequest, v1.GetChecksByFederatedGraphNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetChecksByFederatedGraphNameProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetChecksByFederatedGraphName")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getCheckSummary: connect.NewClient[v1.GetCheckSummaryRequest, v1.GetCheckSummaryResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCheckSummaryProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetCheckSummary")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getCheckOperations: connect.NewClient[v1.GetCheckOperationsRequest, v1.GetCheckOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCheckOperationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetCheckOperations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		forceCheckSuccess: connect.NewClient[v1.ForceCheckSuccessRequest, v1.ForceCheckSuccessResponse](
@@ -1544,12 +1571,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOperationOverridesProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOperationOverrides")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getAllOverrides: connect.NewClient[v1.GetAllOverridesRequest, v1.GetAllOverridesResponse](
 			httpClient,
 			baseURL+PlatformServiceGetAllOverridesProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetAllOverrides")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		toggleChangeOverridesForAllOperations: connect.NewClient[v1.ToggleChangeOverridesForAllOperationsRequest, v1.ToggleChangeOverridesForAllOperationsResponse](
@@ -1568,12 +1597,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOperationContentProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOperationContent")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphChangelog: connect.NewClient[v1.GetFederatedGraphChangelogRequest, v1.GetFederatedGraphChangelogResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphChangelogProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphChangelog")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createFederatedGraphToken: connect.NewClient[v1.CreateFederatedGraphTokenRequest, v1.CreateFederatedGraphTokenResponse](
@@ -1586,24 +1617,28 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationBySlugProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBySlug")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationMembers: connect.NewClient[v1.GetOrganizationMembersRequest, v1.GetOrganizationMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationMembersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationMembers")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getPendingOrganizationMembers: connect.NewClient[v1.GetPendingOrganizationMembersRequest, v1.GetPendingOrganizationMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetPendingOrganizationMembersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetPendingOrganizationMembers")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		isMemberLimitReached: connect.NewClient[v1.IsMemberLimitReachedRequest, v1.IsMemberLimitReachedResponse](
 			httpClient,
 			baseURL+PlatformServiceIsMemberLimitReachedProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("IsMemberLimitReached")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		inviteUser: connect.NewClient[v1.InviteUserRequest, v1.InviteUserResponse](
@@ -1622,6 +1657,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetAPIKeysProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetAPIKeys")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createAPIKey: connect.NewClient[v1.CreateAPIKeyRequest, v1.CreateAPIKeyResponse](
@@ -1670,12 +1706,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationGroupsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroups")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationGroupMembers: connect.NewClient[v1.GetOrganizationGroupMembersRequest, v1.GetOrganizationGroupMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationGroupMembersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroupMembers")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrganizationGroup: connect.NewClient[v1.UpdateOrganizationGroupRequest, v1.UpdateOrganizationGroupResponse](
@@ -1700,12 +1738,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationWebhookConfigsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookConfigs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationWebhookMeta: connect.NewClient[v1.GetOrganizationWebhookMetaRequest, v1.GetOrganizationWebhookMetaResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationWebhookMetaProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookMeta")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrganizationWebhookConfig: connect.NewClient[v1.UpdateOrganizationWebhookConfigRequest, v1.UpdateOrganizationWebhookConfigResponse](
@@ -1724,12 +1764,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationWebhookHistoryProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookHistory")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getWebhookDeliveryDetails: connect.NewClient[v1.GetWebhookDeliveryDetailsRequest, v1.GetWebhookDeliveryDetailsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetWebhookDeliveryDetailsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetWebhookDeliveryDetails")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		redeliverWebhook: connect.NewClient[v1.RedeliverWebhookRequest, v1.RedeliverWebhookResponse](
@@ -1748,6 +1790,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationIntegrationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationIntegrations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateIntegrationConfig: connect.NewClient[v1.UpdateIntegrationConfigRequest, v1.UpdateIntegrationConfigResponse](
@@ -1766,6 +1809,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetAuditLogStreamConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogStreamConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		upsertAuditLogStreamConfig: connect.NewClient[v1.UpsertAuditLogStreamConfigRequest, v1.UpsertAuditLogStreamConfigResponse](
@@ -1826,6 +1870,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceIsGitHubAppInstalledProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("IsGitHubAppInstalled")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createOIDCProvider: connect.NewClient[v1.CreateOIDCProviderRequest, v1.CreateOIDCProviderResponse](
@@ -1838,12 +1883,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOIDCProviderProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOIDCProvider")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		listOIDCProviders: connect.NewClient[v1.ListOIDCProvidersRequest, v1.ListOIDCProvidersResponse](
 			httpClient,
 			baseURL+PlatformServiceListOIDCProvidersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListOIDCProviders")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		deleteOIDCProvider: connect.NewClient[v1.DeleteOIDCProviderRequest, v1.DeleteOIDCProviderResponse](
@@ -1862,12 +1909,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetClientsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetClients")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		previewDeleteClient: connect.NewClient[v1.PreviewDeleteClientRequest, v1.PreviewDeleteClientResponse](
 			httpClient,
 			baseURL+PlatformServicePreviewDeleteClientProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("PreviewDeleteClient")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		deleteClient: connect.NewClient[v1.DeleteClientRequest, v1.DeleteClientResponse](
@@ -1880,12 +1929,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetRoutersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetRouters")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getInvitations: connect.NewClient[v1.GetInvitationsRequest, v1.GetInvitationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetInvitationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetInvitations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		acceptOrDeclineInvitation: connect.NewClient[v1.AcceptOrDeclineInvitationRequest, v1.AcceptOrDeclineInvitationResponse](
@@ -1898,30 +1949,35 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetCompositionsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetCompositions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getCompositionDetails: connect.NewClient[v1.GetCompositionDetailsRequest, v1.GetCompositionDetailsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCompositionDetailsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetCompositionDetails")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSdlBySchemaVersion: connect.NewClient[v1.GetSdlBySchemaVersionRequest, v1.GetSdlBySchemaVersionResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSdlBySchemaVersionProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSdlBySchemaVersion")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getChangelogBySchemaVersion: connect.NewClient[v1.GetChangelogBySchemaVersionRequest, v1.GetChangelogBySchemaVersionResponse](
 			httpClient,
 			baseURL+PlatformServiceGetChangelogBySchemaVersionProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetChangelogBySchemaVersion")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getUserAccessibleResources: connect.NewClient[v1.GetUserAccessibleResourcesRequest, v1.GetUserAccessibleResourcesResponse](
 			httpClient,
 			baseURL+PlatformServiceGetUserAccessibleResourcesProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetUserAccessibleResources")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateFeatureSettings: connect.NewClient[v1.UpdateFeatureSettingsRequest, v1.UpdateFeatureSettingsResponse](
@@ -1940,6 +1996,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphMembersProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMembers")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		addReadme: connect.NewClient[v1.AddReadmeRequest, v1.AddReadmeResponse](
@@ -1952,6 +2009,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetUserAccessiblePermissionsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetUserAccessiblePermissions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createFeatureFlag: connect.NewClient[v1.CreateFeatureFlagRequest, v1.CreateFeatureFlagResponse](
@@ -1996,6 +2054,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetTraceProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetTrace")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getGraphMetrics: connect.NewClient[v1.GetGraphMetricsRequest, v1.GetGraphMetricsResponse](
@@ -2044,6 +2103,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationRequestsCountProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationRequestsCount")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createOrganization: connect.NewClient[v1.CreateOrganizationRequest, v1.CreateOrganizationResponse](
@@ -2068,12 +2128,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceLintConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceLintConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespaceChecksConfig: connect.NewClient[v1.GetNamespaceChecksConfigurationRequest, v1.GetNamespaceChecksConfigurationResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceChecksConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceChecksConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateNamespaceChecksConfig: connect.NewClient[v1.UpdateNamespaceChecksConfigurationRequest, v1.UpdateNamespaceChecksConfigurationResponse](
@@ -2098,60 +2160,70 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceGraphPruningConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceGraphPruningConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlags: connect.NewClient[v1.GetFeatureFlagsRequest, v1.GetFeatureFlagsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlags")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlagByName: connect.NewClient[v1.GetFeatureFlagByNameRequest, v1.GetFeatureFlagByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagByNameProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagByName")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureSubgraphsByFeatureFlag: connect.NewClient[v1.GetFeatureSubgraphsByFeatureFlagRequest, v1.GetFeatureSubgraphsByFeatureFlagResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureSubgraphsByFeatureFlagProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFeatureFlag")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureSubgraphs: connect.NewClient[v1.GetFeatureSubgraphsRequest, v1.GetFeatureSubgraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureSubgraphsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlagsByFederatedGraph: connect.NewClient[v1.GetFeatureFlagsByFederatedGraphRequest, v1.GetFeatureFlagsByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagsByFederatedGraphProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsByFederatedGraph")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlagsInLatestCompositionByFederatedGraph: connect.NewClient[v1.GetFeatureFlagsInLatestCompositionByFederatedGraphRequest, v1.GetFeatureFlagsInLatestCompositionByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsInLatestCompositionByFederatedGraph")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureSubgraphsByFederatedGraph: connect.NewClient[v1.GetFeatureSubgraphsByFederatedGraphRequest, v1.GetFeatureSubgraphsByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureSubgraphsByFederatedGraphProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFederatedGraph")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphById: connect.NewClient[v1.GetFederatedGraphByIdRequest, v1.GetFederatedGraphByIdResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphByIdProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphById")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphById: connect.NewClient[v1.GetSubgraphByIdRequest, v1.GetSubgraphByIdResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphByIdProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphById")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		pushCacheWarmerOperation: connect.NewClient[v1.PushCacheWarmerOperationRequest, v1.PushCacheWarmerOperationResponse](
@@ -2164,6 +2236,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetCacheWarmerOperationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerOperations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		computeCacheWarmerOperations: connect.NewClient[v1.ComputeCacheWarmerOperationsRequest, v1.ComputeCacheWarmerOperationsResponse](
@@ -2182,6 +2255,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetCacheWarmerConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		deleteCacheWarmerOperation: connect.NewClient[v1.DeleteCacheWarmerOperationRequest, v1.DeleteCacheWarmerOperationResponse](
@@ -2194,6 +2268,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphCheckExtensionsConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphCheckExtensionsConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		configureSubgraphCheckExtensions: connect.NewClient[v1.ConfigureSubgraphCheckExtensionsRequest, v1.ConfigureSubgraphCheckExtensionsResponse](
@@ -2206,12 +2281,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetBillingPlansProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationBilling: connect.NewClient[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationBillingProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createCheckoutSession: connect.NewClient[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse](
@@ -2236,6 +2313,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceListRouterCompatibilityVersionsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListRouterCompatibilityVersions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		setGraphRouterCompatibilityVersion: connect.NewClient[v1.SetGraphRouterCompatibilityVersionRequest, v1.SetGraphRouterCompatibilityVersionResponse](
@@ -2254,6 +2332,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetProposalProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetProposal")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateProposal: connect.NewClient[v1.UpdateProposalRequest, v1.UpdateProposalResponse](
@@ -2278,6 +2357,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceProposalConfigProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceProposalConfig")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateNamespaceLoginMethods: connect.NewClient[v1.UpdateNamespaceLoginMethodsRequest, v1.UpdateNamespaceLoginMethodsResponse](
@@ -2290,12 +2370,14 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceListNamespaceLoginMethodsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListNamespaceLoginMethods")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationLoginMethods: connect.NewClient[v1.GetOrganizationLoginMethodsRequest, v1.GetOrganizationLoginMethodsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationLoginMethodsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationLoginMethods")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrganizationLoginMethods: connect.NewClient[v1.UpdateOrganizationLoginMethodsRequest, v1.UpdateOrganizationLoginMethodsResponse](
@@ -2308,36 +2390,42 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetProposalsByFederatedGraphProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetProposalsByFederatedGraph")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getProposalChecks: connect.NewClient[v1.GetProposalChecksRequest, v1.GetProposalChecksResponse](
 			httpClient,
 			baseURL+PlatformServiceGetProposalChecksProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetProposalChecks")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOperations: connect.NewClient[v1.GetOperationsRequest, v1.GetOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOperations")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getClientsFromAnalytics: connect.NewClient[v1.GetClientsFromAnalyticsRequest, v1.GetClientsFromAnalyticsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetClientsFromAnalyticsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetClientsFromAnalytics")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOperationClients: connect.NewClient[v1.GetOperationClientsRequest, v1.GetOperationClientsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationClientsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOperationClients")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOperationDeprecatedFields: connect.NewClient[v1.GetOperationDeprecatedFieldsRequest, v1.GetOperationDeprecatedFieldsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationDeprecatedFieldsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOperationDeprecatedFields")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		validateAndFetchPluginData: connect.NewClient[v1.ValidateAndFetchPluginDataRequest, v1.ValidateAndFetchPluginDataResponse](
@@ -2362,6 +2450,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceVerifyAPIKeyGraphAccessProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("VerifyAPIKeyGraphAccess")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		recomposeGraph: connect.NewClient[v1.RecomposeGraphRequest, v1.RecomposeGraphResponse](
@@ -2380,6 +2469,7 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetOnboardingProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetOnboarding")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		createOnboarding: connect.NewClient[v1.CreateOnboardingRequest, v1.CreateOnboardingResponse](
@@ -4173,12 +4263,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetPlaygroundScriptsProcedure,
 		svc.GetPlaygroundScripts,
 		connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundScripts")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetPlaygroundDefaultHeadersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetPlaygroundDefaultHeadersProcedure,
 		svc.GetPlaygroundDefaultHeaders,
 		connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundDefaultHeaders")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdatePlaygroundDefaultHeadersHandler := connect.NewUnaryHandler(
@@ -4191,12 +4283,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetGraphCollectionsProcedure,
 		svc.GetGraphCollections,
 		connect.WithSchema(platformServiceMethods.ByName("GetGraphCollections")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetGraphCollectionOperationHandler := connect.NewUnaryHandler(
 		PlatformServiceGetGraphCollectionOperationProcedure,
 		svc.GetGraphCollectionOperation,
 		connect.WithSchema(platformServiceMethods.ByName("GetGraphCollectionOperation")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateGraphCollectionHandler := connect.NewUnaryHandler(
@@ -4269,18 +4363,21 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetNamespacesProcedure,
 		svc.GetNamespaces,
 		connect.WithSchema(platformServiceMethods.ByName("GetNamespaces")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceProcedure,
 		svc.GetNamespace,
 		connect.WithSchema(platformServiceMethods.ByName("GetNamespace")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetWorkspaceHandler := connect.NewUnaryHandler(
 		PlatformServiceGetWorkspaceProcedure,
 		svc.GetWorkspace,
 		connect.WithSchema(platformServiceMethods.ByName("GetWorkspace")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateContractHandler := connect.NewUnaryHandler(
@@ -4371,6 +4468,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetBatchPublishJobStatusProcedure,
 		svc.GetBatchPublishJobStatus,
 		connect.WithSchema(platformServiceMethods.ByName("GetBatchPublishJobStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFederatedGraphHandler := connect.NewUnaryHandler(
@@ -4401,6 +4499,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetProposedSchemaOfCheckedSubgraphProcedure,
 		svc.GetProposedSchemaOfCheckedSubgraph,
 		connect.WithSchema(platformServiceMethods.ByName("GetProposedSchemaOfCheckedSubgraph")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceFixSubgraphSchemaHandler := connect.NewUnaryHandler(
@@ -4431,6 +4530,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceWhoAmIProcedure,
 		svc.WhoAmI,
 		connect.WithSchema(platformServiceMethods.ByName("WhoAmI")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGenerateRouterTokenHandler := connect.NewUnaryHandler(
@@ -4443,6 +4543,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetRouterTokensProcedure,
 		svc.GetRouterTokens,
 		connect.WithSchema(platformServiceMethods.ByName("GetRouterTokens")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteRouterTokenHandler := connect.NewUnaryHandler(
@@ -4461,6 +4562,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceCheckPersistedOperationTrafficProcedure,
 		svc.CheckPersistedOperationTraffic,
 		connect.WithSchema(platformServiceMethods.ByName("CheckPersistedOperationTraffic")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeletePersistedOperationHandler := connect.NewUnaryHandler(
@@ -4473,12 +4575,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetPersistedOperationsProcedure,
 		svc.GetPersistedOperations,
 		connect.WithSchema(platformServiceMethods.ByName("GetPersistedOperations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetAuditLogsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetAuditLogsProcedure,
 		svc.GetAuditLogs,
 		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceInitializeCosmoUserHandler := connect.NewUnaryHandler(
@@ -4491,78 +4595,91 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceListOrganizationsProcedure,
 		svc.ListOrganizations,
 		connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceListAllOrganizationsHandler := connect.NewUnaryHandler(
 		PlatformServiceListAllOrganizationsProcedure,
 		svc.ListAllOrganizations,
 		connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphsProcedure,
 		svc.GetFederatedGraphs,
 		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphsBySubgraphLabelsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure,
 		svc.GetFederatedGraphsBySubgraphLabels,
 		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphsBySubgraphLabels")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphByNameProcedure,
 		svc.GetFederatedGraphByName,
 		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphByName")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphSDLByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphSDLByNameProcedure,
 		svc.GetFederatedGraphSDLByName,
 		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphSDLByName")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphsProcedure,
 		svc.GetSubgraphs,
 		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphByNameProcedure,
 		svc.GetSubgraphByName,
 		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphByName")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphSDLFromLatestCompositionHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphSDLFromLatestCompositionProcedure,
 		svc.GetSubgraphSDLFromLatestComposition,
 		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphSDLFromLatestComposition")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetLatestSubgraphSDLHandler := connect.NewUnaryHandler(
 		PlatformServiceGetLatestSubgraphSDLProcedure,
 		svc.GetLatestSubgraphSDL,
 		connect.WithSchema(platformServiceMethods.ByName("GetLatestSubgraphSDL")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetChecksByFederatedGraphNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetChecksByFederatedGraphNameProcedure,
 		svc.GetChecksByFederatedGraphName,
 		connect.WithSchema(platformServiceMethods.ByName("GetChecksByFederatedGraphName")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCheckSummaryHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCheckSummaryProcedure,
 		svc.GetCheckSummary,
 		connect.WithSchema(platformServiceMethods.ByName("GetCheckSummary")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCheckOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCheckOperationsProcedure,
 		svc.GetCheckOperations,
 		connect.WithSchema(platformServiceMethods.ByName("GetCheckOperations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceForceCheckSuccessHandler := connect.NewUnaryHandler(
@@ -4599,12 +4716,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOperationOverridesProcedure,
 		svc.GetOperationOverrides,
 		connect.WithSchema(platformServiceMethods.ByName("GetOperationOverrides")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetAllOverridesHandler := connect.NewUnaryHandler(
 		PlatformServiceGetAllOverridesProcedure,
 		svc.GetAllOverrides,
 		connect.WithSchema(platformServiceMethods.ByName("GetAllOverrides")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceToggleChangeOverridesForAllOperationsHandler := connect.NewUnaryHandler(
@@ -4623,12 +4742,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOperationContentProcedure,
 		svc.GetOperationContent,
 		connect.WithSchema(platformServiceMethods.ByName("GetOperationContent")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphChangelogHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphChangelogProcedure,
 		svc.GetFederatedGraphChangelog,
 		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphChangelog")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFederatedGraphTokenHandler := connect.NewUnaryHandler(
@@ -4641,24 +4762,28 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOrganizationBySlugProcedure,
 		svc.GetOrganizationBySlug,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBySlug")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationMembersProcedure,
 		svc.GetOrganizationMembers,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationMembers")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetPendingOrganizationMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetPendingOrganizationMembersProcedure,
 		svc.GetPendingOrganizationMembers,
 		connect.WithSchema(platformServiceMethods.ByName("GetPendingOrganizationMembers")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceIsMemberLimitReachedHandler := connect.NewUnaryHandler(
 		PlatformServiceIsMemberLimitReachedProcedure,
 		svc.IsMemberLimitReached,
 		connect.WithSchema(platformServiceMethods.ByName("IsMemberLimitReached")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceInviteUserHandler := connect.NewUnaryHandler(
@@ -4677,6 +4802,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetAPIKeysProcedure,
 		svc.GetAPIKeys,
 		connect.WithSchema(platformServiceMethods.ByName("GetAPIKeys")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateAPIKeyHandler := connect.NewUnaryHandler(
@@ -4725,12 +4851,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOrganizationGroupsProcedure,
 		svc.GetOrganizationGroups,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroups")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationGroupMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationGroupMembersProcedure,
 		svc.GetOrganizationGroupMembers,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroupMembers")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrganizationGroupHandler := connect.NewUnaryHandler(
@@ -4755,12 +4883,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOrganizationWebhookConfigsProcedure,
 		svc.GetOrganizationWebhookConfigs,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookConfigs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationWebhookMetaHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationWebhookMetaProcedure,
 		svc.GetOrganizationWebhookMeta,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookMeta")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrganizationWebhookConfigHandler := connect.NewUnaryHandler(
@@ -4779,12 +4909,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOrganizationWebhookHistoryProcedure,
 		svc.GetOrganizationWebhookHistory,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookHistory")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetWebhookDeliveryDetailsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetWebhookDeliveryDetailsProcedure,
 		svc.GetWebhookDeliveryDetails,
 		connect.WithSchema(platformServiceMethods.ByName("GetWebhookDeliveryDetails")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRedeliverWebhookHandler := connect.NewUnaryHandler(
@@ -4803,6 +4935,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOrganizationIntegrationsProcedure,
 		svc.GetOrganizationIntegrations,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationIntegrations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateIntegrationConfigHandler := connect.NewUnaryHandler(
@@ -4821,6 +4954,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetAuditLogStreamConfigProcedure,
 		svc.GetAuditLogStreamConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogStreamConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpsertAuditLogStreamConfigHandler := connect.NewUnaryHandler(
@@ -4881,6 +5015,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceIsGitHubAppInstalledProcedure,
 		svc.IsGitHubAppInstalled,
 		connect.WithSchema(platformServiceMethods.ByName("IsGitHubAppInstalled")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOIDCProviderHandler := connect.NewUnaryHandler(
@@ -4893,12 +5028,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOIDCProviderProcedure,
 		svc.GetOIDCProvider,
 		connect.WithSchema(platformServiceMethods.ByName("GetOIDCProvider")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceListOIDCProvidersHandler := connect.NewUnaryHandler(
 		PlatformServiceListOIDCProvidersProcedure,
 		svc.ListOIDCProviders,
 		connect.WithSchema(platformServiceMethods.ByName("ListOIDCProviders")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteOIDCProviderHandler := connect.NewUnaryHandler(
@@ -4917,12 +5054,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetClientsProcedure,
 		svc.GetClients,
 		connect.WithSchema(platformServiceMethods.ByName("GetClients")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServicePreviewDeleteClientHandler := connect.NewUnaryHandler(
 		PlatformServicePreviewDeleteClientProcedure,
 		svc.PreviewDeleteClient,
 		connect.WithSchema(platformServiceMethods.ByName("PreviewDeleteClient")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteClientHandler := connect.NewUnaryHandler(
@@ -4935,12 +5074,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetRoutersProcedure,
 		svc.GetRouters,
 		connect.WithSchema(platformServiceMethods.ByName("GetRouters")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetInvitationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetInvitationsProcedure,
 		svc.GetInvitations,
 		connect.WithSchema(platformServiceMethods.ByName("GetInvitations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceAcceptOrDeclineInvitationHandler := connect.NewUnaryHandler(
@@ -4953,30 +5094,35 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetCompositionsProcedure,
 		svc.GetCompositions,
 		connect.WithSchema(platformServiceMethods.ByName("GetCompositions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCompositionDetailsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCompositionDetailsProcedure,
 		svc.GetCompositionDetails,
 		connect.WithSchema(platformServiceMethods.ByName("GetCompositionDetails")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSdlBySchemaVersionHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSdlBySchemaVersionProcedure,
 		svc.GetSdlBySchemaVersion,
 		connect.WithSchema(platformServiceMethods.ByName("GetSdlBySchemaVersion")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetChangelogBySchemaVersionHandler := connect.NewUnaryHandler(
 		PlatformServiceGetChangelogBySchemaVersionProcedure,
 		svc.GetChangelogBySchemaVersion,
 		connect.WithSchema(platformServiceMethods.ByName("GetChangelogBySchemaVersion")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetUserAccessibleResourcesHandler := connect.NewUnaryHandler(
 		PlatformServiceGetUserAccessibleResourcesProcedure,
 		svc.GetUserAccessibleResources,
 		connect.WithSchema(platformServiceMethods.ByName("GetUserAccessibleResources")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateFeatureSettingsHandler := connect.NewUnaryHandler(
@@ -4995,6 +5141,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetSubgraphMembersProcedure,
 		svc.GetSubgraphMembers,
 		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMembers")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceAddReadmeHandler := connect.NewUnaryHandler(
@@ -5007,6 +5154,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetUserAccessiblePermissionsProcedure,
 		svc.GetUserAccessiblePermissions,
 		connect.WithSchema(platformServiceMethods.ByName("GetUserAccessiblePermissions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFeatureFlagHandler := connect.NewUnaryHandler(
@@ -5051,6 +5199,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetTraceProcedure,
 		svc.GetTrace,
 		connect.WithSchema(platformServiceMethods.ByName("GetTrace")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetGraphMetricsHandler := connect.NewUnaryHandler(
@@ -5099,6 +5248,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOrganizationRequestsCountProcedure,
 		svc.GetOrganizationRequestsCount,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationRequestsCount")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOrganizationHandler := connect.NewUnaryHandler(
@@ -5123,12 +5273,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetNamespaceLintConfigProcedure,
 		svc.GetNamespaceLintConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceLintConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceChecksConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceChecksConfigProcedure,
 		svc.GetNamespaceChecksConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceChecksConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateNamespaceChecksConfigHandler := connect.NewUnaryHandler(
@@ -5153,60 +5305,70 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetNamespaceGraphPruningConfigProcedure,
 		svc.GetNamespaceGraphPruningConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceGraphPruningConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagsProcedure,
 		svc.GetFeatureFlags,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlags")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagByNameProcedure,
 		svc.GetFeatureFlagByName,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagByName")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureSubgraphsByFeatureFlagHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureSubgraphsByFeatureFlagProcedure,
 		svc.GetFeatureSubgraphsByFeatureFlag,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFeatureFlag")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureSubgraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureSubgraphsProcedure,
 		svc.GetFeatureSubgraphs,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagsByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagsByFederatedGraphProcedure,
 		svc.GetFeatureFlagsByFederatedGraph,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsByFederatedGraph")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphProcedure,
 		svc.GetFeatureFlagsInLatestCompositionByFederatedGraph,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsInLatestCompositionByFederatedGraph")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureSubgraphsByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureSubgraphsByFederatedGraphProcedure,
 		svc.GetFeatureSubgraphsByFederatedGraph,
 		connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFederatedGraph")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphByIdHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphByIdProcedure,
 		svc.GetFederatedGraphById,
 		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphById")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphByIdHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphByIdProcedure,
 		svc.GetSubgraphById,
 		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphById")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServicePushCacheWarmerOperationHandler := connect.NewUnaryHandler(
@@ -5219,6 +5381,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetCacheWarmerOperationsProcedure,
 		svc.GetCacheWarmerOperations,
 		connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerOperations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceComputeCacheWarmerOperationsHandler := connect.NewUnaryHandler(
@@ -5237,6 +5400,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetCacheWarmerConfigProcedure,
 		svc.GetCacheWarmerConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteCacheWarmerOperationHandler := connect.NewUnaryHandler(
@@ -5249,6 +5413,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetSubgraphCheckExtensionsConfigProcedure,
 		svc.GetSubgraphCheckExtensionsConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphCheckExtensionsConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceConfigureSubgraphCheckExtensionsHandler := connect.NewUnaryHandler(
@@ -5261,12 +5426,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetBillingPlansProcedure,
 		svc.GetBillingPlans,
 		connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationBillingHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationBillingProcedure,
 		svc.GetOrganizationBilling,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateCheckoutSessionHandler := connect.NewUnaryHandler(
@@ -5291,6 +5458,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceListRouterCompatibilityVersionsProcedure,
 		svc.ListRouterCompatibilityVersions,
 		connect.WithSchema(platformServiceMethods.ByName("ListRouterCompatibilityVersions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceSetGraphRouterCompatibilityVersionHandler := connect.NewUnaryHandler(
@@ -5309,6 +5477,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetProposalProcedure,
 		svc.GetProposal,
 		connect.WithSchema(platformServiceMethods.ByName("GetProposal")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateProposalHandler := connect.NewUnaryHandler(
@@ -5333,6 +5502,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetNamespaceProposalConfigProcedure,
 		svc.GetNamespaceProposalConfig,
 		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceProposalConfig")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateNamespaceLoginMethodsHandler := connect.NewUnaryHandler(
@@ -5345,12 +5515,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceListNamespaceLoginMethodsProcedure,
 		svc.ListNamespaceLoginMethods,
 		connect.WithSchema(platformServiceMethods.ByName("ListNamespaceLoginMethods")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationLoginMethodsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationLoginMethodsProcedure,
 		svc.GetOrganizationLoginMethods,
 		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationLoginMethods")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrganizationLoginMethodsHandler := connect.NewUnaryHandler(
@@ -5363,36 +5535,42 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetProposalsByFederatedGraphProcedure,
 		svc.GetProposalsByFederatedGraph,
 		connect.WithSchema(platformServiceMethods.ByName("GetProposalsByFederatedGraph")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetProposalChecksHandler := connect.NewUnaryHandler(
 		PlatformServiceGetProposalChecksProcedure,
 		svc.GetProposalChecks,
 		connect.WithSchema(platformServiceMethods.ByName("GetProposalChecks")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationsProcedure,
 		svc.GetOperations,
 		connect.WithSchema(platformServiceMethods.ByName("GetOperations")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetClientsFromAnalyticsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetClientsFromAnalyticsProcedure,
 		svc.GetClientsFromAnalytics,
 		connect.WithSchema(platformServiceMethods.ByName("GetClientsFromAnalytics")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationClientsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationClientsProcedure,
 		svc.GetOperationClients,
 		connect.WithSchema(platformServiceMethods.ByName("GetOperationClients")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationDeprecatedFieldsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationDeprecatedFieldsProcedure,
 		svc.GetOperationDeprecatedFields,
 		connect.WithSchema(platformServiceMethods.ByName("GetOperationDeprecatedFields")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceValidateAndFetchPluginDataHandler := connect.NewUnaryHandler(
@@ -5417,6 +5595,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceVerifyAPIKeyGraphAccessProcedure,
 		svc.VerifyAPIKeyGraphAccess,
 		connect.WithSchema(platformServiceMethods.ByName("VerifyAPIKeyGraphAccess")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRecomposeGraphHandler := connect.NewUnaryHandler(
@@ -5435,6 +5614,7 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetOnboardingProcedure,
 		svc.GetOnboarding,
 		connect.WithSchema(platformServiceMethods.ByName("GetOnboarding")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOnboardingHandler := connect.NewUnaryHandler(

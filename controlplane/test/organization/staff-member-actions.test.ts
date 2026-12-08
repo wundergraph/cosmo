@@ -97,6 +97,15 @@ const changesToOwnAccount: [string, PlatformMethod][] = [
 ];
 
 /**
+ * Reads whose names don't start with get, list or is. The proto marks them as having no side effects.
+ */
+const readsNamedOtherwise: [string, PlatformMethod][] = [
+  ['check the traffic of a persisted operation', 'checkPersistedOperationTraffic'],
+  ['preview deleting a client', 'previewDeleteClient'],
+  ['verify that an API key can access a graph', 'verifyAPIKeyGraphAccess'],
+];
+
+/**
  * Creates an organization as a staff admin while they have company B open, and returns the new organization's audit
  * entries.
  */
@@ -156,6 +165,10 @@ describe('Staff member actions, with company A as the WunderGraph organization, 
   });
 
   test.for(changesToOwnAccount)('Staff acting as staff can %s', ([, method]) => {
+    expect(isAllowedWhileActingAsStaff(method)).toBe(true);
+  });
+
+  test.for(readsNamedOtherwise)('Staff acting as staff can %s', ([, method]) => {
     expect(isAllowedWhileActingAsStaff(method)).toBe(true);
   });
 
