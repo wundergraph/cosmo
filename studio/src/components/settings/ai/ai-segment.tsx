@@ -39,7 +39,7 @@ export function AiSegment({ children, organization, feature, isEnabled, docsLink
             return;
           }
 
-          if (isEnabled) {
+          if (isEnabled && !needsToAcceptTermsForFeature) {
             disable();
           } else {
             if (needsToAcceptTermsForFeature) {
@@ -62,7 +62,16 @@ export function AiSegment({ children, organization, feature, isEnabled, docsLink
         {isPending ? (
           <FaSpinner className="animated animate-spin opacity-75" />
         ) : (
-          <Checkbox className="pointer-events-none" checked={isEnabled} />
+          <Checkbox
+            className="pointer-events-none"
+            checked={
+              !needsToAcceptTermsForFeature && isEnabled
+                ? true
+                : needsToAcceptTermsForFeature && isEnabled
+                  ? 'indeterminate'
+                  : false
+            }
+          />
         )}
       </div>
 
@@ -72,7 +81,7 @@ export function AiSegment({ children, organization, feature, isEnabled, docsLink
         isPending={isPending}
         organization={organization}
         onCloseDialog={() => setShowAcceptTermsDialog(false)}
-        onTermsAccepted={() => (isEnabled ? disable() : enable())}
+        onTermsAccepted={() => (isEnabled && !needsToAcceptTermsForFeature ? disable() : enable())}
       />
     </>
   );
