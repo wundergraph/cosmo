@@ -1,0 +1,216 @@
+---
+title: 'Prompt to Query Quickstart'
+description: 'Generate a GraphQL operation for your graph from a natural-language prompt, through the router MCP server or the Cosmo control plane.'
+icon: 'wand-magic-sparkles'
+hidden: true
+---
+
+Prompt to Query generates one GraphQL operation for your graph from a natural-language prompt. It does not execute the operation. Your agent executes the operation against your router.
+
+You can call Prompt to Query in two ways:
+
+- **[Router MCP server](#use-the-router-mcp-server).** The router exposes the `generate_query` and `execute_graphql` tools to MCP clients.
+- **[Control plane RPC](#call-the-control-plane-rpc).** Your code calls `wg.cosmo.ai.v1.AIService/GenerateQuery` on the Cosmo control plane and executes the operation itself.
+
+<Note>
+  Prompt to Query is in beta. The API on this page can change before general availability.
+</Note>
+
+## Prerequisites
+
+1. WunderGraph enables Prompt to Query for your Cosmo Cloud organization.
+2. An organization admin accepts the Prompt to Query terms in Studio, under **Settings** → **AI**.
+3. You have a federated graph, a monograph, or a [contract](/concepts/schema-contracts) with at least one successful composition.
+
+## Limit What Prompt to Query Can See
+
+Prompt to Query uses the client schema of the graph that your graph token belongs to. To limit the types and fields that Prompt to Query indexes and can use, create a [contract](/concepts/schema-contracts) and use a graph token for the contract.
+
+```bash
+npx wgc contract create agent-graph --source production --exclude internal -r http://localhost:3002/graphql
+npx wgc router token create agent-graph-token -g agent-graph
+```
+
+A router that runs with the contract's graph token serves only the contract schema. The router MCP server and `execute_graphql` then expose only the contract schema too.
+
+## Indexing
+
+Prompt to Query must index a schema before it can generate operations for it. The index is keyed by the schema SDL. A composition that does not change the client schema reuses the existing index.
+
+Cosmo does not index schemas on composition. The first request for a new client schema starts indexing and waits up to about 5 seconds for it to complete. If indexing takes longer, the request fails with `ERR` and the details `Schema is being indexed`. Retry the request after a few seconds.
+
+<Tip>
+  Send one request after each composition that changes the client schema. This starts indexing before your users send prompts.
+</Tip>
+
+## Use the Router MCP Server
+
+### Configure the Router
+
+1. Create a graph token after WunderGraph enables Prompt to Query for your organization. The token must contain the `prompt-to-query` feature. If you created the token before, rotate it.
+
+   ```bash
+   npx wgc router token create agent-graph-token -g agent-graph
+   ```
+
+2. Enable the MCP server and `execute_graphql` in the router `config.yaml`:
+
+   ```yaml
+   mcp:
+     enabled: true
+     server:
+       listen_addr: 'localhost:5025'
+     graph_name: 'agent-graph'
+     enable_arbitrary_operations: true
+   ```
+
+3. Start the router with the graph token in `GRAPH_API_TOKEN`.
+
+The router registers `generate_query` only when the graph token contains the `prompt-to-query` feature. If `generate_query` is not in the `tools/list` response, check the token first.
+
+### Auth
+
+The MCP server has no auth by default. To protect it, enable [OAuth 2.1](/router/mcp/oauth/overview). Use these scopes to control access to the two tools:
+
+- [`oauth.scopes.generate_query`](/router/mcp/oauth/configuration)
+- [`oauth.scopes.execute_graphql`](/router/mcp/oauth/configuration)
+
+Your agent does not need the graph token. The router uses the graph token to call the control plane.
+
+### Call the Tools
+
+1. Call `generate_query` with a prompt:
+
+   ```json
+   {
+     "prompt": "List the names and email addresses of the five most recently created users"
+   }
+   ```
+
+   The tool returns the operation as JSON text:
+
+   ```json
+   {
+     "description": "Lists the five most recently created users",
+     "document": "query RecentUsers { users(first: 5, orderBy: CREATED_AT_DESC) { name email } }",
+     "operationName": "RecentUsers",
+     "operationType": "query",
+     "variablesSchema": "{\"type\":\"object\"}"
+   }
+   ```
+
+   `variablesSchema` is a JSON Schema, encoded as a string, for the variables of the operation.
+
+2. Call `execute_graphql` with the `document` and the variables:
+
+   ```json
+   {
+     "query": "query RecentUsers { users(first: 5, orderBy: CREATED_AT_DESC) { name email } }",
+     "variables": {}
+   }
+   ```
+
+When `generate_query` fails, the tool result has `isError: true` and its text is the `details` message from the [error table](#errors). The MCP tool result does not include the status code.
+
+## Call the Control Plane RPC
+
+The control plane serves `GenerateQuery` with the [Connect protocol](https://connectrpc.com/docs/protocol). You can call it with plain HTTP and JSON, or with a generated Connect or gRPC-Web client. The service definition is [`proto/wg/cosmo/ai/v1/ai.proto`](https://github.com/wundergraph/cosmo/blob/main/proto/wg/cosmo/ai/v1/ai.proto).
+
+### Auth
+
+Send a graph token as a bearer token. The token selects the graph. The control plane checks that Prompt to Query is enabled for the organization of the token.
+
+### Get the Schema Version
+
+The request needs the ID of a schema version of the graph. The `version` field of the router execution config contains the ID of the latest valid schema version:
+
+```bash
+npx wgc router fetch agent-graph -o router.json
+jq -r .version router.json
+```
+
+The ID changes after each composition. Fetch it again after a composition. A request with an earlier ID generates the operation for the earlier schema.
+
+### Example Request
+
+```bash
+curl https://cosmo-cp.wundergraph.com/wg.cosmo.ai.v1.AIService/GenerateQuery \
+  -H "Authorization: Bearer $GRAPH_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "version": "c6a5e1a4-7f0e-4d8a-9a3b-2f1d7e9c0b11",
+    "prompt": "List the names and email addresses of the five most recently created users"
+  }'
+```
+
+### Example Responses
+
+A successful response:
+
+```json
+{
+  "response": {
+    "code": "OK"
+  },
+  "query": {
+    "description": "Lists the five most recently created users",
+    "document": "query RecentUsers { users(first: 5, orderBy: CREATED_AT_DESC) { name email } }",
+    "operationName": "RecentUsers",
+    "operationType": "SATISFIED_OPERATION_TYPE_QUERY",
+    "variablesSchema": "{\"type\":\"object\"}"
+  }
+}
+```
+
+A failed response:
+
+```json
+{
+  "response": {
+    "code": "ERR",
+    "details": "Schema is being indexed"
+  }
+}
+```
+
+Failures are returned in `response` with HTTP status `200`. A non-`200` HTTP status is a transport or Connect error, for example when the control plane is not available.
+
+## Errors
+
+| Code | Details | Cause | Retry |
+| --- | --- | --- | --- |
+| `ERROR_NOT_AUTHENTICATED` | `Graph token is missing` or `Graph token is invalid` | The graph token is missing or not valid. | No. Fix the token. |
+| `ERR_BAD_REQUEST` | None | `version` is not a UUID, or `prompt` is empty. | No. Fix the request. |
+| `ERR_UPGRADE_PLAN` | `Prompt to Query not available with your current plan` | Prompt to Query is not enabled for the organization. | No. Contact WunderGraph. |
+| `ERR` | `Prompt to Query not available with your current plan` | The organization has not accepted the Prompt to Query terms. | No. Accept the terms in Studio. |
+| `ERR_NOT_FOUND` | `Federated graph not found` | The graph of the token does not exist. | No. |
+| `ERR_NOT_FOUND` | `Schema version not found for this federated graph` | The schema version does not belong to the graph of the token. | No. Fetch the current schema version. |
+| `ERR_NOT_FOUND` | `Schema not found` | Prompt to Query returned no index for the schema. | Yes, once. |
+| `ERR` | `Schema is being indexed` | Indexing for the schema did not complete within the wait time. | Yes, after a few seconds. |
+| `ERR` | `Prompt to Query could not index the schema` | Indexing for the schema failed. | No. Contact WunderGraph. |
+| `ERR` | Starts with `It was not possible to generate a query` | Prompt to Query cannot generate an operation for the prompt. The details list the reasons. | No. Change the prompt. |
+| `ERR` | `Failed to generate query from the provided prompt` | An unexpected error occurred. | Yes, once. |
+| `ERR` | `The Prompt to Query service have not been configured` | The control plane has no Prompt to Query service. | No. Contact WunderGraph. |
+
+<Warning>
+  Several failures share the code `ERR`. Use the `details` text to tell them apart. The text can change during the beta.
+</Warning>
+
+For a non-`200` HTTP status, retry with exponential backoff.
+
+## Limits
+
+- **One operation per prompt.** A prompt that asks for unrelated data returns one operation or a failure. Split it into several prompts.
+- **No partial results.** The response contains a full operation or a failure. It does not report parts of the prompt that the operation does not cover. Check the `description` of the operation against the prompt.
+- **The operation is not executed.** Prompt to Query does not run the operation and does not check it against your data.
+- **Latency.** The router stops waiting for the control plane after 15 seconds.
+  {/* TODO(ROUTER-992): add the measured typical latency. */}
+
+## Data Handling
+
+Cosmo sends two things to Prompt to Query:
+
+- the prompt
+- the client schema of the graph that your graph token belongs to
+
+Cosmo does not send query results to Prompt to Query or to any model. The router executes the operation, and the results go only to your agent.
