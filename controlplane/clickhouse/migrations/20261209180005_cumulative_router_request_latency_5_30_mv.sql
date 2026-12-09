@@ -26,7 +26,9 @@ WHERE ScopeName = 'cosmo.router' AND ScopeVersion = '0.0.1' AND MetricName = 'ro
   -- everything since its start time. A cumulative series' first export falls under 20s and is summed
   -- as a delta, so the first 15s of its latency samples are counted twice. That happens once per
   -- router start, and again whenever the router's metrics pipeline is recreated with a new start time.
-  AND if(AggregationTemporality != 0, AggregationTemporality = 2, dateDiff('millisecond', StartTimeUnix, TimeUnix) > 20000)
+  -- A point without a start time can't be told apart this way. It is treated as delta, since summing
+  -- delta points as if cumulative would subtract unrelated intervals from each other.
+  AND if(AggregationTemporality != 0, AggregationTemporality = 2, toUnixTimestamp64Nano(StartTimeUnix) != 0 AND dateDiff('millisecond', StartTimeUnix, TimeUnix) > 20000)
 GROUP BY
     Timestamp,
     ResourceID,

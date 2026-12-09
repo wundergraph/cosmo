@@ -27,7 +27,7 @@ FROM otel_metrics_histogram
 WHERE ScopeName = 'cosmo.router' AND ScopeVersion = '0.0.1' AND MetricName = 'router.http.request.duration_milliseconds' AND SubgraphID != '' AND OrganizationID != '' AND FederatedGraphID != ''
   -- Cumulative points are converted to deltas by cumulative_router_request_latency_5_30, which
   -- explains how they are told apart.
-  AND NOT if(AggregationTemporality != 0, AggregationTemporality = 2, dateDiff('millisecond', StartTimeUnix, TimeUnix) > 20000)
+  AND NOT if(AggregationTemporality != 0, AggregationTemporality = 2, toUnixTimestamp64Nano(StartTimeUnix) != 0 AND dateDiff('millisecond', StartTimeUnix, TimeUnix) > 20000)
 GROUP BY
     SubgraphID,
     FederatedGraphID,
