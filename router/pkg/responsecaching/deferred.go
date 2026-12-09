@@ -3,7 +3,6 @@ package responsecaching
 import (
 	"context"
 	"errors"
-	"io"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -18,7 +17,8 @@ import (
 var ErrNotConnected = errors.New("response cache is not connected")
 
 const (
-	// DeferredAttemptTimeout bounds one attempt to connect.
+	// DeferredAttemptTimeout is how long the router waits for one attempt to
+	// connect, at start and between retries.
 	DeferredAttemptTimeout = 5 * time.Second
 
 	deferredFirstDelay = time.Second
@@ -26,87 +26,166 @@ const (
 )
 
 // ConnectFunc builds the store a deferred store waits for. It is called again
-// after every failure, and has to give back what it opened when it fails.
+// after every failure, and has to close what it opened when it fails.
+//
+// A client reads from its socket under its own read timeout, not under the
+// context, so a call can outlast the deadline of the context it was given. The
+// deferred store does not wait for it past that deadline.
 type ConnectFunc func(ctx context.Context) (Store, error)
 
-type deferredStore struct {
+// DeferredStore is a store that has no backend yet.
+type DeferredStore struct {
 	logger *zap.Logger
-
-	// release frees what connect builds its stores on, for a store that never
-	// connected. Once one did, closing that store frees it.
-	release io.Closer
-
-	// released is set by run when it closed the store it built because Close came
-	// first. That store closed what release holds, which then is not closed again.
-	// Written before done is closed and read after it, so it needs no lock.
-	released bool
 
 	mu     sync.RWMutex
 	inner  Store
 	closed bool
 
-	cancel context.CancelFunc
-	done   chan struct{}
+	connected chan struct{}
+	attempted chan struct{}
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
-// NewDeferredStore is a store that has no backend yet. Until connect succeeds,
-// every call fails with ErrNotConnected. connect is retried in the background,
-// with a delay that doubles up to 30 seconds and is jittered so that routers
-// started together do not ask a recovering backend at the same moment, and the
-// store forwards to what it built once it works. Close stops the retries, and
-// closes release if the store never connected.
-func NewDeferredStore(logger *zap.Logger, connect ConnectFunc, release io.Closer) Store {
-	return newDeferredStore(logger, connect, release, deferredFirstDelay, deferredMaxDelay)
+// NewDeferredStore starts connecting at once. Until connect succeeds, every
+// call fails with ErrNotConnected. connect is retried in the background, with a
+// delay that doubles up to 30 seconds and is jittered so that routers started
+// together do not ask a recovering backend at the same moment, and the store
+// forwards to what it built once it works. Only one attempt is in flight at a
+// time. Close stops the retries, without waiting for an attempt that is stuck,
+// and closes the store it connected to.
+func NewDeferredStore(logger *zap.Logger, connect ConnectFunc) *DeferredStore {
+	return newDeferredStore(logger, connect, deferredFirstDelay, deferredMaxDelay, DeferredAttemptTimeout)
 }
 
-func newDeferredStore(logger *zap.Logger, connect ConnectFunc, release io.Closer, firstDelay, maxDelay time.Duration) *deferredStore {
+func newDeferredStore(logger *zap.Logger, connect ConnectFunc, firstDelay, maxDelay, attemptTimeout time.Duration) *DeferredStore {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &deferredStore{
-		logger:  logger,
-		release: release,
-		cancel:  cancel,
-		done:    make(chan struct{}),
+	s := &DeferredStore{
+		logger:    logger,
+		connected: make(chan struct{}),
+		attempted: make(chan struct{}),
+		cancel:    cancel,
+		done:      make(chan struct{}),
 	}
-	go s.run(ctx, connect, firstDelay, maxDelay)
+	go s.run(ctx, connect, firstDelay, maxDelay, attemptTimeout)
 	return s
 }
 
-func (s *deferredStore) run(ctx context.Context, connect ConnectFunc, delay, maxDelay time.Duration) {
+// Connected is closed once the store has connected.
+func (s *DeferredStore) Connected() <-chan struct{} {
+	return s.connected
+}
+
+// FirstAttempt is closed once the first attempt to connect has worked, failed
+// or run out of its time, so a caller can wait for the common case without
+// waiting on a backend that is down.
+func (s *DeferredStore) FirstAttempt() <-chan struct{} {
+	return s.attempted
+}
+
+type attemptResult struct {
+	store Store
+	err   error
+}
+
+// attempt is one call of a ConnectFunc that has not come back yet.
+type attempt struct {
+	result chan attemptResult
+	cancel context.CancelFunc
+}
+
+func startAttempt(ctx context.Context, connect ConnectFunc, timeout time.Duration) *attempt {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	a := &attempt{result: make(chan attemptResult, 1), cancel: cancel}
+	go func() {
+		store, err := connect(ctx)
+		a.result <- attemptResult{store: store, err: err}
+	}()
+	return a
+}
+
+func (s *DeferredStore) run(ctx context.Context, connect ConnectFunc, delay, maxDelay time.Duration, attemptTimeout time.Duration) {
 	defer close(s.done)
 
-	for attempt := 1; ; attempt++ {
-		timer := time.NewTimer(jitter(delay))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
+	var pending *attempt
+	// What an attempt that is still going when the store closes builds is closed
+	// by whoever is left holding it.
+	defer func() {
+		if pending != nil {
+			go func(a *attempt) {
+				res := <-a.result
+				a.cancel()
+				if res.err == nil {
+					_ = res.store.Close()
+				}
+			}(pending)
+		}
+	}()
+
+	for n := 1; ; n++ {
+		if n > 1 {
+			timer := time.NewTimer(jitter(delay))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			delay = min(delay*2, maxDelay)
 		}
 
-		attemptCtx, cancel := context.WithTimeout(ctx, DeferredAttemptTimeout)
-		inner, err := connect(attemptCtx)
-		cancel()
-		if err == nil {
-			if !s.set(inner) {
+		// An attempt that outlived its timeout is waited for rather than
+		// stacked with another one.
+		if pending == nil {
+			pending = startAttempt(ctx, connect, attemptTimeout)
+		}
+
+		timeout := time.NewTimer(attemptTimeout)
+		var res attemptResult
+		select {
+		case <-ctx.Done():
+			timeout.Stop()
+			return
+		case <-timeout.C:
+			if n == 1 {
+				close(s.attempted)
+			}
+			s.logger.Error(
+				"Response cache is still not connected, serving from the subgraphs",
+				zap.Error(context.DeadlineExceeded),
+				zap.Int("attempt", n),
+				zap.Duration("retry_in", delay),
+			)
+			continue
+		case res = <-pending.result:
+			timeout.Stop()
+			if n == 1 {
+				close(s.attempted)
+			}
+		}
+		pending.cancel()
+		pending = nil
+
+		if res.err == nil {
+			if !s.set(res.store) {
 				// Closed while connecting.
-				s.released = true
-				if closeErr := inner.Close(); closeErr != nil {
+				if closeErr := res.store.Close(); closeErr != nil {
 					s.logger.Error("failed to close response cache after the router stopped", zap.Error(closeErr))
 				}
 				return
 			}
-			s.logger.Info("Response cache connected", zap.Int("attempts", attempt))
+			close(s.connected)
+			s.logger.Info("Response cache connected", zap.Int("attempts", n))
 			return
 		}
 		if ctx.Err() != nil {
 			return
 		}
 
-		delay = min(delay*2, maxDelay)
 		s.logger.Error(
 			"Response cache is still not connected, serving from the subgraphs",
-			zap.Error(err),
-			zap.Int("attempt", attempt),
+			zap.Error(res.err),
+			zap.Int("attempt", n),
 			zap.Duration("retry_in", delay),
 		)
 	}
@@ -120,7 +199,7 @@ func jitter(d time.Duration) time.Duration {
 	return d - d/5 + time.Duration(rand.Int64N(int64(d)*2/5+1))
 }
 
-func (s *deferredStore) set(inner Store) bool {
+func (s *DeferredStore) set(inner Store) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -130,13 +209,14 @@ func (s *deferredStore) set(inner Store) bool {
 	return true
 }
 
-func (s *deferredStore) get() Store {
+func (s *DeferredStore) get() Store {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.inner
 }
 
-func (s *deferredStore) GetMany(ctx context.Context, keys []string) (map[string]caching.Item, error) {
+// GetMany implements caching.Cache.
+func (s *DeferredStore) GetMany(ctx context.Context, keys []string) (map[string]caching.Item, error) {
 	inner := s.get()
 	if inner == nil {
 		return nil, ErrNotConnected
@@ -144,7 +224,8 @@ func (s *deferredStore) GetMany(ctx context.Context, keys []string) (map[string]
 	return inner.GetMany(ctx, keys)
 }
 
-func (s *deferredStore) SetMany(ctx context.Context, items []caching.Item) error {
+// SetMany implements caching.Cache.
+func (s *DeferredStore) SetMany(ctx context.Context, items []caching.Item) error {
 	inner := s.get()
 	if inner == nil {
 		return ErrNotConnected
@@ -152,7 +233,8 @@ func (s *deferredStore) SetMany(ctx context.Context, items []caching.Item) error
 	return inner.SetMany(ctx, items)
 }
 
-func (s *deferredStore) InvalidateByTags(ctx context.Context, tags []string) (int, error) {
+// InvalidateByTags implements Invalidator.
+func (s *DeferredStore) InvalidateByTags(ctx context.Context, tags []string) (int, error) {
 	inner := s.get()
 	if inner == nil {
 		return 0, ErrNotConnected
@@ -160,7 +242,8 @@ func (s *deferredStore) InvalidateByTags(ctx context.Context, tags []string) (in
 	return inner.InvalidateByTags(ctx, tags)
 }
 
-func (s *deferredStore) Close() error {
+// Close implements io.Closer.
+func (s *DeferredStore) Close() error {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -178,10 +261,7 @@ func (s *deferredStore) Close() error {
 	s.mu.Unlock()
 
 	if inner == nil {
-		if s.released {
-			return nil
-		}
-		return s.release.Close()
+		return nil
 	}
 	return inner.Close()
 }

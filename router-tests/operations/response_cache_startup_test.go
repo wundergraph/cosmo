@@ -108,7 +108,7 @@ func TestResponseCacheStartWithoutRedis(t *testing.T) {
 		})
 	})
 
-	t.Run("a redis that accepts connections and never answers does not hold the start", func(t *testing.T) {
+	t.Run("a redis that accepts connections and never answers does not hold the start, with no read timeout", func(t *testing.T) {
 		t.Parallel()
 
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -144,14 +144,15 @@ func TestResponseCacheStartWithoutRedis(t *testing.T) {
 			RouterOptions: []core.Option{
 				core.WithStorageProviders(config.StorageProviders{
 					Redis: []config.RedisStorageProvider{
-						{URLs: []string{"redis://" + listener.Addr().String()}, ID: responseCacheRedisProviderID},
+						// No read timeout: only the router's own bound ends the wait.
+						{URLs: []string{"redis://" + listener.Addr().String() + "?read_timeout=0"}, ID: responseCacheRedisProviderID},
 					},
 				}),
 				core.WithResponseCache(cfg),
 			},
 			Subgraphs: moodCached,
 		}, func(t *testing.T, xEnv *testenv.Environment) {
-			require.Less(t, time.Since(started), 20*time.Second)
+			require.Less(t, time.Since(started), 12*time.Second, "the start waits for one attempt at most")
 
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: moodQuery})
 			require.EqualValues(t, 1, xEnv.SubgraphRequestCount.Mood.Load())
