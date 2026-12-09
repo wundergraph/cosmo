@@ -4,6 +4,16 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.193.0](https://github.com/wundergraph/cosmo/compare/studio@0.192.3...studio@0.193.0) (2026-12-09)
+
+### Features
+
+* let namespace-wide check approvers ignore operations ([#3637](https://github.com/wundergraph/cosmo/issues/3637)) ([38a4b5f](https://github.com/wundergraph/cosmo/commit/38a4b5fc8f1690affef68fd852f8825738ec1203)) (@JivusAyrus)
+
+## [0.192.3](https://github.com/wundergraph/cosmo/compare/studio@0.192.2...studio@0.192.3) (2026-12-09)
+
+**Note:** Version bump only for package studio
+
 ## [0.192.2](https://github.com/wundergraph/cosmo/compare/studio@0.192.1...studio@0.192.2) (2026-12-08)
 
 ### Bug Fixes
