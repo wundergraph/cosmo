@@ -24,6 +24,7 @@ import { getAPIKeys } from './api-key/getAPIKeys.js';
 import { createBillingPortalSession } from './billing/createBillingPortalSession.js';
 import { createCheckoutSession } from './billing/createCheckoutSession.js';
 import { getBillingPlans } from './billing/getBillingPlans.js';
+import { getOrganizationBilling } from './billing/getOrganizationBilling.js';
 import { upgradePlan } from './billing/upgradePlan.js';
 import { computeCacheWarmerOperations } from './cache-warmer/computeCacheWarmerOperations.js';
 import { configureCacheWarmer } from './cache-warmer/configureCacheWarmer.js';
@@ -842,6 +843,10 @@ function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     getBillingPlans: (req, ctx) => {
       return getBillingPlans(opts, req, ctx);
+    },
+
+    getOrganizationBilling: (req, ctx) => {
+      return getOrganizationBilling(opts, req, ctx);
     },
 
     getAuditLogs: (req, ctx) => {
