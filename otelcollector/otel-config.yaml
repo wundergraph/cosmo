@@ -29,12 +29,14 @@ processors:
   # for delta points. Routers that export to a host other than ours (e.g. through their own
   # collector) default to cumulative. Runtime metrics such as uptime are cumulative on purpose,
   # so only the summed metrics are listed.
+  #
+  # Planning time must stay cumulative: conversion removes a histogram's Max, the exporter stores
+  # it as 0, and the cache warmer skips operations whose max planning time is under 1ms.
   cumulativetodelta:
     include:
       metrics:
         - router.http.requests
         - router.http.request.duration_milliseconds
-        - router.graphql.operation.planning_time
       match_type: strict
     # Drop the state of series that stop reporting, e.g. routers that were scaled down.
     max_staleness: 1h
