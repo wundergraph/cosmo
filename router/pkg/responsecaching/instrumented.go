@@ -95,6 +95,8 @@ func errorType(err error) string {
 		netErr  net.Error
 	)
 	switch {
+	case errors.Is(err, ErrNotConnected):
+		return metric.ResponseCacheErrorNotConnected
 	case errors.Is(err, context.Canceled):
 		return metric.ResponseCacheErrorCanceled
 	case errors.As(err, &partial):

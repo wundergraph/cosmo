@@ -106,6 +106,21 @@ func TestInstrumentedStore(t *testing.T) {
 		require.Empty(t, rec.keys)
 	})
 
+	t.Run("a store that is not connected yet has an error type of its own", func(t *testing.T) {
+		t.Parallel()
+
+		rec := newRecorder()
+		store := NewInstrumentedStore(&fakeStore{err: ErrNotConnected}, rec)
+
+		_, err := store.GetMany(ctx, []string{"a"})
+		require.ErrorIs(t, err, ErrNotConnected)
+
+		require.Equal(t, []operation{{
+			name:      metric.ResponseCacheOperationLookup,
+			errorType: metric.ResponseCacheErrorNotConnected,
+		}}, rec.operations)
+	})
+
 	t.Run("a write counts its entries and shortest lifetime", func(t *testing.T) {
 		t.Parallel()
 
