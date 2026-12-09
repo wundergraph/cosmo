@@ -393,9 +393,9 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer h.engineStats.ConnectionsDec()
 		}
 
-		resolveCtx.OnSubscriptionEnd = newSubscriptionOnEndHook(h.subscriptionOnEndHandlers, reqCtx)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.subscriptionOnEndHandlers, reqCtx)
 
-		err := h.executor.Resolver.ResolveGraphQLSubscription(resolveCtx, p.Response, writer)
+		err := h.executor.Resolver.ResolveGraphQLSubscription(resolveCtx, p.Response, writer, onSubscriptionEnd)
 		reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
 
 		if err != nil {
