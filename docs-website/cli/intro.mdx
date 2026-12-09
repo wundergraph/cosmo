@@ -38,6 +38,14 @@ The CLI uses the following environment variables to authenticate with the contro
 
 * `COSMO_API_URL` - URL of the control plane (Points to Cosmo Cloud by default but can be changed for self-hosted)
 
+## Retries
+
+The CLI retries a request to the control plane when the control plane is unavailable. This is the case when the CLI can't connect to the control plane, or when a gateway in front of the control plane responds with HTTP 429, 502, 503 or 504. The CLI waits 1 second before the first retry and doubles the delay with every further retry.
+
+* `COSMO_API_MAX_RETRIES` - Number of retries after the first attempt (Defaults to `3`. Set it to `0` to disable retries)
+
+Retries do not extend the timeout of a request.
+
 ## Proxy Usage
 
 Starting with version 0.63.0, the CLI can be used behind a company proxy. To enable this, set either the `HTTPS_PROXY` or `HTTP_PROXY` environment variable to your company’s proxy (e.g., `https://username:password@proxy.com`).
