@@ -225,7 +225,7 @@ This config serves the `support` server on `http://localhost:5025/mcp/support` a
 
 A server sets two options for itself: `storage` and `oauth`. Each option has the same meaning as in the [Configuration Options](#configuration-options) table. The top-level value of these two options applies only to the server on `/mcp`, with two exceptions: a server that does not set `storage.poll_interval` or `oauth.max_scope_combinations` uses the top-level value. A server that does not set `oauth` has no OAuth.
 
-A server takes all other options from the top-level `mcp` options, for example `exclude_mutations` and `session`. The name of the server replaces `graph_name`, so the MCP server name is `wundergraph-cosmo-<name>`.
+A server takes all other options from the top-level `mcp` options, for example `exclude_mutations` and `session`. The name of the server replaces `graph_name`. Like `graph_name`, it is converted to kebab-case, so the MCP server name is `wundergraph-cosmo-<kebab-case-name>`. For example, `billing_ops` becomes `wundergraph-cosmo-billing-ops`. The path of the server uses the name as written: `/mcp/billing_ops`.
 
 ### Rules
 
@@ -234,15 +234,14 @@ A server takes all other options from the top-level `mcp` options, for example `
 - Environment variables cannot set the options of a server in `servers`. Use the YAML config.
 - The router does not start if a storage provider of a server does not exist.
 - A load balancer in front of the router can change the host. It must keep the path, because the router selects the server by the path.
-- A graph reload applies to all servers. An operation that is not valid for the new schema loses its tool. The other tools and the other servers do not change.
+- A graph reload applies to all servers. An operation that is not valid for the new schema loses its tool. The other tools stay available. The router builds them again from the new schema, so their input schema, output schema and required scopes can change.
 
 ### OAuth with multiple servers
 
-Each server publishes its own [Protected Resource Metadata](/router/mcp/oauth/configuration#rfc-9728-protected-resource-metadata). The router builds the metadata path and the resource identifier from the path of the server:
+Each server with OAuth enabled and at least one authorization server publishes its own [Protected Resource Metadata](/router/mcp/oauth/configuration#rfc-9728-protected-resource-metadata). The router builds the metadata path and the resource identifier from the path of the server:
 
 | Server path    | Resource identifier                    | Metadata endpoint                                         |
 |----------------|----------------------------------------|-----------------------------------------------------------|
-| `/mcp/support` | `https://mcp.example.com/mcp/support`  | `/.well-known/oauth-protected-resource/mcp/support`       |
 | `/mcp/billing` | `https://mcp.example.com/mcp/billing`  | `/.well-known/oauth-protected-resource/mcp/billing`       |
 
 <Warning>

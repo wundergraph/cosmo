@@ -1549,13 +1549,14 @@ func (r *Router) buildMCPServer(ctx context.Context, path string, cfg config.MCP
 	}
 
 	if manifestStore != nil {
-		// Rebuild the tools when the poller loads a new manifest. The MCP server
-		// lives as long as the router, so the bootstrap context bounds the loop.
-		manifestUpdates := manifestStore.Subscribe(ctx)
+		// Rebuild the tools when the poller loads a new manifest. The loop ends
+		// when the server is closed, also when a later server fails to build.
+		serverCtx := mcpss.Context()
+		manifestUpdates := manifestStore.Subscribe(serverCtx)
 		go func() {
 			for {
 				select {
-				case <-ctx.Done():
+				case <-serverCtx.Done():
 					return
 				case <-manifestUpdates:
 					mcpss.ManifestUpdated()

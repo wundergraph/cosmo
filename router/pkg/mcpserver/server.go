@@ -152,6 +152,7 @@ type GraphQLSchemaServer struct {
 	stateless                 bool
 	operationsManager         atomic.Pointer[OperationsManager]
 	schemaCompiler            *SchemaCompiler
+	ctx                       context.Context
 	cancel                    context.CancelFunc
 	oauthConfig               *config.MCPOAuthConfiguration
 	serverBaseURL             string
@@ -441,6 +442,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 		outputSchemaEnabled:       options.OutputSchemaEnabled,
 		stateless:                 options.Stateless,
 		schemaCompiler:            NewSchemaCompiler(options.Logger),
+		ctx:                       ctx,
 		cancel:                    cancel,
 		oauthConfig:               options.OAuthConfig,
 		serverBaseURL:             options.ServerBaseURL,
@@ -701,6 +703,11 @@ func (s *GraphQLSchemaServer) ManifestUpdated() {
 	if err := s.rebuild(s.schema, s.fieldConfigs); err != nil {
 		s.logger.Error("Failed to rebuild MCP tools after manifest update", zap.Error(err))
 	}
+}
+
+// Context returns the context of the server. close cancels it.
+func (s *GraphQLSchemaServer) Context() context.Context {
+	return s.ctx
 }
 
 // close stops the background work of the server, for example the JWKS key refresh.
