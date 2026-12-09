@@ -328,6 +328,7 @@ func TestResponseCacheGRPCParity(t *testing.T) {
 	// fetch where gRPC keeps one per fetch of several calls.
 	pairs := [][2]string{
 		{"public, max-age=60", "max-age=30"},
+		{"public", "max-age=60"},
 		{"public, s-maxage=20", "max-age=60"},
 		{"s-maxage=20", "max-age=60"},
 		{"max-age=60, must-revalidate", "max-age=30"},

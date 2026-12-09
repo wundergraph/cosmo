@@ -1,6 +1,10 @@
 package core
 
-import "time"
+import (
+	"time"
+
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
+)
 
 // cacheTerms is one response's lifetimes and sharing.
 type cacheTerms struct {
@@ -32,5 +36,32 @@ func mergeCacheTerms(ts []cacheTerms, anyPublic bool) cacheTerms {
 		}
 	}
 	out.public = out.public && !out.private
+	return out
+}
+
+// mergeStoredPolicies is the engine's resolve.ResponseCachePolicyMerge: one
+// entry's policy of a fetch's stored parts.
+func mergeStoredPolicies(parts []caching.CachePolicy) caching.CachePolicy {
+	ts := make([]cacheTerms, len(parts))
+	for i, p := range parts {
+		ts[i] = cacheTerms{shared: p.TTL, client: p.ClientTTL, hasClient: !p.SharedOnly, public: p.Public, private: p.Private}
+	}
+	all := mergeCacheTerms(ts, false)
+	out := caching.CachePolicy{
+		Decision:   caching.StoreDecisionStored,
+		TTL:        all.shared,
+		SharedOnly: !all.hasClient,
+		Public:     all.public,
+		AnyPublic:  mergeCacheTerms(ts, true).public,
+		Private:    all.private,
+	}
+	// Entries forbid a client lifetime over the entry's.
+	if all.hasClient {
+		out.ClientTTL = min(all.client, all.shared)
+	}
+	// Private parts are never shared-only.
+	if out.Private {
+		out.SharedOnly = false
+	}
 	return out
 }
