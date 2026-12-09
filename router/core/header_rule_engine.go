@@ -1329,21 +1329,20 @@ const (
 	publicRequiresAny
 )
 
+// deltaDuration is d seconds as a duration.
+func deltaDuration(d cachedirective.DeltaSeconds) time.Duration {
+	return time.Duration(d) * time.Second
+}
+
 func createMostRestrictivePolicy(policies []*cachedirective.Object, publicMode publicMergeMode) (*cachedirective.Object, string) {
-	anyPublic := publicMode == publicRequiresAny
 	result := cachedirective.Object{
 		RespDirectives: &cachedirective.ResponseCacheDirectives{},
 	}
-	var minMaxAge cachedirective.DeltaSeconds = -1
-	// Shared caches read s-maxage, else max-age.
-	var minShared cachedirective.DeltaSeconds = -1
 	hasSMaxAge := false
-	isPrivate := false
-	// public grants sharing, so by default it holds only when every policy grants it.
-	isPublic := !anyPublic && len(policies) > 0
 	// Field-specific no-cache only bars the named headers; bare no-cache bars all.
 	noCacheFields := cachedirective.FieldNames{}
 	mustRevalidate, proxyRevalidate := false, false
+	terms := make([]cacheTerms, 0, len(policies))
 
 	for _, policy := range policies {
 		// Check no-store and no-cache first
@@ -1362,35 +1361,33 @@ func createMostRestrictivePolicy(policies []*cachedirective.Object, publicMode p
 		mustRevalidate = mustRevalidate || policy.RespDirectives.MustRevalidate
 		proxyRevalidate = proxyRevalidate || policy.RespDirectives.ProxyRevalidate
 
-		// Determine the shortest max-age if available
-		if policy.RespDirectives.MaxAge > 0 && (minMaxAge == -1 || policy.RespDirectives.MaxAge < minMaxAge) {
-			minMaxAge = policy.RespDirectives.MaxAge
-		}
-
+		// Shared caches read s-maxage, else max-age.
 		shared := policy.RespDirectives.MaxAge
 		if policy.RespDirectives.SMaxAge > 0 {
 			shared = policy.RespDirectives.SMaxAge
 			hasSMaxAge = true
 		}
-		if shared > 0 && (minShared == -1 || shared < minShared) {
-			minShared = shared
-		}
-
-		// Track if any policy specifies "private"
-		if policy.RespDirectives.PrivatePresent {
-			isPrivate = true
-		}
-		if anyPublic {
-			isPublic = isPublic || policy.RespDirectives.Public
-		} else if !policy.RespDirectives.Public {
-			isPublic = false
-		}
+		terms = append(terms, cacheTerms{
+			shared:    max(deltaDuration(shared), 0),
+			client:    deltaDuration(policy.RespDirectives.MaxAge),
+			hasClient: policy.RespDirectives.MaxAge > 0,
+			public:    policy.RespDirectives.Public,
+			private:   policy.RespDirectives.PrivatePresent,
+		})
 
 		// Handle expires header comparisons
 		if policy.RespExpiresHeader.Before(result.RespExpiresHeader) || result.RespExpiresHeader.IsZero() {
 			result.RespExpiresHeader = policy.RespExpiresHeader
 		}
 	}
+	merged := mergeCacheTerms(terms, publicMode == publicRequiresAny)
+	var minMaxAge cachedirective.DeltaSeconds = -1
+	if merged.hasClient {
+		minMaxAge = cachedirective.DeltaSeconds(merged.client / time.Second)
+	}
+	minShared := cachedirective.DeltaSeconds(merged.shared / time.Second)
+	isPrivate := merged.private
+	isPublic := merged.public
 
 	// Set the calculated max-age and privacy level on the result
 	if minMaxAge > 0 {
@@ -1400,7 +1397,7 @@ func createMostRestrictivePolicy(policies []*cachedirective.Object, publicMode p
 		result.RespDirectives.SMaxAge = minShared
 	}
 	result.RespDirectives.PrivatePresent = isPrivate
-	result.RespDirectives.Public = isPublic && !isPrivate
+	result.RespDirectives.Public = isPublic
 	bareNoCache := result.RespDirectives.NoCachePresent
 	if !bareNoCache && len(noCacheFields) > 0 {
 		// Kept on the result so the next merge still sees them.
