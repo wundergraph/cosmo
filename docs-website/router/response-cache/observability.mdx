@@ -101,7 +101,7 @@ The `Engine - Fetch` span also carries:
 | `wg.response_cache.store_decision` | What happened to the response of a fetch that was sent. |
 | `wg.response_cache.lookup_duration_ms` | Time spent reading the cache. Not part of the fetch duration. |
 
-The store decision explains why a type is never served from the cache. Its values are `stored`, `fetch_failed`, `uncacheable_status`, `invalid_response`, `response_errors`, `invalid_cache_control`, `no_store`, `no_cache`, `no_directive`, `no_lifetime`, `unusable_vary`, `private_without_id`, `no_entity` and `unmerged_parts`. [What is stored](/router/response-cache/how-it-works#what-is-stored) lists when each one applies.
+The store decision explains why a type is never served from the cache. Its values are `stored`, `fetch_failed`, `uncacheable_status`, `invalid_response`, `response_errors`, `invalid_cache_control`, `no_store`, `no_cache`, `no_directive`, `no_lifetime`, `unusable_vary`, `private_without_id` and `no_entity`. [What is stored](/router/response-cache/how-it-works#what-is-stored) lists when each one applies.
 
 A type that is `stored` on every miss and never hit has a lifetime too short for its traffic, or a key that never repeats.
 

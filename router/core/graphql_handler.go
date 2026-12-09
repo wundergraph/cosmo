@@ -803,6 +803,7 @@ func (h *GraphQLHandler) configureResponseCache(resolveCtx *resolve.Context, req
 			Type:     h.responseCacheInvalidation.Type,
 		}
 		cacheOpts.OnlyIfCached = requestOnlyIfCached(cacheControl)
+		cacheOpts.MergePolicies = mergeStoredPolicies
 		if resolveCtx.TracingOptions.Enable {
 			_, synchronous := reqCtx.operation.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
 			// Reads resolveCtx when called: header propagation below replaces it with a copy that collects the subgraph errors.

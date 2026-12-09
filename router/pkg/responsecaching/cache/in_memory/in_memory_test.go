@@ -843,4 +843,12 @@ func TestInMemoryCacheKeepsClientDirectives(t *testing.T) {
 	// ClientTTL counts down with TTL.
 	require.Positive(t, got["k"].ClientTTL)
 	require.Equal(t, 5*time.Second, got["k"].TTL-got["k"].ClientTTL)
+	require.True(t, got["k"].AnyPublic, "public implies any public")
+
+	anyPublic := enginecache.Item{Key: "a", Value: []byte(`{}`), TTL: time.Minute, AnyPublic: true}
+	require.NoError(t, c.SetMany(t.Context(), []enginecache.Item{anyPublic}))
+	gotAny, err := c.GetMany(t.Context(), []string{"a"})
+	require.NoError(t, err)
+	require.False(t, gotAny["a"].Public)
+	require.True(t, gotAny["a"].AnyPublic, "an entry keeps that some response stored in it was public")
 }
