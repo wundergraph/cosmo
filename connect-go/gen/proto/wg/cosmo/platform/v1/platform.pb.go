@@ -40581,16 +40581,16 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x06ERRORS\x10\x02*\"\n" +
 	"\rSortDirection\x12\a\n" +
 	"\x03ASC\x10\x00\x12\b\n" +
-	"\x04DESC\x10\x012\xe9\xdf\x01\n" +
+	"\x04DESC\x10\x012\xfe\xe1\x01\n" +
 	"\x0fPlatformService\x12\x85\x01\n" +
 	"\x16CreatePlaygroundScript\x123.wg.cosmo.platform.v1.CreatePlaygroundScriptRequest\x1a4.wg.cosmo.platform.v1.CreatePlaygroundScriptResponse\"\x00\x12\x85\x01\n" +
 	"\x16DeletePlaygroundScript\x123.wg.cosmo.platform.v1.DeletePlaygroundScriptRequest\x1a4.wg.cosmo.platform.v1.DeletePlaygroundScriptResponse\"\x00\x12\x85\x01\n" +
-	"\x16UpdatePlaygroundScript\x123.wg.cosmo.platform.v1.UpdatePlaygroundScriptRequest\x1a4.wg.cosmo.platform.v1.UpdatePlaygroundScriptResponse\"\x00\x12\x7f\n" +
-	"\x14GetPlaygroundScripts\x121.wg.cosmo.platform.v1.GetPlaygroundScriptsRequest\x1a2.wg.cosmo.platform.v1.GetPlaygroundScriptsResponse\"\x00\x12\x94\x01\n" +
-	"\x1bGetPlaygroundDefaultHeaders\x128.wg.cosmo.platform.v1.GetPlaygroundDefaultHeadersRequest\x1a9.wg.cosmo.platform.v1.GetPlaygroundDefaultHeadersResponse\"\x00\x12\x9d\x01\n" +
-	"\x1eUpdatePlaygroundDefaultHeaders\x12;.wg.cosmo.platform.v1.UpdatePlaygroundDefaultHeadersRequest\x1a<.wg.cosmo.platform.v1.UpdatePlaygroundDefaultHeadersResponse\"\x00\x12|\n" +
-	"\x13GetGraphCollections\x120.wg.cosmo.platform.v1.GetGraphCollectionsRequest\x1a1.wg.cosmo.platform.v1.GetGraphCollectionsResponse\"\x00\x12\x94\x01\n" +
-	"\x1bGetGraphCollectionOperation\x128.wg.cosmo.platform.v1.GetGraphCollectionOperationRequest\x1a9.wg.cosmo.platform.v1.GetGraphCollectionOperationResponse\"\x00\x12\x82\x01\n" +
+	"\x16UpdatePlaygroundScript\x123.wg.cosmo.platform.v1.UpdatePlaygroundScriptRequest\x1a4.wg.cosmo.platform.v1.UpdatePlaygroundScriptResponse\"\x00\x12\x82\x01\n" +
+	"\x14GetPlaygroundScripts\x121.wg.cosmo.platform.v1.GetPlaygroundScriptsRequest\x1a2.wg.cosmo.platform.v1.GetPlaygroundScriptsResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
+	"\x1bGetPlaygroundDefaultHeaders\x128.wg.cosmo.platform.v1.GetPlaygroundDefaultHeadersRequest\x1a9.wg.cosmo.platform.v1.GetPlaygroundDefaultHeadersResponse\"\x03\x90\x02\x01\x12\x9d\x01\n" +
+	"\x1eUpdatePlaygroundDefaultHeaders\x12;.wg.cosmo.platform.v1.UpdatePlaygroundDefaultHeadersRequest\x1a<.wg.cosmo.platform.v1.UpdatePlaygroundDefaultHeadersResponse\"\x00\x12\x7f\n" +
+	"\x13GetGraphCollections\x120.wg.cosmo.platform.v1.GetGraphCollectionsRequest\x1a1.wg.cosmo.platform.v1.GetGraphCollectionsResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
+	"\x1bGetGraphCollectionOperation\x128.wg.cosmo.platform.v1.GetGraphCollectionOperationRequest\x1a9.wg.cosmo.platform.v1.GetGraphCollectionOperationResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
 	"\x15CreateGraphCollection\x122.wg.cosmo.platform.v1.CreateGraphCollectionRequest\x1a3.wg.cosmo.platform.v1.CreateGraphCollectionResponse\"\x00\x12\x82\x01\n" +
 	"\x15RenameGraphCollection\x122.wg.cosmo.platform.v1.RenameGraphCollectionRequest\x1a3.wg.cosmo.platform.v1.RenameGraphCollectionResponse\"\x00\x12\x7f\n" +
 	"\x14ShareGraphCollection\x121.wg.cosmo.platform.v1.ShareGraphCollectionRequest\x1a2.wg.cosmo.platform.v1.ShareGraphCollectionResponse\"\x00\x12\x82\x01\n" +
@@ -40601,10 +40601,10 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x1eDeleteGraphCollectionOperation\x12;.wg.cosmo.platform.v1.DeleteGraphCollectionOperationRequest\x1a<.wg.cosmo.platform.v1.DeleteGraphCollectionOperationResponse\"\x00\x12p\n" +
 	"\x0fCreateNamespace\x12,.wg.cosmo.platform.v1.CreateNamespaceRequest\x1a-.wg.cosmo.platform.v1.CreateNamespaceResponse\"\x00\x12p\n" +
 	"\x0fDeleteNamespace\x12,.wg.cosmo.platform.v1.DeleteNamespaceRequest\x1a-.wg.cosmo.platform.v1.DeleteNamespaceResponse\"\x00\x12p\n" +
-	"\x0fRenameNamespace\x12,.wg.cosmo.platform.v1.RenameNamespaceRequest\x1a-.wg.cosmo.platform.v1.RenameNamespaceResponse\"\x00\x12j\n" +
-	"\rGetNamespaces\x12*.wg.cosmo.platform.v1.GetNamespacesRequest\x1a+.wg.cosmo.platform.v1.GetNamespacesResponse\"\x00\x12g\n" +
-	"\fGetNamespace\x12).wg.cosmo.platform.v1.GetNamespaceRequest\x1a*.wg.cosmo.platform.v1.GetNamespaceResponse\"\x00\x12g\n" +
-	"\fGetWorkspace\x12).wg.cosmo.platform.v1.GetWorkspaceRequest\x1a*.wg.cosmo.platform.v1.GetWorkspaceResponse\"\x00\x12m\n" +
+	"\x0fRenameNamespace\x12,.wg.cosmo.platform.v1.RenameNamespaceRequest\x1a-.wg.cosmo.platform.v1.RenameNamespaceResponse\"\x00\x12m\n" +
+	"\rGetNamespaces\x12*.wg.cosmo.platform.v1.GetNamespacesRequest\x1a+.wg.cosmo.platform.v1.GetNamespacesResponse\"\x03\x90\x02\x01\x12j\n" +
+	"\fGetNamespace\x12).wg.cosmo.platform.v1.GetNamespaceRequest\x1a*.wg.cosmo.platform.v1.GetNamespaceResponse\"\x03\x90\x02\x01\x12j\n" +
+	"\fGetWorkspace\x12).wg.cosmo.platform.v1.GetWorkspaceRequest\x1a*.wg.cosmo.platform.v1.GetWorkspaceResponse\"\x03\x90\x02\x01\x12m\n" +
 	"\x0eCreateContract\x12+.wg.cosmo.platform.v1.CreateContractRequest\x1a,.wg.cosmo.platform.v1.CreateContractResponse\"\x00\x12m\n" +
 	"\x0eUpdateContract\x12+.wg.cosmo.platform.v1.UpdateContractRequest\x1a,.wg.cosmo.platform.v1.UpdateContractResponse\"\x00\x12g\n" +
 	"\x12MoveFederatedGraph\x12&.wg.cosmo.platform.v1.MoveGraphRequest\x1a'.wg.cosmo.platform.v1.MoveGraphResponse\"\x00\x12a\n" +
@@ -40618,85 +40618,85 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x17CreateFederatedSubgraph\x124.wg.cosmo.platform.v1.CreateFederatedSubgraphRequest\x1a5.wg.cosmo.platform.v1.CreateFederatedSubgraphResponse\"\x00\x12\x8b\x01\n" +
 	"\x18CreateFederatedSubgraphs\x125.wg.cosmo.platform.v1.CreateFederatedSubgraphsRequest\x1a6.wg.cosmo.platform.v1.CreateFederatedSubgraphsResponse\"\x00\x12\x8b\x01\n" +
 	"\x18PublishFederatedSubgraph\x125.wg.cosmo.platform.v1.PublishFederatedSubgraphRequest\x1a6.wg.cosmo.platform.v1.PublishFederatedSubgraphResponse\"\x00\x12\x8e\x01\n" +
-	"\x19PublishFederatedSubgraphs\x126.wg.cosmo.platform.v1.PublishFederatedSubgraphsRequest\x1a7.wg.cosmo.platform.v1.PublishFederatedSubgraphsResponse\"\x00\x12\x8b\x01\n" +
-	"\x18GetBatchPublishJobStatus\x125.wg.cosmo.platform.v1.GetBatchPublishJobStatusRequest\x1a6.wg.cosmo.platform.v1.GetBatchPublishJobStatusResponse\"\x00\x12\x7f\n" +
+	"\x19PublishFederatedSubgraphs\x126.wg.cosmo.platform.v1.PublishFederatedSubgraphsRequest\x1a7.wg.cosmo.platform.v1.PublishFederatedSubgraphsResponse\"\x00\x12\x8e\x01\n" +
+	"\x18GetBatchPublishJobStatus\x125.wg.cosmo.platform.v1.GetBatchPublishJobStatusRequest\x1a6.wg.cosmo.platform.v1.GetBatchPublishJobStatusResponse\"\x03\x90\x02\x01\x12\x7f\n" +
 	"\x14CreateFederatedGraph\x121.wg.cosmo.platform.v1.CreateFederatedGraphRequest\x1a2.wg.cosmo.platform.v1.CreateFederatedGraphResponse\"\x00\x12\x7f\n" +
 	"\x14DeleteFederatedGraph\x121.wg.cosmo.platform.v1.DeleteFederatedGraphRequest\x1a2.wg.cosmo.platform.v1.DeleteFederatedGraphResponse\"\x00\x12\x88\x01\n" +
 	"\x17DeleteFederatedSubgraph\x124.wg.cosmo.platform.v1.DeleteFederatedSubgraphRequest\x1a5.wg.cosmo.platform.v1.DeleteFederatedSubgraphResponse\"\x00\x12|\n" +
-	"\x13CheckSubgraphSchema\x120.wg.cosmo.platform.v1.CheckSubgraphSchemaRequest\x1a1.wg.cosmo.platform.v1.CheckSubgraphSchemaResponse\"\x00\x12\xa9\x01\n" +
-	"\"GetProposedSchemaOfCheckedSubgraph\x12?.wg.cosmo.platform.v1.GetProposedSchemaOfCheckedSubgraphRequest\x1a@.wg.cosmo.platform.v1.GetProposedSchemaOfCheckedSubgraphResponse\"\x00\x12v\n" +
+	"\x13CheckSubgraphSchema\x120.wg.cosmo.platform.v1.CheckSubgraphSchemaRequest\x1a1.wg.cosmo.platform.v1.CheckSubgraphSchemaResponse\"\x00\x12\xac\x01\n" +
+	"\"GetProposedSchemaOfCheckedSubgraph\x12?.wg.cosmo.platform.v1.GetProposedSchemaOfCheckedSubgraphRequest\x1a@.wg.cosmo.platform.v1.GetProposedSchemaOfCheckedSubgraphResponse\"\x03\x90\x02\x01\x12v\n" +
 	"\x11FixSubgraphSchema\x12..wg.cosmo.platform.v1.FixSubgraphSchemaRequest\x1a/.wg.cosmo.platform.v1.FixSubgraphSchemaResponse\"\x00\x12\x7f\n" +
 	"\x14UpdateFederatedGraph\x121.wg.cosmo.platform.v1.UpdateFederatedGraphRequest\x1a2.wg.cosmo.platform.v1.UpdateFederatedGraphResponse\"\x00\x12m\n" +
 	"\x0eUpdateSubgraph\x12+.wg.cosmo.platform.v1.UpdateSubgraphRequest\x1a,.wg.cosmo.platform.v1.UpdateSubgraphResponse\"\x00\x12|\n" +
-	"\x13CheckFederatedGraph\x120.wg.cosmo.platform.v1.CheckFederatedGraphRequest\x1a1.wg.cosmo.platform.v1.CheckFederatedGraphResponse\"\x00\x12U\n" +
-	"\x06WhoAmI\x12#.wg.cosmo.platform.v1.WhoAmIRequest\x1a$.wg.cosmo.platform.v1.WhoAmIResponse\"\x00\x12|\n" +
-	"\x13GenerateRouterToken\x120.wg.cosmo.platform.v1.GenerateRouterTokenRequest\x1a1.wg.cosmo.platform.v1.GenerateRouterTokenResponse\"\x00\x12p\n" +
-	"\x0fGetRouterTokens\x12,.wg.cosmo.platform.v1.GetRouterTokensRequest\x1a-.wg.cosmo.platform.v1.GetRouterTokensResponse\"\x00\x12v\n" +
+	"\x13CheckFederatedGraph\x120.wg.cosmo.platform.v1.CheckFederatedGraphRequest\x1a1.wg.cosmo.platform.v1.CheckFederatedGraphResponse\"\x00\x12X\n" +
+	"\x06WhoAmI\x12#.wg.cosmo.platform.v1.WhoAmIRequest\x1a$.wg.cosmo.platform.v1.WhoAmIResponse\"\x03\x90\x02\x01\x12|\n" +
+	"\x13GenerateRouterToken\x120.wg.cosmo.platform.v1.GenerateRouterTokenRequest\x1a1.wg.cosmo.platform.v1.GenerateRouterTokenResponse\"\x00\x12s\n" +
+	"\x0fGetRouterTokens\x12,.wg.cosmo.platform.v1.GetRouterTokensRequest\x1a-.wg.cosmo.platform.v1.GetRouterTokensResponse\"\x03\x90\x02\x01\x12v\n" +
 	"\x11DeleteRouterToken\x12..wg.cosmo.platform.v1.DeleteRouterTokenRequest\x1a/.wg.cosmo.platform.v1.DeleteRouterTokenResponse\"\x00\x12\x91\x01\n" +
-	"\x1aPublishPersistedOperations\x127.wg.cosmo.platform.v1.PublishPersistedOperationsRequest\x1a8.wg.cosmo.platform.v1.PublishPersistedOperationsResponse\"\x00\x12\x9d\x01\n" +
-	"\x1eCheckPersistedOperationTraffic\x12;.wg.cosmo.platform.v1.CheckPersistedOperationTrafficRequest\x1a<.wg.cosmo.platform.v1.CheckPersistedOperationTrafficResponse\"\x00\x12\x8b\x01\n" +
-	"\x18DeletePersistedOperation\x125.wg.cosmo.platform.v1.DeletePersistedOperationRequest\x1a6.wg.cosmo.platform.v1.DeletePersistedOperationResponse\"\x00\x12\x85\x01\n" +
-	"\x16GetPersistedOperations\x123.wg.cosmo.platform.v1.GetPersistedOperationsRequest\x1a4.wg.cosmo.platform.v1.GetPersistedOperationsResponse\"\x00\x12g\n" +
-	"\fGetAuditLogs\x12).wg.cosmo.platform.v1.GetAuditLogsRequest\x1a*.wg.cosmo.platform.v1.GetAuditLogsResponse\"\x00\x12|\n" +
-	"\x13InitializeCosmoUser\x120.wg.cosmo.platform.v1.InitializeCosmoUserRequest\x1a1.wg.cosmo.platform.v1.InitializeCosmoUserResponse\"\x00\x12v\n" +
-	"\x11ListOrganizations\x12..wg.cosmo.platform.v1.ListOrganizationsRequest\x1a/.wg.cosmo.platform.v1.ListOrganizationsResponse\"\x00\x12\x7f\n" +
-	"\x14ListAllOrganizations\x121.wg.cosmo.platform.v1.ListAllOrganizationsRequest\x1a2.wg.cosmo.platform.v1.ListAllOrganizationsResponse\"\x00\x12y\n" +
-	"\x12GetFederatedGraphs\x12/.wg.cosmo.platform.v1.GetFederatedGraphsRequest\x1a0.wg.cosmo.platform.v1.GetFederatedGraphsResponse\"\x00\x12\xa9\x01\n" +
-	"\"GetFederatedGraphsBySubgraphLabels\x12?.wg.cosmo.platform.v1.GetFederatedGraphsBySubgraphLabelsRequest\x1a@.wg.cosmo.platform.v1.GetFederatedGraphsBySubgraphLabelsResponse\"\x00\x12\x88\x01\n" +
-	"\x17GetFederatedGraphByName\x124.wg.cosmo.platform.v1.GetFederatedGraphByNameRequest\x1a5.wg.cosmo.platform.v1.GetFederatedGraphByNameResponse\"\x00\x12\x91\x01\n" +
-	"\x1aGetFederatedGraphSDLByName\x127.wg.cosmo.platform.v1.GetFederatedGraphSDLByNameRequest\x1a8.wg.cosmo.platform.v1.GetFederatedGraphSDLByNameResponse\"\x00\x12g\n" +
-	"\fGetSubgraphs\x12).wg.cosmo.platform.v1.GetSubgraphsRequest\x1a*.wg.cosmo.platform.v1.GetSubgraphsResponse\"\x00\x12v\n" +
-	"\x11GetSubgraphByName\x12..wg.cosmo.platform.v1.GetSubgraphByNameRequest\x1a/.wg.cosmo.platform.v1.GetSubgraphByNameResponse\"\x00\x12\xac\x01\n" +
-	"#GetSubgraphSDLFromLatestComposition\x12@.wg.cosmo.platform.v1.GetSubgraphSDLFromLatestCompositionRequest\x1aA.wg.cosmo.platform.v1.GetSubgraphSDLFromLatestCompositionResponse\"\x00\x12\x7f\n" +
-	"\x14GetLatestSubgraphSDL\x121.wg.cosmo.platform.v1.GetLatestSubgraphSDLRequest\x1a2.wg.cosmo.platform.v1.GetLatestSubgraphSDLResponse\"\x00\x12\x9a\x01\n" +
-	"\x1dGetChecksByFederatedGraphName\x12:.wg.cosmo.platform.v1.GetChecksByFederatedGraphNameRequest\x1a;.wg.cosmo.platform.v1.GetChecksByFederatedGraphNameResponse\"\x00\x12p\n" +
-	"\x0fGetCheckSummary\x12,.wg.cosmo.platform.v1.GetCheckSummaryRequest\x1a-.wg.cosmo.platform.v1.GetCheckSummaryResponse\"\x00\x12y\n" +
-	"\x12GetCheckOperations\x12/.wg.cosmo.platform.v1.GetCheckOperationsRequest\x1a0.wg.cosmo.platform.v1.GetCheckOperationsResponse\"\x00\x12v\n" +
+	"\x1aPublishPersistedOperations\x127.wg.cosmo.platform.v1.PublishPersistedOperationsRequest\x1a8.wg.cosmo.platform.v1.PublishPersistedOperationsResponse\"\x00\x12\xa0\x01\n" +
+	"\x1eCheckPersistedOperationTraffic\x12;.wg.cosmo.platform.v1.CheckPersistedOperationTrafficRequest\x1a<.wg.cosmo.platform.v1.CheckPersistedOperationTrafficResponse\"\x03\x90\x02\x01\x12\x8b\x01\n" +
+	"\x18DeletePersistedOperation\x125.wg.cosmo.platform.v1.DeletePersistedOperationRequest\x1a6.wg.cosmo.platform.v1.DeletePersistedOperationResponse\"\x00\x12\x88\x01\n" +
+	"\x16GetPersistedOperations\x123.wg.cosmo.platform.v1.GetPersistedOperationsRequest\x1a4.wg.cosmo.platform.v1.GetPersistedOperationsResponse\"\x03\x90\x02\x01\x12j\n" +
+	"\fGetAuditLogs\x12).wg.cosmo.platform.v1.GetAuditLogsRequest\x1a*.wg.cosmo.platform.v1.GetAuditLogsResponse\"\x03\x90\x02\x01\x12|\n" +
+	"\x13InitializeCosmoUser\x120.wg.cosmo.platform.v1.InitializeCosmoUserRequest\x1a1.wg.cosmo.platform.v1.InitializeCosmoUserResponse\"\x00\x12y\n" +
+	"\x11ListOrganizations\x12..wg.cosmo.platform.v1.ListOrganizationsRequest\x1a/.wg.cosmo.platform.v1.ListOrganizationsResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
+	"\x14ListAllOrganizations\x121.wg.cosmo.platform.v1.ListAllOrganizationsRequest\x1a2.wg.cosmo.platform.v1.ListAllOrganizationsResponse\"\x03\x90\x02\x01\x12|\n" +
+	"\x12GetFederatedGraphs\x12/.wg.cosmo.platform.v1.GetFederatedGraphsRequest\x1a0.wg.cosmo.platform.v1.GetFederatedGraphsResponse\"\x03\x90\x02\x01\x12\xac\x01\n" +
+	"\"GetFederatedGraphsBySubgraphLabels\x12?.wg.cosmo.platform.v1.GetFederatedGraphsBySubgraphLabelsRequest\x1a@.wg.cosmo.platform.v1.GetFederatedGraphsBySubgraphLabelsResponse\"\x03\x90\x02\x01\x12\x8b\x01\n" +
+	"\x17GetFederatedGraphByName\x124.wg.cosmo.platform.v1.GetFederatedGraphByNameRequest\x1a5.wg.cosmo.platform.v1.GetFederatedGraphByNameResponse\"\x03\x90\x02\x01\x12\x94\x01\n" +
+	"\x1aGetFederatedGraphSDLByName\x127.wg.cosmo.platform.v1.GetFederatedGraphSDLByNameRequest\x1a8.wg.cosmo.platform.v1.GetFederatedGraphSDLByNameResponse\"\x03\x90\x02\x01\x12j\n" +
+	"\fGetSubgraphs\x12).wg.cosmo.platform.v1.GetSubgraphsRequest\x1a*.wg.cosmo.platform.v1.GetSubgraphsResponse\"\x03\x90\x02\x01\x12y\n" +
+	"\x11GetSubgraphByName\x12..wg.cosmo.platform.v1.GetSubgraphByNameRequest\x1a/.wg.cosmo.platform.v1.GetSubgraphByNameResponse\"\x03\x90\x02\x01\x12\xaf\x01\n" +
+	"#GetSubgraphSDLFromLatestComposition\x12@.wg.cosmo.platform.v1.GetSubgraphSDLFromLatestCompositionRequest\x1aA.wg.cosmo.platform.v1.GetSubgraphSDLFromLatestCompositionResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
+	"\x14GetLatestSubgraphSDL\x121.wg.cosmo.platform.v1.GetLatestSubgraphSDLRequest\x1a2.wg.cosmo.platform.v1.GetLatestSubgraphSDLResponse\"\x03\x90\x02\x01\x12\x9d\x01\n" +
+	"\x1dGetChecksByFederatedGraphName\x12:.wg.cosmo.platform.v1.GetChecksByFederatedGraphNameRequest\x1a;.wg.cosmo.platform.v1.GetChecksByFederatedGraphNameResponse\"\x03\x90\x02\x01\x12s\n" +
+	"\x0fGetCheckSummary\x12,.wg.cosmo.platform.v1.GetCheckSummaryRequest\x1a-.wg.cosmo.platform.v1.GetCheckSummaryResponse\"\x03\x90\x02\x01\x12|\n" +
+	"\x12GetCheckOperations\x12/.wg.cosmo.platform.v1.GetCheckOperationsRequest\x1a0.wg.cosmo.platform.v1.GetCheckOperationsResponse\"\x03\x90\x02\x01\x12v\n" +
 	"\x11ForceCheckSuccess\x12..wg.cosmo.platform.v1.ForceCheckSuccessRequest\x1a/.wg.cosmo.platform.v1.ForceCheckSuccessResponse\"\x00\x12\x8b\x01\n" +
 	"\x18CreateOperationOverrides\x125.wg.cosmo.platform.v1.CreateOperationOverridesRequest\x1a6.wg.cosmo.platform.v1.CreateOperationOverridesResponse\"\x00\x12\x8b\x01\n" +
 	"\x18RemoveOperationOverrides\x125.wg.cosmo.platform.v1.RemoveOperationOverridesRequest\x1a6.wg.cosmo.platform.v1.RemoveOperationOverridesResponse\"\x00\x12\xa3\x01\n" +
 	" CreateOperationIgnoreAllOverride\x12=.wg.cosmo.platform.v1.CreateOperationIgnoreAllOverrideRequest\x1a>.wg.cosmo.platform.v1.CreateOperationIgnoreAllOverrideResponse\"\x00\x12\xa3\x01\n" +
-	" RemoveOperationIgnoreAllOverride\x12=.wg.cosmo.platform.v1.RemoveOperationIgnoreAllOverrideRequest\x1a>.wg.cosmo.platform.v1.RemoveOperationIgnoreAllOverrideResponse\"\x00\x12\x82\x01\n" +
-	"\x15GetOperationOverrides\x122.wg.cosmo.platform.v1.GetOperationOverridesRequest\x1a3.wg.cosmo.platform.v1.GetOperationOverridesResponse\"\x00\x12p\n" +
-	"\x0fGetAllOverrides\x12,.wg.cosmo.platform.v1.GetAllOverridesRequest\x1a-.wg.cosmo.platform.v1.GetAllOverridesResponse\"\x00\x12\xb2\x01\n" +
+	" RemoveOperationIgnoreAllOverride\x12=.wg.cosmo.platform.v1.RemoveOperationIgnoreAllOverrideRequest\x1a>.wg.cosmo.platform.v1.RemoveOperationIgnoreAllOverrideResponse\"\x00\x12\x85\x01\n" +
+	"\x15GetOperationOverrides\x122.wg.cosmo.platform.v1.GetOperationOverridesRequest\x1a3.wg.cosmo.platform.v1.GetOperationOverridesResponse\"\x03\x90\x02\x01\x12s\n" +
+	"\x0fGetAllOverrides\x12,.wg.cosmo.platform.v1.GetAllOverridesRequest\x1a-.wg.cosmo.platform.v1.GetAllOverridesResponse\"\x03\x90\x02\x01\x12\xb2\x01\n" +
 	"%ToggleChangeOverridesForAllOperations\x12B.wg.cosmo.platform.v1.ToggleChangeOverridesForAllOperationsRequest\x1aC.wg.cosmo.platform.v1.ToggleChangeOverridesForAllOperationsResponse\"\x00\x12\xb2\x01\n" +
-	"%CreateIgnoreOverridesForAllOperations\x12B.wg.cosmo.platform.v1.CreateIgnoreOverridesForAllOperationsRequest\x1aC.wg.cosmo.platform.v1.CreateIgnoreOverridesForAllOperationsResponse\"\x00\x12|\n" +
-	"\x13GetOperationContent\x120.wg.cosmo.platform.v1.GetOperationContentRequest\x1a1.wg.cosmo.platform.v1.GetOperationContentResponse\"\x00\x12\x91\x01\n" +
-	"\x1aGetFederatedGraphChangelog\x127.wg.cosmo.platform.v1.GetFederatedGraphChangelogRequest\x1a8.wg.cosmo.platform.v1.GetFederatedGraphChangelogResponse\"\x00\x12\x8e\x01\n" +
-	"\x19CreateFederatedGraphToken\x126.wg.cosmo.platform.v1.CreateFederatedGraphTokenRequest\x1a7.wg.cosmo.platform.v1.CreateFederatedGraphTokenResponse\"\x00\x12\x82\x01\n" +
-	"\x15GetOrganizationBySlug\x122.wg.cosmo.platform.v1.GetOrganizationBySlugRequest\x1a3.wg.cosmo.platform.v1.GetOrganizationBySlugResponse\"\x00\x12\x85\x01\n" +
-	"\x16GetOrganizationMembers\x123.wg.cosmo.platform.v1.GetOrganizationMembersRequest\x1a4.wg.cosmo.platform.v1.GetOrganizationMembersResponse\"\x00\x12\x9a\x01\n" +
-	"\x1dGetPendingOrganizationMembers\x12:.wg.cosmo.platform.v1.GetPendingOrganizationMembersRequest\x1a;.wg.cosmo.platform.v1.GetPendingOrganizationMembersResponse\"\x00\x12\x7f\n" +
-	"\x14IsMemberLimitReached\x121.wg.cosmo.platform.v1.IsMemberLimitReachedRequest\x1a2.wg.cosmo.platform.v1.IsMemberLimitReachedResponse\"\x00\x12a\n" +
+	"%CreateIgnoreOverridesForAllOperations\x12B.wg.cosmo.platform.v1.CreateIgnoreOverridesForAllOperationsRequest\x1aC.wg.cosmo.platform.v1.CreateIgnoreOverridesForAllOperationsResponse\"\x00\x12\x7f\n" +
+	"\x13GetOperationContent\x120.wg.cosmo.platform.v1.GetOperationContentRequest\x1a1.wg.cosmo.platform.v1.GetOperationContentResponse\"\x03\x90\x02\x01\x12\x94\x01\n" +
+	"\x1aGetFederatedGraphChangelog\x127.wg.cosmo.platform.v1.GetFederatedGraphChangelogRequest\x1a8.wg.cosmo.platform.v1.GetFederatedGraphChangelogResponse\"\x03\x90\x02\x01\x12\x8e\x01\n" +
+	"\x19CreateFederatedGraphToken\x126.wg.cosmo.platform.v1.CreateFederatedGraphTokenRequest\x1a7.wg.cosmo.platform.v1.CreateFederatedGraphTokenResponse\"\x00\x12\x85\x01\n" +
+	"\x15GetOrganizationBySlug\x122.wg.cosmo.platform.v1.GetOrganizationBySlugRequest\x1a3.wg.cosmo.platform.v1.GetOrganizationBySlugResponse\"\x03\x90\x02\x01\x12\x88\x01\n" +
+	"\x16GetOrganizationMembers\x123.wg.cosmo.platform.v1.GetOrganizationMembersRequest\x1a4.wg.cosmo.platform.v1.GetOrganizationMembersResponse\"\x03\x90\x02\x01\x12\x9d\x01\n" +
+	"\x1dGetPendingOrganizationMembers\x12:.wg.cosmo.platform.v1.GetPendingOrganizationMembersRequest\x1a;.wg.cosmo.platform.v1.GetPendingOrganizationMembersResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
+	"\x14IsMemberLimitReached\x121.wg.cosmo.platform.v1.IsMemberLimitReachedRequest\x1a2.wg.cosmo.platform.v1.IsMemberLimitReachedResponse\"\x03\x90\x02\x01\x12a\n" +
 	"\n" +
 	"InviteUser\x12'.wg.cosmo.platform.v1.InviteUserRequest\x1a(.wg.cosmo.platform.v1.InviteUserResponse\"\x00\x12d\n" +
-	"\vInviteUsers\x12(.wg.cosmo.platform.v1.InviteUsersRequest\x1a).wg.cosmo.platform.v1.InviteUsersResponse\"\x00\x12a\n" +
+	"\vInviteUsers\x12(.wg.cosmo.platform.v1.InviteUsersRequest\x1a).wg.cosmo.platform.v1.InviteUsersResponse\"\x00\x12d\n" +
 	"\n" +
-	"GetAPIKeys\x12'.wg.cosmo.platform.v1.GetAPIKeysRequest\x1a(.wg.cosmo.platform.v1.GetAPIKeysResponse\"\x00\x12g\n" +
+	"GetAPIKeys\x12'.wg.cosmo.platform.v1.GetAPIKeysRequest\x1a(.wg.cosmo.platform.v1.GetAPIKeysResponse\"\x03\x90\x02\x01\x12g\n" +
 	"\fCreateAPIKey\x12).wg.cosmo.platform.v1.CreateAPIKeyRequest\x1a*.wg.cosmo.platform.v1.CreateAPIKeyResponse\"\x00\x12g\n" +
 	"\fUpdateAPIKey\x12).wg.cosmo.platform.v1.UpdateAPIKeyRequest\x1a*.wg.cosmo.platform.v1.UpdateAPIKeyResponse\"\x00\x12g\n" +
 	"\fDeleteAPIKey\x12).wg.cosmo.platform.v1.DeleteAPIKeyRequest\x1a*.wg.cosmo.platform.v1.DeleteAPIKeyResponse\"\x00\x12\x8b\x01\n" +
 	"\x18RemoveOrganizationMember\x125.wg.cosmo.platform.v1.RemoveOrganizationMemberRequest\x1a6.wg.cosmo.platform.v1.RemoveOrganizationMemberResponse\"\x00\x12s\n" +
 	"\x10RemoveInvitation\x12-.wg.cosmo.platform.v1.RemoveInvitationRequest\x1a..wg.cosmo.platform.v1.RemoveInvitationResponse\"\x00\x12v\n" +
 	"\x11MigrateFromApollo\x12..wg.cosmo.platform.v1.MigrateFromApolloRequest\x1a/.wg.cosmo.platform.v1.MigrateFromApolloResponse\"\x00\x12\x88\x01\n" +
-	"\x17CreateOrganizationGroup\x124.wg.cosmo.platform.v1.CreateOrganizationGroupRequest\x1a5.wg.cosmo.platform.v1.CreateOrganizationGroupResponse\"\x00\x12\x82\x01\n" +
-	"\x15GetOrganizationGroups\x122.wg.cosmo.platform.v1.GetOrganizationGroupsRequest\x1a3.wg.cosmo.platform.v1.GetOrganizationGroupsResponse\"\x00\x12\x94\x01\n" +
-	"\x1bGetOrganizationGroupMembers\x128.wg.cosmo.platform.v1.GetOrganizationGroupMembersRequest\x1a9.wg.cosmo.platform.v1.GetOrganizationGroupMembersResponse\"\x00\x12\x88\x01\n" +
+	"\x17CreateOrganizationGroup\x124.wg.cosmo.platform.v1.CreateOrganizationGroupRequest\x1a5.wg.cosmo.platform.v1.CreateOrganizationGroupResponse\"\x00\x12\x85\x01\n" +
+	"\x15GetOrganizationGroups\x122.wg.cosmo.platform.v1.GetOrganizationGroupsRequest\x1a3.wg.cosmo.platform.v1.GetOrganizationGroupsResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
+	"\x1bGetOrganizationGroupMembers\x128.wg.cosmo.platform.v1.GetOrganizationGroupMembersRequest\x1a9.wg.cosmo.platform.v1.GetOrganizationGroupMembersResponse\"\x03\x90\x02\x01\x12\x88\x01\n" +
 	"\x17UpdateOrganizationGroup\x124.wg.cosmo.platform.v1.UpdateOrganizationGroupRequest\x1a5.wg.cosmo.platform.v1.UpdateOrganizationGroupResponse\"\x00\x12\x88\x01\n" +
 	"\x17DeleteOrganizationGroup\x124.wg.cosmo.platform.v1.DeleteOrganizationGroupRequest\x1a5.wg.cosmo.platform.v1.DeleteOrganizationGroupResponse\"\x00\x12\xa0\x01\n" +
-	"\x1fCreateOrganizationWebhookConfig\x12<.wg.cosmo.platform.v1.CreateOrganizationWebhookConfigRequest\x1a=.wg.cosmo.platform.v1.CreateOrganizationWebhookConfigResponse\"\x00\x12\x9a\x01\n" +
-	"\x1dGetOrganizationWebhookConfigs\x12:.wg.cosmo.platform.v1.GetOrganizationWebhookConfigsRequest\x1a;.wg.cosmo.platform.v1.GetOrganizationWebhookConfigsResponse\"\x00\x12\x91\x01\n" +
-	"\x1aGetOrganizationWebhookMeta\x127.wg.cosmo.platform.v1.GetOrganizationWebhookMetaRequest\x1a8.wg.cosmo.platform.v1.GetOrganizationWebhookMetaResponse\"\x00\x12\xa0\x01\n" +
+	"\x1fCreateOrganizationWebhookConfig\x12<.wg.cosmo.platform.v1.CreateOrganizationWebhookConfigRequest\x1a=.wg.cosmo.platform.v1.CreateOrganizationWebhookConfigResponse\"\x00\x12\x9d\x01\n" +
+	"\x1dGetOrganizationWebhookConfigs\x12:.wg.cosmo.platform.v1.GetOrganizationWebhookConfigsRequest\x1a;.wg.cosmo.platform.v1.GetOrganizationWebhookConfigsResponse\"\x03\x90\x02\x01\x12\x94\x01\n" +
+	"\x1aGetOrganizationWebhookMeta\x127.wg.cosmo.platform.v1.GetOrganizationWebhookMetaRequest\x1a8.wg.cosmo.platform.v1.GetOrganizationWebhookMetaResponse\"\x03\x90\x02\x01\x12\xa0\x01\n" +
 	"\x1fUpdateOrganizationWebhookConfig\x12<.wg.cosmo.platform.v1.UpdateOrganizationWebhookConfigRequest\x1a=.wg.cosmo.platform.v1.UpdateOrganizationWebhookConfigResponse\"\x00\x12\xa0\x01\n" +
-	"\x1fDeleteOrganizationWebhookConfig\x12<.wg.cosmo.platform.v1.DeleteOrganizationWebhookConfigRequest\x1a=.wg.cosmo.platform.v1.DeleteOrganizationWebhookConfigResponse\"\x00\x12\x9a\x01\n" +
-	"\x1dGetOrganizationWebhookHistory\x12:.wg.cosmo.platform.v1.GetOrganizationWebhookHistoryRequest\x1a;.wg.cosmo.platform.v1.GetOrganizationWebhookHistoryResponse\"\x00\x12\x8e\x01\n" +
-	"\x19GetWebhookDeliveryDetails\x126.wg.cosmo.platform.v1.GetWebhookDeliveryDetailsRequest\x1a7.wg.cosmo.platform.v1.GetWebhookDeliveryDetailsResponse\"\x00\x12s\n" +
+	"\x1fDeleteOrganizationWebhookConfig\x12<.wg.cosmo.platform.v1.DeleteOrganizationWebhookConfigRequest\x1a=.wg.cosmo.platform.v1.DeleteOrganizationWebhookConfigResponse\"\x00\x12\x9d\x01\n" +
+	"\x1dGetOrganizationWebhookHistory\x12:.wg.cosmo.platform.v1.GetOrganizationWebhookHistoryRequest\x1a;.wg.cosmo.platform.v1.GetOrganizationWebhookHistoryResponse\"\x03\x90\x02\x01\x12\x91\x01\n" +
+	"\x19GetWebhookDeliveryDetails\x126.wg.cosmo.platform.v1.GetWebhookDeliveryDetailsRequest\x1a7.wg.cosmo.platform.v1.GetWebhookDeliveryDetailsResponse\"\x03\x90\x02\x01\x12s\n" +
 	"\x10RedeliverWebhook\x12-.wg.cosmo.platform.v1.RedeliverWebhookRequest\x1a..wg.cosmo.platform.v1.RedeliverWebhookResponse\"\x00\x12v\n" +
-	"\x11CreateIntegration\x12..wg.cosmo.platform.v1.CreateIntegrationRequest\x1a/.wg.cosmo.platform.v1.CreateIntegrationResponse\"\x00\x12\x94\x01\n" +
-	"\x1bGetOrganizationIntegrations\x128.wg.cosmo.platform.v1.GetOrganizationIntegrationsRequest\x1a9.wg.cosmo.platform.v1.GetOrganizationIntegrationsResponse\"\x00\x12\x88\x01\n" +
+	"\x11CreateIntegration\x12..wg.cosmo.platform.v1.CreateIntegrationRequest\x1a/.wg.cosmo.platform.v1.CreateIntegrationResponse\"\x00\x12\x97\x01\n" +
+	"\x1bGetOrganizationIntegrations\x128.wg.cosmo.platform.v1.GetOrganizationIntegrationsRequest\x1a9.wg.cosmo.platform.v1.GetOrganizationIntegrationsResponse\"\x03\x90\x02\x01\x12\x88\x01\n" +
 	"\x17UpdateIntegrationConfig\x124.wg.cosmo.platform.v1.UpdateIntegrationConfigRequest\x1a5.wg.cosmo.platform.v1.UpdateIntegrationConfigResponse\"\x00\x12v\n" +
-	"\x11DeleteIntegration\x12..wg.cosmo.platform.v1.DeleteIntegrationRequest\x1a/.wg.cosmo.platform.v1.DeleteIntegrationResponse\"\x00\x12\x88\x01\n" +
-	"\x17GetAuditLogStreamConfig\x124.wg.cosmo.platform.v1.GetAuditLogStreamConfigRequest\x1a5.wg.cosmo.platform.v1.GetAuditLogStreamConfigResponse\"\x00\x12\x91\x01\n" +
+	"\x11DeleteIntegration\x12..wg.cosmo.platform.v1.DeleteIntegrationRequest\x1a/.wg.cosmo.platform.v1.DeleteIntegrationResponse\"\x00\x12\x8b\x01\n" +
+	"\x17GetAuditLogStreamConfig\x124.wg.cosmo.platform.v1.GetAuditLogStreamConfigRequest\x1a5.wg.cosmo.platform.v1.GetAuditLogStreamConfigResponse\"\x03\x90\x02\x01\x12\x91\x01\n" +
 	"\x1aUpsertAuditLogStreamConfig\x127.wg.cosmo.platform.v1.UpsertAuditLogStreamConfigRequest\x1a8.wg.cosmo.platform.v1.UpsertAuditLogStreamConfigResponse\"\x00\x12\x91\x01\n" +
 	"\x1aDeleteAuditLogStreamConfig\x127.wg.cosmo.platform.v1.DeleteAuditLogStreamConfigRequest\x1a8.wg.cosmo.platform.v1.DeleteAuditLogStreamConfigResponse\"\x00\x12\x8b\x01\n" +
 	"\x18TestAuditLogStreamConfig\x125.wg.cosmo.platform.v1.TestAuditLogStreamConfigRequest\x1a6.wg.cosmo.platform.v1.TestAuditLogStreamConfigResponse\"\x00\x12a\n" +
@@ -40706,101 +40706,101 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x13RestoreOrganization\x120.wg.cosmo.platform.v1.RestoreOrganizationRequest\x1a1.wg.cosmo.platform.v1.RestoreOrganizationResponse\"\x00\x12v\n" +
 	"\x11LeaveOrganization\x12..wg.cosmo.platform.v1.LeaveOrganizationRequest\x1a/.wg.cosmo.platform.v1.LeaveOrganizationResponse\"\x00\x12\x8e\x01\n" +
 	"\x19UpdateOrganizationDetails\x126.wg.cosmo.platform.v1.UpdateOrganizationDetailsRequest\x1a7.wg.cosmo.platform.v1.UpdateOrganizationDetailsResponse\"\x00\x12\x7f\n" +
-	"\x14UpdateOrgMemberGroup\x121.wg.cosmo.platform.v1.UpdateOrgMemberGroupRequest\x1a2.wg.cosmo.platform.v1.UpdateOrgMemberGroupResponse\"\x00\x12\x7f\n" +
-	"\x14IsGitHubAppInstalled\x121.wg.cosmo.platform.v1.IsGitHubAppInstalledRequest\x1a2.wg.cosmo.platform.v1.IsGitHubAppInstalledResponse\"\x00\x12y\n" +
-	"\x12CreateOIDCProvider\x12/.wg.cosmo.platform.v1.CreateOIDCProviderRequest\x1a0.wg.cosmo.platform.v1.CreateOIDCProviderResponse\"\x00\x12p\n" +
-	"\x0fGetOIDCProvider\x12,.wg.cosmo.platform.v1.GetOIDCProviderRequest\x1a-.wg.cosmo.platform.v1.GetOIDCProviderResponse\"\x00\x12v\n" +
-	"\x11ListOIDCProviders\x12..wg.cosmo.platform.v1.ListOIDCProvidersRequest\x1a/.wg.cosmo.platform.v1.ListOIDCProvidersResponse\"\x00\x12y\n" +
+	"\x14UpdateOrgMemberGroup\x121.wg.cosmo.platform.v1.UpdateOrgMemberGroupRequest\x1a2.wg.cosmo.platform.v1.UpdateOrgMemberGroupResponse\"\x00\x12\x82\x01\n" +
+	"\x14IsGitHubAppInstalled\x121.wg.cosmo.platform.v1.IsGitHubAppInstalledRequest\x1a2.wg.cosmo.platform.v1.IsGitHubAppInstalledResponse\"\x03\x90\x02\x01\x12y\n" +
+	"\x12CreateOIDCProvider\x12/.wg.cosmo.platform.v1.CreateOIDCProviderRequest\x1a0.wg.cosmo.platform.v1.CreateOIDCProviderResponse\"\x00\x12s\n" +
+	"\x0fGetOIDCProvider\x12,.wg.cosmo.platform.v1.GetOIDCProviderRequest\x1a-.wg.cosmo.platform.v1.GetOIDCProviderResponse\"\x03\x90\x02\x01\x12y\n" +
+	"\x11ListOIDCProviders\x12..wg.cosmo.platform.v1.ListOIDCProvidersRequest\x1a/.wg.cosmo.platform.v1.ListOIDCProvidersResponse\"\x03\x90\x02\x01\x12y\n" +
 	"\x12DeleteOIDCProvider\x12/.wg.cosmo.platform.v1.DeleteOIDCProviderRequest\x1a0.wg.cosmo.platform.v1.DeleteOIDCProviderResponse\"\x00\x12s\n" +
-	"\x10UpdateIDPMappers\x12-.wg.cosmo.platform.v1.UpdateIDPMappersRequest\x1a..wg.cosmo.platform.v1.UpdateIDPMappersResponse\"\x00\x12a\n" +
+	"\x10UpdateIDPMappers\x12-.wg.cosmo.platform.v1.UpdateIDPMappersRequest\x1a..wg.cosmo.platform.v1.UpdateIDPMappersResponse\"\x00\x12d\n" +
 	"\n" +
-	"GetClients\x12'.wg.cosmo.platform.v1.GetClientsRequest\x1a(.wg.cosmo.platform.v1.GetClientsResponse\"\x00\x12|\n" +
-	"\x13PreviewDeleteClient\x120.wg.cosmo.platform.v1.PreviewDeleteClientRequest\x1a1.wg.cosmo.platform.v1.PreviewDeleteClientResponse\"\x00\x12g\n" +
-	"\fDeleteClient\x12).wg.cosmo.platform.v1.DeleteClientRequest\x1a*.wg.cosmo.platform.v1.DeleteClientResponse\"\x00\x12a\n" +
+	"GetClients\x12'.wg.cosmo.platform.v1.GetClientsRequest\x1a(.wg.cosmo.platform.v1.GetClientsResponse\"\x03\x90\x02\x01\x12\x7f\n" +
+	"\x13PreviewDeleteClient\x120.wg.cosmo.platform.v1.PreviewDeleteClientRequest\x1a1.wg.cosmo.platform.v1.PreviewDeleteClientResponse\"\x03\x90\x02\x01\x12g\n" +
+	"\fDeleteClient\x12).wg.cosmo.platform.v1.DeleteClientRequest\x1a*.wg.cosmo.platform.v1.DeleteClientResponse\"\x00\x12d\n" +
 	"\n" +
-	"GetRouters\x12'.wg.cosmo.platform.v1.GetRoutersRequest\x1a(.wg.cosmo.platform.v1.GetRoutersResponse\"\x00\x12m\n" +
-	"\x0eGetInvitations\x12+.wg.cosmo.platform.v1.GetInvitationsRequest\x1a,.wg.cosmo.platform.v1.GetInvitationsResponse\"\x00\x12\x8e\x01\n" +
-	"\x19AcceptOrDeclineInvitation\x126.wg.cosmo.platform.v1.AcceptOrDeclineInvitationRequest\x1a7.wg.cosmo.platform.v1.AcceptOrDeclineInvitationResponse\"\x00\x12p\n" +
-	"\x0fGetCompositions\x12,.wg.cosmo.platform.v1.GetCompositionsRequest\x1a-.wg.cosmo.platform.v1.GetCompositionsResponse\"\x00\x12\x82\x01\n" +
-	"\x15GetCompositionDetails\x122.wg.cosmo.platform.v1.GetCompositionDetailsRequest\x1a3.wg.cosmo.platform.v1.GetCompositionDetailsResponse\"\x00\x12\x82\x01\n" +
-	"\x15GetSdlBySchemaVersion\x122.wg.cosmo.platform.v1.GetSdlBySchemaVersionRequest\x1a3.wg.cosmo.platform.v1.GetSdlBySchemaVersionResponse\"\x00\x12\x94\x01\n" +
-	"\x1bGetChangelogBySchemaVersion\x128.wg.cosmo.platform.v1.GetChangelogBySchemaVersionRequest\x1a9.wg.cosmo.platform.v1.GetChangelogBySchemaVersionResponse\"\x00\x12\x91\x01\n" +
-	"\x1aGetUserAccessibleResources\x127.wg.cosmo.platform.v1.GetUserAccessibleResourcesRequest\x1a8.wg.cosmo.platform.v1.GetUserAccessibleResourcesResponse\"\x00\x12\x82\x01\n" +
+	"GetRouters\x12'.wg.cosmo.platform.v1.GetRoutersRequest\x1a(.wg.cosmo.platform.v1.GetRoutersResponse\"\x03\x90\x02\x01\x12p\n" +
+	"\x0eGetInvitations\x12+.wg.cosmo.platform.v1.GetInvitationsRequest\x1a,.wg.cosmo.platform.v1.GetInvitationsResponse\"\x03\x90\x02\x01\x12\x8e\x01\n" +
+	"\x19AcceptOrDeclineInvitation\x126.wg.cosmo.platform.v1.AcceptOrDeclineInvitationRequest\x1a7.wg.cosmo.platform.v1.AcceptOrDeclineInvitationResponse\"\x00\x12s\n" +
+	"\x0fGetCompositions\x12,.wg.cosmo.platform.v1.GetCompositionsRequest\x1a-.wg.cosmo.platform.v1.GetCompositionsResponse\"\x03\x90\x02\x01\x12\x85\x01\n" +
+	"\x15GetCompositionDetails\x122.wg.cosmo.platform.v1.GetCompositionDetailsRequest\x1a3.wg.cosmo.platform.v1.GetCompositionDetailsResponse\"\x03\x90\x02\x01\x12\x85\x01\n" +
+	"\x15GetSdlBySchemaVersion\x122.wg.cosmo.platform.v1.GetSdlBySchemaVersionRequest\x1a3.wg.cosmo.platform.v1.GetSdlBySchemaVersionResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
+	"\x1bGetChangelogBySchemaVersion\x128.wg.cosmo.platform.v1.GetChangelogBySchemaVersionRequest\x1a9.wg.cosmo.platform.v1.GetChangelogBySchemaVersionResponse\"\x03\x90\x02\x01\x12\x94\x01\n" +
+	"\x1aGetUserAccessibleResources\x127.wg.cosmo.platform.v1.GetUserAccessibleResourcesRequest\x1a8.wg.cosmo.platform.v1.GetUserAccessibleResourcesResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
 	"\x15UpdateFeatureSettings\x122.wg.cosmo.platform.v1.UpdateFeatureSettingsRequest\x1a3.wg.cosmo.platform.v1.UpdateFeatureSettingsResponse\"\x00\x12y\n" +
-	"\x12AcceptFeatureTerms\x12/.wg.cosmo.platform.v1.AcceptFeatureTermsRequest\x1a0.wg.cosmo.platform.v1.AcceptFeatureTermsResponse\"\x00\x12y\n" +
-	"\x12GetSubgraphMembers\x12/.wg.cosmo.platform.v1.GetSubgraphMembersRequest\x1a0.wg.cosmo.platform.v1.GetSubgraphMembersResponse\"\x00\x12^\n" +
-	"\tAddReadme\x12&.wg.cosmo.platform.v1.AddReadmeRequest\x1a'.wg.cosmo.platform.v1.AddReadmeResponse\"\x00\x12\x97\x01\n" +
-	"\x1cGetUserAccessiblePermissions\x129.wg.cosmo.platform.v1.GetUserAccessiblePermissionsRequest\x1a:.wg.cosmo.platform.v1.GetUserAccessiblePermissionsResponse\"\x00\x12v\n" +
+	"\x12AcceptFeatureTerms\x12/.wg.cosmo.platform.v1.AcceptFeatureTermsRequest\x1a0.wg.cosmo.platform.v1.AcceptFeatureTermsResponse\"\x00\x12|\n" +
+	"\x12GetSubgraphMembers\x12/.wg.cosmo.platform.v1.GetSubgraphMembersRequest\x1a0.wg.cosmo.platform.v1.GetSubgraphMembersResponse\"\x03\x90\x02\x01\x12^\n" +
+	"\tAddReadme\x12&.wg.cosmo.platform.v1.AddReadmeRequest\x1a'.wg.cosmo.platform.v1.AddReadmeResponse\"\x00\x12\x9a\x01\n" +
+	"\x1cGetUserAccessiblePermissions\x129.wg.cosmo.platform.v1.GetUserAccessiblePermissionsRequest\x1a:.wg.cosmo.platform.v1.GetUserAccessiblePermissionsResponse\"\x03\x90\x02\x01\x12v\n" +
 	"\x11CreateFeatureFlag\x12..wg.cosmo.platform.v1.CreateFeatureFlagRequest\x1a/.wg.cosmo.platform.v1.CreateFeatureFlagResponse\"\x00\x12v\n" +
 	"\x11DeleteFeatureFlag\x12..wg.cosmo.platform.v1.DeleteFeatureFlagRequest\x1a/.wg.cosmo.platform.v1.DeleteFeatureFlagResponse\"\x00\x12v\n" +
 	"\x11UpdateFeatureFlag\x12..wg.cosmo.platform.v1.UpdateFeatureFlagRequest\x1a/.wg.cosmo.platform.v1.UpdateFeatureFlagResponse\"\x00\x12v\n" +
 	"\x11EnableFeatureFlag\x12..wg.cosmo.platform.v1.EnableFeatureFlagRequest\x1a/.wg.cosmo.platform.v1.EnableFeatureFlagResponse\"\x00\x12v\n" +
 	"\x10GetAnalyticsView\x12-.wg.cosmo.platform.v1.GetAnalyticsViewRequest\x1a..wg.cosmo.platform.v1.GetAnalyticsViewResponse\"\x03\x90\x02\x01\x12\x91\x01\n" +
-	"\x19GetDashboardAnalyticsView\x126.wg.cosmo.platform.v1.GetDashboardAnalyticsViewRequest\x1a7.wg.cosmo.platform.v1.GetDashboardAnalyticsViewResponse\"\x03\x90\x02\x01\x12[\n" +
-	"\bGetTrace\x12%.wg.cosmo.platform.v1.GetTraceRequest\x1a&.wg.cosmo.platform.v1.GetTraceResponse\"\x00\x12s\n" +
+	"\x19GetDashboardAnalyticsView\x126.wg.cosmo.platform.v1.GetDashboardAnalyticsViewRequest\x1a7.wg.cosmo.platform.v1.GetDashboardAnalyticsViewResponse\"\x03\x90\x02\x01\x12^\n" +
+	"\bGetTrace\x12%.wg.cosmo.platform.v1.GetTraceRequest\x1a&.wg.cosmo.platform.v1.GetTraceResponse\"\x03\x90\x02\x01\x12s\n" +
 	"\x0fGetGraphMetrics\x12,.wg.cosmo.platform.v1.GetGraphMetricsRequest\x1a-.wg.cosmo.platform.v1.GetGraphMetricsResponse\"\x03\x90\x02\x01\x12\x7f\n" +
 	"\x13GetMetricsErrorRate\x120.wg.cosmo.platform.v1.GetMetricsErrorRateRequest\x1a1.wg.cosmo.platform.v1.GetMetricsErrorRateResponse\"\x03\x90\x02\x01\x12|\n" +
 	"\x12GetSubgraphMetrics\x12/.wg.cosmo.platform.v1.GetSubgraphMetricsRequest\x1a0.wg.cosmo.platform.v1.GetSubgraphMetricsResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
 	"\x1bGetSubgraphMetricsErrorRate\x128.wg.cosmo.platform.v1.GetSubgraphMetricsErrorRateRequest\x1a9.wg.cosmo.platform.v1.GetSubgraphMetricsErrorRateResponse\"\x03\x90\x02\x01\x12m\n" +
 	"\rGetFieldUsage\x12*.wg.cosmo.platform.v1.GetFieldUsageRequest\x1a+.wg.cosmo.platform.v1.GetFieldUsageResponse\"\x03\x90\x02\x01\x12|\n" +
-	"\x12GetGraphFieldUsage\x12/.wg.cosmo.platform.v1.GetGraphFieldUsageRequest\x1a0.wg.cosmo.platform.v1.GetGraphFieldUsageResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
-	"\x1cGetOrganizationRequestsCount\x129.wg.cosmo.platform.v1.GetOrganizationRequestsCountRequest\x1a:.wg.cosmo.platform.v1.GetOrganizationRequestsCountResponse\"\x00\x12y\n" +
+	"\x12GetGraphFieldUsage\x12/.wg.cosmo.platform.v1.GetGraphFieldUsageRequest\x1a0.wg.cosmo.platform.v1.GetGraphFieldUsageResponse\"\x03\x90\x02\x01\x12\x9a\x01\n" +
+	"\x1cGetOrganizationRequestsCount\x129.wg.cosmo.platform.v1.GetOrganizationRequestsCountRequest\x1a:.wg.cosmo.platform.v1.GetOrganizationRequestsCountResponse\"\x03\x90\x02\x01\x12y\n" +
 	"\x12CreateOrganization\x12/.wg.cosmo.platform.v1.CreateOrganizationRequest\x1a0.wg.cosmo.platform.v1.CreateOrganizationResponse\"\x00\x12\x97\x01\n" +
 	"\x1cEnableLintingForTheNamespace\x129.wg.cosmo.platform.v1.EnableLintingForTheNamespaceRequest\x1a:.wg.cosmo.platform.v1.EnableLintingForTheNamespaceResponse\"\x00\x12\x97\x01\n" +
-	"\x1cConfigureNamespaceLintConfig\x129.wg.cosmo.platform.v1.ConfigureNamespaceLintConfigRequest\x1a:.wg.cosmo.platform.v1.ConfigureNamespaceLintConfigResponse\"\x00\x12\x85\x01\n" +
-	"\x16GetNamespaceLintConfig\x123.wg.cosmo.platform.v1.GetNamespaceLintConfigRequest\x1a4.wg.cosmo.platform.v1.GetNamespaceLintConfigResponse\"\x00\x12\x99\x01\n" +
-	"\x18GetNamespaceChecksConfig\x12<.wg.cosmo.platform.v1.GetNamespaceChecksConfigurationRequest\x1a=.wg.cosmo.platform.v1.GetNamespaceChecksConfigurationResponse\"\x00\x12\xa2\x01\n" +
+	"\x1cConfigureNamespaceLintConfig\x129.wg.cosmo.platform.v1.ConfigureNamespaceLintConfigRequest\x1a:.wg.cosmo.platform.v1.ConfigureNamespaceLintConfigResponse\"\x00\x12\x88\x01\n" +
+	"\x16GetNamespaceLintConfig\x123.wg.cosmo.platform.v1.GetNamespaceLintConfigRequest\x1a4.wg.cosmo.platform.v1.GetNamespaceLintConfigResponse\"\x03\x90\x02\x01\x12\x9c\x01\n" +
+	"\x18GetNamespaceChecksConfig\x12<.wg.cosmo.platform.v1.GetNamespaceChecksConfigurationRequest\x1a=.wg.cosmo.platform.v1.GetNamespaceChecksConfigurationResponse\"\x03\x90\x02\x01\x12\xa2\x01\n" +
 	"\x1bUpdateNamespaceChecksConfig\x12?.wg.cosmo.platform.v1.UpdateNamespaceChecksConfigurationRequest\x1a@.wg.cosmo.platform.v1.UpdateNamespaceChecksConfigurationResponse\"\x00\x12y\n" +
 	"\x12EnableGraphPruning\x12/.wg.cosmo.platform.v1.EnableGraphPruningRequest\x1a0.wg.cosmo.platform.v1.EnableGraphPruningResponse\"\x00\x12\xaf\x01\n" +
-	"$ConfigureNamespaceGraphPruningConfig\x12A.wg.cosmo.platform.v1.ConfigureNamespaceGraphPruningConfigRequest\x1aB.wg.cosmo.platform.v1.ConfigureNamespaceGraphPruningConfigResponse\"\x00\x12\x9d\x01\n" +
-	"\x1eGetNamespaceGraphPruningConfig\x12;.wg.cosmo.platform.v1.GetNamespaceGraphPruningConfigRequest\x1a<.wg.cosmo.platform.v1.GetNamespaceGraphPruningConfigResponse\"\x00\x12p\n" +
-	"\x0fGetFeatureFlags\x12,.wg.cosmo.platform.v1.GetFeatureFlagsRequest\x1a-.wg.cosmo.platform.v1.GetFeatureFlagsResponse\"\x00\x12\x7f\n" +
-	"\x14GetFeatureFlagByName\x121.wg.cosmo.platform.v1.GetFeatureFlagByNameRequest\x1a2.wg.cosmo.platform.v1.GetFeatureFlagByNameResponse\"\x00\x12\xa3\x01\n" +
-	" GetFeatureSubgraphsByFeatureFlag\x12=.wg.cosmo.platform.v1.GetFeatureSubgraphsByFeatureFlagRequest\x1a>.wg.cosmo.platform.v1.GetFeatureSubgraphsByFeatureFlagResponse\"\x00\x12|\n" +
-	"\x13GetFeatureSubgraphs\x120.wg.cosmo.platform.v1.GetFeatureSubgraphsRequest\x1a1.wg.cosmo.platform.v1.GetFeatureSubgraphsResponse\"\x00\x12\xa0\x01\n" +
-	"\x1fGetFeatureFlagsByFederatedGraph\x12<.wg.cosmo.platform.v1.GetFeatureFlagsByFederatedGraphRequest\x1a=.wg.cosmo.platform.v1.GetFeatureFlagsByFederatedGraphResponse\"\x00\x12\xd9\x01\n" +
-	"2GetFeatureFlagsInLatestCompositionByFederatedGraph\x12O.wg.cosmo.platform.v1.GetFeatureFlagsInLatestCompositionByFederatedGraphRequest\x1aP.wg.cosmo.platform.v1.GetFeatureFlagsInLatestCompositionByFederatedGraphResponse\"\x00\x12\xac\x01\n" +
-	"#GetFeatureSubgraphsByFederatedGraph\x12@.wg.cosmo.platform.v1.GetFeatureSubgraphsByFederatedGraphRequest\x1aA.wg.cosmo.platform.v1.GetFeatureSubgraphsByFederatedGraphResponse\"\x00\x12\x82\x01\n" +
-	"\x15GetFederatedGraphById\x122.wg.cosmo.platform.v1.GetFederatedGraphByIdRequest\x1a3.wg.cosmo.platform.v1.GetFederatedGraphByIdResponse\"\x00\x12p\n" +
-	"\x0fGetSubgraphById\x12,.wg.cosmo.platform.v1.GetSubgraphByIdRequest\x1a-.wg.cosmo.platform.v1.GetSubgraphByIdResponse\"\x00\x12\x8b\x01\n" +
-	"\x18PushCacheWarmerOperation\x125.wg.cosmo.platform.v1.PushCacheWarmerOperationRequest\x1a6.wg.cosmo.platform.v1.PushCacheWarmerOperationResponse\"\x00\x12\x8b\x01\n" +
-	"\x18GetCacheWarmerOperations\x125.wg.cosmo.platform.v1.GetCacheWarmerOperationsRequest\x1a6.wg.cosmo.platform.v1.GetCacheWarmerOperationsResponse\"\x00\x12\x97\x01\n" +
+	"$ConfigureNamespaceGraphPruningConfig\x12A.wg.cosmo.platform.v1.ConfigureNamespaceGraphPruningConfigRequest\x1aB.wg.cosmo.platform.v1.ConfigureNamespaceGraphPruningConfigResponse\"\x00\x12\xa0\x01\n" +
+	"\x1eGetNamespaceGraphPruningConfig\x12;.wg.cosmo.platform.v1.GetNamespaceGraphPruningConfigRequest\x1a<.wg.cosmo.platform.v1.GetNamespaceGraphPruningConfigResponse\"\x03\x90\x02\x01\x12s\n" +
+	"\x0fGetFeatureFlags\x12,.wg.cosmo.platform.v1.GetFeatureFlagsRequest\x1a-.wg.cosmo.platform.v1.GetFeatureFlagsResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
+	"\x14GetFeatureFlagByName\x121.wg.cosmo.platform.v1.GetFeatureFlagByNameRequest\x1a2.wg.cosmo.platform.v1.GetFeatureFlagByNameResponse\"\x03\x90\x02\x01\x12\xa6\x01\n" +
+	" GetFeatureSubgraphsByFeatureFlag\x12=.wg.cosmo.platform.v1.GetFeatureSubgraphsByFeatureFlagRequest\x1a>.wg.cosmo.platform.v1.GetFeatureSubgraphsByFeatureFlagResponse\"\x03\x90\x02\x01\x12\x7f\n" +
+	"\x13GetFeatureSubgraphs\x120.wg.cosmo.platform.v1.GetFeatureSubgraphsRequest\x1a1.wg.cosmo.platform.v1.GetFeatureSubgraphsResponse\"\x03\x90\x02\x01\x12\xa3\x01\n" +
+	"\x1fGetFeatureFlagsByFederatedGraph\x12<.wg.cosmo.platform.v1.GetFeatureFlagsByFederatedGraphRequest\x1a=.wg.cosmo.platform.v1.GetFeatureFlagsByFederatedGraphResponse\"\x03\x90\x02\x01\x12\xdc\x01\n" +
+	"2GetFeatureFlagsInLatestCompositionByFederatedGraph\x12O.wg.cosmo.platform.v1.GetFeatureFlagsInLatestCompositionByFederatedGraphRequest\x1aP.wg.cosmo.platform.v1.GetFeatureFlagsInLatestCompositionByFederatedGraphResponse\"\x03\x90\x02\x01\x12\xaf\x01\n" +
+	"#GetFeatureSubgraphsByFederatedGraph\x12@.wg.cosmo.platform.v1.GetFeatureSubgraphsByFederatedGraphRequest\x1aA.wg.cosmo.platform.v1.GetFeatureSubgraphsByFederatedGraphResponse\"\x03\x90\x02\x01\x12\x85\x01\n" +
+	"\x15GetFederatedGraphById\x122.wg.cosmo.platform.v1.GetFederatedGraphByIdRequest\x1a3.wg.cosmo.platform.v1.GetFederatedGraphByIdResponse\"\x03\x90\x02\x01\x12s\n" +
+	"\x0fGetSubgraphById\x12,.wg.cosmo.platform.v1.GetSubgraphByIdRequest\x1a-.wg.cosmo.platform.v1.GetSubgraphByIdResponse\"\x03\x90\x02\x01\x12\x8b\x01\n" +
+	"\x18PushCacheWarmerOperation\x125.wg.cosmo.platform.v1.PushCacheWarmerOperationRequest\x1a6.wg.cosmo.platform.v1.PushCacheWarmerOperationResponse\"\x00\x12\x8e\x01\n" +
+	"\x18GetCacheWarmerOperations\x125.wg.cosmo.platform.v1.GetCacheWarmerOperationsRequest\x1a6.wg.cosmo.platform.v1.GetCacheWarmerOperationsResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
 	"\x1cComputeCacheWarmerOperations\x129.wg.cosmo.platform.v1.ComputeCacheWarmerOperationsRequest\x1a:.wg.cosmo.platform.v1.ComputeCacheWarmerOperationsResponse\"\x00\x12\x7f\n" +
-	"\x14ConfigureCacheWarmer\x121.wg.cosmo.platform.v1.ConfigureCacheWarmerRequest\x1a2.wg.cosmo.platform.v1.ConfigureCacheWarmerResponse\"\x00\x12\x7f\n" +
-	"\x14GetCacheWarmerConfig\x121.wg.cosmo.platform.v1.GetCacheWarmerConfigRequest\x1a2.wg.cosmo.platform.v1.GetCacheWarmerConfigResponse\"\x00\x12\x91\x01\n" +
-	"\x1aDeleteCacheWarmerOperation\x127.wg.cosmo.platform.v1.DeleteCacheWarmerOperationRequest\x1a8.wg.cosmo.platform.v1.DeleteCacheWarmerOperationResponse\"\x00\x12\xa3\x01\n" +
-	" GetSubgraphCheckExtensionsConfig\x12=.wg.cosmo.platform.v1.GetSubgraphCheckExtensionsConfigRequest\x1a>.wg.cosmo.platform.v1.GetSubgraphCheckExtensionsConfigResponse\"\x00\x12\xa3\x01\n" +
-	" ConfigureSubgraphCheckExtensions\x12=.wg.cosmo.platform.v1.ConfigureSubgraphCheckExtensionsRequest\x1a>.wg.cosmo.platform.v1.ConfigureSubgraphCheckExtensionsResponse\"\x00\x12p\n" +
-	"\x0fGetBillingPlans\x12,.wg.cosmo.platform.v1.GetBillingPlansRequest\x1a-.wg.cosmo.platform.v1.GetBillingPlansResponse\"\x00\x12\x85\x01\n" +
-	"\x16GetOrganizationBilling\x123.wg.cosmo.platform.v1.GetOrganizationBillingRequest\x1a4.wg.cosmo.platform.v1.GetOrganizationBillingResponse\"\x00\x12\x82\x01\n" +
+	"\x14ConfigureCacheWarmer\x121.wg.cosmo.platform.v1.ConfigureCacheWarmerRequest\x1a2.wg.cosmo.platform.v1.ConfigureCacheWarmerResponse\"\x00\x12\x82\x01\n" +
+	"\x14GetCacheWarmerConfig\x121.wg.cosmo.platform.v1.GetCacheWarmerConfigRequest\x1a2.wg.cosmo.platform.v1.GetCacheWarmerConfigResponse\"\x03\x90\x02\x01\x12\x91\x01\n" +
+	"\x1aDeleteCacheWarmerOperation\x127.wg.cosmo.platform.v1.DeleteCacheWarmerOperationRequest\x1a8.wg.cosmo.platform.v1.DeleteCacheWarmerOperationResponse\"\x00\x12\xa6\x01\n" +
+	" GetSubgraphCheckExtensionsConfig\x12=.wg.cosmo.platform.v1.GetSubgraphCheckExtensionsConfigRequest\x1a>.wg.cosmo.platform.v1.GetSubgraphCheckExtensionsConfigResponse\"\x03\x90\x02\x01\x12\xa3\x01\n" +
+	" ConfigureSubgraphCheckExtensions\x12=.wg.cosmo.platform.v1.ConfigureSubgraphCheckExtensionsRequest\x1a>.wg.cosmo.platform.v1.ConfigureSubgraphCheckExtensionsResponse\"\x00\x12s\n" +
+	"\x0fGetBillingPlans\x12,.wg.cosmo.platform.v1.GetBillingPlansRequest\x1a-.wg.cosmo.platform.v1.GetBillingPlansResponse\"\x03\x90\x02\x01\x12\x88\x01\n" +
+	"\x16GetOrganizationBilling\x123.wg.cosmo.platform.v1.GetOrganizationBillingRequest\x1a4.wg.cosmo.platform.v1.GetOrganizationBillingResponse\"\x03\x90\x02\x01\x12\x82\x01\n" +
 	"\x15CreateCheckoutSession\x122.wg.cosmo.platform.v1.CreateCheckoutSessionRequest\x1a3.wg.cosmo.platform.v1.CreateCheckoutSessionResponse\"\x00\x12\x91\x01\n" +
 	"\x1aCreateBillingPortalSession\x127.wg.cosmo.platform.v1.CreateBillingPortalSessionRequest\x1a8.wg.cosmo.platform.v1.CreateBillingPortalSessionResponse\"\x00\x12d\n" +
-	"\vUpgradePlan\x12(.wg.cosmo.platform.v1.UpgradePlanRequest\x1a).wg.cosmo.platform.v1.UpgradePlanResponse\"\x00\x12\xa0\x01\n" +
-	"\x1fListRouterCompatibilityVersions\x12<.wg.cosmo.platform.v1.ListRouterCompatibilityVersionsRequest\x1a=.wg.cosmo.platform.v1.ListRouterCompatibilityVersionsResponse\"\x00\x12\xa9\x01\n" +
+	"\vUpgradePlan\x12(.wg.cosmo.platform.v1.UpgradePlanRequest\x1a).wg.cosmo.platform.v1.UpgradePlanResponse\"\x00\x12\xa3\x01\n" +
+	"\x1fListRouterCompatibilityVersions\x12<.wg.cosmo.platform.v1.ListRouterCompatibilityVersionsRequest\x1a=.wg.cosmo.platform.v1.ListRouterCompatibilityVersionsResponse\"\x03\x90\x02\x01\x12\xa9\x01\n" +
 	"\"SetGraphRouterCompatibilityVersion\x12?.wg.cosmo.platform.v1.SetGraphRouterCompatibilityVersionRequest\x1a@.wg.cosmo.platform.v1.SetGraphRouterCompatibilityVersionResponse\"\x00\x12m\n" +
-	"\x0eCreateProposal\x12+.wg.cosmo.platform.v1.CreateProposalRequest\x1a,.wg.cosmo.platform.v1.CreateProposalResponse\"\x00\x12d\n" +
-	"\vGetProposal\x12(.wg.cosmo.platform.v1.GetProposalRequest\x1a).wg.cosmo.platform.v1.GetProposalResponse\"\x00\x12m\n" +
+	"\x0eCreateProposal\x12+.wg.cosmo.platform.v1.CreateProposalRequest\x1a,.wg.cosmo.platform.v1.CreateProposalResponse\"\x00\x12g\n" +
+	"\vGetProposal\x12(.wg.cosmo.platform.v1.GetProposalRequest\x1a).wg.cosmo.platform.v1.GetProposalResponse\"\x03\x90\x02\x01\x12m\n" +
 	"\x0eUpdateProposal\x12+.wg.cosmo.platform.v1.UpdateProposalRequest\x1a,.wg.cosmo.platform.v1.UpdateProposalResponse\"\x00\x12\x94\x01\n" +
 	"\x1bEnableProposalsForNamespace\x128.wg.cosmo.platform.v1.EnableProposalsForNamespaceRequest\x1a9.wg.cosmo.platform.v1.EnableProposalsForNamespaceResponse\"\x00\x12\xa3\x01\n" +
-	" ConfigureNamespaceProposalConfig\x12=.wg.cosmo.platform.v1.ConfigureNamespaceProposalConfigRequest\x1a>.wg.cosmo.platform.v1.ConfigureNamespaceProposalConfigResponse\"\x00\x12\x91\x01\n" +
-	"\x1aGetNamespaceProposalConfig\x127.wg.cosmo.platform.v1.GetNamespaceProposalConfigRequest\x1a8.wg.cosmo.platform.v1.GetNamespaceProposalConfigResponse\"\x00\x12\x94\x01\n" +
-	"\x1bUpdateNamespaceLoginMethods\x128.wg.cosmo.platform.v1.UpdateNamespaceLoginMethodsRequest\x1a9.wg.cosmo.platform.v1.UpdateNamespaceLoginMethodsResponse\"\x00\x12\x8e\x01\n" +
-	"\x19ListNamespaceLoginMethods\x126.wg.cosmo.platform.v1.ListNamespaceLoginMethodsRequest\x1a7.wg.cosmo.platform.v1.ListNamespaceLoginMethodsResponse\"\x00\x12\x94\x01\n" +
-	"\x1bGetOrganizationLoginMethods\x128.wg.cosmo.platform.v1.GetOrganizationLoginMethodsRequest\x1a9.wg.cosmo.platform.v1.GetOrganizationLoginMethodsResponse\"\x00\x12\x9d\x01\n" +
-	"\x1eUpdateOrganizationLoginMethods\x12;.wg.cosmo.platform.v1.UpdateOrganizationLoginMethodsRequest\x1a<.wg.cosmo.platform.v1.UpdateOrganizationLoginMethodsResponse\"\x00\x12\x97\x01\n" +
-	"\x1cGetProposalsByFederatedGraph\x129.wg.cosmo.platform.v1.GetProposalsByFederatedGraphRequest\x1a:.wg.cosmo.platform.v1.GetProposalsByFederatedGraphResponse\"\x00\x12v\n" +
-	"\x11GetProposalChecks\x12..wg.cosmo.platform.v1.GetProposalChecksRequest\x1a/.wg.cosmo.platform.v1.GetProposalChecksResponse\"\x00\x12j\n" +
-	"\rGetOperations\x12*.wg.cosmo.platform.v1.GetOperationsRequest\x1a+.wg.cosmo.platform.v1.GetOperationsResponse\"\x00\x12\x88\x01\n" +
-	"\x17GetClientsFromAnalytics\x124.wg.cosmo.platform.v1.GetClientsFromAnalyticsRequest\x1a5.wg.cosmo.platform.v1.GetClientsFromAnalyticsResponse\"\x00\x12|\n" +
-	"\x13GetOperationClients\x120.wg.cosmo.platform.v1.GetOperationClientsRequest\x1a1.wg.cosmo.platform.v1.GetOperationClientsResponse\"\x00\x12\x97\x01\n" +
-	"\x1cGetOperationDeprecatedFields\x129.wg.cosmo.platform.v1.GetOperationDeprecatedFieldsRequest\x1a:.wg.cosmo.platform.v1.GetOperationDeprecatedFieldsResponse\"\x00\x12\x91\x01\n" +
+	" ConfigureNamespaceProposalConfig\x12=.wg.cosmo.platform.v1.ConfigureNamespaceProposalConfigRequest\x1a>.wg.cosmo.platform.v1.ConfigureNamespaceProposalConfigResponse\"\x00\x12\x94\x01\n" +
+	"\x1aGetNamespaceProposalConfig\x127.wg.cosmo.platform.v1.GetNamespaceProposalConfigRequest\x1a8.wg.cosmo.platform.v1.GetNamespaceProposalConfigResponse\"\x03\x90\x02\x01\x12\x94\x01\n" +
+	"\x1bUpdateNamespaceLoginMethods\x128.wg.cosmo.platform.v1.UpdateNamespaceLoginMethodsRequest\x1a9.wg.cosmo.platform.v1.UpdateNamespaceLoginMethodsResponse\"\x00\x12\x91\x01\n" +
+	"\x19ListNamespaceLoginMethods\x126.wg.cosmo.platform.v1.ListNamespaceLoginMethodsRequest\x1a7.wg.cosmo.platform.v1.ListNamespaceLoginMethodsResponse\"\x03\x90\x02\x01\x12\x97\x01\n" +
+	"\x1bGetOrganizationLoginMethods\x128.wg.cosmo.platform.v1.GetOrganizationLoginMethodsRequest\x1a9.wg.cosmo.platform.v1.GetOrganizationLoginMethodsResponse\"\x03\x90\x02\x01\x12\x9d\x01\n" +
+	"\x1eUpdateOrganizationLoginMethods\x12;.wg.cosmo.platform.v1.UpdateOrganizationLoginMethodsRequest\x1a<.wg.cosmo.platform.v1.UpdateOrganizationLoginMethodsResponse\"\x00\x12\x9a\x01\n" +
+	"\x1cGetProposalsByFederatedGraph\x129.wg.cosmo.platform.v1.GetProposalsByFederatedGraphRequest\x1a:.wg.cosmo.platform.v1.GetProposalsByFederatedGraphResponse\"\x03\x90\x02\x01\x12y\n" +
+	"\x11GetProposalChecks\x12..wg.cosmo.platform.v1.GetProposalChecksRequest\x1a/.wg.cosmo.platform.v1.GetProposalChecksResponse\"\x03\x90\x02\x01\x12m\n" +
+	"\rGetOperations\x12*.wg.cosmo.platform.v1.GetOperationsRequest\x1a+.wg.cosmo.platform.v1.GetOperationsResponse\"\x03\x90\x02\x01\x12\x8b\x01\n" +
+	"\x17GetClientsFromAnalytics\x124.wg.cosmo.platform.v1.GetClientsFromAnalyticsRequest\x1a5.wg.cosmo.platform.v1.GetClientsFromAnalyticsResponse\"\x03\x90\x02\x01\x12\x7f\n" +
+	"\x13GetOperationClients\x120.wg.cosmo.platform.v1.GetOperationClientsRequest\x1a1.wg.cosmo.platform.v1.GetOperationClientsResponse\"\x03\x90\x02\x01\x12\x9a\x01\n" +
+	"\x1cGetOperationDeprecatedFields\x129.wg.cosmo.platform.v1.GetOperationDeprecatedFieldsRequest\x1a:.wg.cosmo.platform.v1.GetOperationDeprecatedFieldsResponse\"\x03\x90\x02\x01\x12\x91\x01\n" +
 	"\x1aValidateAndFetchPluginData\x127.wg.cosmo.platform.v1.ValidateAndFetchPluginDataRequest\x1a8.wg.cosmo.platform.v1.ValidateAndFetchPluginDataResponse\"\x00\x12g\n" +
 	"\fLinkSubgraph\x12).wg.cosmo.platform.v1.LinkSubgraphRequest\x1a*.wg.cosmo.platform.v1.LinkSubgraphResponse\"\x00\x12m\n" +
-	"\x0eUnlinkSubgraph\x12+.wg.cosmo.platform.v1.UnlinkSubgraphRequest\x1a,.wg.cosmo.platform.v1.UnlinkSubgraphResponse\"\x00\x12\x88\x01\n" +
-	"\x17VerifyAPIKeyGraphAccess\x124.wg.cosmo.platform.v1.VerifyAPIKeyGraphAccessRequest\x1a5.wg.cosmo.platform.v1.VerifyAPIKeyGraphAccessResponse\"\x00\x12m\n" +
+	"\x0eUnlinkSubgraph\x12+.wg.cosmo.platform.v1.UnlinkSubgraphRequest\x1a,.wg.cosmo.platform.v1.UnlinkSubgraphResponse\"\x00\x12\x8b\x01\n" +
+	"\x17VerifyAPIKeyGraphAccess\x124.wg.cosmo.platform.v1.VerifyAPIKeyGraphAccessRequest\x1a5.wg.cosmo.platform.v1.VerifyAPIKeyGraphAccessResponse\"\x03\x90\x02\x01\x12m\n" +
 	"\x0eRecomposeGraph\x12+.wg.cosmo.platform.v1.RecomposeGraphRequest\x1a,.wg.cosmo.platform.v1.RecomposeGraphResponse\"\x00\x12\x7f\n" +
-	"\x14RecomposeFeatureFlag\x121.wg.cosmo.platform.v1.RecomposeFeatureFlagRequest\x1a2.wg.cosmo.platform.v1.RecomposeFeatureFlagResponse\"\x00\x12j\n" +
-	"\rGetOnboarding\x12*.wg.cosmo.platform.v1.GetOnboardingRequest\x1a+.wg.cosmo.platform.v1.GetOnboardingResponse\"\x00\x12s\n" +
+	"\x14RecomposeFeatureFlag\x121.wg.cosmo.platform.v1.RecomposeFeatureFlagRequest\x1a2.wg.cosmo.platform.v1.RecomposeFeatureFlagResponse\"\x00\x12m\n" +
+	"\rGetOnboarding\x12*.wg.cosmo.platform.v1.GetOnboardingRequest\x1a+.wg.cosmo.platform.v1.GetOnboardingResponse\"\x03\x90\x02\x01\x12s\n" +
 	"\x10CreateOnboarding\x12-.wg.cosmo.platform.v1.CreateOnboardingRequest\x1a..wg.cosmo.platform.v1.CreateOnboardingResponse\"\x00\x12s\n" +
 	"\x10FinishOnboarding\x12-.wg.cosmo.platform.v1.FinishOnboardingRequest\x1a..wg.cosmo.platform.v1.FinishOnboardingResponse\"\x00B\xef\x01\n" +
 	"\x18com.wg.cosmo.platform.v1B\rPlatformProtoP\x01ZQgithub.com/wundergraph/cosmo/connect-go/gen/proto/wg/cosmo/platform/v1;platformv1\xa2\x02\x03WCP\xaa\x02\x14Wg.Cosmo.Platform.V1\xca\x02\x14Wg\\Cosmo\\Platform\\V1\xe2\x02 Wg\\Cosmo\\Platform\\V1\\GPBMetadata\xea\x02\x17Wg::Cosmo::Platform::V1b\x06proto3"

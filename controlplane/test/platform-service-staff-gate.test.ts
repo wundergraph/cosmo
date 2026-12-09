@@ -61,7 +61,8 @@ describe('The staff gate on the platform service', () => {
     expect(authenticate).toHaveBeenCalledTimes(1);
   });
 
-  // A new RPC named like a read is open to staff without anyone adding it to a list. This makes it show up in review.
+  // A new RPC marked as having no side effects is open to staff without anyone adding it to a list. This makes it show
+  // up in review.
   test('The platform RPCs open to staff acting as staff are the ones in the snapshot', () => {
     const openMethods = PlatformService.methods
       .map((method) => method.localName)

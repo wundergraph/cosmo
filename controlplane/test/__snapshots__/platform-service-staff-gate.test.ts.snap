@@ -4,6 +4,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
 [
   "acceptOrDeclineInvitation",
   "checkFederatedGraph",
+  "checkPersistedOperationTraffic",
   "createOrganization",
   "deleteAPIKey",
   "deleteAuditLogStreamConfig",
@@ -108,6 +109,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "listOIDCProviders",
   "listOrganizations",
   "listRouterCompatibilityVersions",
+  "previewDeleteClient",
   "recomposeFeatureFlag",
   "recomposeGraph",
   "removeInvitation",
@@ -117,6 +119,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "updateNamespaceLoginMethods",
   "updateOrganizationDetails",
   "updateOrganizationLoginMethods",
+  "verifyAPIKeyGraphAccess",
   "whoAmI",
 ]
 `;

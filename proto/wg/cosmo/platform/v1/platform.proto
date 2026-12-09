@@ -3916,15 +3916,23 @@ service PlatformService {
   rpc CreatePlaygroundScript(CreatePlaygroundScriptRequest) returns (CreatePlaygroundScriptResponse) {}
   rpc DeletePlaygroundScript(DeletePlaygroundScriptRequest) returns (DeletePlaygroundScriptResponse) {}
   rpc UpdatePlaygroundScript(UpdatePlaygroundScriptRequest) returns (UpdatePlaygroundScriptResponse) {}
-  rpc GetPlaygroundScripts(GetPlaygroundScriptsRequest) returns (GetPlaygroundScriptsResponse) {}
+  rpc GetPlaygroundScripts(GetPlaygroundScriptsRequest) returns (GetPlaygroundScriptsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // Playground default headers
-  rpc GetPlaygroundDefaultHeaders(GetPlaygroundDefaultHeadersRequest) returns (GetPlaygroundDefaultHeadersResponse) {}
+  rpc GetPlaygroundDefaultHeaders(GetPlaygroundDefaultHeadersRequest) returns (GetPlaygroundDefaultHeadersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc UpdatePlaygroundDefaultHeaders(UpdatePlaygroundDefaultHeadersRequest) returns (UpdatePlaygroundDefaultHeadersResponse) {}
 
   // GraphCollections
-  rpc GetGraphCollections(GetGraphCollectionsRequest) returns (GetGraphCollectionsResponse) {}
-  rpc GetGraphCollectionOperation(GetGraphCollectionOperationRequest) returns (GetGraphCollectionOperationResponse) {}
+  rpc GetGraphCollections(GetGraphCollectionsRequest) returns (GetGraphCollectionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetGraphCollectionOperation(GetGraphCollectionOperationRequest) returns (GetGraphCollectionOperationResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc CreateGraphCollection(CreateGraphCollectionRequest) returns (CreateGraphCollectionResponse) {}
   rpc RenameGraphCollection(RenameGraphCollectionRequest) returns (RenameGraphCollectionResponse) {}
   rpc ShareGraphCollection(ShareGraphCollectionRequest) returns (ShareGraphCollectionResponse) {}
@@ -3938,11 +3946,17 @@ service PlatformService {
   rpc CreateNamespace(CreateNamespaceRequest) returns (CreateNamespaceResponse) {}
   rpc DeleteNamespace(DeleteNamespaceRequest) returns (DeleteNamespaceResponse) {}
   rpc RenameNamespace(RenameNamespaceRequest) returns (RenameNamespaceResponse) {}
-  rpc GetNamespaces(GetNamespacesRequest) returns (GetNamespacesResponse) {}
-  rpc GetNamespace(GetNamespaceRequest) returns (GetNamespaceResponse) {}
+  rpc GetNamespaces(GetNamespacesRequest) returns (GetNamespacesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetNamespace(GetNamespaceRequest) returns (GetNamespaceResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // Workspace
-  rpc GetWorkspace(GetWorkspaceRequest) returns (GetWorkspaceResponse) {}
+  rpc GetWorkspace(GetWorkspaceRequest) returns (GetWorkspaceResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // Contracts
   rpc CreateContract(CreateContractRequest) returns (CreateContractResponse) {}
@@ -3974,7 +3988,9 @@ service PlatformService {
   // request. Affected federated graphs (and their contracts / feature flags) are composed exactly once each.
   rpc PublishFederatedSubgraphs(PublishFederatedSubgraphsRequest) returns (PublishFederatedSubgraphsResponse) {}
   // Gets the status of a batch publish job by the provided job identifier.
-  rpc GetBatchPublishJobStatus(GetBatchPublishJobStatusRequest) returns (GetBatchPublishJobStatusResponse) {}
+  rpc GetBatchPublishJobStatus(GetBatchPublishJobStatusRequest) returns (GetBatchPublishJobStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // CreateFederatedGraph creates a federated graph on the control plane.
   rpc CreateFederatedGraph(CreateFederatedGraphRequest) returns (CreateFederatedGraphResponse) {}
   // DeleteFederatedGraph deletes a federated graph from the control plane.
@@ -3983,7 +3999,9 @@ service PlatformService {
   rpc DeleteFederatedSubgraph(DeleteFederatedSubgraphRequest) returns (DeleteFederatedSubgraphResponse) {}
   // CheckSubgraphSchema checks if the schema is valid and if it can be composed without conflicts with the provided new subgraph schema.
   rpc CheckSubgraphSchema(CheckSubgraphSchemaRequest) returns (CheckSubgraphSchemaResponse) {}
-  rpc GetProposedSchemaOfCheckedSubgraph(GetProposedSchemaOfCheckedSubgraphRequest) returns (GetProposedSchemaOfCheckedSubgraphResponse) {}
+  rpc GetProposedSchemaOfCheckedSubgraph(GetProposedSchemaOfCheckedSubgraphRequest) returns (GetProposedSchemaOfCheckedSubgraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc FixSubgraphSchema(FixSubgraphSchemaRequest) returns (FixSubgraphSchemaResponse) {}
   // UpdateFederatedGraph updates a federated graph with new labels and routing url
   rpc UpdateFederatedGraph(UpdateFederatedGraphRequest) returns (UpdateFederatedGraphResponse) {}
@@ -3992,58 +4010,94 @@ service PlatformService {
   // CheckFederatedGraph checks if the federated graph can be composed with the new labels provided.
   rpc CheckFederatedGraph(CheckFederatedGraphRequest) returns (CheckFederatedGraphResponse) {}
   // WhoAmI returns the identity of the user currently logged in.
-  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {}
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GenerateRouterToken generates a temporary router token to fetch the router config.
   rpc GenerateRouterToken(GenerateRouterTokenRequest) returns (GenerateRouterTokenResponse) {}
   // GetRouterTokens returns the router tokens of a federated graph.
-  rpc GetRouterTokens(GetRouterTokensRequest) returns (GetRouterTokensResponse) {}
+  rpc GetRouterTokens(GetRouterTokensRequest) returns (GetRouterTokensResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // DeleteRouterToken deletes the router token of a federated graph.
   rpc DeleteRouterToken(DeleteRouterTokenRequest) returns (DeleteRouterTokenResponse) {}
   // Add persisted operations
   rpc PublishPersistedOperations(PublishPersistedOperationsRequest) returns (PublishPersistedOperationsResponse) {}
   // Check if persisted operation has any traffic
-  rpc CheckPersistedOperationTraffic(CheckPersistedOperationTrafficRequest) returns (CheckPersistedOperationTrafficResponse) {}
+  rpc CheckPersistedOperationTraffic(CheckPersistedOperationTrafficRequest) returns (CheckPersistedOperationTrafficResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // Delete/remove a persisted operation
   rpc DeletePersistedOperation(DeletePersistedOperationRequest) returns (DeletePersistedOperationResponse) {}
   // GetPersistedOperations returns operations for the registered client id
-  rpc GetPersistedOperations(GetPersistedOperationsRequest) returns (GetPersistedOperationsResponse) {}
+  rpc GetPersistedOperations(GetPersistedOperationsRequest) returns (GetPersistedOperationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetAuditLogs returns the audit logs of the organization
-  rpc GetAuditLogs(GetAuditLogsRequest) returns (GetAuditLogsResponse) {}
+  rpc GetAuditLogs(GetAuditLogsRequest) returns (GetAuditLogsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // InitializeCosmoUser takes a bearer token and ensures that the user associated with it (if valid) exists in Cosmo
   rpc InitializeCosmoUser(InitializeCosmoUserRequest) returns (InitializeCosmoUserResponse) {}
 
   // ListOrganizations returns all the organization the authenticated user is a member of
-  rpc ListOrganizations(ListOrganizationsRequest) returns (ListOrganizationsResponse) {}
+  rpc ListOrganizations(ListOrganizationsRequest) returns (ListOrganizationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
-  rpc ListAllOrganizations(ListAllOrganizationsRequest) returns (ListAllOrganizationsResponse) {}
+  rpc ListAllOrganizations(ListAllOrganizationsRequest) returns (ListAllOrganizationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // For Studio and CLI
 
   // GetFederatedGraphs returns the list of federated graphs.
-  rpc GetFederatedGraphs(GetFederatedGraphsRequest) returns (GetFederatedGraphsResponse) {}
+  rpc GetFederatedGraphs(GetFederatedGraphsRequest) returns (GetFederatedGraphsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
-  rpc GetFederatedGraphsBySubgraphLabels(GetFederatedGraphsBySubgraphLabelsRequest) returns (GetFederatedGraphsBySubgraphLabelsResponse) {}
+  rpc GetFederatedGraphsBySubgraphLabels(GetFederatedGraphsBySubgraphLabelsRequest) returns (GetFederatedGraphsBySubgraphLabelsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFederatedGraphByName returns the federated graph by name.
-  rpc GetFederatedGraphByName(GetFederatedGraphByNameRequest) returns (GetFederatedGraphByNameResponse) {}
+  rpc GetFederatedGraphByName(GetFederatedGraphByNameRequest) returns (GetFederatedGraphByNameResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFederatedGraphSDLByName returns the latest valid SDL of the federated graph by name.
-  rpc GetFederatedGraphSDLByName(GetFederatedGraphSDLByNameRequest) returns (GetFederatedGraphSDLByNameResponse) {}
+  rpc GetFederatedGraphSDLByName(GetFederatedGraphSDLByNameRequest) returns (GetFederatedGraphSDLByNameResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetSubgraphs returns the list of subgraphs.
-  rpc GetSubgraphs(GetSubgraphsRequest) returns (GetSubgraphsResponse) {}
+  rpc GetSubgraphs(GetSubgraphsRequest) returns (GetSubgraphsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetSubgraphByName returns the subgraph by name.
-  rpc GetSubgraphByName(GetSubgraphByNameRequest) returns (GetSubgraphByNameResponse) {}
+  rpc GetSubgraphByName(GetSubgraphByNameRequest) returns (GetSubgraphByNameResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetSubgraphSDLFromLatestComposition returns the latest valid SDL of the subgraph composed with the federated graph.
-  rpc GetSubgraphSDLFromLatestComposition(GetSubgraphSDLFromLatestCompositionRequest) returns (GetSubgraphSDLFromLatestCompositionResponse) {}
+  rpc GetSubgraphSDLFromLatestComposition(GetSubgraphSDLFromLatestCompositionRequest) returns (GetSubgraphSDLFromLatestCompositionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetLatestSubgraphSDL returns the latest SDL of the subgraph by name.
-  rpc GetLatestSubgraphSDL(GetLatestSubgraphSDLRequest) returns (GetLatestSubgraphSDLResponse) {}
+  rpc GetLatestSubgraphSDL(GetLatestSubgraphSDLRequest) returns (GetLatestSubgraphSDLResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetChecksByFederatedGraphName return schema and composition checks that concern a federated graph
-  rpc GetChecksByFederatedGraphName(GetChecksByFederatedGraphNameRequest) returns (GetChecksByFederatedGraphNameResponse) {}
+  rpc GetChecksByFederatedGraphName(GetChecksByFederatedGraphNameRequest) returns (GetChecksByFederatedGraphNameResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetCheckSummary returns top level information about a schema check
-  rpc GetCheckSummary(GetCheckSummaryRequest) returns (GetCheckSummaryResponse) {}
+  rpc GetCheckSummary(GetCheckSummaryRequest) returns (GetCheckSummaryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetCheckOperations returns affected operations for a check
-  rpc GetCheckOperations(GetCheckOperationsRequest) returns (GetCheckOperationsResponse) {}
+  rpc GetCheckOperations(GetCheckOperationsRequest) returns (GetCheckOperationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ForceCheckSuccess forces a failed check to be marked as successful
   rpc ForceCheckSuccess(ForceCheckSuccessRequest) returns (ForceCheckSuccessResponse) {}
   // CreateOperationOverrides marks if the given set of changes as safe for an operation
@@ -4055,9 +4109,13 @@ service PlatformService {
   // RemoveOperationIgnoreAllOverride removes the ignore all override for the operation
   rpc RemoveOperationIgnoreAllOverride(RemoveOperationIgnoreAllOverrideRequest) returns (RemoveOperationIgnoreAllOverrideResponse) {}
   // GetOperationOverrides retrieves all overrides for an operation hash
-  rpc GetOperationOverrides(GetOperationOverridesRequest) returns (GetOperationOverridesResponse) {}
+  rpc GetOperationOverrides(GetOperationOverridesRequest) returns (GetOperationOverridesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetAllOverrides returns all overrides for operations within a namespace
-  rpc GetAllOverrides(GetAllOverridesRequest) returns (GetAllOverridesResponse) {}
+  rpc GetAllOverrides(GetAllOverridesRequest) returns (GetAllOverridesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // ToggleChangeOverridesForAllOperations marks all impacting changes of a given check either safe or unsafe
   rpc ToggleChangeOverridesForAllOperations(ToggleChangeOverridesForAllOperationsRequest) returns (ToggleChangeOverridesForAllOperationsResponse) {}
@@ -4065,27 +4123,41 @@ service PlatformService {
   rpc CreateIgnoreOverridesForAllOperations(CreateIgnoreOverridesForAllOperationsRequest) returns (CreateIgnoreOverridesForAllOperationsResponse) {}
 
   // GetOperationContent returns the operation body by searching using the hash
-  rpc GetOperationContent(GetOperationContentRequest) returns (GetOperationContentResponse) {}
+  rpc GetOperationContent(GetOperationContentRequest) returns (GetOperationContentResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetFederatedGraphChangelog returns the changelog of the federated graph.
-  rpc GetFederatedGraphChangelog(GetFederatedGraphChangelogRequest) returns (GetFederatedGraphChangelogResponse) {}
+  rpc GetFederatedGraphChangelog(GetFederatedGraphChangelogRequest) returns (GetFederatedGraphChangelogResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // CreateFederatedGraphToken creates a federated graph token that is consumed by the router to authenticate requests.
   rpc CreateFederatedGraphToken(CreateFederatedGraphTokenRequest) returns (CreateFederatedGraphTokenResponse) {}
 
   // GetOrganizationBySlug returns a specific organization by its slug
-  rpc GetOrganizationBySlug(GetOrganizationBySlugRequest) returns (GetOrganizationBySlugResponse){}
+  rpc GetOrganizationBySlug(GetOrganizationBySlugRequest) returns (GetOrganizationBySlugResponse){
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOrganizationMembers returns the list of organization members
-  rpc GetOrganizationMembers(GetOrganizationMembersRequest) returns (GetOrganizationMembersResponse){}
+  rpc GetOrganizationMembers(GetOrganizationMembersRequest) returns (GetOrganizationMembersResponse){
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOrganizationMembers returns the list of pending organization invites
-  rpc GetPendingOrganizationMembers(GetPendingOrganizationMembersRequest) returns (GetPendingOrganizationMembersResponse){}
+  rpc GetPendingOrganizationMembers(GetPendingOrganizationMembersRequest) returns (GetPendingOrganizationMembersResponse){
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // IsMemberLimitReached returns whether the organization has reached the member limit
-  rpc IsMemberLimitReached(IsMemberLimitReachedRequest) returns (IsMemberLimitReachedResponse){}
+  rpc IsMemberLimitReached(IsMemberLimitReachedRequest) returns (IsMemberLimitReachedResponse){
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // InviteUser invites an user to join the organization
   rpc InviteUser(InviteUserRequest) returns (InviteUserResponse){}
   // InviteUsers invites multiple users to join the organization
   rpc InviteUsers(InviteUsersRequest) returns (InviteUsersResponse){}
   // GetAPIKeys returns a list of API keys of the organization
-  rpc GetAPIKeys(GetAPIKeysRequest) returns (GetAPIKeysResponse){}
+  rpc GetAPIKeys(GetAPIKeysRequest) returns (GetAPIKeysResponse){
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // CreateAPIKey creates an API key for the organization
   rpc CreateAPIKey(CreateAPIKeyRequest) returns (CreateAPIKeyResponse){}
   // UpdateAPIKey updates an API key for the organization
@@ -4103,9 +4175,13 @@ service PlatformService {
   // CreateOrganizationGroup creates a new organization group
   rpc CreateOrganizationGroup(CreateOrganizationGroupRequest) returns (CreateOrganizationGroupResponse) {}
   // GetOrganizationGroups returns the list of organization groups
-  rpc GetOrganizationGroups(GetOrganizationGroupsRequest) returns (GetOrganizationGroupsResponse) {}
+  rpc GetOrganizationGroups(GetOrganizationGroupsRequest) returns (GetOrganizationGroupsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOrganizationGroupMembers returns the list of members belonging to the provided organization group
-  rpc GetOrganizationGroupMembers(GetOrganizationGroupMembersRequest) returns (GetOrganizationGroupMembersResponse) {}
+  rpc GetOrganizationGroupMembers(GetOrganizationGroupMembersRequest) returns (GetOrganizationGroupMembersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateOrganizationGroup updates the rule list for an organization group
   rpc UpdateOrganizationGroup(UpdateOrganizationGroupRequest) returns (UpdateOrganizationGroupResponse) {}
   // DeleteOrganizationGroup deletes an existing organization group
@@ -4114,32 +4190,44 @@ service PlatformService {
   // CreateOrganizationWebhookConfig create a new webhook config for the organization
   rpc CreateOrganizationWebhookConfig(CreateOrganizationWebhookConfigRequest) returns (CreateOrganizationWebhookConfigResponse) {}
   // GetOrganizationWebhookConfigs returns all webhooks for the organization
-  rpc GetOrganizationWebhookConfigs(GetOrganizationWebhookConfigsRequest) returns (GetOrganizationWebhookConfigsResponse) {}
+  rpc GetOrganizationWebhookConfigs(GetOrganizationWebhookConfigsRequest) returns (GetOrganizationWebhookConfigsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOrganizationWebhookMeta returns the meta data for a particular webhook
-  rpc GetOrganizationWebhookMeta(GetOrganizationWebhookMetaRequest) returns (GetOrganizationWebhookMetaResponse) {}
+  rpc GetOrganizationWebhookMeta(GetOrganizationWebhookMetaRequest) returns (GetOrganizationWebhookMetaResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateOrganizationWebhookConfig updates an existing webhook for the organization
   rpc UpdateOrganizationWebhookConfig(UpdateOrganizationWebhookConfigRequest) returns (UpdateOrganizationWebhookConfigResponse) {}
   // DeleteOrganizationWebhookConfig deletes an organization webhook
   rpc DeleteOrganizationWebhookConfig(DeleteOrganizationWebhookConfigRequest) returns (DeleteOrganizationWebhookConfigResponse) {}
 
   // GetOrganizationWebhookHistory retrieves all webhook deliveries for the organization
-  rpc GetOrganizationWebhookHistory(GetOrganizationWebhookHistoryRequest) returns (GetOrganizationWebhookHistoryResponse) {}
+  rpc GetOrganizationWebhookHistory(GetOrganizationWebhookHistoryRequest) returns (GetOrganizationWebhookHistoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetWebhookDeliveryDetails retrieves details for a particular webhook
-  rpc GetWebhookDeliveryDetails(GetWebhookDeliveryDetailsRequest) returns (GetWebhookDeliveryDetailsResponse) {}
+  rpc GetWebhookDeliveryDetails(GetWebhookDeliveryDetailsRequest) returns (GetWebhookDeliveryDetailsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // RedeliverWebhook triggers the delivery of the given webhook once again
   rpc RedeliverWebhook(RedeliverWebhookRequest) returns (RedeliverWebhookResponse) {}
 
   // CreateIntegration create a new integration for the organization
   rpc CreateIntegration(CreateIntegrationRequest) returns (CreateIntegrationResponse) {}
   // GetOrganizationIntegrations returns all integrations of the organization
-  rpc GetOrganizationIntegrations(GetOrganizationIntegrationsRequest) returns (GetOrganizationIntegrationsResponse) {}
+  rpc GetOrganizationIntegrations(GetOrganizationIntegrationsRequest) returns (GetOrganizationIntegrationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateIntegrationConfig updates an existing integration of the organization
   rpc UpdateIntegrationConfig(UpdateIntegrationConfigRequest) returns (UpdateIntegrationConfigResponse) {}
   // DeleteIntegration deletes an organization web integration hook
   rpc DeleteIntegration(DeleteIntegrationRequest) returns (DeleteIntegrationResponse) {}
 
   // GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
-  rpc GetAuditLogStreamConfig(GetAuditLogStreamConfigRequest) returns (GetAuditLogStreamConfigResponse) {}
+  rpc GetAuditLogStreamConfig(GetAuditLogStreamConfigRequest) returns (GetAuditLogStreamConfigResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
   rpc UpsertAuditLogStreamConfig(UpsertAuditLogStreamConfigRequest) returns (UpsertAuditLogStreamConfigResponse) {}
   // DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
@@ -4161,50 +4249,78 @@ service PlatformService {
   rpc UpdateOrgMemberGroup(UpdateOrgMemberGroupRequest) returns (UpdateOrgMemberGroupResponse) {}
 
   // IsGitHubAppInstalled checks if the cosmo github app is installed to a repository
-  rpc IsGitHubAppInstalled(IsGitHubAppInstalledRequest) returns (IsGitHubAppInstalledResponse) {}
+  rpc IsGitHubAppInstalled(IsGitHubAppInstalledRequest) returns (IsGitHubAppInstalledResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // CreateOIDCProvider adds an oidc provider to the organization
   rpc CreateOIDCProvider(CreateOIDCProviderRequest) returns (CreateOIDCProviderResponse) {}
   // GetOIDCProvider gets the oidc provider connected the organization
-  rpc GetOIDCProvider(GetOIDCProviderRequest) returns (GetOIDCProviderResponse) {}
+  rpc GetOIDCProvider(GetOIDCProviderRequest) returns (GetOIDCProviderResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ListOIDCProviders lists all OIDC providers configured for the organization
-  rpc ListOIDCProviders(ListOIDCProvidersRequest) returns (ListOIDCProvidersResponse) {}
+  rpc ListOIDCProviders(ListOIDCProvidersRequest) returns (ListOIDCProvidersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // DeleteOIDCProvider deletes the oidc provider connected the organization
   rpc DeleteOIDCProvider(DeleteOIDCProviderRequest) returns (DeleteOIDCProviderResponse) {}
   // UpdateIDPMappers updates the mappings of the oidc provider
   rpc UpdateIDPMappers(UpdateIDPMappersRequest) returns (UpdateIDPMappersResponse) {}
   // GetClients returns all the clients of the federated graph
-  rpc GetClients(GetClientsRequest) returns (GetClientsResponse) {}
+  rpc GetClients(GetClientsRequest) returns (GetClientsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // PreviewDeleteClient returns the affected operation count for deleting a client
-  rpc PreviewDeleteClient(PreviewDeleteClientRequest) returns (PreviewDeleteClientResponse) {}
+  rpc PreviewDeleteClient(PreviewDeleteClientRequest) returns (PreviewDeleteClientResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // DeleteClient deletes a registered client and its persisted operations
   rpc DeleteClient(DeleteClientRequest) returns (DeleteClientResponse) {}
   // GetRouters returns all active routers of the federated graph
-  rpc GetRouters(GetRoutersRequest) returns (GetRoutersResponse) {}
+  rpc GetRouters(GetRoutersRequest) returns (GetRoutersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetInvitations returns all the invitations a user has received
-  rpc GetInvitations(GetInvitationsRequest) returns (GetInvitationsResponse) {}
+  rpc GetInvitations(GetInvitationsRequest) returns (GetInvitationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // AcceptOrDeclineInvitation accepts or declines the invitation
   rpc AcceptOrDeclineInvitation(AcceptOrDeclineInvitationRequest) returns (AcceptOrDeclineInvitationResponse) {}
   // GetCompositions returns all the compositions of the federated graph
-  rpc GetCompositions(GetCompositionsRequest) returns (GetCompositionsResponse) {}
+  rpc GetCompositions(GetCompositionsRequest) returns (GetCompositionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetCompositionDetails returns the details of that composition
-  rpc GetCompositionDetails(GetCompositionDetailsRequest) returns (GetCompositionDetailsResponse) {}
+  rpc GetCompositionDetails(GetCompositionDetailsRequest) returns (GetCompositionDetailsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetSdlBySchemaVersion returns the sdl based on the schema version
-  rpc GetSdlBySchemaVersion(GetSdlBySchemaVersionRequest) returns (GetSdlBySchemaVersionResponse) {}
+  rpc GetSdlBySchemaVersion(GetSdlBySchemaVersionRequest) returns (GetSdlBySchemaVersionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetChangelogBySchemaVersion returns the changelog based on the schema version
-  rpc GetChangelogBySchemaVersion(GetChangelogBySchemaVersionRequest) returns (GetChangelogBySchemaVersionResponse) {}
+  rpc GetChangelogBySchemaVersion(GetChangelogBySchemaVersionRequest) returns (GetChangelogBySchemaVersionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetUserAccessibleResources returns all the federated and subgraphs where the user has write permissions
-  rpc GetUserAccessibleResources(GetUserAccessibleResourcesRequest) returns (GetUserAccessibleResourcesResponse) {}
+  rpc GetUserAccessibleResources(GetUserAccessibleResourcesRequest) returns (GetUserAccessibleResourcesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateFeatureSettings updates the settings of features of the organization
   rpc UpdateFeatureSettings(UpdateFeatureSettingsRequest) returns (UpdateFeatureSettingsResponse) {}
   // AcceptFeatureTerms accepts the terms for an organization feature
   rpc AcceptFeatureTerms(AcceptFeatureTermsRequest) returns (AcceptFeatureTermsResponse) {}
   // GetSubgraphMembers gets all the members of the subgraph
-  rpc GetSubgraphMembers(GetSubgraphMembersRequest) returns (GetSubgraphMembersResponse) {}
+  rpc GetSubgraphMembers(GetSubgraphMembersRequest) returns (GetSubgraphMembersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // AddReadme adds a readme of a target, can be a subgraph or a federated graph
   rpc AddReadme(AddReadmeRequest) returns (AddReadmeResponse) {}
   // GetUserAccessiblePermissions returns all the federated and subgraphs where the user has write permissions
-  rpc GetUserAccessiblePermissions(GetUserAccessiblePermissionsRequest) returns (GetUserAccessiblePermissionsResponse) {}
+  rpc GetUserAccessiblePermissions(GetUserAccessiblePermissionsRequest) returns (GetUserAccessiblePermissionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // CreateFeatureFlag creates a new feature flag for the selected feature graphs
   rpc CreateFeatureFlag(CreateFeatureFlagRequest) returns (CreateFeatureFlagResponse) {}
@@ -4224,7 +4340,9 @@ service PlatformService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  rpc GetTrace(GetTraceRequest) returns (GetTraceResponse) {}
+  rpc GetTrace(GetTraceRequest) returns (GetTraceResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   rpc GetGraphMetrics(GetGraphMetricsRequest) returns (GetGraphMetricsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -4250,7 +4368,9 @@ service PlatformService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  rpc GetOrganizationRequestsCount(GetOrganizationRequestsCountRequest) returns (GetOrganizationRequestsCountResponse) {}
+  rpc GetOrganizationRequestsCount(GetOrganizationRequestsCountRequest) returns (GetOrganizationRequestsCountResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   rpc CreateOrganization(CreateOrganizationRequest) returns (CreateOrganizationResponse) {}
 
@@ -4259,9 +4379,13 @@ service PlatformService {
   // ConfigureNamespaceLintConfig configures the lint config of the organization.
   rpc ConfigureNamespaceLintConfig(ConfigureNamespaceLintConfigRequest) returns (ConfigureNamespaceLintConfigResponse) {}
   // GetNamespaceLintConfig returns the lint config of the namespace.
-  rpc GetNamespaceLintConfig(GetNamespaceLintConfigRequest) returns (GetNamespaceLintConfigResponse) {}
+  rpc GetNamespaceLintConfig(GetNamespaceLintConfigRequest) returns (GetNamespaceLintConfigResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetNamespaceChecksConfig returns the checks config of the namespace.
-  rpc GetNamespaceChecksConfig(GetNamespaceChecksConfigurationRequest) returns (GetNamespaceChecksConfigurationResponse) {}
+  rpc GetNamespaceChecksConfig(GetNamespaceChecksConfigurationRequest) returns (GetNamespaceChecksConfigurationResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateNamespaceChecksConfig updates the checks configuration for the namespace passed.
   rpc UpdateNamespaceChecksConfig(UpdateNamespaceChecksConfigurationRequest) returns (UpdateNamespaceChecksConfigurationResponse) {}
   // EnablePruningForTheNamespace enables the graph pruning check for the namespace passed.
@@ -4269,49 +4393,79 @@ service PlatformService {
   // ConfigureNamespaceGraphPruningConfig configures the graph pruning config of the organization.
   rpc ConfigureNamespaceGraphPruningConfig(ConfigureNamespaceGraphPruningConfigRequest) returns (ConfigureNamespaceGraphPruningConfigResponse) {}
   // GetNamespaceGraphPruningConfig returns the graph pruning config of the namespace.
-  rpc GetNamespaceGraphPruningConfig(GetNamespaceGraphPruningConfigRequest) returns (GetNamespaceGraphPruningConfigResponse) {}
+  rpc GetNamespaceGraphPruningConfig(GetNamespaceGraphPruningConfigRequest) returns (GetNamespaceGraphPruningConfigResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureFlags returns the feature flags of the namespace
-  rpc GetFeatureFlags(GetFeatureFlagsRequest) returns (GetFeatureFlagsResponse) {}
+  rpc GetFeatureFlags(GetFeatureFlagsRequest) returns (GetFeatureFlagsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureFlagByName returns the feature flag of the namespace
-  rpc GetFeatureFlagByName(GetFeatureFlagByNameRequest) returns (GetFeatureFlagByNameResponse) {}
+  rpc GetFeatureFlagByName(GetFeatureFlagByNameRequest) returns (GetFeatureFlagByNameResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureSubgraphsByFeatureFlag returns the feature subgraphs of a feature flag
-  rpc GetFeatureSubgraphsByFeatureFlag(GetFeatureSubgraphsByFeatureFlagRequest) returns (GetFeatureSubgraphsByFeatureFlagResponse) {}
+  rpc GetFeatureSubgraphsByFeatureFlag(GetFeatureSubgraphsByFeatureFlagRequest) returns (GetFeatureSubgraphsByFeatureFlagResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureSubgraphs returns the list of feature subgraphs.
-  rpc GetFeatureSubgraphs(GetFeatureSubgraphsRequest) returns (GetFeatureSubgraphsResponse) {}
+  rpc GetFeatureSubgraphs(GetFeatureSubgraphsRequest) returns (GetFeatureSubgraphsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureFlagsByFederatedGraph returns the list of feature flags which match the label matchers of the federated graph.
-  rpc GetFeatureFlagsByFederatedGraph(GetFeatureFlagsByFederatedGraphRequest) returns (GetFeatureFlagsByFederatedGraphResponse) {}
+  rpc GetFeatureFlagsByFederatedGraph(GetFeatureFlagsByFederatedGraphRequest) returns (GetFeatureFlagsByFederatedGraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureFlagsInLatestCompositionByFederatedGraph returns only the feature flags that are part of the latest valid composition.
-  rpc GetFeatureFlagsInLatestCompositionByFederatedGraph(GetFeatureFlagsInLatestCompositionByFederatedGraphRequest) returns (GetFeatureFlagsInLatestCompositionByFederatedGraphResponse) {}
+  rpc GetFeatureFlagsInLatestCompositionByFederatedGraph(GetFeatureFlagsInLatestCompositionByFederatedGraphRequest) returns (GetFeatureFlagsInLatestCompositionByFederatedGraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetFeatureSubgraphsByFederatedGraph returns the paginated list of unique feature subgraphs across all feature flags of the federated graph.
-  rpc GetFeatureSubgraphsByFederatedGraph(GetFeatureSubgraphsByFederatedGraphRequest) returns (GetFeatureSubgraphsByFederatedGraphResponse) {}
+  rpc GetFeatureSubgraphsByFederatedGraph(GetFeatureSubgraphsByFederatedGraphRequest) returns (GetFeatureSubgraphsByFederatedGraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetFederatedGraphById returns the federated graph by id.
-  rpc GetFederatedGraphById(GetFederatedGraphByIdRequest) returns (GetFederatedGraphByIdResponse) {}
+  rpc GetFederatedGraphById(GetFederatedGraphByIdRequest) returns (GetFederatedGraphByIdResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetSubgraphById returns the subgraph by id.
-  rpc GetSubgraphById(GetSubgraphByIdRequest) returns (GetSubgraphByIdResponse) {}
+  rpc GetSubgraphById(GetSubgraphByIdRequest) returns (GetSubgraphByIdResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // PushCacheWarmerOperation adds a operation to the list of cache warmer operations.
   rpc PushCacheWarmerOperation(PushCacheWarmerOperationRequest) returns (PushCacheWarmerOperationResponse) {}
   // GetCacheWarmerOperations returns the list of cache warmer operations.
-  rpc GetCacheWarmerOperations(GetCacheWarmerOperationsRequest) returns (GetCacheWarmerOperationsResponse) {}
+  rpc GetCacheWarmerOperations(GetCacheWarmerOperationsRequest) returns (GetCacheWarmerOperationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ComputeCacheWarmerOperations computes the list of cache warmer operations.
   rpc ComputeCacheWarmerOperations(ComputeCacheWarmerOperationsRequest) returns (ComputeCacheWarmerOperationsResponse) {}
   // ConfigureCacheWarmer enables cache warmer for the namespace passed.
   rpc ConfigureCacheWarmer(ConfigureCacheWarmerRequest) returns (ConfigureCacheWarmerResponse) {}
   // GetCacheWarmerConfig gets the config of cache warming for that namespace.
-  rpc GetCacheWarmerConfig(GetCacheWarmerConfigRequest) returns (GetCacheWarmerConfigResponse) {}
+  rpc GetCacheWarmerConfig(GetCacheWarmerConfigRequest) returns (GetCacheWarmerConfigResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // DeleteCacheWarmerOperation deletes a cache warmer operation.
   rpc DeleteCacheWarmerOperation(DeleteCacheWarmerOperationRequest) returns (DeleteCacheWarmerOperationResponse) {}
 
-  rpc GetSubgraphCheckExtensionsConfig(GetSubgraphCheckExtensionsConfigRequest) returns (GetSubgraphCheckExtensionsConfigResponse) {}
+  rpc GetSubgraphCheckExtensionsConfig(GetSubgraphCheckExtensionsConfigRequest) returns (GetSubgraphCheckExtensionsConfigResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc ConfigureSubgraphCheckExtensions(ConfigureSubgraphCheckExtensionsRequest) returns (ConfigureSubgraphCheckExtensionsResponse) {}
 
   //
   // Billing
   //-----------------------------------------------------------------------------------------------------------------------------
   // Return the available billing plans
-  rpc GetBillingPlans(GetBillingPlansRequest) returns (GetBillingPlansResponse) { }
+  rpc GetBillingPlans(GetBillingPlansRequest) returns (GetBillingPlansResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // Return the billing plan, subscription and effective feature limits of the organization the request is sent for
-  rpc GetOrganizationBilling(GetOrganizationBillingRequest) returns (GetOrganizationBillingResponse) { }
+  rpc GetOrganizationBilling(GetOrganizationBillingRequest) returns (GetOrganizationBillingResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // Create a Stripe checkout session
   rpc CreateCheckoutSession(CreateCheckoutSessionRequest) returns (CreateCheckoutSessionResponse) { }
   // Create a Stripe billing portal session
@@ -4320,7 +4474,9 @@ service PlatformService {
   rpc UpgradePlan(UpgradePlanRequest) returns (UpgradePlanResponse) { }
 
   // Router Compatibility Versions
-  rpc ListRouterCompatibilityVersions(ListRouterCompatibilityVersionsRequest) returns (ListRouterCompatibilityVersionsResponse) { }
+  rpc ListRouterCompatibilityVersions(ListRouterCompatibilityVersionsRequest) returns (ListRouterCompatibilityVersionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // Graph
   rpc SetGraphRouterCompatibilityVersion(SetGraphRouterCompatibilityVersionRequest) returns (SetGraphRouterCompatibilityVersionResponse) { }
@@ -4329,7 +4485,9 @@ service PlatformService {
   // Create a proposal for a federated graph
   rpc CreateProposal(CreateProposalRequest) returns (CreateProposalResponse) {}
   // Get a proposal by id
-  rpc GetProposal(GetProposalRequest) returns (GetProposalResponse) {}
+  rpc GetProposal(GetProposalRequest) returns (GetProposalResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // Update a proposal
   rpc UpdateProposal(UpdateProposalRequest) returns (UpdateProposalResponse) {}
   // EnableProposalsForNamespace enables the proposals for the namespace passed.
@@ -4337,27 +4495,45 @@ service PlatformService {
   // ConfigureNamespaceProposalConfig configures the proposal config of the namespace passed.
   rpc ConfigureNamespaceProposalConfig(ConfigureNamespaceProposalConfigRequest) returns (ConfigureNamespaceProposalConfigResponse) {}
   // GetNamespaceProposalConfig returns the proposal config of the namespace passed.
-  rpc GetNamespaceProposalConfig(GetNamespaceProposalConfigRequest) returns (GetNamespaceProposalConfigResponse) {}
+  rpc GetNamespaceProposalConfig(GetNamespaceProposalConfigRequest) returns (GetNamespaceProposalConfigResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateNamespaceLoginMethods replaces the org's per-namespace login-method configuration in one call.
   rpc UpdateNamespaceLoginMethods(UpdateNamespaceLoginMethodsRequest) returns (UpdateNamespaceLoginMethodsResponse) {}
   // ListNamespaceLoginMethods returns the login-method configuration for every restricted namespace in the org.
-  rpc ListNamespaceLoginMethods(ListNamespaceLoginMethodsRequest) returns (ListNamespaceLoginMethodsResponse) {}
+  rpc ListNamespaceLoginMethods(ListNamespaceLoginMethodsRequest) returns (ListNamespaceLoginMethodsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOrganizationLoginMethods returns the org's allowed login methods (empty restriction = all allowed).
-  rpc GetOrganizationLoginMethods(GetOrganizationLoginMethodsRequest) returns (GetOrganizationLoginMethodsResponse) {}
+  rpc GetOrganizationLoginMethods(GetOrganizationLoginMethodsRequest) returns (GetOrganizationLoginMethodsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // UpdateOrganizationLoginMethods replaces the org's allowed login methods and reconciles namespace mappings.
   rpc UpdateOrganizationLoginMethods(UpdateOrganizationLoginMethodsRequest) returns (UpdateOrganizationLoginMethodsResponse) {}
   // GetProposalsByFederatedGraph returns proposals for a federated graph.
-  rpc GetProposalsByFederatedGraph(GetProposalsByFederatedGraphRequest) returns (GetProposalsByFederatedGraphResponse) {}
+  rpc GetProposalsByFederatedGraph(GetProposalsByFederatedGraphRequest) returns (GetProposalsByFederatedGraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetProposalChecks returns checks for a proposal.
-  rpc GetProposalChecks(GetProposalChecksRequest) returns (GetProposalChecksResponse) {}
+  rpc GetProposalChecks(GetProposalChecksRequest) returns (GetProposalChecksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOperations returns the operations of a federated graph.
-  rpc GetOperations(GetOperationsRequest) returns (GetOperationsResponse) {}
+  rpc GetOperations(GetOperationsRequest) returns (GetOperationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetClientsFromAnalytics returns all the clients of the federated graph from the analytics
-  rpc GetClientsFromAnalytics(GetClientsFromAnalyticsRequest) returns (GetClientsFromAnalyticsResponse) {}
+  rpc GetClientsFromAnalytics(GetClientsFromAnalyticsRequest) returns (GetClientsFromAnalyticsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOperationClients returns the clients that have used a specific operation
-  rpc GetOperationClients(GetOperationClientsRequest) returns (GetOperationClientsResponse) {}
+  rpc GetOperationClients(GetOperationClientsRequest) returns (GetOperationClientsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetOperationDeprecatedFields returns the deprecated fields used in a specific operation
-  rpc GetOperationDeprecatedFields(GetOperationDeprecatedFieldsRequest) returns (GetOperationDeprecatedFieldsResponse) {}
+  rpc GetOperationDeprecatedFields(GetOperationDeprecatedFieldsRequest) returns (GetOperationDeprecatedFieldsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // ValidateAndFetchPluginData validates the limit of plugins and returns the latest version and token
   rpc ValidateAndFetchPluginData(ValidateAndFetchPluginDataRequest) returns (ValidateAndFetchPluginDataResponse) {}
@@ -4367,14 +4543,18 @@ service PlatformService {
   // UnlinkSubgraph unlinks one subgraph from another
   rpc UnlinkSubgraph(UnlinkSubgraphRequest) returns (UnlinkSubgraphResponse) {}
   // VerifyAPIKeyGraphAccess checks if the token or the jwt has organization admin or developer  and checks if the token has permissions to write to the graph
-  rpc VerifyAPIKeyGraphAccess(VerifyAPIKeyGraphAccessRequest) returns (VerifyAPIKeyGraphAccessResponse) {}
+  rpc VerifyAPIKeyGraphAccess(VerifyAPIKeyGraphAccessRequest) returns (VerifyAPIKeyGraphAccessResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // RecomposeGraph triggers a recomposition of the federated graph (or monograph) using its current subgraphs
   rpc RecomposeGraph(RecomposeGraphRequest) returns (RecomposeGraphResponse) {}
   // RecomposeFeatureFlag triggers a recomposition of the feature flag using its current subgraphs
   rpc RecomposeFeatureFlag(RecomposeFeatureFlagRequest) returns (RecomposeFeatureFlagResponse) {}
 
   // Onboarding
-  rpc GetOnboarding(GetOnboardingRequest) returns (GetOnboardingResponse) {}
+  rpc GetOnboarding(GetOnboardingRequest) returns (GetOnboardingResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc CreateOnboarding(CreateOnboardingRequest) returns (CreateOnboardingResponse) {}
   rpc FinishOnboarding(FinishOnboardingRequest) returns (FinishOnboardingResponse) {}
 }
