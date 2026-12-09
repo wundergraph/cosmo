@@ -65,6 +65,8 @@ export function forceCheckSuccess(
       };
     }
 
+    
+
     const githubDetails = await subgraphRepo.forceCheckSuccess(check.id);
 
     if (githubDetails && opts.githubApp) {
