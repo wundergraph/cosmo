@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	log "github.com/jensneuse/abstractlogger"
 	"go.uber.org/zap"
 
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
+	"github.com/wundergraph/cosmo/router/internal/retainedsize"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/execution_config"
 	"github.com/wundergraph/cosmo/router/pkg/metric"
@@ -22,6 +24,7 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvalidation"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/introspection_datasource"
@@ -43,6 +46,9 @@ type PlanGenerator struct {
 	clientDefinition     *ast.Document
 	definition           *ast.Document
 	postprocessorOptions []postprocess.ProcessorOption
+	// planSizeEstimator is shared by the planners and built on first use, as building it
+	// walks the whole schema and plan configuration.
+	planSizeEstimator func() *retainedsize.Estimator
 }
 
 type PlanGeneratorOptions struct {
@@ -56,6 +62,19 @@ type Planner struct {
 	clientDefinition     *ast.Document
 	operationValidator   *astvalidation.OperationValidator
 	postprocessorOptions []postprocess.ProcessorOption
+	planSizeEstimator    func() *retainedsize.Estimator
+}
+
+// planSizeFollowedPackages are the packages whose types make up a cached plan. Everything
+// else a plan points to, such as HTTP clients, belongs to the router and not to the plan.
+var planSizeFollowedPackages = []string{"github.com/wundergraph/"}
+
+// newPlanSizeEstimator returns an estimator that leaves out the schemas and the plan
+// configuration, which a plan points to and every plan shares.
+func newPlanSizeEstimator(planConfiguration *plan.Configuration, definition, clientDefinition *ast.Document) func() *retainedsize.Estimator {
+	return sync.OnceValue(func() *retainedsize.Estimator {
+		return retainedsize.NewEstimator(planSizeFollowedPackages, planConfiguration, definition, clientDefinition)
+	})
 }
 
 type OperationTimes struct {
@@ -97,6 +116,7 @@ func NewPlanner(planConfiguration *plan.Configuration, definition *ast.Document,
 		definition:           definition,
 		clientDefinition:     clientDefinition,
 		postprocessorOptions: postprocessorOptions,
+		planSizeEstimator:    newPlanSizeEstimator(planConfiguration, definition, clientDefinition),
 	}, nil
 }
 
@@ -114,6 +134,9 @@ type OperationMeasurements struct {
 	Complexity ComplexityCacheEntry
 	// SkipIncludeVariableNames lists distinct variables in reachable @skip and @include directives.
 	SkipIncludeVariableNames []string
+	// PlanSizeBytes estimates the memory the plan takes in the router's plan cache, where it
+	// is stored with the operation document. It is zero when planning fails.
+	PlanSizeBytes uint64
 }
 
 type PlanReportOptions struct {
@@ -167,6 +190,13 @@ func (pl *Planner) PlanOperationWithOptions(operationFilePath string, outputForm
 	planned.Timings = planned.Timings.Merge(planTimes)
 	if err != nil {
 		return planned, fmt.Errorf("failed to plan operation: %w", err)
+	}
+
+	if options.Measure {
+		planned.Measurements.PlanSizeBytes, err = pl.estimatePlanSize(rawPlan.Plan, operation)
+		if err != nil {
+			return planned, err
+		}
 	}
 
 	switch outputFormat {
@@ -375,6 +405,34 @@ func (pl *Planner) estimateComplexity(operation *ast.Document) (complexity Compl
 	return estimateOperationComplexity(operation, pl.clientDefinition, false), nil
 }
 
+// estimatePlanSize estimates the memory a plan takes in the router's plan cache. A cache
+// entry holds the plan and the operation document it was planned from.
+func (pl *Planner) estimatePlanSize(preparedPlan plan.Plan, operation *ast.Document) (bytes uint64, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic during plan size estimation: %v", r)
+		}
+	}()
+
+	// The router plans from a document it parses from the normalized operation. The document
+	// planned here was normalized in place, so it still carries what normalization replaced.
+	// Parsing its printed form gives the document the router would hold.
+	normalizedOperation, err := astprinter.PrintString(operation)
+	if err != nil {
+		return 0, fmt.Errorf("failed to print the planned operation: %w", err)
+	}
+	cachedOperation, report := astparser.ParseGraphqlDocumentString(normalizedOperation)
+	if report.HasErrors() {
+		return 0, fmt.Errorf("failed to parse the planned operation: %w", &report)
+	}
+
+	estimator := pl.planSizeEstimator()
+	// The plan points into the bytes of the document it was planned from. Those bytes are
+	// taken out here and counted through the document the router would hold.
+	planBytes := estimator.Estimate(preparedPlan, operation) - estimator.Estimate(operation)
+	return planBytes + estimator.Estimate(&cachedOperation), nil
+}
+
 func (pl *Planner) validateOperation(operation *ast.Document) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -435,7 +493,12 @@ func NewPlanGeneratorFromConfig(config *nodev1.RouterConfig, logger *zap.Logger,
 }
 
 func (pg *PlanGenerator) GetPlanner() (*Planner, error) {
-	return NewPlanner(pg.planConfiguration, pg.definition, pg.clientDefinition, pg.postprocessorOptions...)
+	planner, err := NewPlanner(pg.planConfiguration, pg.definition, pg.clientDefinition, pg.postprocessorOptions...)
+	if err != nil {
+		return nil, err
+	}
+	planner.planSizeEstimator = pg.planSizeEstimator
+	return planner, nil
 }
 
 func (pg *PlanGenerator) buildRouterConfig(configFilePath string) (*nodev1.RouterConfig, error) {
@@ -574,6 +637,7 @@ func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, lo
 	pg.planConfiguration = planConfig
 	pg.definition = &definition
 	pg.clientDefinition = clientSchemaDefinition
+	pg.planSizeEstimator = newPlanSizeEstimator(pg.planConfiguration, pg.definition, pg.clientDefinition)
 	return nil
 }
 
