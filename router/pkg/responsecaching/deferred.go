@@ -36,6 +36,11 @@ type deferredStore struct {
 	// connected. Once one did, closing that store frees it.
 	release io.Closer
 
+	// released is set by run when it closed the store it built because Close came
+	// first. That store closed what release holds, which then is not closed again.
+	// Written before done is closed and read after it, so it needs no lock.
+	released bool
+
 	mu     sync.RWMutex
 	inner  Store
 	closed bool
@@ -84,6 +89,7 @@ func (s *deferredStore) run(ctx context.Context, connect ConnectFunc, delay, max
 		if err == nil {
 			if !s.set(inner) {
 				// Closed while connecting.
+				s.released = true
 				if closeErr := inner.Close(); closeErr != nil {
 					s.logger.Error("failed to close response cache after the router stopped", zap.Error(closeErr))
 				}
@@ -108,6 +114,9 @@ func (s *deferredStore) run(ctx context.Context, connect ConnectFunc, delay, max
 
 // jitter spreads d by up to 20% either way.
 func jitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return d
+	}
 	return d - d/5 + time.Duration(rand.Int64N(int64(d)*2/5+1))
 }
 
@@ -169,6 +178,9 @@ func (s *deferredStore) Close() error {
 	s.mu.Unlock()
 
 	if inner == nil {
+		if s.released {
+			return nil
+		}
 		return s.release.Close()
 	}
 	return inner.Close()

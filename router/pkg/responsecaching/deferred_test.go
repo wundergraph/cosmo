@@ -12,10 +12,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// closeCounter counts its closes and fails every one after the first, as a
+// redis client does.
 type closeCounter struct{ closed atomic.Int32 }
 
 func (c *closeCounter) Close() error {
-	c.closed.Add(1)
+	if c.closed.Add(1) > 1 {
+		return errors.New("already closed")
+	}
 	return nil
 }
 
@@ -128,7 +132,8 @@ func TestDeferredStore(t *testing.T) {
 			return inner, nil
 		}
 
-		s := newDeferredStore(zap.NewNop(), connect, &closeCounter{}, tick, tick)
+		release := &closeCounter{}
+		s := newDeferredStore(zap.NewNop(), connect, release, tick, tick)
 		<-entered
 
 		closed := make(chan error, 1)
@@ -136,9 +141,22 @@ func TestDeferredStore(t *testing.T) {
 		time.Sleep(5 * tick)
 		close(proceed)
 
-		require.NoError(t, <-closed)
+		require.NoError(t, <-closed, "what release holds is not closed a second time")
 		require.True(t, inner.closed)
+		require.Zero(t, release.closed.Load(), "the store closed it, not release")
 		_, err := s.GetMany(context.Background(), []string{"a"})
 		require.ErrorIs(t, err, ErrNotConnected)
 	})
+}
+
+func TestJitter(t *testing.T) {
+	t.Parallel()
+
+	require.Zero(t, jitter(0))
+	require.Equal(t, -time.Second, jitter(-time.Second))
+	for range 100 {
+		got := jitter(time.Second)
+		require.GreaterOrEqual(t, got, 800*time.Millisecond)
+		require.LessOrEqual(t, got, 1200*time.Millisecond)
+	}
 }

@@ -1465,6 +1465,7 @@ func (r *Router) setupRedisResponseCache(ctx context.Context) error {
 		zap.String("storage_provider", string(config.ResponseCacheStorageProviderRedis)),
 		zap.String("key_prefix", r.responseCacheConfig.KeyPrefix),
 		zap.String("storage_provider_id", providerID),
+		zap.Bool("connected", cache != nil),
 	)
 
 	return nil

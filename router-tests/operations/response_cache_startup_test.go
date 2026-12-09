@@ -2,6 +2,8 @@ package integration
 
 import (
 	"net"
+	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -112,13 +114,26 @@ func TestResponseCacheStartWithoutRedis(t *testing.T) {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = listener.Close() })
+		var (
+			mu    sync.Mutex
+			conns []net.Conn
+		)
+		t.Cleanup(func() {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, conn := range conns {
+				_ = conn.Close()
+			}
+		})
 		go func() {
 			for {
 				conn, err := listener.Accept()
 				if err != nil {
 					return
 				}
-				t.Cleanup(func() { _ = conn.Close() })
+				mu.Lock()
+				conns = append(conns, conn)
+				mu.Unlock()
 			}
 		}()
 
@@ -140,6 +155,48 @@ func TestResponseCacheStartWithoutRedis(t *testing.T) {
 
 			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: moodQuery})
 			require.EqualValues(t, 1, xEnv.SubgraphRequestCount.Mood.Load())
+		})
+	})
+
+	t.Run("a wrong redis url still fails the start", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := responseCacheConfig(t, time.Minute)
+
+		testenv.FailsOnStartup(t, &testenv.Config{
+			RouterOptions: []core.Option{
+				core.WithStorageProviders(config.StorageProviders{
+					Redis: []config.RedisStorageProvider{
+						{URLs: []string{"redis://not a url"}, ID: responseCacheRedisProviderID},
+					},
+				}),
+				core.WithResponseCache(cfg),
+			},
+		}, func(t *testing.T, err error) {
+			require.ErrorContains(t, err, "failed to parse the redis connection url")
+		})
+	})
+
+	t.Run("an invalidation fails while the cache is not connected", func(t *testing.T) {
+		t.Parallel()
+
+		proxy := testenv.NewToggleableProxy(t, responseCacheRedisAddr)
+		cfg, addr := makeCacheAsConfig(t)
+		cfg.Storage.RequiredToStart = false
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: []core.Option{
+				core.WithStorageProviders(config.StorageProviders{
+					Redis: []config.RedisStorageProvider{
+						{URLs: []string{"redis://" + proxy.Addr()}, ID: responseCacheRedisProviderID},
+					},
+				}),
+				core.WithResponseCache(cfg),
+			},
+			Subgraphs: moodCached,
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			status, _ := invalidateCacheKey(t, addr, responseCacheSharedKey, `[{"kind":"subgraph","subgraph":"mood"}]`)
+			require.Equal(t, http.StatusInternalServerError, status, "nothing was removed, so it must not report success")
 		})
 	})
 }
