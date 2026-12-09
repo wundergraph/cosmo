@@ -160,8 +160,6 @@ export function publishMonograph(
       opts.chClient,
       opts.webhookProxyUrl,
       false,
-      opts.promptToQueryClient,
-      opts.billingDefaultPlanId,
       mapperUpdater,
     );
 
@@ -207,12 +205,12 @@ export function publishMonograph(
       subgraphSchemaSDL.length <= 10_000
     ) {
       const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-      const feature = await orgRepo.getFeature({
+      const feature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'ai',
       });
 
-      if (feature?.enabled) {
+      if (feature.enabled) {
         try {
           await opts.queues.readmeQueue.addJob({
             organizationId: authContext.organizationId,

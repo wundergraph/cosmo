@@ -118,11 +118,11 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
       const token = authorization.replace(/^bearer\s+/i, '');
       const authContext = await opts.authenticator.authenticate(token);
 
-      const feature = await opts.organizationRepository.getFeature({
+      const feature = await opts.organizationRepository.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'scim',
       });
-      if (!feature?.enabled) {
+      if (!feature.enabled) {
         return res.code(400).send(
           ScimError({
             detail: 'Scim feature is not enabled for this organization.',

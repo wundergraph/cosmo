@@ -94,17 +94,16 @@ export function createContract(
       }
 
       const count = await fedGraphRepo.count();
-      const feature = await orgRepo.getFeature({
+      const { limit: federatedGraphLimit } = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'federated-graphs',
       });
-      const ignoreExternalKeysFeature = await orgRepo.getFeature({
+      const ignoreExternalKeysFeature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
       });
 
-      const limit = feature?.limit === -1 ? undefined : feature?.limit;
-      if (limit && count >= limit) {
+      if (federatedGraphLimit !== undefined && count >= federatedGraphLimit) {
         throw new PublicError(
           EnumStatusCode.ERR_LIMIT_REACHED,
           `The organization reached the limit of federated graphs and monographs`,
@@ -191,8 +190,6 @@ export function createContract(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

@@ -16,6 +16,7 @@ on:
       - 'CLAUDE.md'
       - 'CONTRIBUTING.md'
       - 'README.md'
+      - 'renovate.json'
       - 'SECURITY.md'
       - 'LICENSE'
       - '.github/PULL_REQUEST_TEMPLATE.md'

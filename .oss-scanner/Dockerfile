@@ -1,4 +1,4 @@
-FROM golang:1.26.0-bookworm AS go-toolchain
+FROM golang:1.26.11-bookworm AS go-toolchain
 
 FROM node:22.23.4-bookworm
 
