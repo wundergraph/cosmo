@@ -1400,29 +1400,63 @@ func (r *Router) setupRedisResponseCache(ctx context.Context) error {
 		return fmt.Errorf("response cache references unknown redis storage provider %q", providerID)
 	}
 
+	required := r.responseCacheConfig.Storage.RequiredToStart
+
+	// Without the requirement, one attempt to connect must not hold the start of
+	// the router for longer than one of the retries that follow.
+	connectCtx := ctx
+	if !required {
+		var cancel context.CancelFunc
+		connectCtx, cancel = context.WithTimeout(ctx, responsecaching.DeferredAttemptTimeout)
+		defer cancel()
+	}
+
 	client, err := rd.NewRedisCloser(&rd.RedisCloserOptions{
 		URLs:           provider.URLs,
 		ClusterEnabled: provider.ClusterEnabled,
 		Logger:         r.logger,
+		Context:        connectCtx,
 	})
-	if err != nil {
+	// A client comes back with the error when redis only did not answer, and
+	// none when the configuration is wrong, which never starts.
+	if err != nil && (required || client == nil) {
 		return fmt.Errorf("failed to create redis client for response cache: %w", err)
 	}
 
-	cache, err := rediscache.NewRedisCache(ctx, client, r.responseCacheConfig.KeyPrefix)
-	if err != nil {
-		// Ownership of the client only passes to the cache once there is a cache,
-		// so on this path it is still ours and has to be closed here or it leaks
-		// along with its connection pool.
-		if closeErr := client.Close(); closeErr != nil {
-			r.logger.Error("failed to close redis client after response cache setup failed", zap.Error(closeErr))
+	var cache *rediscache.RedisCache
+	if err == nil {
+		cache, err = rediscache.NewRedisCache(connectCtx, client, r.responseCacheConfig.KeyPrefix)
+		if err != nil && required {
+			// Ownership of the client only passes to the cache once there is a cache,
+			// so on this path it is still ours and has to be closed here or it leaks
+			// along with its connection pool.
+			if closeErr := client.Close(); closeErr != nil {
+				r.logger.Error("failed to close redis client after response cache setup failed", zap.Error(closeErr))
+			}
+			return fmt.Errorf("failed to create response cache: %w", err)
 		}
-		return fmt.Errorf("failed to create response cache: %w", err)
 	}
 
-	// The cache owns the client from here on and closes it with itself, and
-	// Shutdown closes the cache.
-	r.responseCache = cache
+	if cache != nil {
+		// The cache owns the client from here on and closes it with itself, and
+		// Shutdown closes the cache.
+		r.responseCache = cache
+	} else {
+		r.logger.Error(
+			"Response cache could not connect to redis, serving from the subgraphs until it does",
+			zap.Error(err),
+			zap.String("storage_provider_id", providerID),
+		)
+		// The store closes the client with itself once it has connected, and
+		// closes it on its own until then.
+		r.responseCache = responsecaching.NewDeferredStore(r.logger, func(ctx context.Context) (responsecaching.Store, error) {
+			cache, err := rediscache.NewRedisCache(ctx, client, r.responseCacheConfig.KeyPrefix)
+			if err != nil {
+				return nil, err
+			}
+			return cache, nil
+		}, client)
+	}
 
 	r.logger.Info(
 		"Response cache enabled",

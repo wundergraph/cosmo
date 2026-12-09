@@ -571,6 +571,7 @@ response_cache:
     provider: 'redis'
     provider_id: 'my_redis'
     max_entries: 2048
+    required_to_start: true
   invalidation:
     cache_tag: true
     subgraph: false

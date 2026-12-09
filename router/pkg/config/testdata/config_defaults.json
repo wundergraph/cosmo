@@ -463,7 +463,8 @@
     "Storage": {
       "Provider": "redis",
       "ProviderID": "",
-      "MaxEntries": 10000
+      "MaxEntries": 10000,
+      "RequiredToStart": false
     },
     "Invalidation": {
       "CacheTag": true,

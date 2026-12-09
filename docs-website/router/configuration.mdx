@@ -1076,6 +1076,7 @@ Configure the response cache. More information on this feature can be found here
 | RESPONSE_CACHE_STORAGE_PROVIDER | storage.provider | <Icon icon="square" /> | `redis`, or `memory`. The memory provider is not suitable for production. | `redis` |
 | RESPONSE_CACHE_STORAGE_PROVIDER_ID | storage.provider_id | <Icon icon="square-check" /> | Id of an entry under `storage_providers.redis`. Required for `redis`. |  |
 | RESPONSE_CACHE_STORAGE_MAX_ENTRIES | storage.max_entries | <Icon icon="square" /> | Memory provider only. 1 to 100000. | `10000` |
+| RESPONSE_CACHE_STORAGE_REQUIRED_TO_START | storage.required_to_start | <Icon icon="square" /> | Redis provider only. Fail startup while Redis is unreachable. When `false`, the router starts, serves from the subgraphs and connects in the background. | `false` |
 | RESPONSE_CACHE_INVALIDATION_CACHE_TAG | invalidation.cache_tag | <Icon icon="square" /> | Index entries by the cache tags subgraphs declare. | `true` |
 | RESPONSE_CACHE_INVALIDATION_SUBGRAPH | invalidation.subgraph | <Icon icon="square" /> | Index entries by subgraph. | `true` |
 | RESPONSE_CACHE_INVALIDATION_TYPE | invalidation.type | <Icon icon="square" /> | Index entries by type. | `true` |

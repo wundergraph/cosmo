@@ -3594,6 +3594,11 @@
               "default": 10000,
               "description": "The greatest number of entries the 'memory' provider holds, after which the least valuable are evicted. Entries are counted, not measured, so the memory this costs depends on the size of the cached subgraph responses. Ignored by the 'redis' provider.",
               "examples": [10000]
+            },
+            "required_to_start": {
+              "type": "boolean",
+              "default": false,
+              "description": "Fail startup while Redis is unreachable. When false, the router starts anyway, serves every request from the subgraphs and keeps trying to connect in the background, so a Redis outage does not stop a router from starting or scaling out. Ignored by the 'memory' provider."
             }
           },
           "if": {
