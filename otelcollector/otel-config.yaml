@@ -25,6 +25,19 @@ processors:
         action: delete
       - key: wg.operation.original_content
         action: delete
+  # The analytics materialized views sum these metrics into time buckets, which is only correct
+  # for delta points. Routers that export to a host other than ours (e.g. through their own
+  # collector) default to cumulative. Runtime metrics such as uptime are cumulative on purpose,
+  # so only the summed metrics are listed.
+  cumulativetodelta:
+    include:
+      metrics:
+        - router.http.requests
+        - router.http.request.duration_milliseconds
+        - router.graphql.operation.planning_time
+      match_type: strict
+    # Drop the state of series that stop reporting, e.g. routers that were scaled down.
+    max_staleness: 1h
   batch:
     send_batch_size: 10000
     send_batch_max_size: 20000
@@ -57,7 +70,7 @@ service:
     metrics:
       receivers: [otlp]
       # Order is important here. Otherwise, the attributes processor will not be able to read the attributes from the auth context.
-      processors: [attributes/from_auth_context, batch]
+      processors: [attributes/from_auth_context, cumulativetodelta, batch]
       exporters: [clickhouse]
     traces:
       receivers: [otlp]
