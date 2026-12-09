@@ -40,6 +40,9 @@ processors:
       match_type: strict
     # Drop the state of series that stop reporting, e.g. routers that were scaled down.
     max_staleness: 1h
+    # The first point of a series must not be sent. With the default (auto), a series that comes
+    # back after max_staleness evicted it would be sent its whole cumulative total as one delta.
+    initial_value: drop
   batch:
     send_batch_size: 10000
     send_batch_max_size: 20000
