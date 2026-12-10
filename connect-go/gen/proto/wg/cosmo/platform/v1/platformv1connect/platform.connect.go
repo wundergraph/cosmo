@@ -490,6 +490,9 @@ const (
 	// PlatformServiceGetMetricsErrorRateProcedure is the fully-qualified name of the PlatformService's
 	// GetMetricsErrorRate RPC.
 	PlatformServiceGetMetricsErrorRateProcedure = "/wg.cosmo.platform.v1.PlatformService/GetMetricsErrorRate"
+	// PlatformServiceGetGraphMetricsHealthProcedure is the fully-qualified name of the
+	// PlatformService's GetGraphMetricsHealth RPC.
+	PlatformServiceGetGraphMetricsHealthProcedure = "/wg.cosmo.platform.v1.PlatformService/GetGraphMetricsHealth"
 	// PlatformServiceGetSubgraphMetricsProcedure is the fully-qualified name of the PlatformService's
 	// GetSubgraphMetrics RPC.
 	PlatformServiceGetSubgraphMetricsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetSubgraphMetrics"
@@ -963,6 +966,7 @@ type PlatformServiceClient interface {
 	GetTrace(context.Context, *connect.Request[v1.GetTraceRequest]) (*connect.Response[v1.GetTraceResponse], error)
 	GetGraphMetrics(context.Context, *connect.Request[v1.GetGraphMetricsRequest]) (*connect.Response[v1.GetGraphMetricsResponse], error)
 	GetMetricsErrorRate(context.Context, *connect.Request[v1.GetMetricsErrorRateRequest]) (*connect.Response[v1.GetMetricsErrorRateResponse], error)
+	GetGraphMetricsHealth(context.Context, *connect.Request[v1.GetGraphMetricsHealthRequest]) (*connect.Response[v1.GetGraphMetricsHealthResponse], error)
 	GetSubgraphMetrics(context.Context, *connect.Request[v1.GetSubgraphMetricsRequest]) (*connect.Response[v1.GetSubgraphMetricsResponse], error)
 	GetSubgraphMetricsErrorRate(context.Context, *connect.Request[v1.GetSubgraphMetricsErrorRateRequest]) (*connect.Response[v1.GetSubgraphMetricsErrorRateResponse], error)
 	GetFieldUsage(context.Context, *connect.Request[v1.GetFieldUsageRequest]) (*connect.Response[v1.GetFieldUsageResponse], error)
@@ -2012,6 +2016,13 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getGraphMetricsHealth: connect.NewClient[v1.GetGraphMetricsHealthRequest, v1.GetGraphMetricsHealthResponse](
+			httpClient,
+			baseURL+PlatformServiceGetGraphMetricsHealthProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetGraphMetricsHealth")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		getSubgraphMetrics: connect.NewClient[v1.GetSubgraphMetricsRequest, v1.GetSubgraphMetricsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphMetricsProcedure,
@@ -2551,6 +2562,7 @@ type platformServiceClient struct {
 	getTrace                                           *connect.Client[v1.GetTraceRequest, v1.GetTraceResponse]
 	getGraphMetrics                                    *connect.Client[v1.GetGraphMetricsRequest, v1.GetGraphMetricsResponse]
 	getMetricsErrorRate                                *connect.Client[v1.GetMetricsErrorRateRequest, v1.GetMetricsErrorRateResponse]
+	getGraphMetricsHealth                              *connect.Client[v1.GetGraphMetricsHealthRequest, v1.GetGraphMetricsHealthResponse]
 	getSubgraphMetrics                                 *connect.Client[v1.GetSubgraphMetricsRequest, v1.GetSubgraphMetricsResponse]
 	getSubgraphMetricsErrorRate                        *connect.Client[v1.GetSubgraphMetricsErrorRateRequest, v1.GetSubgraphMetricsErrorRateResponse]
 	getFieldUsage                                      *connect.Client[v1.GetFieldUsageRequest, v1.GetFieldUsageResponse]
@@ -3402,6 +3414,11 @@ func (c *platformServiceClient) GetMetricsErrorRate(ctx context.Context, req *co
 	return c.getMetricsErrorRate.CallUnary(ctx, req)
 }
 
+// GetGraphMetricsHealth calls wg.cosmo.platform.v1.PlatformService.GetGraphMetricsHealth.
+func (c *platformServiceClient) GetGraphMetricsHealth(ctx context.Context, req *connect.Request[v1.GetGraphMetricsHealthRequest]) (*connect.Response[v1.GetGraphMetricsHealthResponse], error) {
+	return c.getGraphMetricsHealth.CallUnary(ctx, req)
+}
+
 // GetSubgraphMetrics calls wg.cosmo.platform.v1.PlatformService.GetSubgraphMetrics.
 func (c *platformServiceClient) GetSubgraphMetrics(ctx context.Context, req *connect.Request[v1.GetSubgraphMetricsRequest]) (*connect.Response[v1.GetSubgraphMetricsResponse], error) {
 	return c.getSubgraphMetrics.CallUnary(ctx, req)
@@ -4022,6 +4039,7 @@ type PlatformServiceHandler interface {
 	GetTrace(context.Context, *connect.Request[v1.GetTraceRequest]) (*connect.Response[v1.GetTraceResponse], error)
 	GetGraphMetrics(context.Context, *connect.Request[v1.GetGraphMetricsRequest]) (*connect.Response[v1.GetGraphMetricsResponse], error)
 	GetMetricsErrorRate(context.Context, *connect.Request[v1.GetMetricsErrorRateRequest]) (*connect.Response[v1.GetMetricsErrorRateResponse], error)
+	GetGraphMetricsHealth(context.Context, *connect.Request[v1.GetGraphMetricsHealthRequest]) (*connect.Response[v1.GetGraphMetricsHealthResponse], error)
 	GetSubgraphMetrics(context.Context, *connect.Request[v1.GetSubgraphMetricsRequest]) (*connect.Response[v1.GetSubgraphMetricsResponse], error)
 	GetSubgraphMetricsErrorRate(context.Context, *connect.Request[v1.GetSubgraphMetricsErrorRateRequest]) (*connect.Response[v1.GetSubgraphMetricsErrorRateResponse], error)
 	GetFieldUsage(context.Context, *connect.Request[v1.GetFieldUsageRequest]) (*connect.Response[v1.GetFieldUsageResponse], error)
@@ -5067,6 +5085,13 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceGetGraphMetricsHealthHandler := connect.NewUnaryHandler(
+		PlatformServiceGetGraphMetricsHealthProcedure,
+		svc.GetGraphMetricsHealth,
+		connect.WithSchema(platformServiceMethods.ByName("GetGraphMetricsHealth")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	platformServiceGetSubgraphMetricsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphMetricsProcedure,
 		svc.GetSubgraphMetrics,
@@ -5755,6 +5780,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceGetGraphMetricsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetMetricsErrorRateProcedure:
 			platformServiceGetMetricsErrorRateHandler.ServeHTTP(w, r)
+		case PlatformServiceGetGraphMetricsHealthProcedure:
+			platformServiceGetGraphMetricsHealthHandler.ServeHTTP(w, r)
 		case PlatformServiceGetSubgraphMetricsProcedure:
 			platformServiceGetSubgraphMetricsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetSubgraphMetricsErrorRateProcedure:
@@ -6496,6 +6523,10 @@ func (UnimplementedPlatformServiceHandler) GetGraphMetrics(context.Context, *con
 
 func (UnimplementedPlatformServiceHandler) GetMetricsErrorRate(context.Context, *connect.Request[v1.GetMetricsErrorRateRequest]) (*connect.Response[v1.GetMetricsErrorRateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetMetricsErrorRate is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetGraphMetricsHealth(context.Context, *connect.Request[v1.GetGraphMetricsHealthRequest]) (*connect.Response[v1.GetGraphMetricsHealthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetGraphMetricsHealth is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetSubgraphMetrics(context.Context, *connect.Request[v1.GetSubgraphMetricsRequest]) (*connect.Response[v1.GetSubgraphMetricsResponse], error) {
