@@ -46,8 +46,8 @@ export function createOrganizationGroup(
       };
     }
 
-    const rbac = await orgRepo.getFeature({ organizationId: authContext.organizationId, featureId: 'rbac' });
-    if (!rbac?.enabled) {
+    const rbac = await orgRepo.getEffectiveFeature({ organizationId: authContext.organizationId, featureId: 'rbac' });
+    if (!rbac.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,

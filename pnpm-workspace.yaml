@@ -150,3 +150,10 @@ catalog:
   '@graphql-tools/merge': ^9.2.8
   '@graphql-tools/schema': ^10.1.5
   '@graphql-tools/utils': ^12.1.0
+minimumReleaseAgeExclude:
+  # Renovate security update: tar@8.0.2
+  - tar@8.0.2
+  # Renovate security update: fastify@5.12.6
+  - fastify@5.12.6
+  # Renovate security update: uuid@13.0.1
+  - uuid@13.0.1

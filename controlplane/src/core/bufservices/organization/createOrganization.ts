@@ -78,6 +78,8 @@ export function createOrganization(
         const billingRepo = new BillingRepository(tx);
         const billingService = new BillingService(tx, billingRepo);
         const auditLogRepo = new AuditLogRepository(tx);
+        // The creator becomes a member of the new organization, even when they made the request as staff elsewhere.
+        const actorType = auditActorType({ auth: authContext.auth, isActingAsStaff: false });
 
         const organization = await orgRepo.createOrganization({
           organizationName: validatedReq.data.name,
@@ -98,7 +100,7 @@ export function createOrganization(
           auditableType: 'organization',
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: auditActorType(authContext),
+          actorType,
           auditableDisplayName: organization.name,
         });
 
@@ -147,7 +149,7 @@ export function createOrganization(
         }
 
         await auditLogRepo.addAuditLog({
-          organizationId: authContext.organizationId,
+          organizationId: organization.id,
           organizationSlug: organization.slug,
           auditAction: 'namespace.created',
           action: 'created',
@@ -156,7 +158,7 @@ export function createOrganization(
           auditableDisplayName: ns.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: auditActorType(authContext),
+          actorType,
         });
 
         return {

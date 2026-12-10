@@ -87,6 +87,7 @@ export const SetupTest = async function ({
   setupBilling,
   organizationId,
   enableSplitConfigLoadingByDefault = true,
+  billingDefaultPlanId,
 }: {
   dbname: string;
   chClient?: ClickHouseClient;
@@ -98,6 +99,7 @@ export const SetupTest = async function ({
   };
   organizationId?: UUID;
   enableSplitConfigLoadingByDefault?: boolean;
+  billingDefaultPlanId?: string;
 }) {
   const log = pino();
   const databaseConnectionUrl = `postgresql://postgres:changeme@localhost:5432/${dbname}`;
@@ -190,6 +192,7 @@ export const SetupTest = async function ({
         deleteBatchPublishJobDetailsQueue,
       },
       lockAdapter: server.lockAdapter,
+      billingDefaultPlanId,
     }),
   });
 

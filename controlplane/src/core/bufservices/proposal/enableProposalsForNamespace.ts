@@ -34,11 +34,11 @@ export function enableProposalsForNamespace(
       throw new UnauthorizedError();
     }
 
-    const proposalsFeature = await organizationRepo.getFeature({
+    const proposalsFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'proposals',
     });
-    if (!proposalsFeature?.enabled) {
+    if (!proposalsFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
