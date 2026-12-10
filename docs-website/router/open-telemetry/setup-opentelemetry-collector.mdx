@@ -80,7 +80,7 @@ service:
 
 ### Metric temporality
 
-Cosmo Cloud expects the router's metrics with delta temporality, where each data point counts only the requests since the previous export. With cumulative temporality, each data point carries the running total since the router started, and Cosmo Cloud counts the same requests again in every export. Request counts and latency in Studio then come out far too high.
+Cosmo Cloud expects the router's metrics with delta temporality, where each data point counts only the requests since the previous export. With cumulative temporality, each data point carries the running total since the router started, and Cosmo Cloud counts the same requests again in every export. Request counts in Studio then come out far too high, and latency percentiles reflect the router's whole lifetime instead of recent requests.
 
 The router picks delta temporality on its own only when it exports straight to Cosmo Cloud. When it exports to your own collector, it uses cumulative temporality unless you configure otherwise. Set `temporality: delta` on every exporter whose metrics reach Cosmo Cloud:
 
