@@ -53,6 +53,35 @@ describe('InviteUser', () => {
     expect(existing).toBeDefined();
   });
 
+  test('that the invitation email for a new invitation names the inviter by their email address', async (testContext) => {
+    const {
+      authenticator,
+      client,
+      mailerClient,
+      server,
+      users: { adminAliceCompanyA, adminJimCompanyB },
+    } = await SetupTest({ dbname, enableMultiUsers: true });
+    testContext.onTestFinished(() => server.close());
+
+    const spy = vi.spyOn(mailerClient, 'sendInviteEmail');
+    spy.mockImplementation(vi.fn());
+
+    authenticator.changeUserWithSuppliedContext(adminAliceCompanyA!);
+
+    const orgGroupsResponse = await client.getOrganizationGroups({});
+    const developer = orgGroupsResponse.groups.find((g) => g.name === 'developer');
+    expect(developer).toBeDefined();
+
+    const inviteUserResponse = await client.inviteUser({
+      email: adminJimCompanyB!.email,
+      groups: [developer!.groupId],
+    });
+
+    expect(inviteUserResponse.response?.code).toBe(EnumStatusCode.OK);
+    expect(spy).toHaveBeenCalledOnce();
+    expect(spy.mock.calls[0][0].inviterEmail).toBe(adminAliceCompanyA!.email);
+  });
+
   test('that an organization developer cannot invite other users to the organization', async (testContext) => {
     const {
       authenticator,
