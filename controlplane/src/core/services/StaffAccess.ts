@@ -158,6 +158,8 @@ const staffWriteMethods = new Set<keyof ServiceImpl<typeof PlatformService>>([
   'deleteNamespace',
   'recomposeGraph',
   'recomposeFeatureFlag',
+  // Switching on a feature the organization's plan doesn't include, such as for a trial.
+  'updateFeatureSettings',
   // Cutting off access during an incident. These only remove access, so nothing outlives staff access.
   'deleteAPIKey',
   'deleteRouterToken',
