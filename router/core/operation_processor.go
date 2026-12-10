@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -1610,6 +1611,10 @@ func (o *OperationKit) ValidateStaticCost(opCtx *operationContext) error {
 				return &reportError{report: &sliceReport}
 			}
 			opCtx.costEstimated = costCalc.EstimateCost(vs)
+			// A negative result from an older calculator indicates overflow.
+			if opCtx.costEstimated < 0 {
+				opCtx.costEstimated = math.MaxInt
+			}
 			opCtx.costEstimatedSet = true
 		}
 	}
@@ -1622,6 +1627,14 @@ func (o *OperationKit) ValidateStaticCost(opCtx *operationContext) error {
 		return &httpGraphqlError{
 			message:    "cost control is enabled in enforce mode but the cost calculator is unavailable",
 			statusCode: http.StatusInternalServerError,
+		}
+	}
+
+	// A saturated estimate can exceed even the largest configurable limit.
+	if opCtx.costEstimated == math.MaxInt {
+		return &httpGraphqlError{
+			message:    fmt.Sprintf("The estimated query cost is too large to enforce the configured limit %d", costControl.MaxEstimatedLimit),
+			statusCode: http.StatusBadRequest,
 		}
 	}
 
