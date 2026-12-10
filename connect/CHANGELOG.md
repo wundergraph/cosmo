@@ -4,6 +4,25 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.170.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-connect@0.169.0...@wundergraph/cosmo-connect@0.170.0) (2026-12-09)
+
+### Features
+
+* let namespace-wide check approvers ignore operations ([#3637](https://github.com/wundergraph/cosmo/issues/3637)) ([38a4b5f](https://github.com/wundergraph/cosmo/commit/38a4b5fc8f1690affef68fd852f8825738ec1203)) (@JivusAyrus)
+
+## [0.169.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-connect@0.168.0...@wundergraph/cosmo-connect@0.169.0) (2026-12-09)
+
+### Features
+
+* serialize configuration for cacheTags ([#3342](https://github.com/wundergraph/cosmo/issues/3342)) ([987658c](https://github.com/wundergraph/cosmo/commit/987658cdea22b994a5aa16944593e92eab0dcbc7)) (@ysmolski)
+
+## [0.168.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-connect@0.167.0...@wundergraph/cosmo-connect@0.168.0) (2026-12-08)
+
+### Features
+
+* **controlplane:** list every organization for staff ([#3644](https://github.com/wundergraph/cosmo/issues/3644)) ([4cf1f15](https://github.com/wundergraph/cosmo/commit/4cf1f150c3d1e4847201ce2741b71929457a4b7e)) (@gausie)
+* **controlplane:** read an organization's billing ([#3685](https://github.com/wundergraph/cosmo/issues/3685)) ([0af5d5e](https://github.com/wundergraph/cosmo/commit/0af5d5eabca5321c8eadbb2c334cf9cc9d7eb2c5)) (@gausie)
+
 ## [0.167.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-connect@0.166.1...@wundergraph/cosmo-connect@0.167.0) (2026-12-02)
 
 ### Features

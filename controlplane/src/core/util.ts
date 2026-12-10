@@ -679,6 +679,14 @@ export function getFederatedGraphRouterCompatibilityVersion(federatedGraphDTOs: 
   return federatedGraphDTOs[0].routerCompatibilityVersion;
 }
 
+/**
+ * Escapes the wildcards of a (I)LIKE pattern, so user input only matches itself. Postgres escapes with a backslash by
+ * default.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replaceAll(/[%\\_]/g, '\\$&');
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -1173,9 +1181,20 @@ async function resolveLoginMethod(
  */
 export async function resolveLogin(
   deps: { oidcRepo: OidcRepository; orgLoginMethodRepo: OrganizationLoginMethodRepository },
-  input: { organizationId: string; idpAlias: string | null | undefined },
+  input: {
+    organizationId: string;
+    idpAlias: string | null | undefined;
+    // An alias the organization doesn't know otherwise reads as a password login, so that members of an organization
+    // whose provider was removed can still reach its default-open namespaces.
+    refusesOtherOrganizationsSso?: boolean;
+  },
 ): Promise<{ loginMethod: LoginMethod; isAllowed: boolean }> {
   const loginMethod = await resolveLoginMethod({ oidcRepo: deps.oidcRepo }, input);
+  const isSignedInThroughAnotherOrganization = Boolean(input.idpAlias) && loginMethod.type === 'password';
+  if (input.refusesOtherOrganizationsSso && isSignedInThroughAnotherOrganization) {
+    return { loginMethod, isAllowed: false };
+  }
+
   const isAllowed = await deps.orgLoginMethodRepo.isLoginMethodAllowed({
     organizationId: input.organizationId,
     loginMethod,
@@ -1185,17 +1204,17 @@ export async function resolveLogin(
 
 /**
  * Throws unless the actor is an admin of the organization. A person's auth context already covers WunderGraph staff,
- * who have no member record. An API key is judged by the member record of the user it belongs to.
+ * who have no member record. An API key must be in an admin group, and the user it belongs to must still be an admin.
  */
 export async function assertOrganizationAdmin(
   orgRepo: OrganizationRepository,
   authContext: Pick<AuthContext, 'auth' | 'organizationId' | 'rbac'>,
   userId: string,
 ): Promise<void> {
+  if (!authContext.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
   if (authContext.auth !== 'api_key') {
-    if (!authContext.rbac.isOrganizationAdmin) {
-      throw new UnauthorizedError();
-    }
     return;
   }
 
@@ -1217,11 +1236,13 @@ async function resolveMemberLogin(
     oidcRepo: OidcRepository;
     orgRepo: OrganizationRepository;
     orgLoginMethodRepo: OrganizationLoginMethodRepository;
+    staffAccess: StaffAccess;
   },
   input: { organizationId: string; userId: string; idpAlias: string | null | undefined },
 ) {
+  const refusesOtherOrganizationsSso = await deps.staffAccess.isWunderGraphOrganization(input.organizationId);
   const [{ loginMethod, isAllowed }, groups] = await Promise.all([
-    resolveLogin(deps, input),
+    resolveLogin(deps, { ...input, refusesOtherOrganizationsSso }),
     deps.orgRepo.getOrganizationMemberGroups({ organizationID: input.organizationId, userID: input.userId }),
   ]);
   if (!isAllowed) {

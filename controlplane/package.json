@@ -1,6 +1,6 @@
 {
   "name": "controlplane",
-  "version": "0.273.0",
+  "version": "0.275.0",
   "private": true,
   "description": "WunderGraph Cosmo Controlplane",
   "type": "module",
@@ -101,7 +101,7 @@
     "tiny-lru": "^11.2.11",
     "tinypool": "^2.1.2",
     "uid": "^2.0.2",
-    "uuid": "^10.0.0",
+    "uuid": "^13.0.1",
     "zod": "catalog:"
   },
   "devDependencies": {

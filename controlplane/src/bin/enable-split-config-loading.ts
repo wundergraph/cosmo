@@ -29,7 +29,6 @@ const {
   webhookProxyUrl,
   cdnBaseUrl,
   admissionJwtSecret,
-  defaultPlan,
   redis,
 } = getConfig();
 
@@ -122,12 +121,12 @@ async function enableFeatureForOrganization(
   }
 
   // Ensure that the feature has not been
-  const feature = await orgRepo.getFeature({
+  const feature = await orgRepo.getEffectiveFeature({
     organizationId: org.id,
     featureId: 'split-config-loading',
   });
 
-  if (feature?.enabled) {
+  if (feature.enabled) {
     console.log(`The feature has already been enabled for "${org.name}"`);
     return;
   }
@@ -150,8 +149,6 @@ async function enableFeatureForOrganization(
       undefined,
       webhookProxyUrl,
       true,
-      undefined,
-      defaultPlan,
       mapperUpdater,
     );
 

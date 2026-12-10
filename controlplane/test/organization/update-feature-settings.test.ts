@@ -28,11 +28,11 @@ describe('UpdateFeatureSettings', () => {
     expect(response.response?.code).toBe(EnumStatusCode.OK);
 
     const orgRepo = new OrganizationRepository(server.log, server.db);
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: users.adminAliceCompanyA.organizationId,
       featureId: 'rbac',
     });
-    expect(feature?.enabled).toBe(true);
+    expect(feature.enabled).toBe(true);
   });
 
   test('Should disable the rbac feature', async (testContext) => {
@@ -47,11 +47,11 @@ describe('UpdateFeatureSettings', () => {
     expect(response.response?.code).toBe(EnumStatusCode.OK);
 
     const orgRepo = new OrganizationRepository(server.log, server.db);
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: users.adminAliceCompanyA.organizationId,
       featureId: 'rbac',
     });
-    expect(feature?.enabled).toBe(false);
+    expect(feature.enabled).toBe(false);
   });
 
   test('Should enable the ai feature', async (testContext) => {
@@ -66,11 +66,11 @@ describe('UpdateFeatureSettings', () => {
     expect(response.response?.code).toBe(EnumStatusCode.OK);
 
     const orgRepo = new OrganizationRepository(server.log, server.db);
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: users.adminAliceCompanyA.organizationId,
       featureId: 'ai',
     });
-    expect(feature?.enabled).toBe(true);
+    expect(feature.enabled).toBe(true);
   });
 
   test('Should enable the scim feature', async (testContext) => {
@@ -85,11 +85,11 @@ describe('UpdateFeatureSettings', () => {
     expect(response.response?.code).toBe(EnumStatusCode.OK);
 
     const orgRepo = new OrganizationRepository(server.log, server.db);
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: users.adminAliceCompanyA.organizationId,
       featureId: 'scim',
     });
-    expect(feature?.enabled).toBe(true);
+    expect(feature.enabled).toBe(true);
   });
 
   test.each([
