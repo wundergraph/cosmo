@@ -53,22 +53,20 @@ export function createFeatureFlag(
       throw new UnauthorizedError();
     }
 
-    const feature = await orgRepo.getFeature({
+    const { limit: featureFlagLimit } = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'feature-flags',
     });
 
-    const limit = feature?.limit === -1 ? undefined : feature?.limit;
-
-    if (limit !== undefined && limit !== null) {
+    if (featureFlagLimit !== undefined) {
       const count = await featureFlagRepo.count(authContext.organizationId);
-      if (count >= limit) {
+      if (count >= featureFlagLimit) {
         return {
           response: {
             code: EnumStatusCode.ERR_LIMIT_REACHED,
             details:
               `The organization "${authContext.organizationSlug}" has already reached its limit of` +
-              ` ${limit} feature flag${limit === 1 ? '' : 's'}.`,
+              ` ${featureFlagLimit} feature flag${featureFlagLimit === 1 ? '' : 's'}.`,
           },
           compositionErrors: [],
           deploymentErrors: [],
@@ -207,8 +205,6 @@ export function createFeatureFlag(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

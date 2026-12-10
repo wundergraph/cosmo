@@ -4,6 +4,24 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.383.0](https://github.com/wundergraph/cosmo/compare/router@0.382.1...router@0.383.0) (2026-12-09)
+
+### Features
+
+* serialize configuration for cacheTags ([#3342](https://github.com/wundergraph/cosmo/issues/3342)) ([987658c](https://github.com/wundergraph/cosmo/commit/987658cdea22b994a5aa16944593e92eab0dcbc7)) (@ysmolski)
+
+## [0.382.1](https://github.com/wundergraph/cosmo/compare/router@0.382.0...router@0.382.1) (2026-12-08)
+
+### Performance Improvements
+
+* **router:** batch response cache reads with MGET, drop PTTL ([#3591](https://github.com/wundergraph/cosmo/issues/3591)) ([2d7fceb](https://github.com/wundergraph/cosmo/commit/2d7fceba28c0aa8fcfff4495e71cd5399f28ab4f)) (@devluispereira)
+
+## [0.382.0](https://github.com/wundergraph/cosmo/compare/router@0.381.3...router@0.382.0) (2026-12-04)
+
+### Features
+
+* **router:** support application/graphql-response+json ([#3593](https://github.com/wundergraph/cosmo/issues/3593)) ([a5d295b](https://github.com/wundergraph/cosmo/commit/a5d295b038389682d57ab890b34bb80856c2a233)) (@vdatcu)
+
 ## [0.381.3](https://github.com/wundergraph/cosmo/compare/router@0.381.2...router@0.381.3) (2026-12-03)
 
 ### Bug Fixes

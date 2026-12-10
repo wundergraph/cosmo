@@ -113,8 +113,9 @@ export class Authentication implements Authenticator {
         ...authState,
       };
 
-      // Staff access already has its own short cache. Caching on top of it would double how long revoking it takes.
-      if (!userContext.isActingAsStaff) {
+      // A staff member's context comes from the staff access cache, even in the WunderGraph organization. Caching it
+      // again would double how long removing or demoting them takes.
+      if (!userContext.hasStaffAccess) {
         this.#cache.set(cacheKey, userContext);
       }
 

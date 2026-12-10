@@ -4,6 +4,20 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.51.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.51.0...@wundergraph/cosmo-shared@0.51.1) (2026-12-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.51.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.6...@wundergraph/cosmo-shared@0.51.0) (2026-12-09)
+
+### Features
+
+* serialize configuration for cacheTags ([#3342](https://github.com/wundergraph/cosmo/issues/3342)) ([987658c](https://github.com/wundergraph/cosmo/commit/987658cdea22b994a5aa16944593e92eab0dcbc7)) (@ysmolski)
+
+## [0.50.6](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.5...@wundergraph/cosmo-shared@0.50.6) (2026-12-08)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
 ## [0.50.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.4...@wundergraph/cosmo-shared@0.50.5) (2026-12-02)
 
 **Note:** Version bump only for package @wundergraph/cosmo-shared

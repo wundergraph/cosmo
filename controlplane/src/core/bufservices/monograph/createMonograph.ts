@@ -113,14 +113,12 @@ export function createMonograph(
 
       const count = await fedGraphRepo.count();
 
-      const feature = await orgRepo.getFeature({
+      const { limit: federatedGraphLimit } = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'federated-graphs',
       });
 
-      const limit = feature?.limit === -1 ? undefined : feature?.limit;
-
-      if (limit && count >= limit) {
+      if (federatedGraphLimit !== undefined && count >= federatedGraphLimit) {
         return {
           response: {
             code: EnumStatusCode.ERR_LIMIT_REACHED,

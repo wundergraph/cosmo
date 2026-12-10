@@ -168,12 +168,11 @@ export function createFederatedSubgraph(
 
     if (req.type === SubgraphType.GRPC_PLUGIN) {
       const count = await pluginRepo.count({ namespaceId: namespace.id });
-      const feature = await orgRepo.getFeature({
+      const feature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'plugins',
       });
-      const limit = feature?.limit === -1 ? 0 : (feature?.limit ?? 0);
-      if (count >= limit) {
+      if (count >= feature.limit) {
         return {
           response: {
             code: EnumStatusCode.ERR_LIMIT_REACHED,

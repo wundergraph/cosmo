@@ -1,19 +1,20 @@
 import { EventMeta, OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { Integration, IntegrationType, WebhookDelivery } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { addDays } from 'date-fns';
-import { and, asc, count, desc, eq, gt, inArray, like, lt, not, SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, like, lt, not, or, SQL, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import {
   PlainMessage,
-  COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
   Feature,
   FeatureIds,
   OrganizationDTO,
   OrganizationGroupDTO,
+  OrganizationListingDTO,
   OrganizationMemberDTO,
   WebhooksConfigDTO,
   OrganizationAcceptedFeatureTermDTO,
+  OrganizationBillingDTO,
 } from '../../types/index.js';
 import { NewOrganizationFeature } from '../../db/models.js';
 import * as schema from '../../db/schema.js';
@@ -41,11 +42,23 @@ import {
 } from '../constants.js';
 import { DeleteOrganizationAuditLogsQueue } from '../workers/DeleteOrganizationAuditLogsWorker.js';
 import { RBACEvaluator } from '../services/RBACEvaluator.js';
+import {
+  EffectiveFeature,
+  EffectiveFeatures,
+  effectiveFeature,
+  effectiveFeatures,
+  FeatureOverride,
+} from '../features.js';
 import { traced } from '../tracing.js';
+import { escapeLikePattern } from '../util.js';
 import { BillingRepository } from './BillingRepository.js';
 import { FederatedGraphRepository } from './FederatedGraphRepository.js';
 import { TargetRepository } from './TargetRepository.js';
 import { OrganizationGroupRepository } from './OrganizationGroupRepository.js';
+
+function featuresOfPlan(plan: { features: Feature[] } | undefined): Map<string, Feature> {
+  return new Map((plan?.features ?? []).map((feature) => [feature.id, feature]));
+}
 
 /**
  * Repository for organization related operations.
@@ -60,6 +73,11 @@ export class OrganizationRepository {
     private defaultBillingPlanId?: string,
   ) {
     this.billing = new BillingRepository(db);
+  }
+
+  /** An organization without a plan of its own is on the default plan, when billing is configured. */
+  private planOrDefault(plan: string | null | undefined): string | undefined {
+    return plan || this.defaultBillingPlanId;
   }
 
   public async createOrganization(input: {
@@ -153,7 +171,7 @@ export class OrganizationRepository {
       return null;
     }
 
-    const plan = org[0].billing?.plan || this.defaultBillingPlanId;
+    const plan = this.planOrDefault(org[0].billing?.plan);
 
     return {
       id: org[0].id,
@@ -219,7 +237,7 @@ export class OrganizationRepository {
       return null;
     }
 
-    const plan = org[0].billing?.plan || this.defaultBillingPlanId;
+    const plan = this.planOrDefault(org[0].billing?.plan);
 
     return {
       id: org[0].id,
@@ -250,6 +268,73 @@ export class OrganizationRepository {
           }
         : undefined,
       kcGroupId: org[0].kcGroupId || undefined,
+    };
+  }
+
+  /**
+   * Every organization, oldest first, optionally only those whose name or slug contains the query, ignoring case.
+   */
+  public async listAll(input: {
+    limit: number;
+    offset: number;
+    query?: string;
+  }): Promise<{ organizations: OrganizationListingDTO[]; totalCount: number }> {
+    const query = input.query?.trim();
+    const queryPattern = query ? `%${escapeLikePattern(query)}%` : undefined;
+    const matchesQuery = queryPattern
+      ? or(ilike(organizations.name, queryPattern), ilike(organizations.slug, queryPattern))
+      : undefined;
+
+    const [rows, [total]] = await Promise.all([
+      this.db
+        .select({
+          id: organizations.id,
+          name: organizations.name,
+          slug: organizations.slug,
+          createdAt: organizations.createdAt,
+          isDeactivated: organizations.isDeactivated,
+          deactivationReason: organizations.deactivationReason,
+          deactivatedAt: organizations.deactivatedAt,
+          queuedForDeletionAt: organizations.queuedForDeletionAt,
+          queuedForDeletionBy: organizations.queuedForDeletionBy,
+          plan: organizationBilling.plan,
+          activeMemberCount: sql<number>`(
+            select cast(count(*) as int) from ${organizationsMembers}
+            where ${organizationsMembers.organizationId} = ${organizations.id} and ${organizationsMembers.active}
+          )`,
+        })
+        .from(organizations)
+        .leftJoin(organizationBilling, eq(organizations.id, organizationBilling.organizationId))
+        .where(matchesQuery)
+        .orderBy(asc(organizations.createdAt), asc(organizations.id))
+        .limit(input.limit)
+        .offset(input.offset)
+        .execute(),
+      this.db.select({ count: count() }).from(organizations).where(matchesQuery).execute(),
+    ]);
+
+    return {
+      organizations: rows.map((org) => ({
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        createdAt: org.createdAt.toISOString(),
+        plan: this.planOrDefault(org.plan),
+        activeMemberCount: org.activeMemberCount,
+        deactivation: org.isDeactivated
+          ? {
+              reason: org.deactivationReason || undefined,
+              initiatedAt: org.deactivatedAt?.toISOString() ?? '',
+            }
+          : undefined,
+        deletion: org.queuedForDeletionAt
+          ? {
+              queuedAt: org.queuedForDeletionAt.toISOString(),
+              queuedBy: org.queuedForDeletionBy || undefined,
+            }
+          : undefined,
+      })),
+      totalCount: total?.count ?? 0,
     };
   }
 
@@ -314,13 +399,13 @@ export class OrganizationRepository {
       userOrganizations
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
         .map(async (org) => {
-          const plan = org.billing?.plan || this.defaultBillingPlanId;
+          const plan = this.planOrDefault(org.billing?.plan);
           const groups = await this.getOrganizationMemberGroups({
             userID: input.userId,
             organizationID: org.id,
           });
 
-          const features = await this.getFeatures({ organizationId: org.id, plan });
+          const features = await this.getStoredFeatures({ organizationId: org.id, plan });
           return {
             id: org.id,
             name: org.name,
@@ -565,108 +650,122 @@ export class OrganizationRepository {
       .execute();
   }
 
-  /**
-   * Get the features for an organization. A feature can be enabled or disabled and can have a limit.
-   * Usually, a feature without a limit is just a boolean flag.
-   */
-  public async getFeatures(input: { organizationId: string; plan?: string }): Promise<Feature[]> {
+  /** The organization's plan's feature entries, keyed by feature, after applying the default plan. */
+  private async getPlanFeatures(input: { organizationId: string; plan?: string }): Promise<Map<string, Feature>> {
     let plan = input.plan;
-    if (!input.plan) {
+    if (!plan) {
       const billing = await this.db.query.organizationBilling.findFirst({
         where: eq(organizationBilling.organizationId, input.organizationId),
         columns: {
           plan: true,
         },
       });
-
-      // if no plan is set, we use the default plan
-      plan = billing?.plan || this.defaultBillingPlanId;
+      plan = this.planOrDefault(billing?.plan);
     }
 
-    const orgFeatures = await this.db
+    if (!plan) {
+      return new Map();
+    }
+
+    return featuresOfPlan(await this.billing.getPlanById(plan));
+  }
+
+  private async getFeatureOverrides(input: {
+    organizationId: string;
+    featureId?: FeatureIds;
+  }): Promise<Map<string, FeatureOverride>> {
+    const rows = await this.db
       .select({
         id: organizationFeatures.feature,
         enabled: organizationFeatures.enabled,
         limit: organizationFeatures.limit,
       })
       .from(organizationFeatures)
-      .where(eq(organizationFeatures.organizationId, input.organizationId))
+      .where(
+        and(
+          eq(organizationFeatures.organizationId, input.organizationId),
+          input.featureId ? eq(organizationFeatures.feature, input.featureId) : undefined,
+        ),
+      )
       .execute();
 
-    const featureMap = new Map<string, Feature>();
+    return new Map(rows.map(({ id, ...override }) => [id, override]));
+  }
 
-    // Fill the map with the features from the organization
-    for (const feature of orgFeatures) {
-      featureMap.set(feature.id, {
-        enabled: feature.enabled,
-        id: feature.id as FeatureIds,
-        limit: feature.limit,
-      });
-    }
+  /**
+   * The organization's features as stored, the plan's entries replaced by the organization's overrides.
+   * Studio receives these and applies its own fallbacks; enforcement uses {@link getEffectiveFeatures}.
+   */
+  private async getStoredFeatures(input: { organizationId: string; plan?: string }): Promise<Feature[]> {
+    const [planFeatures, overrides] = await Promise.all([
+      this.getPlanFeatures(input),
+      this.getFeatureOverrides({ organizationId: input.organizationId }),
+    ]);
 
-    // Merge the features from the plan with the overrides from the organization
-    if (plan) {
-      const billingPlan = await this.billing.getPlanById(plan);
-      const planFeatures = billingPlan?.features || [];
-      for (const planFeature of planFeatures) {
-        const feature = orgFeatures.find((f) => f.id === planFeature.id);
-        if (feature) {
-          featureMap.set(planFeature.id, {
-            enabled: feature.enabled,
-            id: feature.id as FeatureIds,
-            limit: feature.limit,
-          });
-        } else {
-          featureMap.set(planFeature.id, {
-            enabled: true,
-            id: planFeature.id as FeatureIds,
-            limit: planFeature.limit,
-          });
-        }
+    const features: Feature[] = [...overrides].map(([id, override]) => ({ id: id as FeatureIds, ...override }));
+    for (const [id, planFeature] of planFeatures) {
+      if (!overrides.has(id)) {
+        features.push({ id: id as FeatureIds, enabled: true, limit: planFeature.limit });
       }
     }
 
-    return [...featureMap.values()];
+    return features;
   }
 
-  public async getFeature(input: { organizationId: string; featureId: FeatureIds }): Promise<Feature | undefined> {
+  /** The organization's own value for the feature, without its plan's entry or the feature's rule. */
+  public async getFeatureOverride(input: {
+    organizationId: string;
+    featureId: FeatureIds;
+  }): Promise<FeatureOverride | undefined> {
+    return (await this.getFeatureOverrides(input)).get(input.featureId);
+  }
+
+  /**
+   * The feature as enforced for the organization: its override, else its plan's entry, else the feature's
+   * default, each interpreted by the feature's rule in `featureRules`.
+   */
+  public async getEffectiveFeature<K extends FeatureIds>(input: {
+    organizationId: string;
+    featureId: K;
+  }): Promise<EffectiveFeature<K>> {
+    const override = await this.getFeatureOverride(input);
+    if (override) {
+      return effectiveFeature(input.featureId, { override });
+    }
+
+    const planFeatures = await this.getPlanFeatures({ organizationId: input.organizationId });
+    return effectiveFeature(input.featureId, { planFeature: planFeatures.get(input.featureId) });
+  }
+
+  /** Every feature as enforced for the organization. See {@link getEffectiveFeature}. */
+  public async getEffectiveFeatures(input: { organizationId: string }): Promise<EffectiveFeatures> {
+    const [planFeatures, overrides] = await Promise.all([this.getPlanFeatures(input), this.getFeatureOverrides(input)]);
+    return effectiveFeatures(planFeatures, overrides);
+  }
+
+  /** The organization's plan, bill and current subscription, and every feature as enforced. */
+  public async getBilling(organizationId: string): Promise<OrganizationBillingDTO> {
     const billing = await this.db.query.organizationBilling.findFirst({
-      where: eq(organizationBilling.organizationId, input.organizationId),
+      where: eq(organizationBilling.organizationId, organizationId),
       columns: {
         plan: true,
+        isBillDue: true,
       },
     });
 
-    const plan = billing?.plan || this.defaultBillingPlanId;
+    const planId = this.planOrDefault(billing?.plan);
+    const [plan, subscription, overrides] = await Promise.all([
+      planId ? this.billing.getPlanById(planId) : undefined,
+      this.billing.getCurrentSubscriptionOfOrganization(organizationId),
+      this.getFeatureOverrides({ organizationId }),
+    ]);
 
-    const feature = await this.db.query.organizationFeatures.findFirst({
-      where: and(
-        eq(organizationFeatures.organizationId, input.organizationId),
-        eq(organizationFeatures.feature, input.featureId),
-      ),
-    });
-
-    if (feature) {
-      return {
-        id: feature.feature as FeatureIds,
-        enabled: feature.enabled,
-        limit: feature.limit,
-      };
-    }
-
-    // If the feature is not set for the organization, we try to find it in the plan
-    if (plan) {
-      const billingPlan = await this.billing.getPlanById(plan);
-      const billingFeature = billingPlan?.features?.find((f) => f.id === input.featureId);
-      if (!billingFeature) {
-        return;
-      }
-      return {
-        id: billingFeature.id,
-        limit: billingFeature?.limit,
-        enabled: true,
-      };
-    }
+    return {
+      plan: plan ? { id: plan.id, name: plan.name, price: plan.price } : undefined,
+      isBillDue: Boolean(billing?.isBillDue),
+      subscription,
+      features: Object.values(effectiveFeatures(featuresOfPlan(plan), overrides)),
+    };
   }
 
   public async updateFeature(
@@ -694,13 +793,6 @@ export class OrganizationRepository {
         target: [organizationFeatures.organizationId, organizationFeatures.feature],
         set: feature,
       });
-  }
-
-  public async isFeatureEnabled(id: string, featureId: FeatureIds) {
-    const feature = await this.db.query.organizationFeatures.findFirst({
-      where: and(eq(organizationFeatures.organizationId, id), eq(organizationFeatures.feature, featureId)),
-    });
-    return !!feature?.enabled;
   }
 
   public async createWebhookConfig(input: {
@@ -1413,56 +1505,6 @@ export class OrganizationRepository {
       );
   }
 
-  public async getOrganizationFeatures(input: {
-    organizationID: string;
-  }): Promise<{ [key in FeatureIds]: number | boolean }> {
-    const features = await this.getFeatures({ organizationId: input.organizationID });
-
-    // Full list of features with default values
-    const list: { [key in FeatureIds]: number | boolean } = {
-      'analytics-retention': 30,
-      'tracing-retention': 30,
-      'changelog-retention': 30,
-      'breaking-change-retention': 30,
-      'trace-sampling-rate': 1,
-      'federated-graphs': 30,
-      'feature-flags': 0,
-      'field-pruning-grace-period': 0,
-      plugins: 0,
-      'persisted-operations': 3000,
-      users: 25,
-      requests: 30,
-      // Boolean features
-      ai: false,
-      'audit-log-streaming': false,
-      [COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID]: false,
-      'cache-warmer': false,
-      oidc: false,
-      proposals: false,
-      rbac: false,
-      scim: false,
-      security: false,
-      sso: false,
-      'subgraph-check-extensions': false,
-      support: false,
-      'split-config-loading': false,
-      'login-method-restrictions': false,
-      'prompt-to-query': false,
-    };
-
-    for (const feature of features) {
-      // Only override the limit if the feature is enabled with a valid limit
-      if (feature.enabled && feature.limit && feature.limit > 0) {
-        list[feature.id] = feature.limit;
-      } else if (typeof list[feature.id] === 'boolean') {
-        // Enable or disable the boolean feature
-        list[feature.id] = feature.enabled || false;
-      }
-    }
-
-    return list;
-  }
-
   public async adminMemberships({ userId }: { userId: string }) {
     const orgs = await this.memberships({ userId });
 
@@ -1730,16 +1772,8 @@ export class OrganizationRepository {
   }
 
   async getOrganizationGraphTokenFeatures(organizationId: string): Promise<string[]> {
-    const features: string[] = [];
-
-    const orgFeatures = await this.getFeatures({ organizationId });
-    for (const feature of orgFeatures) {
-      if (feature.enabled && graphTokenFeatures.includes(feature.id)) {
-        features.push(feature.id);
-      }
-    }
-
-    return features;
+    const features = await this.getEffectiveFeatures({ organizationId });
+    return graphTokenFeatures.filter((id) => features[id].enabled);
   }
 
   async getAcceptedFeatureTerms(organizationId: string): Promise<OrganizationAcceptedFeatureTermDTO[]> {

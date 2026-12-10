@@ -3,7 +3,7 @@ import type { ServiceImpl } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { ExpiresAt, type PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, type TestContext, vi } from 'vitest';
 import { createNamespace, SetupTest } from '../test-util.js';
 import { afterAllSetup, beforeAllSetup, genID, TestUser } from '../../src/core/test-util.js';
 import * as schema from '../../src/db/schema.js';
@@ -41,7 +41,8 @@ type PlatformMethod = keyof ServiceImpl<typeof PlatformService>;
 
 /**
  * Changes staff acting as staff may not make, because they are not on the staff allow list. Each would leave behind
- * members, credentials, sign-in configuration or event deliveries that outlive staff access.
+ * members, credentials, sign-in configuration or event deliveries that outlive staff access, or would act on the
+ * customer's behalf where they can see it.
  */
 const changesStaffMayNotMake: [string, PlatformMethod][] = [
   ['invite a user', 'inviteUser'],
@@ -61,6 +62,11 @@ const changesStaffMayNotMake: [string, PlatformMethod][] = [
   ['change the rules of a group', 'updateOrganizationGroup'],
   ['stream the audit log', 'upsertAuditLogStreamConfig'],
   ['send subgraph checks to an endpoint', 'configureSubgraphCheckExtensions'],
+  // Deleting the provider also deletes the login rules that require it, which opens the organization to every method.
+  ['delete the OIDC provider', 'deleteOIDCProvider'],
+  // A check can post a commit status to the customer's pull request and call their check extension.
+  ['check a subgraph schema', 'checkSubgraphSchema'],
+  ["send a delivery to the customer's webhook endpoint", 'redeliverWebhook'],
 ];
 
 /**
@@ -72,14 +78,11 @@ const changesStaffMayMakeForSupport: [string, PlatformMethod][] = [
   ['delete a router token', 'deleteRouterToken'],
   ['remove a member', 'removeOrganizationMember'],
   ['remove an invitation', 'removeInvitation'],
-  ['delete the OIDC provider', 'deleteOIDCProvider'],
   ['delete a webhook', 'deleteOrganizationWebhookConfig'],
   ['delete an integration', 'deleteIntegration'],
   ['delete the audit log stream', 'deleteAuditLogStreamConfig'],
-  ['check a subgraph schema', 'checkSubgraphSchema'],
   ['check a federated graph', 'checkFederatedGraph'],
   ['test the audit log stream', 'testAuditLogStreamConfig'],
-  ['redeliver a webhook', 'redeliverWebhook'],
   ["change which login methods reach the organization's namespaces", 'updateNamespaceLoginMethods'],
 ];
 
@@ -92,6 +95,28 @@ const changesToOwnAccount: [string, PlatformMethod][] = [
   ['delete their own user', 'deleteUser'],
   ['finish signing up', 'initializeCosmoUser'],
 ];
+
+/**
+ * Creates an organization as a staff admin while they have company B open, and returns the new organization's audit
+ * entries.
+ */
+async function createOrganizationFromCompanyB(dbname: string, testContext: TestContext) {
+  const setup = await SetupTest({ dbname, enableMultiUsers: true });
+  testContext.onTestFinished(() => setup.server.close());
+  actAsStaffAdminIn(setup, setup.users.adminJimCompanyB!);
+  const slug = genID('stafforg');
+  const response = await setup.client.createOrganization({ name: slug, slug });
+  const auditEntries = await setup.server.db
+    .select({
+      auditAction: schema.auditLogs.auditAction,
+      organizationId: schema.auditLogs.organizationId,
+      actorType: schema.auditLogs.actorType,
+    })
+    .from(schema.auditLogs)
+    .where(eq(schema.auditLogs.organizationSlug, response.organization!.slug))
+    .orderBy(schema.auditLogs.auditAction);
+  return { organizationId: response.organization!.id, auditEntries };
+}
 
 const restrictToGoogleLogin = {
   allowedSsoProviderIds: [],
@@ -152,6 +177,26 @@ describe('Staff member actions, with company A as the WunderGraph organization, 
     const response = await setup.client.deleteAPIKey({ name: 'key' });
 
     expect(response.response?.code).not.toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+  });
+
+  describe('When a staff admin creates an organization while they have company B open', () => {
+    test("The organization and namespace creation are recorded in the new organization's audit log", async (testContext) => {
+      const { organizationId, auditEntries } = await createOrganizationFromCompanyB(dbname, testContext);
+
+      expect(auditEntries.map(({ auditAction, organizationId }) => ({ auditAction, organizationId }))).toEqual([
+        { auditAction: 'namespace.created', organizationId },
+        { auditAction: 'organization.created', organizationId },
+      ]);
+    });
+
+    test('The organization and namespace creation record them as a user, because they are its member', async (testContext) => {
+      const { auditEntries } = await createOrganizationFromCompanyB(dbname, testContext);
+
+      expect(auditEntries.map(({ auditAction, actorType }) => ({ auditAction, actorType }))).toEqual([
+        { auditAction: 'namespace.created', actorType: 'user' },
+        { auditAction: 'organization.created', actorType: 'user' },
+      ]);
+    });
   });
 
   test('A staff admin who is not a member of company B can rename company B', async (testContext) => {

@@ -57,13 +57,13 @@ export function getDashboardAnalyticsView(
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
 
     const { range, dateRange } = validateDateRanges({
-      limit: analyticsRetention?.limit ?? 7,
+      limit: analyticsRetention.limit,
       range: req.range,
       dateRange:
         req.startDate !== '' && req.endDate !== ''
