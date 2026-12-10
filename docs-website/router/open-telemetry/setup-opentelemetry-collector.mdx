@@ -78,7 +78,7 @@ service:
       address: ":8888"
 ```
 
-## Metric temporality
+### Metric temporality
 
 Cosmo Cloud expects the router's metrics with delta temporality, where each data point counts only the requests since the previous export. With cumulative temporality, each data point carries the running total since the router started, and Cosmo Cloud counts the same requests again in every export. Request counts and latency in Studio then come out far too high.
 
