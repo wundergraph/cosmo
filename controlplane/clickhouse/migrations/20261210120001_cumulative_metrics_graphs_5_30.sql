@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS cosmo.cumulative_metrics_graphs_5_30 (
 ) ENGINE = ReplacingMergeTree
 PARTITION BY toDate(Timestamp)
 ORDER BY (OrganizationID, FederatedGraphID, Timestamp)
-TTL toDateTime(Timestamp) + toIntervalDay(1) SETTINGS ttl_only_drop_parts = 1;
+TTL toDateTime(Timestamp) + toIntervalDay(2) SETTINGS ttl_only_drop_parts = 1;
 
 -- migrate:down
 
