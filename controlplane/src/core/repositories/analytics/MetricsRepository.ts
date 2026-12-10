@@ -1466,12 +1466,14 @@ export class MetricsRepository {
   }): Promise<Date | undefined> {
     // The table's TTL drops whole days at a time, so rows can outlive a day and the query must bound the window.
     // Timestamps are bucket starts, so the cutoff is rounded down too, or a point could leave the window early.
+    // A router whose clock runs ahead can send future buckets, which would hold the warning up past the window.
     const query = `
     SELECT toUnixTimestamp(Timestamp) AS lastSeenAt
     FROM ${this.client.database}.cumulative_metrics_graphs_5_30
     WHERE OrganizationID = {organizationId:String}
       AND FederatedGraphID = {graphId:String}
       AND Timestamp >= toStartOfFiveMinute(now() - INTERVAL 1 DAY)
+      AND Timestamp <= now()
     ORDER BY Timestamp DESC
     LIMIT 1`;
 
