@@ -48,8 +48,8 @@ export default class Mailer {
     organizationName: string;
     inviterEmail: string;
   }) {
-    const inviteBody = `Hello <strong>${receiverEmail}</strong>, you have been invited to the
-            <strong>${organizationName}</strong> organization by <strong>${inviterEmail}</strong>.`;
+    const inviteBody = `Hello <strong>${ejs.escapeXML(receiverEmail)}</strong>, you have been invited to the
+            <strong>${ejs.escapeXML(organizationName)}</strong> organization by <strong>${ejs.escapeXML(inviterEmail)}</strong>.`;
 
     const data: OrganizationInviteBody = {
       organizationName,
