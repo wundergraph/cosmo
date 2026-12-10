@@ -3,11 +3,14 @@ import { createClient, Client as ConnectClient } from '@connectrpc/connect';
 import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { NodeService } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
 import { HttpsProxyAgent } from 'https-proxy-agent';
+import { createRetryInterceptor, type RetryOptions } from './retry.js';
 
 export interface ClientOptions {
   baseUrl: string;
   apiKey?: string;
   proxyUrl?: string;
+  // Retries calls that fail because the server is unavailable. Calls are not retried when omitted.
+  retry?: RetryOptions;
 }
 
 export interface Client {
@@ -36,7 +39,7 @@ export const CreateClient = (opts: ClientOptions): Client => {
     sendCompression: compressionBrotli,
 
     // Interceptors apply to all calls running through this transport.
-    interceptors: [],
+    interceptors: opts.retry ? [createRetryInterceptor(opts.retry)] : [],
     defaultTimeoutMs: 120_000,
   });
 
