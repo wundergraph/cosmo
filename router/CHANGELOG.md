@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.384.0](https://github.com/wundergraph/cosmo/compare/router@0.383.0...router@0.384.0) (2026-12-11)
+
+### Features
+
+* **router:** serve more MCP servers on /mcp/<name> ([#3641](https://github.com/wundergraph/cosmo/issues/3641)) ([cf1dd0f](https://github.com/wundergraph/cosmo/commit/cf1dd0f2b78d3ff409d56ad8edee2ec954dd2b77)) (@endigma)
+
 ## [0.383.0](https://github.com/wundergraph/cosmo/compare/router@0.382.1...router@0.383.0) (2026-12-09)
 
 ### Features

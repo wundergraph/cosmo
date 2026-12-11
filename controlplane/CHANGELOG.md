@@ -4,6 +4,13 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.275.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.0...controlplane@0.275.1) (2026-12-11)
+
+### Bug Fixes
+
+* **controlplane:** preserve staff organization memberships ([#3721](https://github.com/wundergraph/cosmo/issues/3721)) ([8fe7d63](https://github.com/wundergraph/cosmo/commit/8fe7d631cb99fb4e1edb15859888ad96504ade66)) (@gausie)
+* **controlplane:** show the inviter's email in invitation emails ([#3716](https://github.com/wundergraph/cosmo/issues/3716)) ([15e9790](https://github.com/wundergraph/cosmo/commit/15e97901b67215bf844335661992ad916e090562)) (@JivusAyrus)
+
 ## [0.275.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.274.1...controlplane@0.275.0) (2026-12-09)
 
 ### Features
