@@ -1,18 +1,21 @@
-export type SupportedRouterCompatibilityVersion = '1' | '2';
+export type SupportedRouterCompatibilityVersion = '1' | '2' | '3';
 
 export const ROUTER_COMPATIBILITY_VERSION_ONE: Readonly<SupportedRouterCompatibilityVersion> = '1';
 
 // Version 2 executes one direct scalar context binding.
 export const ROUTER_COMPATIBILITY_VERSION_TWO: Readonly<SupportedRouterCompatibilityVersion> = '2';
 
-// Later versions join ROUTER_COMPATIBILITY_VERSIONS with the router releases that execute their context shapes.
-// Version 3 adds the Apollo Federation selection shapes, and version 4 adds input object projections.
-export const ROUTER_COMPATIBILITY_VERSION_THREE = '3';
+// Version 3 adds the Apollo Federation selection shapes: several bindings, abstract providers, inline fragments,
+// nested paths, enums, lists of leaves and a choice between contextual and other resolvers.
+export const ROUTER_COMPATIBILITY_VERSION_THREE: Readonly<SupportedRouterCompatibilityVersion> = '3';
+
+// Version 4 adds input object projections. It joins ROUTER_COMPATIBILITY_VERSIONS with the router release that
+// executes them.
 export const ROUTER_COMPATIBILITY_VERSION_FOUR = '4';
 
 export const ROUTER_COMPATIBILITY_VERSIONS: ReadonlySet<SupportedRouterCompatibilityVersion> = new Set<
   Readonly<SupportedRouterCompatibilityVersion>
->([ROUTER_COMPATIBILITY_VERSION_ONE, ROUTER_COMPATIBILITY_VERSION_TWO]);
+>([ROUTER_COMPATIBILITY_VERSION_ONE, ROUTER_COMPATIBILITY_VERSION_TWO, ROUTER_COMPATIBILITY_VERSION_THREE]);
 
 // A graph without context bindings keeps version 1, so that older routers can serve it.
 export const LATEST_ROUTER_COMPATIBILITY_VERSION: Readonly<SupportedRouterCompatibilityVersion> = '1';
