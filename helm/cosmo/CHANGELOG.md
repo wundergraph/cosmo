@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.3](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.22.2...helm-cosmo@0.22.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* tighten staff access and fix issues found reviewing it ([#3636](https://github.com/wundergraph/cosmo/issues/3636)) ([3972992](https://github.com/wundergraph/cosmo/commit/3972992eea3025db0e255a3e1d03ab6d65aaa5ae))
+
 ## [0.22.2](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.22.1...helm-cosmo@0.22.2) (2026-11-10)
 
 
