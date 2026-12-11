@@ -296,8 +296,18 @@ export const buildRouterConfig = function (input: Input): RouterConfig {
       engineConfig,
       printSchemaWithDirectives(lexicographicSortSchema(subgraph.schema)),
     );
-    const { childNodes, entityInterfaces, events, interfaceObjects, keys, provides, requires, rootNodes } =
-      configurationDatasToDataSourceConfiguration(subgraph.configurationDataByTypeName);
+    const {
+      childNodes,
+      contextArguments,
+      contextProviders,
+      entityInterfaces,
+      events,
+      interfaceObjects,
+      keys,
+      provides,
+      requires,
+      rootNodes,
+    } = configurationDatasToDataSourceConfiguration(subgraph.configurationDataByTypeName);
 
     let grcpConfig: GRPCConfiguration | undefined;
 
@@ -398,6 +408,8 @@ export const buildRouterConfig = function (input: Input): RouterConfig {
       // https://github.com/wundergraph/cosmo/blob/main/router/core/router.go#L342
       id: subgraph.id,
       childNodes,
+      contextArguments,
+      contextProviders,
       costConfiguration: costsToCostConfiguration(subgraph.costs),
       customEvents,
       customGraphql,

@@ -5,6 +5,8 @@ import {
   ArgumentConfigurationSchema,
   ArgumentSource,
   AuthorizationConfigurationSchema,
+  ContextArgumentSchema,
+  ContextProviderSchema,
   DataSourceCustomEventsSchema,
   DeliveryGuaranteeMode,
   DeliveryGuaranteesSchema,
@@ -28,6 +30,8 @@ import {
 import type {
   ArgumentConfiguration,
   AuthorizationConfiguration,
+  ContextArgument,
+  ContextProvider,
   DataSourceCustomEvents,
   EngineEventConfiguration,
   EntityInterfaceConfiguration,
@@ -59,6 +63,8 @@ import {
 } from '@wundergraph/composition';
 
 export type DataSourceConfiguration = {
+  contextArguments: ContextArgument[];
+  contextProviders: ContextProvider[];
   rootNodes: TypeField[];
   childNodes: TypeField[];
   provides: RequiredField[];
@@ -156,6 +162,8 @@ export function configurationDatasToDataSourceConfiguration(
   dataByTypeName: Map<TypeName, ConfigurationData>,
 ): DataSourceConfiguration {
   const output: DataSourceConfiguration = {
+    contextArguments: [],
+    contextProviders: [],
     rootNodes: [],
     childNodes: [],
     keys: [],
@@ -166,6 +174,35 @@ export function configurationDatasToDataSourceConfiguration(
     interfaceObjects: [],
   };
   for (const data of dataByTypeName.values()) {
+    for (const provider of data.contextProviders ?? []) {
+      output.contextProviders.push(
+        create(ContextProviderSchema, {
+          contextName: provider.contextName,
+          provider:
+            provider.kind === 'concrete'
+              ? { case: 'concrete', value: { typeName: provider.typeName } }
+              : {
+                  case: 'abstract',
+                  value: { typeName: provider.typeName, concreteTypeNames: provider.concreteTypeNames },
+                },
+        }),
+      );
+    }
+    for (const argument of data.contextArguments ?? []) {
+      output.contextArguments.push(
+        create(ContextArgumentSchema, {
+          contextName: argument.contextName,
+          typeName: argument.typeName,
+          fieldName: argument.fieldName,
+          argumentName: argument.argumentName,
+          contextSelection: argument.contextSelection,
+        }),
+      );
+    }
+    // Composition adds an entry only to carry context metadata for a type that the subgraph does not resolve.
+    if (data.contextMetadataOnly) {
+      continue;
+    }
     const typeName = data.typeName;
     const fieldNames: string[] = [...data.fieldNames];
     const typeField = create(TypeFieldSchema, { fieldNames, typeName });
