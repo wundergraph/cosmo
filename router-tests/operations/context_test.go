@@ -319,6 +319,95 @@ func compatibilityResolvers() map[string]contextResolver {
 	}
 }
 
+func TestContextExtensions(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, field, expectedVariable, variableType string
+	}{
+		{
+			name:             "an object projects into an input object without the extra source key",
+			field:            "ship",
+			expectedVariable: `{"city":"Berlin","street":"Main"}`,
+			variableType:     "AddressInput",
+		},
+		{
+			name:             "a list of objects projects into a list of input objects with null items in place",
+			field:            "shipAll",
+			expectedVariable: `[{"city":"Berlin","street":"Main"},null,{"city":"Rome","street":null}]`,
+			variableType:     "[AddressInput]",
+		},
+		{
+			name:             "nested lists of objects project into nested lists of input objects",
+			field:            "shipGroups",
+			expectedVariable: `[[{"city":"Berlin","street":"Main"},null],null,[{"city":"Rome","street":null}]]`,
+			variableType:     "[[AddressInput]]",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			accounts := newContextSubgraph(extensionResolvers())
+
+			testenv.Run(t, contextTestConfig(testenv.ContextExtensionsJSONTemplate, accounts), func(t *testing.T, xEnv *testenv.Environment) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query: fmt.Sprintf(`{ manager { wallet { %s } } }`, tc.field),
+				})
+
+				// The wallet field returns the JSON of its argument, so the client sees the projected input.
+				var body struct {
+					Data struct {
+						Manager struct {
+							Wallet map[string]string `json:"wallet"`
+						} `json:"manager"`
+					} `json:"data"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(res.Body), &body), res.Body)
+				require.JSONEq(t, tc.expectedVariable, body.Data.Manager.Wallet[tc.field])
+				require.NotContains(t, res.Body, "zip")
+
+				values, types := contextVariables(t, accounts.Requests())
+				require.Len(t, values, 1)
+				require.JSONEq(t, tc.expectedVariable, values[0])
+				require.Equal(t, []string{tc.variableType}, types)
+			})
+		})
+	}
+}
+
+// extensionResolvers serve a manager whose addresses carry an extra zip key, and wallet fields that return the JSON of their argument.
+func extensionResolvers() map[string]contextResolver {
+	address := func(city, street any) map[string]any {
+		return map[string]any{"__typename": "Address", "city": city, "street": street, "zip": "10115"}
+	}
+	jsonOf := func(argument string) contextResolver {
+		return func(_ map[string]any, args map[string]any) (any, error) {
+			value, ok := args[argument]
+			if !ok {
+				return nil, fmt.Errorf("%s requires a context argument", argument)
+			}
+			out, err := json.Marshal(value)
+			return string(out), err
+		}
+	}
+	return map[string]contextResolver{
+		"Query.manager": func(map[string]any, map[string]any) (any, error) {
+			return map[string]any{
+				"__typename":    "Employee",
+				"name":          "manager",
+				"address":       address("Berlin", "Main"),
+				"addresses":     []any{address("Berlin", "Main"), nil, address("Rome", nil)},
+				"addressGroups": []any{[]any{address("Berlin", "Main"), nil}, nil, []any{address("Rome", nil)}},
+				"wallet":        map[string]any{"__typename": "Wallet", "id": "shared"},
+			}, nil
+		},
+		"Query._entities":   entityEcho,
+		"Wallet.ship":       jsonOf("address"),
+		"Wallet.shipAll":    jsonOf("addresses"),
+		"Wallet.shipGroups": jsonOf("groups"),
+	}
+}
+
 // The load cases break one part of a version 2 configuration, so a router must reject its shape and not its version.
 // Each error must name the affected coordinate or context.
 var invalidScalarConfigurations = map[string]struct {

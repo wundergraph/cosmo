@@ -1,0 +1,126 @@
+{
+  "engineConfig": {
+    "defaultFlushInterval": "500",
+    "datasourceConfigurations": [
+      {
+        "kind": "GRAPHQL",
+        "rootNodes": [
+          {
+            "typeName": "Query",
+            "fieldNames": [
+              "manager"
+            ]
+          },
+          {
+            "typeName": "Wallet",
+            "fieldNames": [
+              "id",
+              "ship",
+              "shipAll",
+              "shipGroups"
+            ]
+          }
+        ],
+        "childNodes": [
+          {
+            "typeName": "Address",
+            "fieldNames": [
+              "city",
+              "street",
+              "zip"
+            ]
+          },
+          {
+            "typeName": "Employee",
+            "fieldNames": [
+              "name",
+              "address",
+              "addresses",
+              "addressGroups",
+              "wallet"
+            ]
+          }
+        ],
+        "overrideFieldPathFromAlias": true,
+        "customGraphql": {
+          "fetch": {
+            "url": {
+              "staticVariableContent": "http://localhost:4001/graphql"
+            },
+            "method": "POST",
+            "body": {},
+            "baseUrl": {},
+            "path": {}
+          },
+          "subscription": {
+            "enabled": true,
+            "url": {
+              "staticVariableContent": "http://localhost:4001/graphql"
+            },
+            "protocol": "GRAPHQL_SUBSCRIPTION_PROTOCOL_WS",
+            "websocketSubprotocol": "GRAPHQL_WEBSOCKET_SUBPROTOCOL_AUTO"
+          },
+          "federation": {
+            "enabled": true,
+            "serviceSdl": "extend schema\n  @link(url: \"https://specs.apollo.dev/federation/v2.8\", import: [\"@key\", \"@context\", \"@fromContext\"])\n\ntype Query {\n  manager: Employee!\n}\n\ntype Address {\n  city: String\n  street: String\n  zip: String\n}\n\ninput AddressInput {\n  city: String\n  street: String\n}\n\ntype Employee @context(name: \"employee\") {\n  name: String!\n  address: Address\n  addresses: [Address]\n  addressGroups: [[Address]]\n  wallet: Wallet!\n}\n\ntype Wallet @key(fields: \"id\") {\n  id: ID!\n  ship(address: AddressInput @fromContext(field: \"$employee { address { city street } }\")): String\n  shipAll(addresses: [AddressInput] @fromContext(field: \"$employee { addresses { city street } }\")): String\n  shipGroups(groups: [[AddressInput]] @fromContext(field: \"$employee { addressGroups { city street } }\")): String\n}\n"
+          },
+          "upstreamSchema": {
+            "key": "320604e9fab39cf6b73ee0f82b9c59c9ac553231"
+          }
+        },
+        "requestTimeoutSeconds": "10",
+        "id": "0",
+        "keys": [
+          {
+            "typeName": "Wallet",
+            "selectionSet": "id"
+          }
+        ],
+        "contextProviders": [
+          {
+            "contextName": "employee",
+            "concrete": {
+              "typeName": "Employee"
+            }
+          }
+        ],
+        "contextArguments": [
+          {
+            "contextName": "employee",
+            "typeName": "Wallet",
+            "fieldName": "ship",
+            "argumentName": "address",
+            "contextSelection": "{ address { city street } }"
+          },
+          {
+            "contextName": "employee",
+            "typeName": "Wallet",
+            "fieldName": "shipAll",
+            "argumentName": "addresses",
+            "contextSelection": "{ addresses { city street } }"
+          },
+          {
+            "contextName": "employee",
+            "typeName": "Wallet",
+            "fieldName": "shipGroups",
+            "argumentName": "groups",
+            "contextSelection": "{ addressGroups { city street } }"
+          }
+        ]
+      }
+    ],
+    "graphqlSchema": "type Query {\n  manager: Employee!\n}\n\ntype Address {\n  city: String\n  street: String\n  zip: String\n}\n\ninput AddressInput {\n  city: String\n  street: String\n}\n\ntype Employee {\n  name: String!\n  address: Address\n  addresses: [Address]\n  addressGroups: [[Address]]\n  wallet: Wallet!\n}\n\ntype Wallet {\n  id: ID!\n  ship: String\n  shipAll: String\n  shipGroups: String\n}",
+    "stringStorage": {
+      "320604e9fab39cf6b73ee0f82b9c59c9ac553231": "schema {\n  query: Query\n}\n\ndirective @context(name: String!) repeatable on INTERFACE | OBJECT | UNION\n\ndirective @fromContext(field: ContextFieldValue) on ARGUMENT_DEFINITION\n\ndirective @key(fields: openfed__FieldSet!, resolvable: Boolean = true) repeatable on INTERFACE | OBJECT\n\ndirective @link(as: String, for: link__Purpose, import: [link__Import], url: String!) repeatable on SCHEMA\n\ntype Address {\n  city: String\n  street: String\n  zip: String\n}\n\ninput AddressInput {\n  city: String\n  street: String\n}\n\nscalar ContextFieldValue\n\ntype Employee @context(name: \"employee\") {\n  address: Address\n  addressGroups: [[Address]]\n  addresses: [Address]\n  name: String!\n  wallet: Wallet!\n}\n\ntype Query {\n  manager: Employee!\n}\n\ntype Wallet @key(fields: \"id\") {\n  id: ID!\n  ship(address: AddressInput @fromContext(field: \"$employee { address { city street } }\")): String\n  shipAll(addresses: [AddressInput] @fromContext(field: \"$employee { addresses { city street } }\")): String\n  shipGroups(groups: [[AddressInput]] @fromContext(field: \"$employee { addressGroups { city street } }\")): String\n}\n\nscalar link__Import\n\nenum link__Purpose {\n  EXECUTION\n  SECURITY\n}\n\nscalar openfed__FieldSet"
+    },
+    "graphqlClientSchema": "type Query {\n  manager: Employee!\n}\n\ntype Address {\n  city: String\n  street: String\n  zip: String\n}\n\ninput AddressInput {\n  city: String\n  street: String\n}\n\ntype Employee {\n  name: String!\n  address: Address\n  addresses: [Address]\n  addressGroups: [[Address]]\n  wallet: Wallet!\n}\n\ntype Wallet {\n  id: ID!\n  ship: String\n  shipAll: String\n  shipGroups: String\n}"
+  },
+  "subgraphs": [
+    {
+      "id": "0",
+      "name": "accounts",
+      "routingUrl": "http://localhost:4001/graphql"
+    }
+  ],
+  "compatibilityVersion": "4:{{$COMPOSITION__VERSION}}"
+}

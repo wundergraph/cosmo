@@ -42,6 +42,7 @@ func TestContextConfigurationVersionGate(t *testing.T) {
 	}{
 		{name: "scalar", template: testenv.ContextScalarJSONTemplate, version: scalarContextVersion},
 		{name: "compatibility", template: testenv.ContextCompatibilityJSONTemplate, version: 3},
+		{name: "extensions", template: testenv.ContextExtensionsJSONTemplate, version: 4},
 	}
 	for _, static := range staticConfigurations {
 		t.Run(fmt.Sprintf("a static %s configuration at version %d starts only on a router that executes it", static.name, static.version), func(t *testing.T) {
