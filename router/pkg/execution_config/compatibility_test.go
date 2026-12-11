@@ -120,11 +120,13 @@ func newLogger(observed zapcore.Core) *zap.Logger {
 func TestContextExecutionVersion(t *testing.T) {
 	t.Parallel()
 
-	// Version 2 is the first configuration version with basic scalar context bindings.
-	observed, logs := observer.New(zapcore.DebugLevel)
-	assert.True(t, IsRouterCompatibleWithExecutionConfig(newLogger(observed), "2:0.1.0"))
-	for _, entry := range logs.All() {
-		assert.NotEqual(t, zapcore.ErrorLevel, entry.Level, entry.Message)
+	// Version 2 adds basic scalar context bindings, version 3 the Apollo-compatible context capabilities.
+	for _, version := range []string{"2:0.1.0", "3:0.1.0"} {
+		observed, logs := observer.New(zapcore.DebugLevel)
+		assert.True(t, IsRouterCompatibleWithExecutionConfig(newLogger(observed), version), version)
+		for _, entry := range logs.All() {
+			assert.NotEqual(t, zapcore.ErrorLevel, entry.Level, entry.Message)
+		}
 	}
 }
 
