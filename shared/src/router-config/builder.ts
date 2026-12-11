@@ -56,7 +56,11 @@ import type {
   TypeField,
 } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
 
-import { invalidRouterCompatibilityVersion, normalizationFailureError } from './errors.js';
+import {
+  contextMetadataRouterCompatibilityVersionError,
+  invalidRouterCompatibilityVersion,
+  normalizationFailureError,
+} from './errors.js';
 import { configurationDatasToDataSourceConfiguration, generateFieldConfigurations } from './graphql-configuration.js';
 
 function costsToCostConfiguration(costs?: Costs): CostConfiguration | undefined {
@@ -266,6 +270,9 @@ export const parseGraphQLWebsocketSubprotocol = (protocolName: WebsocketSubproto
   }
 };
 
+// Routers below this compatibility version discard context metadata and send no context arguments.
+const CONTEXT_ROUTER_COMPATIBILITY_VERSION = 2;
+
 export const buildRouterConfig = function (input: Input): RouterConfig {
   if (!ROUTER_COMPATIBILITY_VERSIONS.has(input.routerCompatibilityVersion as SupportedRouterCompatibilityVersion)) {
     throw invalidRouterCompatibilityVersion(input.routerCompatibilityVersion);
@@ -308,6 +315,16 @@ export const buildRouterConfig = function (input: Input): RouterConfig {
       requires,
       rootNodes,
     } = configurationDatasToDataSourceConfiguration(subgraph.configurationDataByTypeName);
+    if (
+      (contextArguments.length > 0 || contextProviders.length > 0) &&
+      Number(input.routerCompatibilityVersion) < CONTEXT_ROUTER_COMPATIBILITY_VERSION
+    ) {
+      throw contextMetadataRouterCompatibilityVersionError(
+        subgraph.name,
+        input.routerCompatibilityVersion,
+        CONTEXT_ROUTER_COMPATIBILITY_VERSION,
+      );
+    }
 
     let grcpConfig: GRPCConfiguration | undefined;
 
