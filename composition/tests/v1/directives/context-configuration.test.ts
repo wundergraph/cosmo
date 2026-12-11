@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { federateSubgraphs } from '../../../src';
-import { createSubgraph } from '../../utils/utils';
+import { createSubgraph, schemaToSortedNormalizedString } from '../../utils/utils';
 import {
   expectErrors,
   expectSuccess,
   federateContext,
   federateContextContract,
   ROUTER_COMPATIBILITY_VERSION_ONE,
+  SCALAR_CONTEXT_VERSION,
 } from './context-utils';
 
 const contextFree = {
@@ -120,6 +121,30 @@ describe('context configuration contract', () => {
 
     test('composes a provider declaration without a context argument under version 1', () => {
       expectSuccess(federateContext({ a: provider }, ROUTER_COMPATIBILITY_VERSION_ONE));
+    });
+
+    test('composes a context argument under version 2', () => {
+      expectSuccess(federateContext({ a: consumer }, SCALAR_CONTEXT_VERSION));
+    });
+
+    test('composes a context argument in a contract under version 2', () => {
+      expectSuccess(federateContextContract({ a: consumer }, SCALAR_CONTEXT_VERSION));
+    });
+
+    test('composes a context-free graph under version 2 with the schemas and configuration of version 1', () => {
+      const one = expectSuccess(federateContext(contextFree, ROUTER_COMPATIBILITY_VERSION_ONE));
+      const two = expectSuccess(federateContext(contextFree, SCALAR_CONTEXT_VERSION));
+      expect(schemaToSortedNormalizedString(two.federatedGraphSchema)).toBe(
+        schemaToSortedNormalizedString(one.federatedGraphSchema),
+      );
+      expect(schemaToSortedNormalizedString(two.federatedGraphClientSchema)).toBe(
+        schemaToSortedNormalizedString(one.federatedGraphClientSchema),
+      );
+      for (const [subgraphName, subgraphConfig] of one.subgraphConfigBySubgraphName) {
+        expect(two.subgraphConfigBySubgraphName.get(subgraphName)?.configurationDataByTypeName).toStrictEqual(
+          subgraphConfig.configurationDataByTypeName,
+        );
+      }
     });
   });
 });

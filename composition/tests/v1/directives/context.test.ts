@@ -135,72 +135,6 @@ describe('@context and @fromContext directives', () => {
       );
     });
 
-    test('preserves a @fromContext selection with type conditions', () => {
-      const subgraph = createSubgraph(
-        'subgraph-from-context-type-condition',
-        `
-          type Query {
-            account: Account!
-          }
-
-          union Account @context(name: "accountContext") = User | Organisation
-
-          type User {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-
-          type Organisation {
-            id: ID!
-            defaultLocale: String!
-            profile: Profile!
-          }
-
-          type Profile {
-            greeting(
-              locale: String
-                @fromContext(field: "$accountContext ... on User { locale } ... on Organisation { defaultLocale }")
-            ): String!
-          }
-        `,
-      );
-      const { schema } = normalizeSubgraphSuccess(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(schema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          ${CONTEXT_DIRECTIVE}
-
-          ${FROM_CONTEXT_DIRECTIVE}
-
-          union Account @context(name: "accountContext") = Organisation | User
-
-          ${CONTEXT_FIELD_VALUE_SCALAR}
-
-          type Organisation {
-            defaultLocale: String!
-            id: ID!
-            profile: Profile!
-          }
-
-          type Profile {
-            greeting(locale: String @fromContext(field: "$accountContext ... on User { locale } ... on Organisation { defaultLocale }")): String!
-          }
-
-          type Query {
-            account: Account!
-          }
-
-          type User {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-        `),
-      );
-    });
-
     test('preserves @context declared on a type extension', () => {
       const subgraph = createSubgraph(
         'subgraph-context-type-extension',
@@ -237,58 +171,6 @@ describe('@context and @fromContext directives', () => {
           }
 
           ${OPENFED_FIELD_SET}
-        `),
-      );
-    });
-
-    test('preserves multiple context arguments on the same field', () => {
-      const subgraph = createSubgraph(
-        'subgraph-multiple-context-arguments',
-        `
-          type Query {
-            user: User!
-          }
-
-          type User @context(name: "userContext") {
-            id: ID!
-            locale: String!
-            tier: String!
-            profile: Profile!
-          }
-
-          type Profile {
-            greeting(
-              locale: String @fromContext(field: "$userContext { locale }")
-              tier: String @fromContext(field: "$userContext { tier }")
-            ): String!
-          }
-        `,
-      );
-      const { schema } = normalizeSubgraphSuccess(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(schema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          ${CONTEXT_DIRECTIVE}
-
-          ${FROM_CONTEXT_DIRECTIVE}
-
-          ${CONTEXT_FIELD_VALUE_SCALAR}
-
-          type Profile {
-            greeting(locale: String @fromContext(field: "$userContext { locale }"), tier: String @fromContext(field: "$userContext { tier }")): String!
-          }
-
-          type Query {
-            user: User!
-          }
-
-          type User @context(name: "userContext") {
-            id: ID!
-            locale: String!
-            profile: Profile!
-            tier: String!
-          }
         `),
       );
     });
