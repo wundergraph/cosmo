@@ -2,9 +2,12 @@ package integration
 
 import (
 	"context"
+	"math"
 	"net/http"
+	"strconv"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -13,6 +16,7 @@ import (
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 
 	"github.com/wundergraph/cosmo/router-tests/testenv"
+	"github.com/wundergraph/cosmo/router-tests/testutils"
 	"github.com/wundergraph/cosmo/router/core"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/metric"
@@ -58,6 +62,62 @@ func TestOperationCost(t *testing.T) {
 				require.Empty(t, res.Response.Header.Get(core.CostActualHeader))
 			})
 		})
+
+		testCases := []struct {
+			name   string
+			mode   config.CostControlMode
+			status int
+		}{
+			{"enforce mode rejects a saturated estimate even at the largest configured limit", config.CostControlModeEnforce, http.StatusBadRequest},
+			{"measure mode reports a saturated estimate and executes the operation", config.CostControlModeMeasure, http.StatusOK},
+		}
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				reader := sdkmetric.NewManualReader()
+				testenv.Run(t, &testenv.Config{
+					MetricReader:  reader,
+					MetricOptions: testenv.MetricOptions{OTLPCostStats: config.CostStats{EstimatedEnabled: true, ActualEnabled: true}},
+					ModifySecurityConfiguration: func(cfg *config.SecurityConfiguration) {
+						cfg.CostControl = &config.CostControl{
+							Enabled:           true,
+							Mode:              tc.mode,
+							MaxEstimatedLimit: math.MaxInt,
+							EstimatedListSize: math.MaxInt,
+							ExposeHeaders:     true,
+						}
+					},
+				}, func(t *testing.T, xEnv *testenv.Environment) {
+					res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+						Query: `{ teammates(team: ENGINEERING) { id details { forename } } }`,
+					})
+					require.NoError(t, err)
+					assert.Equal(t, tc.status, res.Response.StatusCode)
+					assert.Equal(t, strconv.Itoa(math.MaxInt), res.Response.Header.Get(core.CostEstimatedHeader))
+					if tc.mode == config.CostControlModeEnforce {
+						assert.Contains(t, res.Body, "too large to enforce the configured limit")
+						assert.Empty(t, res.Response.Header.Get(core.CostActualHeader))
+					} else {
+						assert.Contains(t, res.Body, `"teammates"`)
+						assert.Equal(t, "15", res.Response.Header.Get(core.CostActualHeader))
+					}
+
+					var metrics metricdata.ResourceMetrics
+					require.NoError(t, reader.Collect(t.Context(), &metrics))
+					scope := testutils.GetMetricScopeByName(metrics.ScopeMetrics, "cosmo.router")
+					require.NotNil(t, scope)
+					assert.Nil(t, testutils.GetMetricByName(scope, metric.OperationCostEstimatedHistogram))
+					if tc.mode == config.CostControlModeMeasure {
+						actual := testutils.GetMetricByName(scope, metric.OperationCostActualHistogram)
+						require.NotNil(t, actual)
+						histogram, ok := actual.Data.(metricdata.Histogram[int64])
+						require.True(t, ok, "expected an int64 histogram, got %T", actual.Data)
+						require.Len(t, histogram.DataPoints, 1)
+						assert.Equal(t, int64(15), histogram.DataPoints[0].Sum)
+					}
+				})
+			})
+		}
 
 		t.Run("field and argument cost weights via @cost directive", func(t *testing.T) {
 			t.Parallel()
