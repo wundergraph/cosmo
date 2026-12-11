@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { and, eq } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { SetupTest } from '../test-util.js';
-import { afterAllSetup, beforeAllSetup } from '../../src/core/test-util.js';
+import { afterAllSetup, beforeAllSetup, genID } from '../../src/core/test-util.js';
 import AccessTokenAuthenticator from '../../src/core/services/AccessTokenAuthenticator.js';
 import ApiKeyAuthenticator from '../../src/core/services/ApiKeyAuthenticator.js';
 import { Authentication } from '../../src/core/services/Authentication.js';
@@ -120,6 +122,37 @@ function authenticatorFor(
     staffAccessFor(setup, staffAccessGroupId),
   );
 }
+
+function requestAuthenticatorFor(setup: Setup, user: TestUserData, staffAccessGroupId: string) {
+  const sessionId = randomUUID();
+  const webAuth = {
+    authenticate: async (headers: Headers) => ({
+      auth: 'cookie',
+      userId: user.userId,
+      organizationSlug: headers.get('cosmo-org-slug')!,
+      userDisplayName: user.email,
+      sessionId,
+      idpAlias: null,
+    }),
+  } as WebSessionAuthenticator;
+  return new Authentication(
+    webAuth,
+    {} as ApiKeyAuthenticator,
+    authenticatorFor(setup, user, staffAccessGroupId),
+    {} as GraphApiTokenAuthenticator,
+    new OrganizationRepository(setup.server.log, setup.server.db),
+    new OidcRepository(setup.server.db),
+    new NamespaceLoginMethodRepository(setup.server.db),
+    new OrganizationLoginMethodRepository(setup.server.db),
+    staffAccessFor(setup, staffAccessGroupId),
+    setup.server.log,
+  );
+}
+
+const interactiveLogins = [
+  ['a browser session', { cookie: 'session=test' }],
+  ['a CLI access token', { authorization: 'Bearer token' }],
+] as const;
 
 /**
  * The `/session` route as Studio calls it. The user signed in with a password unless an identity provider is given.
@@ -367,22 +400,23 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
   });
 
   describe('When a company A developer in the staff access group also has a company B admin membership', () => {
-    test('They are not an admin of company B, because staff access replaces their company B membership', async (testContext) => {
+    test('Their company B admin membership determines their role in company B', async (testContext) => {
       const { setup, authenticator } = await setupWithCompanyBAdminMembership(dbname);
       testContext.onTestFinished(() => setup.server.close());
 
       const authContext = await authenticator.authenticate('token', setup.users.adminJimCompanyB!.organizationSlug);
 
-      expect(authContext.rbac.isOrganizationAdmin).toBe(false);
+      expect(authContext.rbac.isOrganizationAdmin).toBe(true);
     });
 
-    test('They are acting as staff in company B', async (testContext) => {
+    test('They have staff access and act as a company B member in company B', async (testContext) => {
       const { setup, authenticator } = await setupWithCompanyBAdminMembership(dbname);
       testContext.onTestFinished(() => setup.server.close());
 
       const authContext = await authenticator.authenticate('token', setup.users.adminJimCompanyB!.organizationSlug);
 
-      expect(authContext.isActingAsStaff).toBe(true);
+      expect(authContext.hasStaffAccess).toBe(true);
+      expect(authContext.isActingAsStaff).toBe(false);
     });
 
     test("When they sign in through company B's SSO provider, they are reported in company B as signed in through it", async (testContext) => {
@@ -410,7 +444,41 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
       });
     });
 
-    test('Studio offers company B to them when company B does not allow the login method they signed in with', async (testContext) => {
+    test.for(interactiveLogins)(
+      'Company B rejects their password login through %s when it only allows Google login',
+      async ([, loginHeaders], testContext) => {
+        const { setup, staffAccessGroupId } = await setupWithCompanyBAdminMembership(dbname);
+        testContext.onTestFinished(() => setup.server.close());
+        const companyB = setup.users.adminJimCompanyB!;
+        await allowOnlyGoogleLogin(setup, companyB.organizationId);
+        const authenticator = requestAuthenticatorFor(setup, setup.users.devJoeCompanyA!, staffAccessGroupId);
+
+        await expect(
+          authenticator.authenticate(new Headers({ ...loginHeaders, 'cosmo-org-slug': companyB.organizationSlug })),
+        ).rejects.toThrow('Your login method is not permitted for this organization');
+      },
+    );
+
+    test('Company B namespace login rules restrict their company B admin membership', async (testContext) => {
+      const { setup, authenticator } = await setupWithCompanyBAdminMembership(dbname);
+      testContext.onTestFinished(() => setup.server.close());
+      const companyB = setup.users.adminJimCompanyB!;
+      const [namespace] = await setup.server.db
+        .select({ id: schema.namespaces.id })
+        .from(schema.namespaces)
+        .where(eq(schema.namespaces.organizationId, companyB.organizationId));
+      await setup.server.db.insert(schema.namespaceLoginMethods).values({
+        namespaceId: namespace.id,
+        isGoogleLogin: true,
+      });
+
+      const authContext = await authenticator.authenticate('token', companyB.organizationSlug);
+
+      expect(authContext.rbac.idpNamespaceAccess).toEqual({ kind: 'none' });
+      expect(authContext.rbac.canCreateFederatedGraph(namespace)).toBe(false);
+    });
+
+    test('Studio marks company B unavailable to them when company B only allows Google login and they signed in with a password', async (testContext) => {
       const { setup, staffAccessGroupId } = await setupWithCompanyBAdminMembership(dbname);
       testContext.onTestFinished(() => setup.server.close());
       const companyB = setup.users.adminJimCompanyB!;
@@ -418,9 +486,53 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
 
       const session = await getSession(setup, setup.users.devJoeCompanyA!, staffAccessGroupId);
 
-      expect(session.organizations.find((o) => o.slug === companyB.organizationSlug)?.loginMethodAllowed).toBe(true);
+      expect(session.organizations.find((o) => o.slug === companyB.organizationSlug)?.loginMethodAllowed).toBe(false);
     });
   });
+
+  test.for(interactiveLogins)(
+    'A staff admin using %s can create a graph and accept feature terms in an organization they create, while both actions are denied in company B without a membership',
+    async ([, loginHeaders], testContext) => {
+      const setup = await SetupTest({ dbname, enableMultiUsers: true });
+      testContext.onTestFinished(() => setup.server.close());
+      const alice = setup.users.adminAliceCompanyA;
+      const staffAccessGroupId = await createStaffAccessGroup(setup, [alice]);
+      const authenticator = requestAuthenticatorFor(setup, alice, staffAccessGroupId);
+      const authenticate = vi.spyOn(setup.authenticator, 'authenticate');
+      testContext.onTestFinished(() => authenticate.mockRestore());
+      authenticate.mockImplementation((headers) => authenticator.authenticate(headers));
+
+      const supportRequest = {
+        headers: { ...loginHeaders, 'cosmo-org-slug': setup.users.adminJimCompanyB!.organizationSlug },
+      };
+      const slug = genID('stafforg');
+      const created = await setup.client.createOrganization({ name: slug, slug }, supportRequest);
+      expect(created.response?.code).toBe(EnumStatusCode.OK);
+
+      const memberRequest = { headers: { ...loginHeaders, 'cosmo-org-slug': created.organization!.slug } };
+      const graph = { name: 'staff-graph', namespace: 'default', routingUrl: 'https://router.example.com' };
+      const graphCreated = await setup.client.createFederatedGraph(graph, memberRequest);
+      const termsAccepted = await setup.client.acceptFeatureTerms({}, memberRequest);
+      expect(graphCreated.response?.code).toBe(EnumStatusCode.OK);
+      expect(termsAccepted.response?.code).toBe(EnumStatusCode.OK);
+
+      const [auditEntry] = await setup.server.db
+        .select({ actorType: schema.auditLogs.actorType, actorId: schema.auditLogs.actorId })
+        .from(schema.auditLogs)
+        .where(
+          and(
+            eq(schema.auditLogs.organizationId, created.organization!.id),
+            eq(schema.auditLogs.auditAction, 'federated_graph.created'),
+          ),
+        );
+      expect(auditEntry).toEqual({ actorType: 'user', actorId: alice.userId });
+
+      const graphDenied = await setup.client.createFederatedGraph(graph, supportRequest);
+      const termsDenied = await setup.client.acceptFeatureTerms({}, supportRequest);
+      expect(graphDenied.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+      expect(termsDenied.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+    },
+  );
 
   test('A company A admin in the staff access group cannot authenticate to company B when company A does not allow password login', async (testContext) => {
     const setup = await SetupTest({ dbname, enableMultiUsers: true });
