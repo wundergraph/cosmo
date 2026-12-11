@@ -181,6 +181,7 @@ import {
   getMostRestrictiveMergedTypeNode,
 } from '../schema-building/type-merging';
 import { type Graph } from '../../resolvability-graph/graph';
+import { validateContextPaths } from '../../resolvability-graph/context-resolvability';
 import { type GraphNode } from '../../resolvability-graph/graph-nodes';
 import { type InternalSubgraph, type SubgraphConfig } from '../../subgraph/types';
 import { type Warning } from '../../warnings/types';
@@ -304,6 +305,8 @@ export class FederationFactory {
   routerDefinitions: Array<MutableDefinitionNode | DefinitionNode> = [];
   subscriptionFilterDataByFieldPath = new Map<string, SubscriptionFilterData>();
   tagNamesByCoords = new Map<string, Set<string>>();
+  // The router compatibility version that the composition targets.
+  version: string;
   warnings: Array<Warning>;
 
   constructor({
@@ -318,10 +321,12 @@ export class FederationFactory {
     internalGraph,
     internalSubgraphBySubgraphName,
     options,
+    version,
     warnings,
   }: FederationFactoryParams) {
     this.authorizationDataByParentTypeName = authorizationDataByParentTypeName;
     this.options = options ?? {};
+    this.version = version;
     this.concreteTypeNamesByAbstractTypeName = concreteTypeNamesByAbstractTypeName;
     this.executableDirectiveDatasByName = executableDirectiveDatasByName;
     this.entityDataByTypeName = entityDataByTypeName;
@@ -2683,6 +2688,20 @@ export class FederationFactory {
     this.pushNamedTypeAuthDataToFields();
   }
 
+  // validateContextPaths checks that each client path to a contextual resolver has a provider of its context.
+  // The option for troubleshooting disables it together with the ordinary resolvability validation.
+  validateContextPaths(): Array<Error> {
+    if (this.options.disableResolvabilityValidation) {
+      return [];
+    }
+    return validateContextPaths(
+      this.internalGraph,
+      this.internalSubgraphBySubgraphName,
+      this.concreteTypeNamesByAbstractTypeName,
+      this.version,
+    );
+  }
+
   validateInterfaceImplementationsAndPushToDocumentDefinitions(
     interfaceImplementations: InterfaceImplementationData[],
   ) {
@@ -3368,6 +3387,10 @@ export class FederationFactory {
         return { errors: validationResult.errors, success: false, warnings: this.warnings };
       }
     }
+    const contextPathErrors = this.validateContextPaths();
+    if (contextPathErrors.length > 0) {
+      return { errors: contextPathErrors, success: false, warnings: this.warnings };
+    }
     const newRouterAST: DocumentNode = {
       kind: Kind.DOCUMENT,
       definitions: this.routerDefinitions,
@@ -3695,6 +3718,11 @@ export class FederationFactory {
     if (this.errors.length > 0) {
       return { errors: this.errors, success: false, warnings: this.warnings };
     }
+    // federateSubgraphsContract builds no base result, so the contract result validates the context paths itself.
+    const contextPathErrors = this.validateContextPaths();
+    if (contextPathErrors.length > 0) {
+      return { errors: contextPathErrors, success: false, warnings: this.warnings };
+    }
     const newRouterAST: DocumentNode = {
       kind: Kind.DOCUMENT,
       definitions: this.routerDefinitions,
@@ -3885,6 +3913,7 @@ function initializeFederationFactory({ options, subgraphs, version }: Federation
       internalSubgraphBySubgraphName: result.internalSubgraphByName,
       internalGraph: result.internalGraph,
       options,
+      version,
       warnings: result.warnings,
     }),
     success: true,

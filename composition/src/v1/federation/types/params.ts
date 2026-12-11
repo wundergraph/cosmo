@@ -73,6 +73,7 @@ export type FederationFactoryParams = {
   interfaceImplementationTypeNamesByInterfaceTypeName: Map<InterfaceTypeName, Set<InterfaceTypeName>>;
   internalGraph: Graph;
   internalSubgraphBySubgraphName: Map<SubgraphName, InternalSubgraph>;
+  version: string;
   warnings: Array<Warning>;
   options?: CompositionOptions;
 };
