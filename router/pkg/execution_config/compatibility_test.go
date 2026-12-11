@@ -117,6 +117,17 @@ func newLogger(observed zapcore.Core) *zap.Logger {
 	)
 }
 
+func TestContextExecutionVersion(t *testing.T) {
+	t.Parallel()
+
+	// Version 2 is the first configuration version with basic scalar context bindings.
+	observed, logs := observer.New(zapcore.DebugLevel)
+	assert.True(t, IsRouterCompatibleWithExecutionConfig(newLogger(observed), "2:0.1.0"))
+	for _, entry := range logs.All() {
+		assert.NotEqual(t, zapcore.ErrorLevel, entry.Level, entry.Message)
+	}
+}
+
 func TestContextWireContract(t *testing.T) {
 	t.Parallel()
 
