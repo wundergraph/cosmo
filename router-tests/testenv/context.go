@@ -1,10 +1,20 @@
 package testenv
 
 import (
+	_ "embed"
 	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+)
+
+// The context configurations are composed from router-tests/testdata/schemas/context/<stage>.
+// Their only subgraph routes to the employees demo URL, so a test replaces it with a subgraph middleware.
+var (
+	//go:embed testdata/context/scalar.json
+	ContextScalarJSONTemplate string
+	//go:embed testdata/context/staff.json
+	ContextStaffJSONTemplate string
 )
 
 // ContextBinding describes one context provider and one context argument on a data source.
