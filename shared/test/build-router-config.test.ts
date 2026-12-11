@@ -4,13 +4,16 @@ import * as url from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { create, fromBinary, toBinary, toJson } from '@bufbuild/protobuf';
 import { BinaryReader } from '@bufbuild/protobuf/wire';
-import { buildSchema } from 'graphql';
+import { buildSchema, parse, printSchema } from 'graphql';
 import {
+  ContextArgumentSchema,
+  ContextProviderSchema,
   DataSourceConfigurationSchema,
   DataSourceKind,
+  RouterConfig,
   RouterConfigSchema,
 } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
-import { ConfigurationData } from '@wundergraph/composition';
+import { ConfigurationData, federateSubgraphs } from '@wundergraph/composition';
 import { buildRouterConfig, ComposedSubgraph, Input, SubgraphKind } from '../src';
 import { configurationDatasToDataSourceConfiguration } from '../src/router-config/graphql-configuration.js';
 
@@ -121,6 +124,9 @@ function subgraph(
   };
 }
 
+// The basic scalar stage is the first router compatibility version that executes context bindings.
+const scalarVersion = '2';
+
 function routerConfigInput(subgraphs: Array<ComposedSubgraph>, routerCompatibilityVersion: string): Input {
   return {
     federatedClientSDL: '',
@@ -149,14 +155,14 @@ function contextDataSource(id: string, configurationDataByTypeName: Map<string, 
 describe('Router compatibility version tests', () => {
   test('that an invalid router compatibility version throws an error', () => {
     const input = {
-      routerCompatibilityVersion: '2',
+      routerCompatibilityVersion: '99',
     } as Input;
-    expect(() => buildRouterConfig(input)).toThrowError('Invalid router compatibility version "2".');
+    expect(() => buildRouterConfig(input)).toThrowError('Invalid router compatibility version "99".');
   });
 
-  test('that "1" is a valid router compatibility version', () => {
+  test.each(['1', scalarVersion])('that "%s" is a valid router compatibility version', (routerCompatibilityVersion) => {
     const input = {
-      routerCompatibilityVersion: '1',
+      routerCompatibilityVersion,
       subgraphs: [{}],
     } as Input;
     expect(() => buildRouterConfig(input)).toThrowError(
@@ -170,6 +176,14 @@ describe('Router compatibility version tests', () => {
         routerConfigInput([subgraph('1', 'wallets', walletsSDL, scalarWalletsConfigurationData())], '1'),
       ),
     ).toThrowError('requires router compatibility version 2 or higher');
+  });
+
+  test('that context metadata at version 2 builds a configuration', () => {
+    const config = buildRouterConfig(
+      routerConfigInput([subgraph('1', 'wallets', walletsSDL, scalarWalletsConfigurationData())], scalarVersion),
+    );
+    expect(config.compatibilityVersion.split(':')[0]).toBe(scalarVersion);
+    expect(config.engineConfig!.datasourceConfigurations[0].contextArguments).toHaveLength(1);
   });
 });
 
@@ -262,6 +276,129 @@ describe('Context metadata serialization tests', () => {
     expect(fieldNumbers).not.toContain(18);
     expect(fieldNumbers).not.toContain(19);
   });
+});
+
+// The router-tests fixtures hold the valid and invalid context schemas of each stage.
+const contextSchemaDirectory = path.join(__dirname, '../../router-tests/testdata/schemas/context');
+
+function contextSchema(stage: string, file: string): string {
+  return fs.readFileSync(path.join(contextSchemaDirectory, stage, file), 'utf8');
+}
+
+type CompositionOutcome = { config: RouterConfig; errors?: never } | { config?: never; errors: Array<Error> };
+
+// composeRouterConfig runs the composer-to-router pipeline of `wgc router compose` for one target version.
+function composeRouterConfig(sdlBySubgraphName: Record<string, string>, version?: string): CompositionOutcome {
+  const result = federateSubgraphs({
+    subgraphs: Object.entries(sdlBySubgraphName).map(([name, sdl]) => ({
+      name,
+      url: `http://${name}/graphql`,
+      definitions: parse(sdl),
+    })),
+    version,
+  });
+  if (!result.success) {
+    return { errors: result.errors };
+  }
+  const subgraphs = Object.entries(sdlBySubgraphName).map(([name, sdl], index): ComposedSubgraph => {
+    const subgraphConfig = result.subgraphConfigBySubgraphName.get(name)!;
+    return {
+      kind: SubgraphKind.Standard,
+      id: `${index}`,
+      name,
+      sdl,
+      url: `http://${name}/graphql`,
+      subscriptionUrl: '',
+      schema: subgraphConfig.schema,
+      configurationDataByTypeName: subgraphConfig.configurationDataByTypeName,
+    };
+  });
+  try {
+    return {
+      config: buildRouterConfig({
+        federatedClientSDL: printSchema(result.federatedGraphClientSchema),
+        federatedSDL: printSchema(result.federatedGraphSchema),
+        fieldConfigurations: result.fieldConfigurations,
+        routerCompatibilityVersion: version ?? '1',
+        schemaVersionId: 'test',
+        subgraphs,
+      }),
+    };
+  } catch (error) {
+    return { errors: [error as Error] };
+  }
+}
+
+function contextArgumentsJSON(config: RouterConfig): Array<unknown> {
+  return config.engineConfig!.datasourceConfigurations.flatMap((dataSource) =>
+    dataSource.contextArguments.map((argument) => toJson(ContextArgumentSchema, argument)),
+  );
+}
+
+describe('Context composition pipeline tests at the scalar stage', () => {
+  const accountsSDL = contextSchema('scalar', 'accounts.graphqls');
+
+  test('that the scalar fixture composes at version 2 and publishes its binding', () => {
+    const { config, errors } = composeRouterConfig({ accounts: accountsSDL }, scalarVersion);
+
+    expect(errors).toBeUndefined();
+    expect(config!.compatibilityVersion.split(':')[0]).toBe(scalarVersion);
+    expect(contextArgumentsJSON(config!)).toEqual([
+      {
+        contextName: 'employee',
+        typeName: 'Wallet',
+        fieldName: 'quote',
+        argumentName: 'tier',
+        contextSelection: '{ tier }',
+      },
+    ]);
+    expect(
+      config!.engineConfig!.datasourceConfigurations[0].contextProviders.map((provider) =>
+        toJson(ContextProviderSchema, provider),
+      ),
+    ).toEqual([{ contextName: 'employee', concrete: { typeName: 'Employee' } }]);
+    // The client schema hides the contextual argument.
+    expect(config!.engineConfig!.graphqlClientSchema ?? config!.engineConfig!.graphqlSchema).toMatch(/quote: String/);
+  });
+
+  test('that both directive forms serialize to the same braced selection', () => {
+    const shortForm = accountsSDL.replace('"$employee { tier }"', '"$employee tier"');
+    expect(shortForm).not.toBe(accountsSDL);
+
+    const braced = composeRouterConfig({ accounts: accountsSDL }, scalarVersion);
+    const short = composeRouterConfig({ accounts: shortForm }, scalarVersion);
+
+    expect(short.errors).toBeUndefined();
+    expect(contextArgumentsJSON(short.config!)).toEqual(contextArgumentsJSON(braced.config!));
+  });
+
+  test('that an omitted target version composes as version 1 and rejects the binding', () => {
+    const { config, errors } = composeRouterConfig({ accounts: accountsSDL });
+
+    expect(config).toBeUndefined();
+    expect(errors!.length).toBeGreaterThan(0);
+  });
+
+  test('that a context-free graph without a target version stays a legacy version 1 configuration', () => {
+    const { config, errors } = composeRouterConfig({ legacy: legacySDL });
+
+    expect(errors).toBeUndefined();
+    expect(config!.compatibilityVersion.split(':')[0]).toBe('1');
+    expect(JSON.stringify(toJson(RouterConfigSchema, config!))).not.toContain('contextArguments');
+  });
+
+  test.each(['fragment.graphqls', 'leaf-list.graphqls', 'object.graphqls'])(
+    'that version 2 rejects the binding in invalid/%s and emits no configuration',
+    (file) => {
+      const { config, errors } = composeRouterConfig(
+        { accounts: contextSchema('scalar', `invalid/${file}`) },
+        scalarVersion,
+      );
+
+      expect(config).toBeUndefined();
+      expect(errors!.length).toBeGreaterThan(0);
+    },
+  );
 });
 
 // topLevelFieldNumbers reads the tags of a serialized message without a schema, so the test checks the wire numbers.

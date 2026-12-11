@@ -1,0 +1,18 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@key", "@context", "@fromContext"])
+
+type Query {
+  manager: Employee!
+}
+
+type Employee @context(name: "employee") {
+  name: String!
+  tier: String
+  reports: [Employee!]!
+  wallet: Wallet!
+}
+
+type Wallet @key(fields: "id") {
+  id: ID!
+  quote(tier: String @fromContext(field: "$employee { tier }")): String
+}

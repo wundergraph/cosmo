@@ -1,0 +1,25 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@key", "@context", "@fromContext"])
+
+type Query {
+  account: Account!
+}
+
+interface Account @context(name: "account") {
+  wallet: Wallet!
+}
+
+type Member implements Account {
+  plan: String
+  wallet: Wallet!
+}
+
+type Team implements Account {
+  tier: String
+  wallet: Wallet!
+}
+
+type Wallet @key(fields: "id") {
+  id: ID!
+  quote(level: String @fromContext(field: "$account ... on Member { plan } ... on Team { tier }")): String
+}
