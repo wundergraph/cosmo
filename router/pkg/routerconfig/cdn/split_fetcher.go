@@ -23,6 +23,7 @@ import (
 	"github.com/wundergraph/cosmo/router/internal/jwt"
 	"github.com/wundergraph/cosmo/router/pkg/errs"
 	"github.com/wundergraph/cosmo/router/pkg/execution_config"
+	"github.com/wundergraph/cosmo/router/pkg/routerconfig"
 	"go.uber.org/zap"
 )
 
@@ -42,6 +43,8 @@ type SplitFetcher struct {
 	httpClient          *http.Client
 	logger              *zap.Logger
 	hash                hash.Hash // HMAC-SHA256 for signature validation; nil if no key configured
+
+	routerCompatibilityVersion int
 
 	// fetchRetryMaxAttempts is how many times a file is fetched before giving up when its
 	// response body is truncated. fetchRetryInterval and fetchRetryMaxDuration configure the
@@ -79,15 +82,16 @@ func NewSplitFetcher(endpoint string, token string, opts *Options) (*SplitFetche
 	logger := opts.Logger.With(zap.String("component", "split_config_fetcher"))
 
 	f := &SplitFetcher{
-		cdnURL:                u,
-		authenticationToken:   token,
-		federatedGraphID:      url.PathEscape(claims.FederatedGraphID),
-		organizationID:        url.PathEscape(claims.OrganizationID),
-		httpClient:            httpclient.NewRetryableHTTPClient(logger),
-		logger:                logger,
-		fetchRetryMaxAttempts: defaultFetchRetryMaxAttempts,
-		fetchRetryInterval:    defaultFetchRetryInterval,
-		fetchRetryMaxDuration: defaultFetchRetryMaxDuration,
+		cdnURL:                     u,
+		authenticationToken:        token,
+		federatedGraphID:           url.PathEscape(claims.FederatedGraphID),
+		organizationID:             url.PathEscape(claims.OrganizationID),
+		httpClient:                 httpclient.NewRetryableHTTPClient(logger),
+		logger:                     logger,
+		routerCompatibilityVersion: max(opts.RouterCompatibilityVersion, 1),
+		fetchRetryMaxAttempts:      defaultFetchRetryMaxAttempts,
+		fetchRetryInterval:         defaultFetchRetryInterval,
+		fetchRetryMaxDuration:      defaultFetchRetryMaxDuration,
 	}
 
 	if opts.FetchRetryMaxAttempts > 0 {
@@ -273,22 +277,21 @@ func (f *SplitFetcher) FetchMapper(ctx context.Context) (map[string]string, erro
 // featureFlagName="" returns the base graph; any other value returns the named feature flag config.
 func (f *SplitFetcher) FetchConfig(ctx context.Context, featureFlagName string) (*nodev1.RouterConfig, error) {
 	var (
-		path string
+		body []byte
 		err  error
 	)
 
 	if featureFlagName == "" {
-		path, err = url.JoinPath("/", f.organizationID, f.federatedGraphID, "manifest/latest.json")
+		body, err = f.fetchBaseConfig(ctx)
 	} else {
+		var path string
 		path, err = url.JoinPath("/", f.organizationID, f.federatedGraphID, "manifest/feature-flags",
 			featureFlagName+".json")
+		if err != nil {
+			return nil, fmt.Errorf("could not join path: %w", err)
+		}
+		body, err = f.fetch(ctx, path)
 	}
-
-	if err != nil {
-		return nil, fmt.Errorf("could not join path: %w", err)
-	}
-
-	body, err := f.fetch(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("could not fetch config for %q: %w", featureFlagName, err)
 	}
@@ -299,4 +302,26 @@ func (f *SplitFetcher) FetchConfig(ctx context.Context, featureFlagName string) 
 	}
 
 	return cfg, nil
+}
+
+// fetchBaseConfig requests the base config of the router's compatibility version and falls back
+// to lower versions while the object is missing, so an upgraded router keeps loading the
+// version 1 config until the producer publishes its version.
+func (f *SplitFetcher) fetchBaseConfig(ctx context.Context) ([]byte, error) {
+	var (
+		body []byte
+		err  error
+	)
+	for v := f.routerCompatibilityVersion; v >= 1; v-- {
+		var path string
+		path, err = url.JoinPath("/", f.organizationID, f.federatedGraphID, "manifest", routerconfig.VersionPath(v)+"latest.json")
+		if err != nil {
+			return nil, fmt.Errorf("could not join path: %w", err)
+		}
+		body, err = f.fetch(ctx, path)
+		if !errors.Is(err, errs.ErrFileNotFound) {
+			break
+		}
+	}
+	return body, err
 }

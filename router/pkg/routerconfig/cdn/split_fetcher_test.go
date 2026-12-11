@@ -413,6 +413,62 @@ func TestFetchConfig_URLPaths(t *testing.T) {
 	}
 }
 
+func TestFetchConfig_BaseCompatibilityVersionFallback(t *testing.T) {
+	basePath := "/" + testOrgID + "/" + testGraphID + "/manifest/"
+	body := marshalRouterConfig(t, &nodev1.RouterConfig{
+		Version:              "v1",
+		EngineConfig:         &nodev1.EngineConfiguration{DefaultFlushInterval: 500},
+		CompatibilityVersion: "1",
+	})
+
+	tests := []struct {
+		name          string
+		existingPaths map[string]bool
+		wantPaths     []string
+		wantErr       bool
+	}{
+		{
+			name:          "requests the router version first",
+			existingPaths: map[string]bool{basePath + "v2/latest.json": true, basePath + "latest.json": true},
+			wantPaths:     []string{basePath + "v2/latest.json"},
+		},
+		{
+			name:          "falls back to version 1 when the object is missing",
+			existingPaths: map[string]bool{basePath + "latest.json": true},
+			wantPaths:     []string{basePath + "v2/latest.json", basePath + "latest.json"},
+		},
+		{
+			name:      "fails when no version exists",
+			wantPaths: []string{basePath + "v2/latest.json", basePath + "latest.json"},
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotPaths []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPaths = append(gotPaths, r.URL.Path)
+				if !tt.existingPaths[r.URL.Path] {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_, _ = w.Write(body)
+			}))
+			defer srv.Close()
+
+			f := newFetcher(t, srv.URL, &cdn.Options{RouterCompatibilityVersion: 2})
+			_, err := f.FetchConfig(context.Background(), "")
+			if tt.wantErr {
+				require.ErrorIs(t, err, errs.ErrFileNotFound)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantPaths, gotPaths)
+		})
+	}
+}
+
 func TestFetchConfig_Success(t *testing.T) {
 	expected := &nodev1.RouterConfig{
 		Version:              "v42",
