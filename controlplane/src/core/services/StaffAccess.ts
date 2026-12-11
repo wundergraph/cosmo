@@ -24,9 +24,9 @@ export type StaffMembership = {
 const staffMembershipCacheTtl = 30 * 1000;
 
 /**
- * Staff access lets WunderGraph staff act in every organization. It is granted by membership of one group
- * in the WunderGraph organization, so admins of that organization decide who has it and the audit log records each
- * change. Every check for staff access goes through here, so the rule lives in one place.
+ * Staff access lets WunderGraph staff support organizations where they lack active membership. Membership in a group
+ * in the WunderGraph organization grants this access, so its admins decide who has it and the audit log records each
+ * change.
  */
 @traced
 export class StaffAccess {
@@ -45,7 +45,7 @@ export class StaffAccess {
   ) {}
 
   /**
-   * The role a staff member has in every organization, and the organization that grants it, or undefined when the
+   * The role a staff member has when acting as staff, and the organization that grants it, or undefined when the
    * actor doesn't have staff access.
    *
    * API keys never have staff access, even when they belong to the WunderGraph organization, so that a leaked CI key
@@ -119,14 +119,6 @@ export class StaffAccess {
     this.#wunderGraphOrganizationId ??= await this.deps.groupRepo.organizationIdOf(this.groupId);
     return this.#wunderGraphOrganizationId === organizationId;
   }
-}
-
-/**
- * Staff act only as staff everywhere but the WunderGraph organization, where they are ordinary members. Acting as
- * staff replaces any membership of their own and skips the organization's login-method rules.
- */
-export function isActingAsStaff(staffMembership: StaffMembership | undefined, organizationId: string): boolean {
-  return staffMembership !== undefined && staffMembership.wunderGraphOrganizationId !== organizationId;
 }
 
 /**
