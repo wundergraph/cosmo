@@ -273,6 +273,7 @@
     "Server": {
       "ListenAddr": "localhost:5025",
       "BaseURL": "http://localhost:5025",
+      "RequestTimeout": 60000000000,
       "Version": "1.0.0",
       "Title": "Cosmo Graph",
       "Description": "Federated graph exposed via MCP.",

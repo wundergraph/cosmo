@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -18,6 +20,7 @@ import (
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/common"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"github.com/wundergraph/cosmo/router/pkg/cors"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
@@ -30,11 +33,15 @@ type fakePromptToQueryClient struct {
 	response        *aiv1.GenerateQueryResponse
 	schemaVersionID string
 	prompt          string
+	onGenerate      func(ctx context.Context) (*aiv1.GenerateQueryResponse, error)
 }
 
-func (f *fakePromptToQueryClient) GenerateQuery(_ context.Context, schemaVersionID, prompt string) (*aiv1.GenerateQueryResponse, error) {
+func (f *fakePromptToQueryClient) GenerateQuery(ctx context.Context, schemaVersionID, prompt string) (*aiv1.GenerateQueryResponse, error) {
 	f.schemaVersionID = schemaVersionID
 	f.prompt = prompt
+	if f.onGenerate != nil {
+		return f.onGenerate(ctx)
+	}
 	return f.response, nil
 }
 
@@ -789,4 +796,146 @@ func TestGenerateQueryScopeIncludedInProtectedResourceMetadata(t *testing.T) {
 	var metadata ProtectedResourceMetadata
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &metadata))
 	require.Equal(t, []string{"mcp:query:generate", "mcp:tools:call"}, metadata.ScopesSupported)
+}
+
+func TestRequestTimeout(t *testing.T) {
+	t.Run("configures http server and client timeouts", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name string
+			opts []func(*Options)
+			want time.Duration
+		}{
+			{name: "defaults to 30s", want: 30 * time.Second},
+			{name: "applies configured timeout", opts: []func(*Options){WithRequestTimeout(2 * time.Minute)}, want: 2 * time.Minute},
+			{name: "zero keeps default", opts: []func(*Options){WithRequestTimeout(0)}, want: 30 * time.Second},
+			{name: "negative keeps default", opts: []func(*Options){WithRequestTimeout(-5 * time.Second)}, want: 30 * time.Second},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				opts := append([]func(*Options){
+					WithListenAddr("127.0.0.1:0"),
+					WithOperationsDir(t.TempDir()),
+					WithCORS(cors.Config{}),
+				}, tc.opts...)
+
+				srv, err := NewGraphQLSchemaServer(t.Context(), "http://localhost:4000/graphql", opts...)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, srv.requestTimeout)
+				require.Equal(t, tc.want, srv.httpClient.Timeout)
+
+				httpSrv, err := srv.Serve()
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = httpSrv.Close() })
+
+				require.Equal(t, tc.want, httpSrv.ReadTimeout)
+				require.Equal(t, tc.want, httpSrv.WriteTimeout)
+			})
+		}
+	})
+
+	t.Run("enforces configured timeout on GraphQL requests", func(t *testing.T) {
+		t.Parallel()
+
+		slowUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		}))
+		t.Cleanup(slowUpstream.Close)
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			slowUpstream.URL,
+			WithOperationsDir(t.TempDir()),
+			WithRequestTimeout(150*time.Millisecond),
+		)
+		require.NoError(t, err)
+
+		_, err = srv.executeGraphQLQuery(t.Context(), "query { ok }", nil)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("propagates caller context cancellation to GraphQL request", func(t *testing.T) {
+		t.Parallel()
+
+		upstreamStarted := make(chan struct{})
+		upstreamCanceled := make(chan struct{})
+
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			close(upstreamStarted)
+			<-r.Context().Done()
+			close(upstreamCanceled)
+		}))
+		t.Cleanup(upstream.Close)
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			upstream.URL,
+			WithOperationsDir(t.TempDir()),
+			WithRequestTimeout(5*time.Second),
+		)
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			<-upstreamStarted
+			cancel()
+		}()
+
+		_, err = srv.executeGraphQLQuery(ctx, "query { ok }", nil)
+		require.ErrorIs(t, err, context.Canceled)
+
+		select {
+		case <-upstreamCanceled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected upstream request context to be cancelled")
+		}
+	})
+
+	t.Run("cancels tool execution context when request timeout expires", func(t *testing.T) {
+		t.Parallel()
+
+		schemaDoc, report := astparser.ParseGraphqlDocumentString(testSchema)
+		require.False(t, report.HasErrors())
+		require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schemaDoc))
+
+		var generateErr error
+		client := &fakePromptToQueryClient{
+			onGenerate: func(ctx context.Context) (*aiv1.GenerateQueryResponse, error) {
+				<-ctx.Done()
+				generateErr = ctx.Err()
+				return nil, generateErr
+			},
+		}
+
+		srv, err := NewGraphQLSchemaServer(
+			t.Context(),
+			"http://localhost:4000/graphql",
+			WithOperationsDir(t.TempDir()),
+			WithPromptToQueryClient(client),
+			WithRequestTimeout(100*time.Millisecond),
+		)
+		require.NoError(t, err)
+		require.NoError(t, srv.Reload(&schemaDoc, nil, "schema-v1"))
+
+		serverTransport, clientTransport := mcp.NewInMemoryTransports()
+		_, err = srv.server.Connect(t.Context(), serverTransport, nil)
+		require.NoError(t, err)
+		session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), clientTransport, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = session.Close() })
+
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+			Name:      "generate_query",
+			Arguments: map[string]any{"prompt": "list employees"},
+		})
+		require.NoError(t, err)
+		require.True(t, res.IsError)
+		require.ErrorIs(t, generateErr, context.DeadlineExceeded)
+	})
 }

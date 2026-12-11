@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
@@ -1460,5 +1461,54 @@ input UserInput {
 				})
 			})
 		})
+	})
+
+	t.Run("Request Timeout", func(t *testing.T) {
+		cases := []struct {
+			name           string
+			requestTimeout time.Duration
+			delay          time.Duration
+			wantErr        bool
+		}{
+			{name: "fails when operation exceeds configured request_timeout", requestTimeout: 200 * time.Millisecond, delay: 2 * time.Second, wantErr: true},
+			{name: "succeeds when operation completes within configured request_timeout", requestTimeout: 2 * time.Second, delay: 100 * time.Millisecond},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				testenv.Run(t, &testenv.Config{
+					MCP: config.MCPConfiguration{
+						Enabled: true,
+						Server:  config.MCPServer{RequestTimeout: tc.requestTimeout},
+					},
+					Subgraphs: testenv.SubgraphsConfig{
+						GlobalMiddleware: func(handler http.Handler) http.Handler {
+							return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+								select {
+								case <-r.Context().Done():
+									return
+								case <-time.After(tc.delay):
+								}
+								handler.ServeHTTP(w, r)
+							})
+						},
+					},
+				}, func(t *testing.T, xEnv *testenv.Environment) {
+					resp, err := xEnv.MCPClient.CallTool(xEnv.Context, mcp.CallToolRequest{
+						Params: mcp.CallToolParams{
+							Name:      "execute_operation_my_employees",
+							Arguments: map[string]any{},
+						},
+					})
+					if tc.wantErr {
+						require.Error(t, err)
+						return
+					}
+					require.NoError(t, err)
+					require.NotNil(t, resp)
+					require.False(t, resp.IsError)
+				})
+			})
+		}
 	})
 }
