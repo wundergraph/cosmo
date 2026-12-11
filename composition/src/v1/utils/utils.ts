@@ -316,6 +316,25 @@ export function mergeRequiredScopesByAND(
   return mergedANDScopes;
 }
 
+type Requirements = {
+  requiredScopes: Array<Set<string>>;
+  requiredScopesByOR?: Array<Set<string>>;
+};
+
+/* The limit applies to the product of the alternatives, before the merge removes superfluous alternatives.
+ * The legacy OR scopes are merged by AND too, as for a requirement that a field inherits from its return type.
+ * */
+export function mergeRequirementsByANDWithinLimit(target: Requirements, source: Requirements): boolean {
+  if (target.requiredScopes.length * source.requiredScopes.length > MAX_OR_SCOPES) {
+    return false;
+  }
+  target.requiredScopes = mergeRequiredScopesByAND(target.requiredScopes, source.requiredScopes);
+  if (target.requiredScopesByOR && source.requiredScopesByOR) {
+    target.requiredScopesByOR = mergeRequiredScopesByAND(target.requiredScopesByOR, source.requiredScopesByOR);
+  }
+  return true;
+}
+
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
   for (const sourceANDScopes of sourceScopes) {
     addScopes(targetScopes, sourceANDScopes);
