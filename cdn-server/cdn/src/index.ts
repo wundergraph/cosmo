@@ -3,7 +3,8 @@ import { Context, Env, Hono, Next, Schema } from 'hono';
 
 export const signatureSha256Header = 'X-Signature-SHA256';
 
-const routerCompatibilityVersionPattern = /^1$/;
+// Version 1 is served from the un-versioned path, so only the versions above it are valid path segments.
+const routerCompatibilityVersionPattern = /^v([2-9]|[1-9]\d+)$/;
 
 export interface BlobObject {
   metadata?: Partial<Record<'version' | 'signature-sha256', string>>;
@@ -168,7 +169,7 @@ const latestValidRouterConfig = (storage: BlobStorage) => {
       if (!routerCompatibilityVersionPattern.test(compatibilityVersion)) {
         return c.text(`Invalid router compatibility version "${compatibilityVersion}".`, 400);
       }
-      key = `${organizationId}/${federatedGraphId}/routerconfigs/v${compatibilityVersion}/latest.json`;
+      key = `${organizationId}/${federatedGraphId}/routerconfigs/${compatibilityVersion}/latest.json`;
     }
 
     const body = await c.req.json();
@@ -460,6 +461,19 @@ export const cdn = <E extends Env, S extends Schema = {}, BasePath extends strin
     .post(
       manifestLatestPath,
       manifestBlob(opts.blobStorage, (orgId, graphId) => `${orgId}/${graphId}/manifest/latest.json`),
+    );
+
+  const manifestVersionedLatestPath =
+    '/:organization_id/:federated_graph_id/manifest/:compatibility_version{v(?:[2-9]|[1-9][0-9]+)}/latest.json';
+  hono
+    .use(manifestVersionedLatestPath, jwtMiddleware(opts.authJwtSecret))
+    .use(manifestVersionedLatestPath, requireFeature('split-config-loading'))
+    .post(
+      manifestVersionedLatestPath,
+      manifestBlob(
+        opts.blobStorage,
+        (orgId, graphId, c) => `${orgId}/${graphId}/manifest/${c.req.param('compatibility_version')}/latest.json`,
+      ),
     );
 
   const manifestFeatureFlagPath =

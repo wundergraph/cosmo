@@ -382,7 +382,7 @@ describe('CDN handlers', () => {
       blobStorage,
     });
 
-    test('that an error is thrown if an invalid router config path is requested', async () => {
+    test('that the router config of a version above 1 is served from its versioned object', async () => {
       const res = await app.request(`/${organizationId}/${federatedGraphId}/routerconfigs/v2/latest.json`, {
         method: 'POST',
         headers: {
@@ -390,8 +390,21 @@ describe('CDN handlers', () => {
         },
         body: JSON.stringify({ version: '' }),
       });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe(routerConfig);
+      expect(res.headers.get(signatureSha256Header)).toBe('signature');
+    });
+
+    test('that an error is thrown if an invalid router config path is requested', async () => {
+      const res = await app.request(`/${organizationId}/${federatedGraphId}/routerconfigs/v1/latest.json`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ version: '' }),
+      });
       expect(res.status).toBe(400);
-      expect(await res.text()).toBe('Invalid router compatibility version "v2".');
+      expect(await res.text()).toBe('Invalid router compatibility version "v1".');
       expect(res.headers.get(signatureSha256Header)).toBeFalsy();
     });
 
@@ -408,7 +421,7 @@ describe('CDN handlers', () => {
     });
 
     test('than an error is thrown if the version is unchanged but an invalid router config path is requested', async () => {
-      const res = await app.request(`/${organizationId}/${federatedGraphId}/routerconfigs/v2/latest.json`, {
+      const res = await app.request(`/${organizationId}/${federatedGraphId}/routerconfigs/v1/latest.json`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -416,8 +429,19 @@ describe('CDN handlers', () => {
         body: JSON.stringify({ version: '1' }),
       });
       expect(res.status).toBe(400);
-      expect(await res.text()).toBe('Invalid router compatibility version "v2".');
+      expect(await res.text()).toBe('Invalid router compatibility version "v1".');
       expect(res.headers.get(signatureSha256Header)).toBeFalsy();
+    });
+
+    test('that an unchanged version of a versioned router config returns 304', async () => {
+      const res = await app.request(`/${organizationId}/${federatedGraphId}/routerconfigs/v2/latest.json`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ version: '1' }),
+      });
+      expect(res.status).toBe(304);
     });
   });
 
@@ -866,6 +890,7 @@ describe('CDN handlers', () => {
     const mapperContents = JSON.stringify({ graphConfigs: { '': 'hash-base' } });
     const latestContents = JSON.stringify({ version: 'v1', engineConfig: {} });
     const featureFlagContents = JSON.stringify({ version: 'v1', engineConfig: { featureFlag: true } });
+    const latestV2Contents = JSON.stringify({ version: 'v2', engineConfig: {} });
 
     blobStorage.objects.set(`${organizationId}/${federatedGraphId}/manifest/mapper.json`, {
       buffer: Buffer.from(mapperContents),
@@ -875,6 +900,11 @@ describe('CDN handlers', () => {
     blobStorage.objects.set(`${organizationId}/${federatedGraphId}/manifest/latest.json`, {
       buffer: Buffer.from(latestContents),
       metadata: { version: 'v1' },
+    });
+
+    blobStorage.objects.set(`${organizationId}/${federatedGraphId}/manifest/v2/latest.json`, {
+      buffer: Buffer.from(latestV2Contents),
+      metadata: { version: 'v2' },
     });
 
     blobStorage.objects.set(`${organizationId}/${federatedGraphId}/manifest/feature-flags/my-flag.json`, {
@@ -1048,6 +1078,36 @@ describe('CDN handlers', () => {
           body: JSON.stringify({ version: '' }),
         });
         expect(res.status).toBe(404);
+      });
+    });
+
+    describe('v{N}/latest.json', () => {
+      test('returns the versioned base config', async () => {
+        const res = await app.request(`/${organizationId}/${federatedGraphId}/manifest/v2/latest.json`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokenWithFeature}` },
+          body: JSON.stringify({ version: '' }),
+        });
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe(latestV2Contents);
+      });
+
+      test('returns 404 when the versioned blob does not exist', async () => {
+        const res = await app.request(`/${organizationId}/${federatedGraphId}/manifest/v3/latest.json`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokenWithFeature}` },
+          body: JSON.stringify({ version: '' }),
+        });
+        expect(res.status).toBe(404);
+      });
+
+      test('returns 403 without the split-config-loading feature', async () => {
+        const res = await app.request(`/${organizationId}/${federatedGraphId}/manifest/v2/latest.json`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokenNoFeature}` },
+          body: JSON.stringify({ version: '' }),
+        });
+        expect(res.status).toBe(403);
       });
     });
 

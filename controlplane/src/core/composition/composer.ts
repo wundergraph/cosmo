@@ -56,7 +56,8 @@ export function getRouterCompatibilityVersionPath(routerCompatibilityVersion: st
       return '';
     }
     default: {
-      return `${routerCompatibilityVersion}/`;
+      // Matches the path the CDN handler and the router request for versions above 1.
+      return `v${routerCompatibilityVersion}/`;
     }
   }
 }
@@ -246,7 +247,7 @@ export class Composer {
       let versionPath = '';
       if (routerCompatibilityVersion !== ROUTER_COMPATIBILITY_VERSION_ONE) {
         if (ROUTER_COMPATIBILITY_VERSIONS.has(routerCompatibilityVersion as SupportedRouterCompatibilityVersion)) {
-          versionPath = `${routerCompatibilityVersion}/`;
+          versionPath = getRouterCompatibilityVersionPath(routerCompatibilityVersion);
         } else {
           errors.push(
             new RouterConfigUploadError(`Invalid router compatibility version "${routerCompatibilityVersion}".`),

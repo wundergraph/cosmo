@@ -36,6 +36,7 @@ import {
   BaseCompositionData,
   Composer,
   ContractBaseCompositionData,
+  getRouterCompatibilityVersionPath,
   routerConfigToFeatureFlagExecutionConfig,
   RouterConfigUploadError,
   serializeRouterConfig,
@@ -1109,7 +1110,7 @@ export class CompositionService {
     let versionPath = '';
     if (graph.routerCompatibilityVersion !== ROUTER_COMPATIBILITY_VERSION_ONE) {
       if (ROUTER_COMPATIBILITY_VERSIONS.has(graph.routerCompatibilityVersion as SupportedRouterCompatibilityVersion)) {
-        versionPath = `${graph.routerCompatibilityVersion}/`;
+        versionPath = getRouterCompatibilityVersionPath(graph.routerCompatibilityVersion);
       } else {
         return undefined;
       }
