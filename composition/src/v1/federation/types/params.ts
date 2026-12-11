@@ -44,18 +44,21 @@ export type ExtractFederatedDirectivesParams = {
 
 export type FederationParams = {
   subgraphs: Array<Subgraph>;
+  version: string;
   options?: CompositionOptions;
 };
 
 export type FederateSubgraphsWithContractsV1Params = {
   subgraphs: Array<Subgraph>;
   tagOptionsByContractName: Map<ContractName, ContractTagOptions>;
+  version: string;
   options?: CompositionOptions;
 };
 
 export type FederateSubgraphsContractV1Params = {
   subgraphs: Array<Subgraph>;
   contractTagOptions: ContractTagOptions;
+  version: string;
   options?: CompositionOptions;
 };
 

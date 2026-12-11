@@ -16,11 +16,7 @@ export function federateSubgraphs({
   subgraphs,
   version = ROUTER_COMPATIBILITY_VERSION_ONE,
 }: FederateSubgraphsParams): FederationResult {
-  switch (version) {
-    default: {
-      return federateSubgraphsV1({ options, subgraphs });
-    }
-  }
+  return federateSubgraphsV1({ options, subgraphs, version });
 }
 
 // the flow when publishing a subgraph that also has contracts
@@ -30,11 +26,7 @@ export function federateSubgraphsWithContracts({
   tagOptionsByContractName,
   version = ROUTER_COMPATIBILITY_VERSION_ONE,
 }: FederateSubgraphsWithContractsParams): FederationResultWithContracts {
-  switch (version) {
-    default: {
-      return federateSubgraphsWithContractsV1({ options, subgraphs, tagOptionsByContractName });
-    }
-  }
+  return federateSubgraphsWithContractsV1({ options, subgraphs, tagOptionsByContractName, version });
 }
 
 export function federateSubgraphsContract({
@@ -43,9 +35,5 @@ export function federateSubgraphsContract({
   subgraphs,
   version = ROUTER_COMPATIBILITY_VERSION_ONE,
 }: FederateSubgraphsContractParams): FederationResult {
-  switch (version) {
-    default: {
-      return federateSubgraphsContractV1({ contractTagOptions, options, subgraphs });
-    }
-  }
+  return federateSubgraphsContractV1({ contractTagOptions, options, subgraphs, version });
 }

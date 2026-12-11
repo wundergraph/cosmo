@@ -12,11 +12,7 @@ export function normalizeSubgraphFromString({
   sdlString,
   version = ROUTER_COMPATIBILITY_VERSION_ONE,
 }: NormalizeSubgraphFromStringParams): NormalizationResult {
-  switch (version) {
-    default: {
-      return normalizeSubgraphFromStringV1({ noLocation, options, sdlString });
-    }
-  }
+  return normalizeSubgraphFromStringV1({ noLocation, options, sdlString, version });
 }
 
 export function normalizeSubgraph({
@@ -26,9 +22,5 @@ export function normalizeSubgraph({
   subgraphName,
   version = ROUTER_COMPATIBILITY_VERSION_ONE,
 }: NormalizeSubgraphParams): NormalizationResult {
-  switch (version) {
-    default: {
-      return normalizeSubgraphV1({ document, internalGraph, options, subgraphName });
-    }
-  }
+  return normalizeSubgraphV1({ document, internalGraph, options, subgraphName, version });
 }

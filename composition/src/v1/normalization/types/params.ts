@@ -33,17 +33,20 @@ export type HandleNonExternalConditionalFieldParams = {
 
 export type BatchNormalizeParams = {
   subgraphs: Array<Subgraph>;
+  version: string;
   options?: CompositionOptions;
 };
 
 export type NormalizationFactoryParams = {
   internalGraph: Graph;
+  version: string;
   options?: CompositionOptions;
   subgraphName?: SubgraphName;
 };
 
 export type NormalizeSubgraphParams = {
   document: DocumentNode;
+  version: string;
   internalGraph?: Graph;
   options?: CompositionOptions;
   subgraphName?: SubgraphName;
@@ -52,6 +55,7 @@ export type NormalizeSubgraphParams = {
 export type NormalizeSubgraphFromStringParams = {
   noLocation: boolean;
   sdlString: string;
+  version: string;
   options?: CompositionOptions;
 };
 

@@ -469,12 +469,13 @@ export function normalizeSubgraphFromString({
   noLocation,
   options,
   sdlString,
+  version,
 }: NormalizeSubgraphFromStringParams): NormalizationResult {
   const { error, documentNode } = safeParse(sdlString, noLocation);
   if (error || !documentNode) {
     return { errors: [subgraphInvalidSyntaxError(error)], success: false, warnings: [] };
   }
-  const normalizationFactory = new NormalizationFactory({ internalGraph: new Graph(), options });
+  const normalizationFactory = new NormalizationFactory({ internalGraph: new Graph(), options, version });
   return normalizationFactory.normalize(documentNode);
 }
 
@@ -483,11 +484,13 @@ export function normalizeSubgraph({
   internalGraph,
   options,
   subgraphName,
+  version,
 }: NormalizeSubgraphParams): NormalizationResult {
   const normalizationFactory = new NormalizationFactory({
     internalGraph: internalGraph || new Graph(),
     options,
     subgraphName,
+    version,
   });
   return normalizationFactory.normalize(document);
 }
@@ -552,10 +555,13 @@ export class NormalizationFactory {
   unvalidatedExternalFieldCoords = new Set<string>();
   usesEdfsNatsStreamConfiguration: boolean = false;
   usesEdfsDeliveryGuarantees: boolean = false;
+  // The router compatibility version that the composition targets.
+  version: string;
   warnings: Array<Warning> = [];
 
-  constructor({ internalGraph, options, subgraphName }: NormalizationFactoryParams) {
+  constructor({ internalGraph, options, subgraphName, version }: NormalizationFactoryParams) {
     this.options = options ?? {};
+    this.version = version;
     this.subgraphName = subgraphName || NOT_APPLICABLE;
     this.internalGraph = internalGraph;
     this.internalGraph.setSubgraphName(this.subgraphName);

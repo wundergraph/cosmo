@@ -3757,11 +3757,11 @@ type FederationFactoryResultFailure = {
 
 type FederationFactoryResult = FederationFactoryResultFailure | FederationFactoryResultSuccess;
 
-function initializeFederationFactory({ options, subgraphs }: FederationParams): FederationFactoryResult {
+function initializeFederationFactory({ options, subgraphs, version }: FederationParams): FederationFactoryResult {
   if (subgraphs.length < 1) {
     return { errors: [minimumSubgraphRequirementError], success: false, warnings: [] };
   }
-  const result = new BatchNormalizer({ subgraphs, options }).batchNormalize();
+  const result = new BatchNormalizer({ subgraphs, options, version }).batchNormalize();
   if (!result.success) {
     return { errors: result.errors, success: false, warnings: result.warnings };
   }
@@ -3885,8 +3885,8 @@ function initializeFederationFactory({ options, subgraphs }: FederationParams): 
   };
 }
 
-export function federateSubgraphs({ options, subgraphs }: FederationParams): FederationResult {
-  const federationFactoryResult = initializeFederationFactory({ options, subgraphs });
+export function federateSubgraphs({ options, subgraphs, version }: FederationParams): FederationResult {
+  const federationFactoryResult = initializeFederationFactory({ options, subgraphs, version });
   if (!federationFactoryResult.success) {
     return { errors: federationFactoryResult.errors, success: false, warnings: federationFactoryResult.warnings };
   }
@@ -3898,8 +3898,9 @@ export function federateSubgraphsWithContracts({
   options,
   subgraphs,
   tagOptionsByContractName,
+  version,
 }: FederateSubgraphsWithContractsV1Params): FederationResultWithContracts {
-  const factoryResult = initializeFederationFactory({ options, subgraphs });
+  const factoryResult = initializeFederationFactory({ options, subgraphs, version });
   if (!factoryResult.success) {
     return {
       errors: factoryResult.errors,
@@ -3935,8 +3936,9 @@ export function federateSubgraphsContract({
   contractTagOptions,
   options,
   subgraphs,
+  version,
 }: FederateSubgraphsContractV1Params): FederationResult {
-  const result = initializeFederationFactory({ options, subgraphs });
+  const result = initializeFederationFactory({ options, subgraphs, version });
   if (!result.success) {
     return { errors: result.errors, success: false, warnings: result.warnings };
   }

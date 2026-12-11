@@ -55,10 +55,12 @@ export class BatchNormalizer {
   warnings: Array<Warning> = [];
   validationErrors: Array<Error> = [];
   options?: CompositionOptions;
+  version: string;
 
-  constructor({ options, subgraphs }: BatchNormalizeParams) {
+  constructor({ options, subgraphs, version }: BatchNormalizeParams) {
     this.options = options;
     this.subgraphs = subgraphs;
+    this.version = version;
     const duplicateSubgraphNames = new Set<SubgraphName>();
     for (const { name } of subgraphs) {
       if (!name) {
@@ -222,6 +224,7 @@ export class BatchNormalizer {
         internalGraph,
         options: this.options,
         subgraphName,
+        version: this.version,
       });
       if (normalizationResult.warnings.length > 0) {
         this.warnings.push(...normalizationResult.warnings);
