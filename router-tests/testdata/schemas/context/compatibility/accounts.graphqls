@@ -1,0 +1,50 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@key", "@context", "@fromContext"])
+
+type Query {
+  accounts: [Account!]!
+  manager: Employee!
+}
+
+# Each context has its own consumer type, because every path to a consumer must pass a provider of its context.
+interface Account @context(name: "account") {
+  wallet: AccountWallet!
+}
+
+type Member implements Account {
+  plan: String
+  wallet: AccountWallet!
+}
+
+type Team implements Account {
+  tier: String
+  wallet: AccountWallet!
+}
+
+type AccountWallet @key(fields: "id") {
+  id: ID!
+  level(level: String @fromContext(field: "$account ... on Member { plan } ... on Team { tier }")): String
+}
+
+type Address {
+  city: String
+}
+
+type Group {
+  codes: [String]
+}
+
+type Employee @context(name: "employee") {
+  name: String!
+  tags: [String]
+  addresses: [Address]
+  groups: [[Group]]
+  wallet: Wallet!
+}
+
+type Wallet @key(fields: "id") {
+  id: ID!
+  tagged(tags: [String] @fromContext(field: "$employee { tags }")): [String]
+  cities(cities: [String] @fromContext(field: "$employee { addresses { city } }")): [String]
+  codes(codes: [[[String]]] @fromContext(field: "$employee { groups { codes } }")): [[[String]]]
+}

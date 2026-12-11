@@ -126,6 +126,8 @@ function subgraph(
 
 // The basic scalar stage is the first router compatibility version that executes context bindings.
 const scalarVersion = '2';
+// The compatibility stage adds abstract providers, fragments, multiple bindings and lists of leaf values.
+const compatibilityVersion = '3';
 
 function routerConfigInput(subgraphs: Array<ComposedSubgraph>, routerCompatibilityVersion: string): Input {
   return {
@@ -160,15 +162,18 @@ describe('Router compatibility version tests', () => {
     expect(() => buildRouterConfig(input)).toThrowError('Invalid router compatibility version "99".');
   });
 
-  test.each(['1', scalarVersion])('that "%s" is a valid router compatibility version', (routerCompatibilityVersion) => {
-    const input = {
-      routerCompatibilityVersion,
-      subgraphs: [{}],
-    } as Input;
-    expect(() => buildRouterConfig(input)).toThrowError(
-      'Normalization failed to return a ConfigurationDataByTypeName.',
-    );
-  });
+  test.each(['1', scalarVersion, compatibilityVersion])(
+    'that "%s" is a valid router compatibility version',
+    (routerCompatibilityVersion) => {
+      const input = {
+        routerCompatibilityVersion,
+        subgraphs: [{}],
+      } as Input;
+      expect(() => buildRouterConfig(input)).toThrowError(
+        'Normalization failed to return a ConfigurationDataByTypeName.',
+      );
+    },
+  );
 
   test('that context metadata at version 1 produces no router configuration', () => {
     expect(() =>
@@ -393,6 +398,68 @@ describe('Context composition pipeline tests at the scalar stage', () => {
       const { config, errors } = composeRouterConfig(
         { accounts: contextSchema('scalar', `invalid/${file}`) },
         scalarVersion,
+      );
+
+      expect(config).toBeUndefined();
+      expect(errors!.length).toBeGreaterThan(0);
+    },
+  );
+});
+
+describe('Context composition pipeline tests at the compatibility stage', () => {
+  const accountsSDL = contextSchema('compatibility', 'accounts.graphqls');
+
+  test('that an abstract provider requires version 3 in the builder', () => {
+    const wallets = () => subgraph('1', 'wallets', walletsSDL, walletsConfigurationData());
+
+    expect(() => buildRouterConfig(routerConfigInput([wallets()], scalarVersion))).toThrowError(
+      'requires router compatibility version 3 or higher',
+    );
+    expect(
+      buildRouterConfig(routerConfigInput([wallets()], compatibilityVersion)).compatibilityVersion.split(':')[0],
+    ).toBe(compatibilityVersion);
+  });
+
+  test('that the compatibility fixture composes at version 3 with an abstract provider and four bindings', () => {
+    const { config, errors } = composeRouterConfig({ accounts: accountsSDL }, compatibilityVersion);
+
+    expect(errors).toBeUndefined();
+    expect(config!.compatibilityVersion.split(':')[0]).toBe(compatibilityVersion);
+    const dataSource = config!.engineConfig!.datasourceConfigurations[0];
+    expect(dataSource.contextProviders.map((provider) => toJson(ContextProviderSchema, provider))).toEqual(
+      expect.arrayContaining([
+        { contextName: 'account', abstract: { typeName: 'Account', concreteTypeNames: ['Member', 'Team'] } },
+        { contextName: 'employee', concrete: { typeName: 'Employee' } },
+      ]),
+    );
+    expect(
+      contextArgumentsJSON(config!).map((argument) => {
+        const { typeName, fieldName, argumentName, contextName } = argument as Record<string, string>;
+        return `${contextName}:${typeName}.${fieldName}(${argumentName})`;
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        'account:AccountWallet.level(level)',
+        'employee:Wallet.tagged(tags)',
+        'employee:Wallet.cities(cities)',
+        'employee:Wallet.codes(codes)',
+      ]),
+    );
+  });
+
+  test('that version 2 rejects the compatibility fixture and emits no configuration', () => {
+    const { config, errors } = composeRouterConfig({ accounts: accountsSDL }, scalarVersion);
+
+    expect(config).toBeUndefined();
+    expect(errors!.length).toBeGreaterThan(0);
+  });
+
+  test.each(['list-depth.graphqls', 'nullable-element.graphqls', 'object.graphqls'])(
+    'that version 3 rejects the binding in invalid/%s and emits no configuration',
+    (file) => {
+      const { config, errors } = composeRouterConfig(
+        { accounts: contextSchema('compatibility', `invalid/${file}`) },
+        compatibilityVersion,
       );
 
       expect(config).toBeUndefined();
