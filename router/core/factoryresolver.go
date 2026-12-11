@@ -351,6 +351,11 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 	for _, in := range engineConfig.DatasourceConfigurations {
 		var out plan.DataSource
 
+		metadata, err := l.dataSourceMetaData(in)
+		if err != nil {
+			return nil, providers, err
+		}
+
 		switch in.Kind {
 		case nodev1.DataSourceKind_STATIC:
 			factory, err := l.resolver.ResolveStaticFactory()
@@ -361,7 +366,7 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 			out, err = plan.NewDataSourceConfiguration[staticdatasource.Configuration](
 				in.Id,
 				factory,
-				l.dataSourceMetaData(in),
+				metadata,
 				staticdatasource.Configuration{
 					Data: config.LoadStringVariable(in.CustomStatic.Data),
 				},
@@ -495,7 +500,7 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 				in.Id,
 				dataSourceName,
 				factory,
-				l.dataSourceMetaData(in),
+				metadata,
 				customConfiguration,
 			)
 			if err != nil {
@@ -505,7 +510,7 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 		case nodev1.DataSourceKind_PUBSUB:
 			pubSubDS = append(pubSubDS, pubsub.DataSourceConfigurationWithMetadata{
 				Configuration: in,
-				Metadata:      l.dataSourceMetaData(in),
+				Metadata:      metadata,
 			})
 		default:
 			return nil, providers, fmt.Errorf("unknown data source type %q", in.Kind)
@@ -597,15 +602,49 @@ func (l *Loader) subgraphName(subgraphs []*nodev1.Subgraph, dataSourceID string)
 	return ""
 }
 
+func contextProviders(in []*nodev1.ContextProvider) ([]plan.ContextProvider, error) {
+	out := make([]plan.ContextProvider, 0, len(in))
+	for _, provider := range in {
+		var source plan.ContextProviderType
+		switch p := provider.GetProvider().(type) {
+		case *nodev1.ContextProvider_Concrete:
+			source = plan.ConcreteContextProvider{TypeName: p.Concrete.GetTypeName()}
+		case *nodev1.ContextProvider_Abstract:
+			source = plan.AbstractContextProvider{TypeName: p.Abstract.GetTypeName(), ConcreteTypeNames: p.Abstract.GetConcreteTypeNames()}
+		default:
+			return nil, fmt.Errorf("the context provider %q has no concrete or abstract provider type", provider.GetContextName())
+		}
+		out = append(out, plan.ContextProvider{ContextName: provider.GetContextName(), Provider: source})
+	}
+	return out, nil
+}
+
 // dataSourceMetaData converts a protobuf configuration into the planner's DataSourceMetadata.
-func (l *Loader) dataSourceMetaData(in *nodev1.DataSourceConfiguration) *plan.DataSourceMetadata {
+func (l *Loader) dataSourceMetaData(in *nodev1.DataSourceConfiguration) (*plan.DataSourceMetadata, error) {
 	var d plan.DirectiveConfigurations = make([]plan.DirectiveConfiguration, 0, len(in.Directives))
+
+	providers, err := contextProviders(in.ContextProviders)
+	if err != nil {
+		return nil, fmt.Errorf("data source %s: %w", in.Id, err)
+	}
+	arguments := make([]plan.ContextArgument, 0, len(in.ContextArguments))
+	for _, argument := range in.ContextArguments {
+		arguments = append(arguments, plan.ContextArgument{
+			ContextName:      argument.GetContextName(),
+			TypeName:         argument.GetTypeName(),
+			FieldName:        argument.GetFieldName(),
+			ArgumentName:     argument.GetArgumentName(),
+			ContextSelection: argument.GetContextSelection(),
+		})
+	}
 
 	out := &plan.DataSourceMetadata{
 		RootNodes:  make([]plan.TypeField, 0, len(in.RootNodes)),
 		ChildNodes: make([]plan.TypeField, 0, len(in.ChildNodes)),
 		Directives: &d,
 		FederationMetaData: plan.FederationMetaData{
+			ContextProviders: providers,
+			ContextArguments: arguments,
 			Keys:             make([]plan.FederationFieldConfiguration, 0, len(in.Keys)),
 			Requires:         make([]plan.FederationFieldConfiguration, 0, len(in.Requires)),
 			Provides:         make([]plan.FederationFieldConfiguration, 0, len(in.Provides)),
@@ -697,7 +736,7 @@ func (l *Loader) dataSourceMetaData(in *nodev1.DataSourceConfiguration) *plan.Da
 	// Costs
 	costConfig := in.GetCostConfiguration()
 	if costConfig == nil {
-		return out
+		return out, nil
 	}
 	for _, fieldWeightConfig := range costConfig.GetFieldWeights() {
 		fieldCost := &plan.FieldCost{}
@@ -740,7 +779,7 @@ func (l *Loader) dataSourceMetaData(in *nodev1.DataSourceConfiguration) *plan.Da
 	for k, v := range costConfig.GetTypeWeights() {
 		out.CostConfig.Types[k] = int(v)
 	}
-	return out
+	return out, nil
 }
 
 func (l *Loader) fieldHasAuthorizationRule(fieldConfiguration *nodev1.FieldConfiguration) bool {
