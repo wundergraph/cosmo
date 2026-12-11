@@ -9,7 +9,7 @@ import (
 
 const (
 	// RouterCompatibilityVersionThreshold should ONLY be updated if there is a breaking change in the router execution config.
-	RouterCompatibilityVersionThreshold         = 3
+	RouterCompatibilityVersionThreshold         = 4
 	compatibilityVersionParseErrorMessage       = "Failed to parse compatibility version."
 	routerCompatibilityVersionParseErrorMessage = "Failed to parse router execution config version of compatibility version."
 )
