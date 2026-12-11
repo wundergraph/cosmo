@@ -126,14 +126,15 @@ function authenticatorFor(
 function requestAuthenticatorFor(setup: Setup, user: TestUserData, staffAccessGroupId: string) {
   const sessionId = randomUUID();
   const webAuth = {
-    authenticate: async (headers: Headers) => ({
-      auth: 'cookie',
-      userId: user.userId,
-      organizationSlug: headers.get('cosmo-org-slug')!,
-      userDisplayName: user.email,
-      sessionId,
-      idpAlias: null,
-    }),
+    authenticate: (headers: Headers) =>
+      Promise.resolve({
+        auth: 'cookie' as const,
+        userId: user.userId,
+        organizationSlug: headers.get('cosmo-org-slug')!,
+        userDisplayName: user.email,
+        sessionId,
+        idpAlias: null,
+      }),
   } as WebSessionAuthenticator;
   return new Authentication(
     webAuth,
