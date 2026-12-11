@@ -573,7 +573,7 @@ export function collectContexts(
           }
           // The router sends null when the context value is null.
           if (isNonNullType(arg.type)) {
-            throw new Error('A contextual argument must be nullable.');
+            throw new Error('A contextual argument must be nullable, so it cannot be a required argument.');
           }
           if (!hasResolvableKey(type)) {
             throw new Error('The receiving type must have a resolvable @key.');
