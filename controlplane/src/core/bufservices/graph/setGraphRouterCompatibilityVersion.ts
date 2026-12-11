@@ -155,7 +155,11 @@ export function setGraphRouterCompatibilityVersion(
         mapperUpdater,
       );
 
-      return await compositionService.composeAndDeployFederatedGraph({ actorId: authContext.userId, federatedGraph });
+      // The graph was read before the update, so the new version has to be passed explicitly.
+      return await compositionService.composeAndDeployFederatedGraph({
+        actorId: authContext.userId,
+        federatedGraph: { ...federatedGraph, routerCompatibilityVersion: version },
+      });
     });
 
     return flushMapperIntoResponse(mapperUpdater, {
