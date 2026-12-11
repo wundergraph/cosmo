@@ -99,10 +99,32 @@ export type RequiredFieldConfiguration = {
   disableEntityResolver?: boolean;
 };
 
+// A type that declares @context supplies the named context to the contextual arguments below it.
+// An abstract provider lists the concrete types that the subgraph knows.
+export type ContextProvider = { contextName: string; typeName: TypeName } & (
+  | { kind: 'concrete' }
+  | { kind: 'abstract'; concreteTypeNames: Array<TypeName> }
+);
+
+// The router supplies a contextual argument from the nearest provider of the context.
+// The engine derives the argument type from the subgraph schema.
+export type ContextArgument = {
+  argumentName: ArgumentName;
+  contextName: string;
+  // A printed selection set with braces on one line, for example "{ tier }".
+  contextSelection: string;
+  fieldName: FieldName;
+  typeName: TypeName;
+};
+
 export type ConfigurationData = {
   fieldNames: Set<FieldName>;
   isRootNode: boolean;
   typeName: TypeName;
+  contextArguments?: Array<ContextArgument>;
+  // The entry exists only for its context providers, so the data source gets no resolver for the type.
+  contextMetadataOnly?: boolean;
+  contextProviders?: Array<ContextProvider>;
   entityInterfaceConcreteTypeNames?: Set<TypeName>;
   events?: EventConfiguration[];
   externalFieldNames?: Set<FieldName>;
