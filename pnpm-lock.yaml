@@ -40,8 +40,8 @@ catalogs:
       specifier: ^12.1.0
       version: 12.1.0
     '@hono/node-server':
-      specifier: 2.1.3
-      version: 2.1.3
+      specifier: 2.1.6
+      version: 2.1.6
     '@types/lodash':
       specifier: 4.17.24
       version: 4.17.24
@@ -246,7 +246,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 'catalog:'
-        version: 2.1.3(hono@4.12.25)
+        version: 2.1.6(hono@4.12.25)
       '@wundergraph/cosmo-shared':
         specifier: workspace:^
         version: link:../shared
@@ -276,7 +276,7 @@ importers:
         version: 3.996.0
       '@hono/node-server':
         specifier: 'catalog:'
-        version: 2.1.3(hono@4.12.25)
+        version: 2.1.6(hono@4.12.25)
       '@wundergraph/cosmo-cdn':
         specifier: workspace:*
         version: link:cdn
@@ -3637,6 +3637,12 @@ packages:
 
   '@hono/node-server@2.1.3':
     resolution: {integrity: sha512-TA//nWMqPhbfdfneACk6t5a9eqbS9lABEPyKn0/xZTah3H3U2XaVg85rJFl0/Fyit0I552YDHgXGVSf3GwqbUw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: 4.12.25
+
+  '@hono/node-server@2.1.6':
+    resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}
     engines: {node: '>=20'}
     peerDependencies:
       hono: 4.12.25
@@ -17465,6 +17471,10 @@ snapshots:
     dependencies:
       hono: 4.12.25
 
+  '@hono/node-server@2.1.6(hono@4.12.25)':
+    dependencies:
+      hono: 4.12.25
+
   '@hookform/resolvers@5.9.2(@standard-schema/spec@1.1.0)(ajv-formats@2.1.1(ajv@8.18.0))(ajv@8.18.0)(react-hook-form@7.91.0(@types/react@18.3.3)(react@18.3.1))(zod@4.6.7)':
     dependencies:
       '@standard-schema/utils': 0.3.0
@@ -18015,7 +18025,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.0)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 1.19.13(hono@4.12.25)
+      '@hono/node-server': 2.1.3(hono@4.12.25)
       ajv: 8.18.0
       ajv-formats: 3.0.1(ajv@8.18.0)
       content-type: 1.0.5
