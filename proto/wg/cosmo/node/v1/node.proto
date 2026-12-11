@@ -93,6 +93,40 @@ message DataSourceConfiguration {
   CostConfiguration cost_configuration = 16;
   // Entity caching configuration (e.g. request-scoped fields from @openfed__requestScoped).
   EntityCachingConfiguration entity_caching_configuration = 17;
+  // Unreleased context drafts used 18 and 19 with incompatible messages.
+  reserved 18, 19;
+  repeated ContextProvider context_providers = 20;
+  repeated ContextArgument context_arguments = 21;
+}
+
+// A type that provides the named context (@context) to the fields below it.
+message ContextProvider {
+  string context_name = 1;
+  oneof provider {
+    ConcreteContextProvider concrete = 2;
+    AbstractContextProvider abstract = 3;
+  }
+}
+
+message ConcreteContextProvider {
+  string type_name = 1;
+}
+
+message AbstractContextProvider {
+  string type_name = 1;
+  repeated string concrete_type_names = 2;
+}
+
+// An argument that receives a value from a context provider (@fromContext).
+message ContextArgument {
+  string context_name = 1;
+  string type_name = 2;
+  string field_name = 3;
+  string argument_name = 4;
+  // An unreleased draft used 5 for the argument type.
+  reserved 5;
+  // A printed GraphQL selection set with braces, for example "{ tier }".
+  string context_selection = 6;
 }
 
 // Entity caching configuration for a subgraph data source.
