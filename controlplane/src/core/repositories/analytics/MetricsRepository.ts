@@ -1452,4 +1452,34 @@ export class MetricsRepository {
 
     return new Set(results.map((result) => result.ClientName));
   }
+
+  /**
+   * The start of the latest 5-minute bucket in the last day in which the graph's routers sent cumulative
+   * request metrics, or undefined if they sent none.
+   */
+  public async getCumulativeMetricsLastSeenAt({
+    organizationId,
+    graphId,
+  }: {
+    organizationId: string;
+    graphId: string;
+  }): Promise<Date | undefined> {
+    // The table's TTL drops whole days at a time, so rows can outlive a day and the query must bound the window.
+    // Timestamps are bucket starts, so the cutoff is rounded down too, or a point could leave the window early.
+    // A router whose clock runs ahead can send future buckets, which would hold the warning up past the window.
+    const query = `
+    SELECT toUnixTimestamp(Timestamp) AS lastSeenAt
+    FROM ${this.client.database}.cumulative_metrics_graphs_5_30
+    WHERE OrganizationID = {organizationId:String}
+      AND FederatedGraphID = {graphId:String}
+      AND Timestamp >= toStartOfFiveMinute(now() - INTERVAL 1 DAY)
+      AND Timestamp <= now()
+    ORDER BY Timestamp DESC
+    LIMIT 1`;
+
+    const results = await this.client.queryPromise<{ lastSeenAt: number }>(query, { organizationId, graphId });
+
+    const latest = results.at(0);
+    return latest ? new Date(latest.lastSeenAt * 1000) : undefined;
+  }
 }
