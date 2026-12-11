@@ -6,7 +6,7 @@ import {
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PlainMessage } from '../../../types/index.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -53,22 +53,20 @@ export function createFeatureFlag(
       throw new UnauthorizedError();
     }
 
-    const feature = await orgRepo.getFeature({
+    const { limit: featureFlagLimit } = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'feature-flags',
     });
 
-    const limit = feature?.limit === -1 ? undefined : feature?.limit;
-
-    if (limit !== undefined && limit !== null) {
+    if (featureFlagLimit !== undefined) {
       const count = await featureFlagRepo.count(authContext.organizationId);
-      if (count >= limit) {
+      if (count >= featureFlagLimit) {
         return {
           response: {
             code: EnumStatusCode.ERR_LIMIT_REACHED,
             details:
               `The organization "${authContext.organizationSlug}" has already reached its limit of` +
-              ` ${limit} feature flag${limit === 1 ? '' : 's'}.`,
+              ` ${featureFlagLimit} feature flag${featureFlagLimit === 1 ? '' : 's'}.`,
           },
           compositionErrors: [],
           deploymentErrors: [],
@@ -154,7 +152,7 @@ export function createFeatureFlag(
       auditableDisplayName: featureFlag.name,
       apiKeyName: authContext.apiKeyName,
       actorDisplayName: authContext.userDisplayName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: namespace.id,
       targetNamespaceDisplayName: namespace.name,
     });
@@ -207,8 +205,6 @@ export function createFeatureFlag(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

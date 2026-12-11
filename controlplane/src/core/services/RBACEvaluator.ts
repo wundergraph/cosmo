@@ -158,9 +158,12 @@ export class RBACEvaluator {
   }
 
   /**
-   * `null` stands for a checked subgraph that does not exist yet, which only graph writers can approve.
+   * Whether the user may override the breaking changes of a check, which also allows forcing the check to succeed.
+   *
+   * `null` stands for a checked subgraph that does not exist yet. It lives in the namespace of the graph, so only
+   * graph writers and check approvers of that whole namespace can override its changes.
    */
-  canApproveCheck(graph: Target, checkedSubgraphs: (Target | null)[]) {
+  canOverrideCheckChanges(graph: Target, checkedSubgraphs: (Target | null)[]) {
     if (this.hasFederatedGraphWriteAccess(graph)) {
       return true;
     }
@@ -168,12 +171,31 @@ export class RBACEvaluator {
     return (
       this.hasFederatedGraphReadAccess(graph) &&
       checkedSubgraphs.length > 0 &&
-      checkedSubgraphs.every(
-        (subgraph) =>
-          subgraph !== null &&
-          this.checkTargetAccess(subgraph, ['subgraph-check-approver']) &&
-          this.isAllowedByIdpGate(subgraph.namespaceId),
+      checkedSubgraphs.every((subgraph) =>
+        subgraph === null
+          ? this.isCheckApproverOfNamespace(graph.namespaceId)
+          : this.checkTargetAccess(subgraph, ['subgraph-check-approver']) &&
+            this.isAllowedByIdpGate(subgraph.namespaceId),
       )
+    );
+  }
+
+  /**
+   * Overrides are stored per namespace, and ignoring an operation affects the changes of every subgraph in it. So
+   * besides graph writers, only check approvers of the graph's whole namespace may manage them outside a check.
+   */
+  canManageOverrides(graph: Target) {
+    if (this.hasFederatedGraphWriteAccess(graph)) {
+      return true;
+    }
+
+    return this.hasFederatedGraphReadAccess(graph) && this.isCheckApproverOfNamespace(graph.namespaceId);
+  }
+
+  private isCheckApproverOfNamespace(namespaceId: string) {
+    return (
+      this.hasRoleWithAccessToAllOrGivenNamespace('subgraph-check-approver', namespaceId) &&
+      this.isAllowedByIdpGate(namespaceId)
     );
   }
 

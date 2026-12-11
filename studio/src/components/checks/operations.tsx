@@ -138,7 +138,7 @@ export const CheckOperations = () => {
     },
   );
 
-  const canApproveChecks = data?.canApproveChecks ?? false;
+  const canOverrideCheckChanges = data?.canOverrideCheckChanges ?? false;
   const canIgnoreOperations = data?.canIgnoreOperations ?? false;
 
   const { mutate: createOverrides, isPending: creatingOverrides } = useMutation(createOperationOverrides, {
@@ -327,14 +327,14 @@ export const CheckOperations = () => {
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary" disabled={!canApproveChecks && !canIgnoreOperations}>
+            <Button variant="secondary" disabled={!canOverrideCheckChanges && !canIgnoreOperations}>
               Overrides
               <ChevronDownIcon className="ml-2" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              disabled={!canApproveChecks || togglingGlobalChangeOverrides}
+              disabled={!canOverrideCheckChanges || togglingGlobalChangeOverrides}
               onClick={() => {
                 toggleGlobalChangeOverrides({
                   checkId: id,
@@ -449,7 +449,7 @@ export const CheckOperations = () => {
                                 <Button
                                   size="sm"
                                   variant="secondary"
-                                  disabled={!canApproveChecks && !canIgnoreOperations}
+                                  disabled={!canOverrideCheckChanges && !canIgnoreOperations}
                                 >
                                   Overrides
                                   <ChevronDownIcon className="ml-2" />
@@ -457,7 +457,7 @@ export const CheckOperations = () => {
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem
-                                  disabled={!canApproveChecks || removingOverrides || creatingOverrides}
+                                  disabled={!canOverrideCheckChanges || removingOverrides || creatingOverrides}
                                   onClick={() => {
                                     doAllChangesHaveOverrides
                                       ? removeOverrides({
@@ -550,7 +550,7 @@ export const CheckOperations = () => {
                         }
                         trafficCheckDays={data.trafficCheckDays}
                         createdAt={data.createdAt}
-                        canApproveChecks={canApproveChecks}
+                        canOverrideCheckChanges={canOverrideCheckChanges}
                       />
                     </div>
                   </AccordionContent>

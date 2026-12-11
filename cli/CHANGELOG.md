@@ -4,6 +4,32 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.136.5](https://github.com/wundergraph/cosmo/compare/wgc@0.136.4...wgc@0.136.5) (2026-12-09)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.4](https://github.com/wundergraph/cosmo/compare/wgc@0.136.3...wgc@0.136.4) (2026-12-09)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.3](https://github.com/wundergraph/cosmo/compare/wgc@0.136.2...wgc@0.136.3) (2026-12-08)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.2](https://github.com/wundergraph/cosmo/compare/wgc@0.136.1...wgc@0.136.2) (2026-12-02)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.1](https://github.com/wundergraph/cosmo/compare/wgc@0.136.0...wgc@0.136.1) (2026-12-02)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.0](https://github.com/wundergraph/cosmo/compare/wgc@0.135.0...wgc@0.136.0) (2026-11-30)
+
+### Features
+
+* use proto3 optional fields for nullable scalars in Cosmo Connect ([#3601](https://github.com/wundergraph/cosmo/issues/3601)) ([b6921e9](https://github.com/wundergraph/cosmo/commit/b6921e93fd3d177f854075328854e2436374dc53)) (@Noroth)
+
 ## [0.135.0](https://github.com/wundergraph/cosmo/compare/wgc@0.134.0...wgc@0.135.0) (2026-11-24)
 
 ### Features

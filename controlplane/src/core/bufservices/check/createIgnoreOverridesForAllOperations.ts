@@ -5,10 +5,11 @@ import {
   CreateIgnoreOverridesForAllOperationsResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { UnauthorizedError, PublicError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OperationsRepository } from '../../repositories/OperationsRepository.js';
 import { SchemaCheckRepository } from '../../repositories/SchemaCheckRepository.js';
+import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import type { PlainMessage } from '../../../types/index.js';
@@ -42,8 +43,23 @@ export function createIgnoreOverridesForAllOperations(
       };
     }
 
-    if (!authContext.rbac.hasFederatedGraphWriteAccess(graph)) {
+    if (!authContext.rbac.canManageOverrides(graph)) {
       throw new UnauthorizedError();
+    }
+
+    const subgraphRepo = new SubgraphRepository(logger, opts.db, authContext.organizationId);
+    const check = await subgraphRepo.checkById({
+      id: req.checkId,
+      federatedGraphTargetId: graph.targetId,
+      federatedGraphId: graph.id,
+    });
+    if (!check || !check.affectedGraphs.some((ag) => ag.id === graph.id)) {
+      return {
+        response: {
+          code: EnumStatusCode.ERR_NOT_FOUND,
+          details: 'Requested check does not exist',
+        },
+      };
     }
 
     return await opts.db.transaction(async (tx) => {
@@ -79,7 +95,7 @@ export function createIgnoreOverridesForAllOperations(
           auditableDisplayName: affectedOperation.hash,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: graph.namespaceId,
           targetNamespaceDisplayName: graph.namespace,
         });

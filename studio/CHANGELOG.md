@@ -4,6 +4,44 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.193.0](https://github.com/wundergraph/cosmo/compare/studio@0.192.3...studio@0.193.0) (2026-12-09)
+
+### Features
+
+* let namespace-wide check approvers ignore operations ([#3637](https://github.com/wundergraph/cosmo/issues/3637)) ([38a4b5f](https://github.com/wundergraph/cosmo/commit/38a4b5fc8f1690affef68fd852f8825738ec1203)) (@JivusAyrus)
+
+## [0.192.3](https://github.com/wundergraph/cosmo/compare/studio@0.192.2...studio@0.192.3) (2026-12-09)
+
+**Note:** Version bump only for package studio
+
+## [0.192.2](https://github.com/wundergraph/cosmo/compare/studio@0.192.1...studio@0.192.2) (2026-12-08)
+
+### Bug Fixes
+
+* **studio:** space the data retention icon and label ([#3646](https://github.com/wundergraph/cosmo/issues/3646)) ([2804f5a](https://github.com/wundergraph/cosmo/commit/2804f5a89587d9d16f57dd1b238d0b5b7427b1b8)) (@comatory)
+
+## [0.192.1](https://github.com/wundergraph/cosmo/compare/studio@0.192.0...studio@0.192.1) (2026-12-06)
+
+### Bug Fixes
+
+* tighten staff access and fix issues found reviewing it ([#3636](https://github.com/wundergraph/cosmo/issues/3636)) ([3972992](https://github.com/wundergraph/cosmo/commit/3972992eea3025db0e255a3e1d03ab6d65aaa5ae)) (@gausie)
+
+## [0.192.0](https://github.com/wundergraph/cosmo/compare/studio@0.191.1...studio@0.192.0) (2026-12-02)
+
+### Features
+
+* add HubSpot CSP rule and disable session recording by default ([#3624](https://github.com/wundergraph/cosmo/issues/3624)) ([e431c8f](https://github.com/wundergraph/cosmo/commit/e431c8f0dd7638b2907ee521800c4eb101168da2)) (@wilsonrivera)
+
+## [0.191.1](https://github.com/wundergraph/cosmo/compare/studio@0.191.0...studio@0.191.1) (2026-12-02)
+
+**Note:** Version bump only for package studio
+
+## [0.191.0](https://github.com/wundergraph/cosmo/compare/studio@0.190.0...studio@0.191.0) (2026-11-30)
+
+### Features
+
+* load `HubSpot` when available ([#3598](https://github.com/wundergraph/cosmo/issues/3598)) ([8d2689f](https://github.com/wundergraph/cosmo/commit/8d2689f5ca9788373dbf19c91f5ef989345725b7)) (@wilsonrivera)
+
 ## [0.190.0](https://github.com/wundergraph/cosmo/compare/studio@0.189.0...studio@0.190.0) (2026-11-25)
 
 ### Features

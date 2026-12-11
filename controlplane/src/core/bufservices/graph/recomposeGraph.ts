@@ -5,7 +5,7 @@ import { RecomposeGraphRequest, RecomposeGraphResponse } from '@wundergraph/cosm
 import { AuthContext, FederatedGraphDTO, PlainMessage } from '../../../types/index.js';
 import { maxRowLimitForChecks } from '../../constants.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
@@ -85,8 +85,6 @@ export function recomposeGraph(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 
@@ -113,7 +111,7 @@ export function recomposeGraph(
       auditableDisplayName: graph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: graph.namespaceId,
       targetNamespaceDisplayName: graph.namespace,
     });

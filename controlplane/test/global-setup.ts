@@ -72,7 +72,9 @@ export default async function setup() {
     async () => {
       const profile = await keycloakClient.client.users.getProfile({ realm: TEST_REALM });
       const existing = new Set((profile.attributes ?? []).map((attribute) => attribute.name));
-      const missing = ['company_name', 'use_case', 'current_setup'].filter((name) => !existing.has(name));
+      const missing = ['company_name', 'use_case', 'current_setup', 'marketing_opt_in'].filter(
+        (name) => !existing.has(name),
+      );
       if (missing.length === 0) {
         return;
       }

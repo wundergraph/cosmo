@@ -4,6 +4,45 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.383.0](https://github.com/wundergraph/cosmo/compare/router@0.382.1...router@0.383.0) (2026-12-09)
+
+### Features
+
+* serialize configuration for cacheTags ([#3342](https://github.com/wundergraph/cosmo/issues/3342)) ([987658c](https://github.com/wundergraph/cosmo/commit/987658cdea22b994a5aa16944593e92eab0dcbc7)) (@ysmolski)
+
+## [0.382.1](https://github.com/wundergraph/cosmo/compare/router@0.382.0...router@0.382.1) (2026-12-08)
+
+### Performance Improvements
+
+* **router:** batch response cache reads with MGET, drop PTTL ([#3591](https://github.com/wundergraph/cosmo/issues/3591)) ([2d7fceb](https://github.com/wundergraph/cosmo/commit/2d7fceba28c0aa8fcfff4495e71cd5399f28ab4f)) (@devluispereira)
+
+## [0.382.0](https://github.com/wundergraph/cosmo/compare/router@0.381.3...router@0.382.0) (2026-12-04)
+
+### Features
+
+* **router:** support application/graphql-response+json ([#3593](https://github.com/wundergraph/cosmo/issues/3593)) ([a5d295b](https://github.com/wundergraph/cosmo/commit/a5d295b038389682d57ab890b34bb80856c2a233)) (@vdatcu)
+
+## [0.381.3](https://github.com/wundergraph/cosmo/compare/router@0.381.2...router@0.381.3) (2026-12-03)
+
+### Bug Fixes
+
+* **router:** bump graphql-go-tools to v2.35.2 ([#3634](https://github.com/wundergraph/cosmo/issues/3634)) ([61c75ff](https://github.com/wundergraph/cosmo/commit/61c75ffa0fd1fe893c50ef487d4f90547c0311ba)) (@fiam)
+* **router:** treat a missing WebSocket initial payload as absent credentials ([#3612](https://github.com/wundergraph/cosmo/issues/3612)) ([43f9b38](https://github.com/wundergraph/cosmo/commit/43f9b38e4fc78341d4e9f61f50abbc133411347a)) (@endigma)
+
+## [0.381.2](https://github.com/wundergraph/cosmo/compare/router@0.381.1...router@0.381.2) (2026-12-02)
+
+**Note:** Version bump only for package router
+
+## [0.381.1](https://github.com/wundergraph/cosmo/compare/router@0.381.0...router@0.381.1) (2026-12-01)
+
+**Note:** Version bump only for package router
+
+## [0.381.0](https://github.com/wundergraph/cosmo/compare/router@0.380.0...router@0.381.0) (2026-11-30)
+
+### Features
+
+* fix node version to 22.x ([#3615](https://github.com/wundergraph/cosmo/issues/3615)) ([bb005c3](https://github.com/wundergraph/cosmo/commit/bb005c3931d7d1ff0f1c061e6f5067c5a50bf5f0)) (@wilsonrivera)
+
 ## [0.380.0](https://github.com/wundergraph/cosmo/compare/router@0.379.0...router@0.380.0) (2026-11-30)
 
 ### Features

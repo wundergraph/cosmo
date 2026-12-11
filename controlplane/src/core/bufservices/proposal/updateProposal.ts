@@ -13,7 +13,7 @@ import { ProposalRepository } from '../../repositories/ProposalRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
@@ -208,7 +208,7 @@ export function updateProposal(
         auditableDisplayName: proposal.proposal.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: federatedGraph.namespaceId,
         targetNamespaceDisplayName: federatedGraph.namespace,
       });
@@ -474,7 +474,7 @@ export function updateProposal(
         auditableDisplayName: proposal.proposal.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: federatedGraph.namespaceId,
         targetNamespaceDisplayName: federatedGraph.namespace,
       });

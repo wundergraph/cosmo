@@ -9,6 +9,7 @@ import { traced } from '../tracing.js';
 import type { LoginMethod, OrganizationDTO } from '../../types/index.js';
 import { buildAuthState } from '../util.js';
 import type { RBACEvaluator } from './RBACEvaluator.js';
+import type { StaffAccess } from './StaffAccess.js';
 
 export type AccessTokenAuthContext = {
   auth: 'access_token';
@@ -19,6 +20,8 @@ export type AccessTokenAuthContext = {
   organizationDeactivated: boolean;
   rbac: RBACEvaluator;
   loginMethod: LoginMethod;
+  hasStaffAccess: boolean;
+  isActingAsStaff: boolean;
 };
 
 @traced
@@ -29,6 +32,7 @@ export default class AccessTokenAuthenticator {
     private oidcRepo: OidcRepository,
     private namespaceLoginMethodRepo: NamespaceLoginMethodRepository,
     private orgLoginMethodRepo: OrganizationLoginMethodRepository,
+    private staffAccess: StaffAccess,
   ) {}
 
   /**
@@ -63,34 +67,27 @@ export default class AccessTokenAuthenticator {
       throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'Organization does not exist');
     }
 
-    if (shouldCheckForUserMembership) {
-      const isMember = await this.orgRepo.isMemberOf({
-        userId: userInfoData.sub,
-        organizationId: organization.id,
-      });
-
-      if (!isMember) {
-        throw new AuthenticationError(
-          EnumStatusCode.ERROR_NOT_AUTHENTICATED,
-          'User is not a member of the organization',
-        );
-      }
-    }
-
     const organizationDeactivated = !!organization.deactivation;
 
     // The access token is minted from the user's interactive login, so it
     // carries the same login method (and therefore the same IdP gate) as a web
     // session, derived from the `identity_provider` claim on the userinfo
     // response (absent → password login).
-    const { loginMethod, rbac } = await buildAuthState(
+    const authState = await buildAuthState(
       {
         oidcRepo: this.oidcRepo,
         orgRepo: this.orgRepo,
         namespaceLoginMethodRepo: this.namespaceLoginMethodRepo,
         orgLoginMethodRepo: this.orgLoginMethodRepo,
+        staffAccess: this.staffAccess,
       },
-      { organizationId: organization.id, userId: userInfoData.sub, idpAlias: userInfoData.identity_provider },
+      {
+        auth: 'access_token',
+        organizationId: organization.id,
+        userId: userInfoData.sub,
+        idpAlias: userInfoData.identity_provider,
+        isKnownActiveMember: !shouldCheckForUserMembership,
+      },
     );
 
     return {
@@ -100,8 +97,7 @@ export default class AccessTokenAuthenticator {
       userId: userInfoData.sub,
       userDisplayName: userInfoData.email,
       organizationDeactivated,
-      rbac,
-      loginMethod,
+      ...authState,
     };
   }
 
