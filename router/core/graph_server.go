@@ -159,6 +159,9 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 	if !execution_config.IsRouterCompatibleWithExecutionConfig(r.logger, response.Config.CompatibilityVersion) {
 		return nil, fmt.Errorf(`the compatibility version "%s" is not compatible with this router version`, response.Config.CompatibilityVersion)
 	}
+	if err := execution_config.ValidateContextMetadata(response.Config); err != nil {
+		return nil, err
+	}
 
 	// Nil unless ConnectionStats is on. Owned by the router, not by this server:
 	// muxes reused across a reload keep the transports they were built with.
