@@ -1,5 +1,150 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as url from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { buildRouterConfig, Input } from '../src';
+import { create, fromBinary, toBinary, toJson } from '@bufbuild/protobuf';
+import { BinaryReader } from '@bufbuild/protobuf/wire';
+import { buildSchema } from 'graphql';
+import {
+  DataSourceConfigurationSchema,
+  DataSourceKind,
+  RouterConfigSchema,
+} from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
+import { ConfigurationData } from '@wundergraph/composition';
+import { buildRouterConfig, ComposedSubgraph, Input, SubgraphKind } from '../src';
+import { configurationDatasToDataSourceConfiguration } from '../src/router-config/graphql-configuration.js';
+
+const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
+
+// The Go reader tests in router/pkg/execution_config decode the same files.
+// Set UPDATE_CONTEXT_FIXTURES=1 to rewrite them after an intended wire change.
+const contextFixtureDirectory = path.join(__dirname, '../../router/pkg/execution_config/testdata');
+const contextFixtureJSONPath = path.join(contextFixtureDirectory, 'context-datasource.json');
+const contextFixtureBinaryPath = path.join(contextFixtureDirectory, 'context-datasource.binpb');
+
+const walletsSDL = `
+  type Query {
+    manager: Employee!
+  }
+
+  interface Account {
+    plan: String
+  }
+
+  type Employee implements Account {
+    plan: String
+    tier: String
+    reports: [Employee!]!
+    wallet: Wallet!
+  }
+
+  type Wallet {
+    id: ID!
+    quote(tier: String): String
+  }
+`;
+
+const legacySDL = `
+  type Query {
+    hello: String
+  }
+`;
+
+function rootData(typeName: string, fieldNames: Array<string>): ConfigurationData {
+  return { fieldNames: new Set(fieldNames), isRootNode: true, typeName };
+}
+
+function childData(typeName: string, fieldNames: Array<string>): ConfigurationData {
+  return { fieldNames: new Set(fieldNames), isRootNode: false, typeName };
+}
+
+// The wallets subgraph declares the employee and account contexts and binds Wallet.quote(tier:) to the employee tier.
+function walletsConfigurationData(): Map<string, ConfigurationData> {
+  return new Map<string, ConfigurationData>([
+    ['Query', rootData('Query', ['manager'])],
+    [
+      'Employee',
+      {
+        ...childData('Employee', ['plan', 'tier', 'reports', 'wallet']),
+        contextProviders: [{ contextName: 'employee', kind: 'concrete', typeName: 'Employee' }],
+      },
+    ],
+    [
+      'Account',
+      {
+        ...childData('Account', ['plan']),
+        contextProviders: [
+          { contextName: 'account', kind: 'abstract', typeName: 'Account', concreteTypeNames: ['Employee'] },
+        ],
+      },
+    ],
+    [
+      'Wallet',
+      {
+        ...childData('Wallet', ['id', 'quote']),
+        contextArguments: [
+          {
+            argumentName: 'tier',
+            contextName: 'employee',
+            contextSelection: '{ tier }',
+            fieldName: 'quote',
+            typeName: 'Wallet',
+          },
+        ],
+      },
+    ],
+  ]);
+}
+
+// scalarWalletsConfigurationData keeps only the concrete employee provider, so it needs no capability beyond version 2.
+function scalarWalletsConfigurationData(): Map<string, ConfigurationData> {
+  const configurationData = walletsConfigurationData();
+  configurationData.delete('Account');
+  return configurationData;
+}
+
+function subgraph(
+  id: string,
+  name: string,
+  sdl: string,
+  configurationDataByTypeName: Map<string, ConfigurationData>,
+): ComposedSubgraph {
+  return {
+    kind: SubgraphKind.Standard,
+    id,
+    name,
+    sdl,
+    url: `http://${name}/graphql`,
+    subscriptionUrl: '',
+    schema: buildSchema(sdl, { assumeValidSDL: true }),
+    configurationDataByTypeName,
+  };
+}
+
+function routerConfigInput(subgraphs: Array<ComposedSubgraph>, routerCompatibilityVersion: string): Input {
+  return {
+    federatedClientSDL: '',
+    federatedSDL: '',
+    fieldConfigurations: [],
+    routerCompatibilityVersion,
+    schemaVersionId: 'test',
+    subgraphs,
+  };
+}
+
+// contextDataSource maps configuration data to a data source without the version gate of buildRouterConfig.
+function contextDataSource(id: string, configurationDataByTypeName: Map<string, ConfigurationData>) {
+  const { childNodes, contextArguments, contextProviders, rootNodes } =
+    configurationDatasToDataSourceConfiguration(configurationDataByTypeName);
+  return create(DataSourceConfigurationSchema, {
+    id,
+    kind: DataSourceKind.GRAPHQL,
+    rootNodes,
+    childNodes,
+    contextProviders,
+    contextArguments,
+  });
+}
 
 describe('Router compatibility version tests', () => {
   test('that an invalid router compatibility version throws an error', () => {
@@ -18,4 +163,115 @@ describe('Router compatibility version tests', () => {
       'Normalization failed to return a ConfigurationDataByTypeName.',
     );
   });
+
+  test('that context metadata at version 1 produces no router configuration', () => {
+    expect(() =>
+      buildRouterConfig(
+        routerConfigInput([subgraph('1', 'wallets', walletsSDL, scalarWalletsConfigurationData())], '1'),
+      ),
+    ).toThrowError('requires router compatibility version 2 or higher');
+  });
 });
+
+describe('Context metadata serialization tests', () => {
+  test('that context providers and arguments serialize on the data source that declares them', () => {
+    const legacy = toJson(
+      DataSourceConfigurationSchema,
+      contextDataSource('0', new Map([['Query', rootData('Query', ['hello'])]])),
+    );
+    const wallets = toJson(DataSourceConfigurationSchema, contextDataSource('1', walletsConfigurationData()));
+
+    expect(legacy).not.toHaveProperty('contextProviders');
+    expect(legacy).not.toHaveProperty('contextArguments');
+    expect(wallets).toHaveProperty('contextProviders', [
+      { contextName: 'employee', concrete: { typeName: 'Employee' } },
+      { contextName: 'account', abstract: { typeName: 'Account', concreteTypeNames: ['Employee'] } },
+    ]);
+    expect(wallets).toHaveProperty('contextArguments', [
+      {
+        contextName: 'employee',
+        typeName: 'Wallet',
+        fieldName: 'quote',
+        argumentName: 'tier',
+        contextSelection: '{ tier }',
+      },
+    ]);
+  });
+
+  test('that a legacy configuration has no context keys in its JSON', () => {
+    const config = buildRouterConfig(
+      routerConfigInput([subgraph('0', 'legacy', legacySDL, new Map([['Query', rootData('Query', ['hello'])]]))], '1'),
+    );
+    const json = JSON.stringify(toJson(RouterConfigSchema, config));
+
+    expect(json).not.toContain('contextProviders');
+    expect(json).not.toContain('contextArguments');
+    expect(json).not.toContain('contextSelection');
+  });
+
+  test('that a provider declaration without fields keeps its provider and adds no nodes', () => {
+    const dataSource = toJson(
+      DataSourceConfigurationSchema,
+      contextDataSource(
+        '0',
+        new Map<string, ConfigurationData>([
+          ['Query', rootData('Query', ['hello'])],
+          [
+            'Employee',
+            {
+              ...childData('Employee', []),
+              contextMetadataOnly: true,
+              contextProviders: [{ contextName: 'employee', kind: 'concrete', typeName: 'Employee' }],
+            },
+          ],
+        ]),
+      ),
+    );
+
+    expect(dataSource).toHaveProperty('contextProviders', [
+      { contextName: 'employee', concrete: { typeName: 'Employee' } },
+    ]);
+    expect(dataSource).toHaveProperty('rootNodes', [{ typeName: 'Query', fieldNames: ['hello'] }]);
+    expect(dataSource).not.toHaveProperty('childNodes');
+  });
+
+  test('that the context data source matches the fixture that the Go reader decodes', () => {
+    const dataSource = contextDataSource('1', walletsConfigurationData());
+    const json = JSON.stringify(toJson(DataSourceConfigurationSchema, dataSource), null, 2) + '\n';
+    const binary = toBinary(DataSourceConfigurationSchema, dataSource);
+
+    if (process.env.UPDATE_CONTEXT_FIXTURES) {
+      fs.writeFileSync(contextFixtureJSONPath, json);
+      fs.writeFileSync(contextFixtureBinaryPath, binary);
+    }
+
+    expect(json).toBe(fs.readFileSync(contextFixtureJSONPath, 'utf8'));
+    expect(Buffer.from(binary).toString('hex')).toBe(fs.readFileSync(contextFixtureBinaryPath).toString('hex'));
+    expect(toJson(DataSourceConfigurationSchema, fromBinary(DataSourceConfigurationSchema, binary))).toEqual(
+      JSON.parse(json),
+    );
+  });
+
+  test('that the binary data source uses fields 20 and 21 and leaves fields 18 and 19 empty', () => {
+    const fieldNumbers = topLevelFieldNumbers(
+      toBinary(DataSourceConfigurationSchema, contextDataSource('1', walletsConfigurationData())),
+    );
+
+    expect(fieldNumbers).toContain(20);
+    expect(fieldNumbers).toContain(21);
+    expect(fieldNumbers).not.toContain(18);
+    expect(fieldNumbers).not.toContain(19);
+  });
+});
+
+// topLevelFieldNumbers reads the tags of a serialized message without a schema, so the test checks the wire numbers.
+function topLevelFieldNumbers(bytes: Uint8Array): Array<number> {
+  const numbers: Array<number> = [];
+  const reader = new BinaryReader(bytes);
+  while (reader.pos < reader.len) {
+    const [fieldNumber, wireType] = reader.tag();
+    numbers.push(fieldNumber);
+    reader.skip(wireType);
+  }
+  return numbers;
+}

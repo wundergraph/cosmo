@@ -1,0 +1,62 @@
+{
+  "kind": "GRAPHQL",
+  "rootNodes": [
+    {
+      "typeName": "Query",
+      "fieldNames": [
+        "manager"
+      ]
+    }
+  ],
+  "childNodes": [
+    {
+      "typeName": "Employee",
+      "fieldNames": [
+        "plan",
+        "tier",
+        "reports",
+        "wallet"
+      ]
+    },
+    {
+      "typeName": "Account",
+      "fieldNames": [
+        "plan"
+      ]
+    },
+    {
+      "typeName": "Wallet",
+      "fieldNames": [
+        "id",
+        "quote"
+      ]
+    }
+  ],
+  "id": "1",
+  "contextProviders": [
+    {
+      "contextName": "employee",
+      "concrete": {
+        "typeName": "Employee"
+      }
+    },
+    {
+      "contextName": "account",
+      "abstract": {
+        "typeName": "Account",
+        "concreteTypeNames": [
+          "Employee"
+        ]
+      }
+    }
+  ],
+  "contextArguments": [
+    {
+      "contextName": "employee",
+      "typeName": "Wallet",
+      "fieldName": "quote",
+      "argumentName": "tier",
+      "contextSelection": "{ tier }"
+    }
+  ]
+}
