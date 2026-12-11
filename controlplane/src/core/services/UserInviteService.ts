@@ -38,6 +38,7 @@ export class UserInviteService {
   inviteUser(input: {
     organizationId: string;
     inviterUserId: string;
+    inviterEmail: string;
     email: string;
     firstName?: string;
     lastName?: string;
@@ -146,7 +147,7 @@ export class UserInviteService {
           pendingInvitation: pendingInv,
           organizationId: organization.id,
           organizationName: organization.name,
-          invitedBy: pendingInv.invitedBy,
+          inviterEmail: input.inviterEmail,
           userId: keycloakUserId,
           receiverEmail: input.email,
         });
@@ -192,7 +193,7 @@ export class UserInviteService {
         orgInvitationRepo,
         organizationId: organization.id,
         organizationName: organization.name,
-        invitedBy: input.inviterUserId,
+        inviterEmail: input.inviterEmail,
         userId: keycloakUserId,
         receiverEmail: input.email,
       });
@@ -208,7 +209,7 @@ export class UserInviteService {
     pendingInvitation,
     organizationId,
     organizationName,
-    invitedBy,
+    inviterEmail,
     userId,
     receiverEmail,
   }: {
@@ -217,7 +218,7 @@ export class UserInviteService {
     pendingInvitation?: OrganizationInvitationDTO;
     organizationId: string;
     organizationName: string;
-    invitedBy: string | undefined;
+    inviterEmail: string;
     userId: string;
     receiverEmail: string;
   }) {
@@ -245,7 +246,7 @@ export class UserInviteService {
         inviteLink: `${process.env.WEB_BASE_URL}/account/invitations`,
         organizationName,
         receiverEmail,
-        invitedBy,
+        inviterEmail,
       });
     }
 
