@@ -486,6 +486,13 @@ export class FederationFactory {
             continue;
           }
 
+          // An interface from another subgraph also forbids @fromContext on an additional argument.
+          if (doesArgumentDefineFromContext(implArg)) {
+            hasErrors = true;
+            hasNestedErrors = true;
+            invalidFieldImplementation.implementationContextCoords.add(implArg.federatedCoords);
+          }
+
           if (implArg.node.type.kind !== Kind.NON_NULL_TYPE) {
             continue;
           }

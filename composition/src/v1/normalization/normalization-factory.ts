@@ -10,6 +10,7 @@ import {
   type FieldDefinitionNode,
   type InputValueDefinitionNode,
   type InterfaceTypeDefinitionNode,
+  type GraphQLSchema,
   type IntValueNode,
   Kind,
   type ListValueNode,
@@ -194,6 +195,7 @@ import {
   isRouterCompatibilityVersionAtLeast,
   ROUTER_COMPATIBILITY_VERSION_TWO,
 } from '../../router-compatibility-version/router-compatibility-version';
+import { collectContexts } from './context';
 import {
   DELIVERY_GUARANTEES_FIELD_NAMES,
   DEPENDENCIES_BY_DIRECTIVE_NAME,
@@ -261,6 +263,7 @@ import {
 } from '../../schema-building/types/types';
 import {
   areDefaultValuesCompatible,
+  doesArgumentDefineFromContext,
   childMapToValueArray,
   getParentTypeName,
   isFieldData,
@@ -336,6 +339,7 @@ import {
   FIELDS,
   FIRST_ORDINAL,
   FORMAT,
+  CONTEXT,
   FROM_CONTEXT,
   HYPHEN_JOIN,
   INACCESSIBLE,
@@ -2615,6 +2619,11 @@ export class NormalizationFactory {
         for (const [argumentName, interfaceArgument] of interfaceField.argumentDataByName) {
           handledArguments.add(argumentName);
           const containerArgument = fieldData.argumentDataByName.get(argumentName);
+          if (doesArgumentDefineFromContext(interfaceArgument)) {
+            hasErrors = true;
+            hasNestedErrors = true;
+            invalidFieldImplementation.interfaceContextCoords.add(interfaceArgument.federatedCoords);
+          }
           // The type implementing the interface must include all arguments with no variation for that argument
           if (!containerArgument) {
             hasErrors = true;
@@ -2633,6 +2642,11 @@ export class NormalizationFactory {
         }
         // Additional arguments must be optional (nullable)
         for (const [argumentName, argumentData] of fieldData.argumentDataByName) {
+          if (doesArgumentDefineFromContext(argumentData)) {
+            hasErrors = true;
+            hasNestedErrors = true;
+            invalidFieldImplementation.implementationContextCoords.add(argumentData.federatedCoords);
+          }
           if (handledArguments.has(argumentName)) {
             continue;
           }
@@ -4836,7 +4850,11 @@ export class NormalizationFactory {
         target: dependencies,
       });
       definitions.push(definition);
-      if (UNSUPPORTED_DIRECTIVE_NAMES.has(directiveName)) {
+      // From version 2, the router executes the context directives.
+      const isExecutedContextDirective =
+        (directiveName === CONTEXT || directiveName === FROM_CONTEXT) &&
+        isRouterCompatibilityVersionAtLeast(this.version, ROUTER_COMPATIBILITY_VERSION_TWO);
+      if (UNSUPPORTED_DIRECTIVE_NAMES.has(directiveName) && !isExecutedContextDirective) {
         this.warnings.push(
           unsupportedDirectiveWarning({
             directiveName,
@@ -4865,11 +4883,31 @@ export class NormalizationFactory {
     }
   }
 
+  // addContextMetadata validates the context directives and adds their metadata to the configuration data.
+  // It returns whether the referenced @external fields of the context selections are known.
+  addContextMetadata(schema: GraphQLSchema): boolean {
+    const contexts = collectContexts(schema, this.version, (typeName) => this.getRenamedRootTypeName(typeName));
+    this.errors.push(...contexts.errors);
+    for (const provider of contexts.providers) {
+      const data = getValueOrDefault(this.configurationDataByTypeName, provider.typeName, () => ({
+        ...newConfigurationData(false, provider.typeName),
+        contextMetadataOnly: true,
+      }));
+      (data.contextProviders ??= []).push(provider);
+    }
+    for (const argument of contexts.argumentsFromContext) {
+      // A receiving type has a resolvable key, so it always has configuration data.
+      const data = this.configurationDataByTypeName.get(argument.typeName);
+      (data!.contextArguments ??= []).push(argument);
+    }
+    for (const fieldCoords of contexts.referenced) {
+      this.unvalidatedExternalFieldCoords.delete(fieldCoords);
+    }
+    return contexts.errors.length < 1;
+  }
+
   // A router before version 2 drops a context binding and calls the resolver without the contextual argument.
   validateContextBindingVersion() {
-    if (isRouterCompatibilityVersionAtLeast(this.version, ROUTER_COMPATIBILITY_VERSION_TWO)) {
-      return;
-    }
     for (const parentData of this.parentDefinitionDataByTypeName.values()) {
       if (!isParentDataCompositeOutputType(parentData)) {
         continue;
@@ -5190,10 +5228,27 @@ export class NormalizationFactory {
     if (this.isSubgraphEventDrivenGraph) {
       this.validateEventDrivenSubgraph();
     }
-    if (this.referencedDirectiveNames.has(FROM_CONTEXT)) {
+    const newAST: DocumentNode = {
+      kind: Kind.DOCUMENT,
+      definitions,
+    };
+    const buildSchema = () =>
+      buildASTSchema(newAST, { addInvalidExtensionOrphans: true, assumeValid: true, assumeValidSDL: true });
+    let schema: GraphQLSchema | undefined;
+    // Only context collection knows which @external fields a context selection reads.
+    // An invalid argument can stop before its selection is read, so the @external validation then skips all fields.
+    let externalReferencesKnown = true;
+    const usesContexts = this.referencedDirectiveNames.has(CONTEXT) || this.referencedDirectiveNames.has(FROM_CONTEXT);
+    if (usesContexts && isRouterCompatibilityVersionAtLeast(this.version, ROUTER_COMPATIBILITY_VERSION_TWO)) {
+      externalReferencesKnown = false;
+      if (this.errors.length < 1) {
+        schema = buildSchema();
+        externalReferencesKnown = this.addContextMetadata(schema);
+      }
+    } else if (this.referencedDirectiveNames.has(FROM_CONTEXT)) {
       this.validateContextBindingVersion();
     }
-    for (const fieldCoords of this.unvalidatedExternalFieldCoords) {
+    for (const fieldCoords of externalReferencesKnown ? this.unvalidatedExternalFieldCoords : []) {
       if (this.isSubgraphVersionTwo) {
         this.errors.push(invalidExternalDirectiveError(fieldCoords));
       } else {
@@ -5203,10 +5258,6 @@ export class NormalizationFactory {
     if (this.errors.length > 0) {
       return { success: false, errors: this.errors, warnings: this.warnings };
     }
-    const newAST: DocumentNode = {
-      kind: Kind.DOCUMENT,
-      definitions,
-    };
     return {
       authorizationDataByParentTypeName: this.authorizationDataByParentTypeName,
       concreteTypeNamesByAbstractTypeName: this.concreteTypeNamesByAbstractTypeName,
@@ -5231,7 +5282,7 @@ export class NormalizationFactory {
       originalTypeNameByRenamedTypeName: this.originalTypeNameByRenamedTypeName,
       overriddenFieldNamesByParentTypeNameByTargetSubgraphName: this.overriddenFieldNamesByTypeNameByTargetSubgraphName,
       parentDefinitionDataByTypeName: this.parentDefinitionDataByTypeName,
-      schema: buildASTSchema(newAST, { addInvalidExtensionOrphans: true, assumeValid: true, assumeValidSDL: true }),
+      schema: schema ?? buildSchema(),
       schemaNode: schemaNodeResult.node,
       subgraphAST: newAST,
       subgraphString: print(newAST),
