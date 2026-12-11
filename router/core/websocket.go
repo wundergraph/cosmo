@@ -1362,7 +1362,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		_ = rw.Flush()
 		rw.Complete()
 	case *plan.SubscriptionResponsePlan:
-		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.graphqlHandler.subscriptionOnEndHandlers, reqContext)
+		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id, onSubscriptionEnd)
 		if err != nil {
 			h.logger.Warn("Resolving GraphQL subscription", zap.Error(err))
 			// Subscription setup failed so no updates will follow. Send a terminal
