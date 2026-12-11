@@ -2,6 +2,7 @@ import {
   getNamedType,
   GraphQLSchema,
   isEnumType,
+  isInputObjectType,
   isListType,
   isNonNullType,
   isObjectType,
@@ -17,6 +18,8 @@ export const CONTEXT_BASIC_ROUTER_COMPATIBILITY_VERSION = 2;
 // Routers of version 3 add abstract providers, fragments, several bindings, nested leaf paths, field arguments,
 // enums and leaf lists.
 export const CONTEXT_APOLLO_ROUTER_COMPATIBILITY_VERSION = 3;
+// Routers of version 4 add object projections into input object arguments, also in lists.
+export const CONTEXT_PROJECTION_ROUTER_COMPATIBILITY_VERSION = 4;
 
 function selectionVersion(selectionSet: SelectionSetNode): number {
   const [selection, ...otherSelections] = selectionSet.selections;
@@ -36,6 +39,9 @@ function argumentVersion(argument: ContextArgument, schema: GraphQLSchema): numb
   const argumentType = type.getFields()[argument.fieldName]?.args.find(({ name }) => name === argument.argumentName)?.type;
   if (!argumentType) {
     return CONTEXT_BASIC_ROUTER_COMPATIBILITY_VERSION;
+  }
+  if (isInputObjectType(getNamedType(argumentType))) {
+    return CONTEXT_PROJECTION_ROUTER_COMPATIBILITY_VERSION;
   }
   const nullableType = isNonNullType(argumentType) ? argumentType.ofType : argumentType;
   if (isListType(nullableType) || isEnumType(getNamedType(argumentType))) {
