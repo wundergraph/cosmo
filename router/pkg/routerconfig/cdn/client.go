@@ -101,11 +101,28 @@ func NewClient(endpoint string, token string, opts *Options) (routerconfig.Clien
 	return c, nil
 }
 
+// getRouterConfig requests the config of the router's compatibility version and falls back to
+// lower versions while the object is missing, so a router upgraded before the producer
+// publishes the new version keeps loading the version 1 config.
 func (cdn *Client) getRouterConfig(ctx context.Context, version string, _ time.Time) ([]byte, error) {
+	var (
+		body []byte
+		err  error
+	)
+	for v := max(cdn.routerCompatibilityVersion, 1); v >= 1; v-- {
+		body, err = cdn.getRouterConfigVersion(ctx, version, v)
+		if !errors.Is(err, errs.ErrRouterConfigNotFound) {
+			break
+		}
+	}
+	return body, err
+}
+
+func (cdn *Client) getRouterConfigVersion(ctx context.Context, version string, compatibilityVersion int) ([]byte, error) {
 	routerConfigPath := fmt.Sprintf("/%s/%s/routerconfigs/%slatest.json",
 		cdn.organizationID,
 		cdn.federatedGraphID,
-		routerconfig.VersionPath(cdn.routerCompatibilityVersion),
+		routerconfig.VersionPath(compatibilityVersion),
 	)
 	routerConfigURL := cdn.cdnURL.ResolveReference(&url.URL{Path: routerConfigPath})
 
