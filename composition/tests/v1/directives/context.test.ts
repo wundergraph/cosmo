@@ -4,25 +4,31 @@ import {
   federateSubgraphsFailure,
   federateSubgraphsSuccess,
   normalizeString,
+  normalizeSubgraphFailure,
   normalizeSubgraphSuccess,
   schemaToSortedNormalizedString,
 } from '../../utils/utils';
 import {
-  requiredContextArgumentError,
-  type ImplementationErrors,
-  type InvalidFieldImplementation,
-  invalidInterfaceImplementationError,
-  OBJECT,
+  contextRouterCompatibilityVersionError,
   ROUTER_COMPATIBILITY_VERSION_ONE,
+  ROUTER_COMPATIBILITY_VERSION_TWO,
+  subgraphValidationError,
 } from '../../../src';
 import {
   CONTEXT_DIRECTIVE,
-  CONTEXT_FIELD_VALUE_SCALAR,
-  FROM_CONTEXT_DIRECTIVE,
   KEY_DIRECTIVE,
   OPENFED_FIELD_SET,
   SCHEMA_QUERY_DEFINITION,
 } from '../utils/utils';
+
+function versionError(argumentCoords: string): Error {
+  return contextRouterCompatibilityVersionError(
+    argumentCoords,
+    'a context binding',
+    ROUTER_COMPATIBILITY_VERSION_TWO,
+    ROUTER_COMPATIBILITY_VERSION_ONE,
+  );
+}
 
 describe('@context and @fromContext directives', () => {
   describe('normalization', () => {
@@ -143,7 +149,7 @@ describe('@context and @fromContext directives', () => {
       );
     });
 
-    test('preserves a @fromContext selection with type conditions', () => {
+    test('rejects a @fromContext selection with type conditions under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-from-context-type-condition',
         `
@@ -173,40 +179,8 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { schema } = normalizeSubgraphSuccess(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(schema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          ${CONTEXT_DIRECTIVE}
-
-          ${FROM_CONTEXT_DIRECTIVE}
-
-          union Account @context(name: "accountContext") = Organisation | User
-
-          ${CONTEXT_FIELD_VALUE_SCALAR}
-
-          type Organisation {
-            defaultLocale: String!
-            id: ID!
-            profile: Profile!
-          }
-
-          type Profile {
-            greeting(locale: String @fromContext(field: "$accountContext ... on User { locale } ... on Organisation { defaultLocale }")): String!
-          }
-
-          type Query {
-            account: Account!
-          }
-
-          type User {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-        `),
-      );
+      const { errors } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([versionError('Profile.greeting(locale: ...)')]);
     });
 
     test('preserves @context declared on a type extension', () => {
@@ -249,7 +223,7 @@ describe('@context and @fromContext directives', () => {
       );
     });
 
-    test('preserves multiple context arguments on the same field', () => {
+    test('rejects each of multiple context arguments on the same field under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-multiple-context-arguments',
         `
@@ -272,36 +246,14 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { schema } = normalizeSubgraphSuccess(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(schema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          ${CONTEXT_DIRECTIVE}
-
-          ${FROM_CONTEXT_DIRECTIVE}
-
-          ${CONTEXT_FIELD_VALUE_SCALAR}
-
-          type Profile {
-            greeting(locale: String @fromContext(field: "$userContext { locale }"), tier: String @fromContext(field: "$userContext { tier }")): String!
-          }
-
-          type Query {
-            user: User!
-          }
-
-          type User @context(name: "userContext") {
-            id: ID!
-            locale: String!
-            profile: Profile!
-            tier: String!
-          }
-        `),
-      );
+      const { errors } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        versionError('Profile.greeting(locale: ...)'),
+        versionError('Profile.greeting(tier: ...)'),
+      ]);
     });
 
-    test('preserves @context and @fromContext alongside @key on entities', () => {
+    test('rejects @fromContext alongside @key on entities under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-from-context-entity',
         `
@@ -321,37 +273,8 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { schema } = normalizeSubgraphSuccess(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(schema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          ${CONTEXT_DIRECTIVE}
-
-          ${FROM_CONTEXT_DIRECTIVE}
-
-          ${KEY_DIRECTIVE}
-
-          ${CONTEXT_FIELD_VALUE_SCALAR}
-
-          type Profile @key(fields: "id") {
-            greeting(locale: String @fromContext(field: "$userContext { locale }")): String!
-            id: ID!
-          }
-
-          type Query {
-            user: User!
-          }
-
-          type User @key(fields: "id") @context(name: "userContext") {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-
-          ${OPENFED_FIELD_SET}
-        `),
-      );
+      const { errors } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([versionError('Profile.greeting(locale: ...)')]);
     });
   });
 
@@ -467,7 +390,7 @@ describe('@context and @fromContext directives', () => {
       );
     });
 
-    test('strips context arguments from federated graphs', () => {
+    test('rejects context arguments in federation under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-from-context-argument',
         `
@@ -486,29 +409,13 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { federatedGraphSchema } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          type Profile {
-            greeting: String!
-          }
-
-          type Query {
-            user: User!
-          }
-
-          type User {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-        `),
-      );
+      const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-from-context-argument', [versionError('Profile.greeting(locale: ...)')]),
+      ]);
     });
 
-    test('strips @context and @fromContext from entities in federated graphs', () => {
+    test('rejects @context and @fromContext on entities under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-from-context-entity',
         `
@@ -528,30 +435,13 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { federatedGraphSchema } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          type Profile {
-            greeting: String!
-            id: ID!
-          }
-
-          type Query {
-            user: User!
-          }
-
-          type User {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-        `),
-      );
+      const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-from-context-entity', [versionError('Profile.greeting(locale: ...)')]),
+      ]);
     });
 
-    test('strips an argument that only one subgraph declares as a context argument', () => {
+    test('rejects an argument that only one subgraph declares as a context argument under router compatibility version 1', () => {
       const subgraphA = createSubgraph(
         'subgraph-context-argument',
         `
@@ -583,33 +473,13 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { federatedGraphClientSchema, federatedGraphSchema } = federateSubgraphsSuccess(
-        [subgraphA, subgraphB],
-        ROUTER_COMPATIBILITY_VERSION_ONE,
-      );
-      const expectedSchema = normalizeString(`
-        ${SCHEMA_QUERY_DEFINITION}
-
-        type Member {
-          id: ID!
-          plan: String!
-        }
-
-        type Query {
-          member(id: ID!): Member
-          noop: Int
-        }
-
-        type Wallet {
-          apply: Int!
-          id: ID!
-        }
-      `);
-      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(expectedSchema);
-      expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(expectedSchema);
+      const { errors } = federateSubgraphsFailure([subgraphA, subgraphB], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-argument', [versionError('Wallet.apply(plan: ...)')]),
+      ]);
     });
 
-    test('strips a context argument regardless of the subgraph order', () => {
+    test('rejects a context argument regardless of the subgraph order under router compatibility version 1', () => {
       const subgraphA = createSubgraph(
         'subgraph-nullable-argument',
         `
@@ -641,33 +511,13 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { federatedGraphSchema } = federateSubgraphsSuccess(
-        [subgraphA, subgraphB],
-        ROUTER_COMPATIBILITY_VERSION_ONE,
-      );
-      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          type Member {
-            id: ID!
-            plan: String!
-          }
-
-          type Query {
-            member(id: ID!): Member
-            noop: Int
-          }
-
-          type Wallet {
-            apply: Int!
-            id: ID!
-          }
-        `),
-      );
+      const { errors } = federateSubgraphsFailure([subgraphA, subgraphB], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-argument', [versionError('Wallet.apply(plan: ...)')]),
+      ]);
     });
 
-    test('returns an error if an argument takes a context in one subgraph and is required in another', () => {
+    test('returns only the version error if an argument takes a context in one subgraph and is required in another', () => {
       const subgraphA = createSubgraph(
         'subgraph-context-argument',
         `
@@ -700,17 +550,12 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraphA, subgraphB], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        requiredContextArgumentError(
-          'Wallet.apply(plan: ...)',
-          ['subgraph-context-argument'],
-          ['subgraph-required-argument'],
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-argument', [versionError('Wallet.apply(plan: ...)')]),
+      ]);
     });
 
-    test('returns an error if a context argument is declared on both an interface field and its implementation', () => {
+    test('returns the version errors if a context argument is declared on both an interface field and its implementation', () => {
       const subgraph = createSubgraph(
         'subgraph-context-interface-implementation',
         `
@@ -734,38 +579,15 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        invalidInterfaceImplementationError(
-          'Profile',
-          OBJECT,
-          new Map<string, ImplementationErrors>([
-            [
-              'Node',
-              {
-                invalidFieldImplementations: new Map<string, InvalidFieldImplementation>([
-                  [
-                    'greeting',
-                    {
-                      implementationContextCoords: new Set<string>(['Profile.greeting(locale: ...)']),
-                      interfaceContextCoords: new Set<string>(['Node.greeting(locale: ...)']),
-                      invalidAdditionalArguments: new Set<string>(),
-                      invalidImplementedArguments: [],
-                      isInaccessible: false,
-                      originalResponseType: 'String!',
-                      unimplementedArguments: new Set<string>(),
-                    },
-                  ],
-                ]),
-                unimplementedFields: [],
-              },
-            ],
-          ]),
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-interface-implementation', [
+          versionError('Node.greeting(locale: ...)'),
+          versionError('Profile.greeting(locale: ...)'),
+        ]),
+      ]);
     });
 
-    test('returns an error if an argument is a context argument on an implementation but not on the interface', () => {
+    test('returns the version error if an argument is a context argument on an implementation but not on the interface', () => {
       const subgraph = createSubgraph(
         'subgraph-context-implementation-only',
         `
@@ -789,38 +611,14 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        invalidInterfaceImplementationError(
-          'Profile',
-          OBJECT,
-          new Map<string, ImplementationErrors>([
-            [
-              'Node',
-              {
-                invalidFieldImplementations: new Map<string, InvalidFieldImplementation>([
-                  [
-                    'greeting',
-                    {
-                      implementationContextCoords: new Set<string>(['Profile.greeting(locale: ...)']),
-                      interfaceContextCoords: new Set<string>(),
-                      invalidAdditionalArguments: new Set<string>(),
-                      invalidImplementedArguments: [],
-                      isInaccessible: false,
-                      originalResponseType: 'String!',
-                      unimplementedArguments: new Set<string>(),
-                    },
-                  ],
-                ]),
-                unimplementedFields: [],
-              },
-            ],
-          ]),
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-implementation-only', [
+          versionError('Profile.greeting(locale: ...)'),
+        ]),
+      ]);
     });
 
-    test('returns an error if an argument is a context argument on an interface but not on the implementation', () => {
+    test('returns the version error if an argument is a context argument on an interface but not on the implementation', () => {
       const subgraph = createSubgraph(
         'subgraph-context-interface-only',
         `
@@ -844,38 +642,12 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        invalidInterfaceImplementationError(
-          'Profile',
-          OBJECT,
-          new Map<string, ImplementationErrors>([
-            [
-              'Node',
-              {
-                invalidFieldImplementations: new Map<string, InvalidFieldImplementation>([
-                  [
-                    'greeting',
-                    {
-                      implementationContextCoords: new Set<string>(),
-                      interfaceContextCoords: new Set<string>(['Node.greeting(locale: ...)']),
-                      invalidAdditionalArguments: new Set<string>(),
-                      invalidImplementedArguments: [],
-                      isInaccessible: false,
-                      originalResponseType: 'String!',
-                      unimplementedArguments: new Set<string>(),
-                    },
-                  ],
-                ]),
-                unimplementedFields: [],
-              },
-            ],
-          ]),
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-interface-only', [versionError('Node.greeting(locale: ...)')]),
+      ]);
     });
 
-    test('returns an error for each sibling Interface if only the implementation declares a context argument', () => {
+    test('returns the version error for a context argument with sibling Interfaces if only the implementation declares it', () => {
       const subgraph = createSubgraph(
         'subgraph-context-argument-sibling-interfaces',
         `
@@ -902,37 +674,12 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      const implementationErrors: ImplementationErrors = {
-        invalidFieldImplementations: new Map<string, InvalidFieldImplementation>([
-          [
-            'a',
-            {
-              implementationContextCoords: new Set<string>(['Object.a(a: ...)']),
-              interfaceContextCoords: new Set<string>(),
-              invalidAdditionalArguments: new Set<string>(),
-              invalidImplementedArguments: [],
-              isInaccessible: false,
-              originalResponseType: 'ID',
-              unimplementedArguments: new Set<string>(),
-            },
-          ],
-        ]),
-        unimplementedFields: [],
-      };
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        invalidInterfaceImplementationError(
-          'Object',
-          OBJECT,
-          new Map<string, ImplementationErrors>([
-            ['InterfaceA', implementationErrors],
-            ['InterfaceB', implementationErrors],
-          ]),
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-argument-sibling-interfaces', [versionError('Object.a(a: ...)')]),
+      ]);
     });
 
-    test('returns an error for each Interface in a hierarchy if only the implementation declares a context argument', () => {
+    test('returns the version error for a context argument in a hierarchy of Interfaces if only the implementation declares it', () => {
       const subgraph = createSubgraph(
         'subgraph-context-argument-interface-hierarchy',
         `
@@ -959,37 +706,12 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      const implementationErrors: ImplementationErrors = {
-        invalidFieldImplementations: new Map<string, InvalidFieldImplementation>([
-          [
-            'a',
-            {
-              implementationContextCoords: new Set<string>(['Object.a(a: ...)']),
-              interfaceContextCoords: new Set<string>(),
-              invalidAdditionalArguments: new Set<string>(),
-              invalidImplementedArguments: [],
-              isInaccessible: false,
-              originalResponseType: 'ID',
-              unimplementedArguments: new Set<string>(),
-            },
-          ],
-        ]),
-        unimplementedFields: [],
-      };
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        invalidInterfaceImplementationError(
-          'Object',
-          OBJECT,
-          new Map<string, ImplementationErrors>([
-            ['InterfaceA', implementationErrors],
-            ['InterfaceB', implementationErrors],
-          ]),
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-context-argument-interface-hierarchy', [versionError('Object.a(a: ...)')]),
+      ]);
     });
 
-    test('returns an error if an argument is required in the subgraph that declares it a context argument', () => {
+    test('returns only the version error if an argument is required in the subgraph that declares it a context argument', () => {
       const subgraph = createSubgraph(
         'subgraph-required-context-argument',
         `
@@ -1009,17 +731,12 @@ describe('@context and @fromContext directives', () => {
         `,
       );
       const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toStrictEqual(
-        requiredContextArgumentError(
-          'Wallet.apply(plan: ...)',
-          ['subgraph-required-context-argument'],
-          ['subgraph-required-context-argument'],
-        ),
-      );
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-required-context-argument', [versionError('Wallet.apply(plan: ...)')]),
+      ]);
     });
 
-    test('strips a manually defined ContextFieldValue scalar from federated graphs', () => {
+    test('rejects a manually defined ContextFieldValue scalar with a context argument under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-manual-context-field-value',
         `
@@ -1040,32 +757,13 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { federatedGraphClientSchema, federatedGraphSchema } = federateSubgraphsSuccess(
-        [subgraph],
-        ROUTER_COMPATIBILITY_VERSION_ONE,
-      );
-      const expectedSchema = normalizeString(`
-        ${SCHEMA_QUERY_DEFINITION}
-
-        type Profile {
-          greeting: String!
-        }
-
-        type Query {
-          user: User!
-        }
-
-        type User {
-          id: ID!
-          locale: String!
-          profile: Profile!
-        }
-      `);
-      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(expectedSchema);
-      expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(expectedSchema);
+      const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-manual-context-field-value', [versionError('Profile.greeting(locale: ...)')]),
+      ]);
     });
 
-    test('excludes context arguments from client schemas', () => {
+    test('rejects a context argument before building client schemas under router compatibility version 1', () => {
       const subgraph = createSubgraph(
         'subgraph-from-context-argument',
         `
@@ -1084,26 +782,10 @@ describe('@context and @fromContext directives', () => {
           }
         `,
       );
-      const { federatedGraphClientSchema } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(
-        normalizeString(`
-          ${SCHEMA_QUERY_DEFINITION}
-
-          type Profile {
-            greeting: String!
-          }
-
-          type Query {
-            user: User!
-          }
-
-          type User {
-            id: ID!
-            locale: String!
-            profile: Profile!
-          }
-        `),
-      );
+      const { errors } = federateSubgraphsFailure([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        subgraphValidationError('subgraph-from-context-argument', [versionError('Profile.greeting(locale: ...)')]),
+      ]);
     });
   });
 });

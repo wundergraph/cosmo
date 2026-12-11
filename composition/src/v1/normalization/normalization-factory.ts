@@ -188,7 +188,12 @@ import {
   unparsableFieldSetErrorMessage,
   unparsableFieldSetSelectionErrorMessage,
   unsupportedFieldCacheTagNamespaceErrorMessage,
+  contextRouterCompatibilityVersionError,
 } from '../../errors/errors';
+import {
+  isRouterCompatibilityVersionAtLeast,
+  ROUTER_COMPATIBILITY_VERSION_TWO,
+} from '../../router-compatibility-version/router-compatibility-version';
 import {
   DELIVERY_GUARANTEES_FIELD_NAMES,
   DEPENDENCIES_BY_DIRECTIVE_NAME,
@@ -4860,6 +4865,33 @@ export class NormalizationFactory {
     }
   }
 
+  // A router before version 2 drops a context binding and calls the resolver without the contextual argument.
+  validateContextBindingVersion() {
+    if (isRouterCompatibilityVersionAtLeast(this.version, ROUTER_COMPATIBILITY_VERSION_TWO)) {
+      return;
+    }
+    for (const parentData of this.parentDefinitionDataByTypeName.values()) {
+      if (!isParentDataCompositeOutputType(parentData)) {
+        continue;
+      }
+      for (const fieldData of parentData.fieldDataByName.values()) {
+        for (const argumentData of fieldData.argumentDataByName.values()) {
+          if (argumentData.fromContextSubgraphNames.size < 1) {
+            continue;
+          }
+          this.errors.push(
+            contextRouterCompatibilityVersionError(
+              argumentData.originalCoords,
+              'a context binding',
+              ROUTER_COMPATIBILITY_VERSION_TWO,
+              this.version,
+            ),
+          );
+        }
+      }
+    }
+  }
+
   handleDeferDirective() {
     if (this.definedDirectiveNames.has(DEFER) || this.referencedDirectiveNames.has(DEFER)) {
       this.warnings.push(userDefinedDeferWarning(this.subgraphName));
@@ -5157,6 +5189,9 @@ export class NormalizationFactory {
     this.handleExecutableDirectives();
     if (this.isSubgraphEventDrivenGraph) {
       this.validateEventDrivenSubgraph();
+    }
+    if (this.referencedDirectiveNames.has(FROM_CONTEXT)) {
+      this.validateContextBindingVersion();
     }
     for (const fieldCoords of this.unvalidatedExternalFieldCoords) {
       if (this.isSubgraphVersionTwo) {

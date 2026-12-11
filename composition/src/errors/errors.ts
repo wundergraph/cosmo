@@ -57,6 +57,10 @@ import {
 import { MAX_SUBSCRIPTION_FILTER_DEPTH, MAXIMUM_TYPE_NESTING } from '../utils/integer-constants';
 import { getEntriesNotInHashSet, getOrThrowError, kindToNodeType } from '../utils/utils';
 import {
+  ROUTER_COMPATIBILITY_VERSIONS,
+  type SupportedRouterCompatibilityVersion,
+} from '../router-compatibility-version/router-compatibility-version';
+import {
   type ImplementationErrors,
   type InvalidEntityInterface,
   type InvalidRequiredInputValueData,
@@ -720,6 +724,34 @@ export function invalidRequiredInputValueError(
       ` as optional on all other definitions of that ${typeString} in all other subgraphs.\n`;
   }
   return new Error(message);
+}
+
+export function invalidContextArgumentError(argumentCoords: string, reason: string): Error {
+  return new Error(`The ${ARGUMENT} "${argumentCoords}" defines an invalid "@${FROM_CONTEXT}": ${reason}`);
+}
+
+export function contextRouterCompatibilityVersionMessage(
+  shape: string,
+  requiredVersion: string,
+  version: string,
+): string {
+  const supported = ROUTER_COMPATIBILITY_VERSIONS.has(version as SupportedRouterCompatibilityVersion);
+  return (
+    `${shape} requires router compatibility version "${requiredVersion}" or later,` +
+    ` but the composition targets ${supported ? '' : 'the unsupported '}version "${version}".`
+  );
+}
+
+export function contextRouterCompatibilityVersionError(
+  argumentCoords: string,
+  shape: string,
+  requiredVersion: string,
+  version: string,
+): Error {
+  return invalidContextArgumentError(
+    argumentCoords,
+    contextRouterCompatibilityVersionMessage(shape, requiredVersion, version),
+  );
 }
 
 export function requiredContextArgumentError(

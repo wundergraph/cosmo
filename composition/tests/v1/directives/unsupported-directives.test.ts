@@ -2,21 +2,21 @@ import { describe, expect, test } from 'vitest';
 import {
   createSubgraph,
   normalizeString,
+  normalizeSubgraphFailure,
   normalizeSubgraphSuccess,
   schemaToSortedNormalizedString,
 } from '../../utils/utils';
 import {
   CONTEXT,
-  FROM_CONTEXT,
+  contextRouterCompatibilityVersionError,
   overrideDirectiveLabelArgumentWarning,
   POLICY,
   ROUTER_COMPATIBILITY_VERSION_ONE,
+  ROUTER_COMPATIBILITY_VERSION_TWO,
   unsupportedDirectiveWarning,
 } from '../../../src';
 import {
   CONTEXT_DIRECTIVE,
-  CONTEXT_FIELD_VALUE_SCALAR,
-  FROM_CONTEXT_DIRECTIVE,
   OVERRIDE_DIRECTIVE,
   POLICY_DIRECTIVE,
   SCHEMA_QUERY_DEFINITION,
@@ -53,7 +53,7 @@ describe('Unsupported directives test', () => {
     ]);
   });
 
-  test('that defining @fromContext produces a warning', () => {
+  test('that defining @fromContext is rejected under router compatibility version 1', () => {
     const a = createSubgraph(
       'a',
       `
@@ -62,60 +62,36 @@ describe('Unsupported directives test', () => {
       }
       `,
     );
-    const { schema, warnings } = normalizeSubgraphSuccess(a, ROUTER_COMPATIBILITY_VERSION_ONE);
-    expect(schemaToSortedNormalizedString(schema)).toBe(
-      normalizeString(`
-      ${SCHEMA_QUERY_DEFINITION}
-      
-      ${FROM_CONTEXT_DIRECTIVE}
-      
-      ${CONTEXT_FIELD_VALUE_SCALAR}
-      
-      type Query {
-        a(a: ID @fromContext(field: "test")): ID
-      }
-    `),
-    );
-    expect(warnings).toHaveLength(1);
-    expect(warnings).toStrictEqual([
-      unsupportedDirectiveWarning({
-        directiveName: FROM_CONTEXT,
-        subgraphName: 'a',
-      }),
+    const { errors } = normalizeSubgraphFailure(a, ROUTER_COMPATIBILITY_VERSION_ONE);
+    expect(errors).toStrictEqual([
+      contextRouterCompatibilityVersionError(
+        'Query.a(a: ...)',
+        'a context binding',
+        ROUTER_COMPATIBILITY_VERSION_TWO,
+        ROUTER_COMPATIBILITY_VERSION_ONE,
+      ),
     ]);
   });
 
-  test('that manually defining scalar ContextFieldValue does not duplicate the definition', () => {
+  test('that manually defining scalar ContextFieldValue with @fromContext is rejected under router compatibility version 1', () => {
     const a = createSubgraph(
       'a',
       `
       scalar ContextFieldValue
-      
+
       type Query {
         a(a: ID @fromContext(field: "test")): ID
       }
       `,
     );
-    const { schema, warnings } = normalizeSubgraphSuccess(a, ROUTER_COMPATIBILITY_VERSION_ONE);
-    expect(schemaToSortedNormalizedString(schema)).toBe(
-      normalizeString(`
-      ${SCHEMA_QUERY_DEFINITION}
-      
-      ${FROM_CONTEXT_DIRECTIVE}
-      
-      ${CONTEXT_FIELD_VALUE_SCALAR}
-      
-      type Query {
-        a(a: ID @fromContext(field: "test")): ID
-      }
-    `),
-    );
-    expect(warnings).toHaveLength(1);
-    expect(warnings).toStrictEqual([
-      unsupportedDirectiveWarning({
-        directiveName: FROM_CONTEXT,
-        subgraphName: 'a',
-      }),
+    const { errors } = normalizeSubgraphFailure(a, ROUTER_COMPATIBILITY_VERSION_ONE);
+    expect(errors).toStrictEqual([
+      contextRouterCompatibilityVersionError(
+        'Query.a(a: ...)',
+        'a context binding',
+        ROUTER_COMPATIBILITY_VERSION_TWO,
+        ROUTER_COMPATIBILITY_VERSION_ONE,
+      ),
     ]);
   });
 

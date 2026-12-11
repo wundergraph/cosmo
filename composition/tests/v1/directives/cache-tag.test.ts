@@ -7,7 +7,7 @@ import {
   type EntityCacheConfiguration,
   FIRST_ORDINAL,
   FORMAT,
-  fromContextCacheTagReferenceErrorMessage,
+  contextRouterCompatibilityVersionError,
   inaccessibleCacheTagReferenceErrorMessage,
   inconsistentCacheTagFormatsWarning,
   invalidArgumentValueErrorMessage,
@@ -23,7 +23,9 @@ import {
   numberToOrdinal,
   parse,
   ROUTER_COMPATIBILITY_VERSION_ONE,
+  ROUTER_COMPATIBILITY_VERSION_TWO,
   type Subgraph,
+  subgraphValidationError,
   type SubgraphName,
   type TypeName,
   unavailableCacheTagReferencesError,
@@ -1079,7 +1081,7 @@ describe('@cacheTag tests', () => {
       ]);
     });
 
-    test('that a reference to a @fromContext argument is rejected', () => {
+    test('that a @fromContext argument referenced by a format is rejected under router compatibility version 1', () => {
       const { errors } = federateSubgraphsFailure(
         [
           createSubgraph(
@@ -1097,12 +1099,13 @@ describe('@cacheTag tests', () => {
         ROUTER_COMPATIBILITY_VERSION_ONE,
       );
       expect(errors).toStrictEqual([
-        unavailableCacheTagReferencesError('Query.products', [
-          fromContextCacheTagReferenceErrorMessage({
-            coords: 'Query.products(ctx: ...)',
-            reference: 'ctx',
-            subgraphName: 'a',
-          }),
+        subgraphValidationError('a', [
+          contextRouterCompatibilityVersionError(
+            'Query.products(ctx: ...)',
+            'a context binding',
+            ROUTER_COMPATIBILITY_VERSION_TWO,
+            ROUTER_COMPATIBILITY_VERSION_ONE,
+          ),
         ]),
       ]);
     });
