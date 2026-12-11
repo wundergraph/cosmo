@@ -1,4 +1,4 @@
-export type SupportedRouterCompatibilityVersion = '1' | '2' | '3';
+export type SupportedRouterCompatibilityVersion = '1' | '2' | '3' | '4';
 
 export const ROUTER_COMPATIBILITY_VERSION_ONE: Readonly<SupportedRouterCompatibilityVersion> = '1';
 
@@ -9,13 +9,17 @@ export const ROUTER_COMPATIBILITY_VERSION_TWO: Readonly<SupportedRouterCompatibi
 // nested paths, enums, lists of leaves and a choice between contextual and other resolvers.
 export const ROUTER_COMPATIBILITY_VERSION_THREE: Readonly<SupportedRouterCompatibilityVersion> = '3';
 
-// Version 4 adds input object projections. It joins ROUTER_COMPATIBILITY_VERSIONS with the router release that
-// executes them.
-export const ROUTER_COMPATIBILITY_VERSION_FOUR = '4';
+// Version 4 adds projections of selected fields into input objects and lists of input objects.
+export const ROUTER_COMPATIBILITY_VERSION_FOUR: Readonly<SupportedRouterCompatibilityVersion> = '4';
 
 export const ROUTER_COMPATIBILITY_VERSIONS: ReadonlySet<SupportedRouterCompatibilityVersion> = new Set<
   Readonly<SupportedRouterCompatibilityVersion>
->([ROUTER_COMPATIBILITY_VERSION_ONE, ROUTER_COMPATIBILITY_VERSION_TWO, ROUTER_COMPATIBILITY_VERSION_THREE]);
+>([
+  ROUTER_COMPATIBILITY_VERSION_ONE,
+  ROUTER_COMPATIBILITY_VERSION_TWO,
+  ROUTER_COMPATIBILITY_VERSION_THREE,
+  ROUTER_COMPATIBILITY_VERSION_FOUR,
+]);
 
 // A graph without context bindings keeps version 1, so that older routers can serve it.
 export const LATEST_ROUTER_COMPATIBILITY_VERSION: Readonly<SupportedRouterCompatibilityVersion> = '1';

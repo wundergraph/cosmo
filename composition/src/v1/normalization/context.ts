@@ -31,6 +31,7 @@ import {
   type FragmentDefinitionNode,
   type GraphQLCompositeType,
   type GraphQLField,
+  type GraphQLInputObjectType,
   type GraphQLInputType,
   type GraphQLObjectType,
   type GraphQLOutputType,
@@ -79,14 +80,10 @@ function hasResolvableKey(type: GraphQLObjectType): boolean {
   );
 }
 
-function laterVersion(shape: string, requiredVersion: string, version: string): Error {
-  return new Error(contextRouterCompatibilityVersionMessage(shape, requiredVersion, version));
-}
-
 // requireVersion rejects a context shape that the target router cannot execute.
 function requireVersion(version: string, requiredVersion: string, shape: string) {
   if (!isRouterCompatibilityVersionAtLeast(version, requiredVersion)) {
-    throw laterVersion(shape, requiredVersion, version);
+    throw new Error(contextRouterCompatibilityVersionMessage(shape, requiredVersion, version));
   }
 }
 
@@ -215,10 +212,144 @@ function selectedType(
   return projectType(field.type, namedType);
 }
 
-function assertSupplies(schema: GraphQLSchema, valueType: GraphQLType, argumentType: GraphQLInputType) {
-  if (!isTypeSubTypeOf(schema, valueType, argumentType)) {
-    throw new Error(`The context value of type ${valueType} cannot supply the argument type ${argumentType}.`);
+// wrapperMismatch compares the list and non-null wrappers of a selected field and its input type level by level.
+// A non-null output can supply a nullable input, but a nullable output cannot supply a non-null input.
+// It returns the reason of the first mismatch.
+function wrapperMismatch(outputType: GraphQLType, inputType: GraphQLInputType): string | undefined {
+  let output: GraphQLType = outputType;
+  let input: GraphQLType = inputType;
+  for (;;) {
+    if (isNonNullType(input)) {
+      if (!isNonNullType(output)) {
+        return 'the value can be null where the input type requires a value';
+      }
+      output = output.ofType;
+      input = input.ofType;
+      continue;
+    }
+    output = getNullableType(output);
+    if (isListType(input) !== isListType(output)) {
+      return 'the list dimensions differ';
+    }
+    if (!isListType(input) || !isListType(output)) {
+      return undefined;
+    }
+    output = output.ofType;
+    input = input.ofType;
   }
+}
+
+// assertSupplies reports the selected field and the input coordinate of a wrapper mismatch.
+function assertSupplies(
+  path: string,
+  source: string,
+  sourceType: GraphQLType,
+  target: string,
+  targetType: GraphQLInputType,
+) {
+  const mismatch = wrapperMismatch(sourceType, targetType);
+  if (mismatch) {
+    throw new Error(
+      `The selected field "${path}" (${source} of type ${sourceType}) cannot supply ${target}` +
+        ` of type ${targetType}: ${mismatch}.`,
+    );
+  }
+}
+
+// validateInputFields checks that the selected fields of a composite value give the fields of an input object.
+// The selected field names are the input keys, and an omitted optional input field stays absent.
+function validateInputFields(
+  schema: GraphQLSchema,
+  parent: GraphQLCompositeType,
+  selectionSet: SelectionSetNode,
+  input: GraphQLInputObjectType,
+  path: string,
+  referenced: Set<string>,
+) {
+  if (hasDirective(parent.astNode?.directives, INTERFACE_OBJECT)) {
+    throw new Error(`Context selections cannot traverse the @interfaceObject ${parent.name}.`);
+  }
+  const inputFields = input.getFields();
+  const selected = new Set<string>();
+  for (const node of selectionSet.selections) {
+    if (node.kind !== Kind.FIELD || node.alias || node.arguments?.length || node.directives?.length) {
+      throw new Error(`The projection of ${input.name} accepts only fields without aliases, arguments or directives.`);
+    }
+    const name = node.name.value;
+    const fieldPath = `${path}.${name}`;
+    const field = isUnionType(parent) ? undefined : parent.getFields()[name];
+    if (!field) {
+      throw new Error(`Unknown context field ${parent.name}.${name}.`);
+    }
+    const inputField = inputFields[name];
+    if (!inputField) {
+      throw new Error(`The selected field "${fieldPath}" has no input field in ${input.name}.`);
+    }
+    if (selected.has(name)) {
+      throw new Error(`The selected field "${fieldPath}" is selected more than once.`);
+    }
+    selected.add(name);
+    reference(schema, parent, name, referenced);
+    const source = `${parent.name}.${name}`;
+    const target = `${input.name}.${name}`;
+    assertSupplies(fieldPath, source, field.type, target, inputField.type);
+    const namedType = getNamedType(field.type);
+    const inputNamedType = getNamedType(inputField.type);
+    if (isInputObjectType(inputNamedType)) {
+      if (!node.selectionSet || !isCompositeType(namedType)) {
+        throw new Error(
+          `The selected field "${fieldPath}" (${source}) must select the fields of ${inputNamedType.name}.`,
+        );
+      }
+      validateInputFields(schema, namedType, node.selectionSet, inputNamedType, fieldPath, referenced);
+      continue;
+    }
+    if (node.selectionSet || namedType.name !== inputNamedType.name) {
+      throw new Error(
+        `The selected field "${fieldPath}" (${source} of type ${field.type}) cannot supply ${target}` +
+          ` of type ${inputField.type}.`,
+      );
+    }
+  }
+  for (const inputField of Object.values(inputFields)) {
+    if (isNonNullType(inputField.type) && inputField.defaultValue === undefined && !selected.has(inputField.name)) {
+      throw new Error(`The required input field ${input.name}.${inputField.name} is not selected at "${path}".`);
+    }
+  }
+}
+
+// validateSupply checks that a selection of the parent supplies the argument type.
+// An input object argument receives the value of one composite field, and its selection gives the input shape.
+function validateSupply(
+  schema: GraphQLSchema,
+  parent: GraphQLCompositeType,
+  selectionSet: SelectionSetNode,
+  argumentType: GraphQLInputType,
+  version: string,
+  referenced: Set<string>,
+) {
+  const input = getNamedType(argumentType);
+  if (!isInputObjectType(input)) {
+    const valueType = selectedType(schema, parent, selectionSet, version, referenced);
+    if (!isTypeSubTypeOf(schema, valueType, argumentType)) {
+      throw new Error(`The context value of type ${valueType} cannot supply the argument type ${argumentType}.`);
+    }
+    return;
+  }
+  const { node, field } = contextField(schema, parent, selectionSet, version, referenced);
+  const namedType = getNamedType(field.type);
+  if (!node.selectionSet || !isCompositeType(namedType)) {
+    throw new Error(`Context field ${parent.name}.${field.name} must select the fields of ${input.name}.`);
+  }
+  // The router passes null for a missing value, so the top level permits null at each list level.
+  const mismatch = wrapperMismatch(projectType(field.type, namedType), argumentType);
+  if (mismatch) {
+    throw new Error(
+      `The selected field "${field.name}" (${parent.name}.${field.name} of type ${field.type}) cannot supply` +
+        ` the argument type ${argumentType}: ${mismatch}. The router can pass null at each level of the value.`,
+    );
+  }
+  validateInputFields(schema, namedType, node.selectionSet, input, field.name, referenced);
 }
 
 // validateLiterals applies the GraphQL rules for field arguments with the provider as the fragment type.
@@ -298,7 +429,7 @@ function validateSelection(
     }
     validateLiterals(schema, type, selectionSet);
     if (first.kind === Kind.FIELD) {
-      assertSupplies(schema, selectedType(schema, type, selectionSet, version, referenced), argumentType);
+      validateSupply(schema, type, selectionSet, argumentType, version, referenced);
       continue;
     }
     requireVersion(version, ROUTER_COMPATIBILITY_VERSION_THREE, 'an inline fragment in a context selection');
@@ -323,7 +454,7 @@ function validateSelection(
       if (!canReach(schema, branchType, receiver)) {
         throw new Error(`The type condition ${typeName} names a type that is never an ancestor of ${receiver.name}.`);
       }
-      assertSupplies(schema, selectedType(schema, branchType, branch.selectionSet, version, referenced), argumentType);
+      validateSupply(schema, branchType, branch.selectionSet, argumentType, version, referenced);
     }
     if (!branches.size) {
       throw new Error(`No context branch matches ${provider.typeName}.`);
@@ -337,7 +468,11 @@ function validateSelection(
 function validateArgumentType(argumentType: GraphQLInputType, version: string) {
   const namedType = getNamedType(argumentType);
   if (isInputObjectType(namedType)) {
-    throw laterVersion('an input object argument', ROUTER_COMPATIBILITY_VERSION_FOUR, version);
+    requireVersion(
+      version,
+      ROUTER_COMPATIBILITY_VERSION_FOUR,
+      isListType(argumentType) ? 'a list of input objects argument' : 'an input object argument',
+    );
   }
   if (isListType(argumentType)) {
     requireVersion(version, ROUTER_COMPATIBILITY_VERSION_THREE, 'a list argument');
