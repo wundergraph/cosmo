@@ -1,0 +1,8 @@
+version: 1
+
+# The routing URL is a demo subgraph URL so that testenv replaces it with a test server.
+subgraphs:
+  - name: accounts
+    routing_url: http://localhost:4001/graphql
+    schema:
+      file: ./accounts.graphqls

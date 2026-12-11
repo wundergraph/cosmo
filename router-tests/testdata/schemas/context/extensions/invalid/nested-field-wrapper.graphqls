@@ -1,0 +1,26 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@key", "@context", "@fromContext"])
+
+type Query {
+  manager: Employee!
+}
+
+type Address {
+  city: String
+  street: String
+}
+
+input AddressInput {
+  city: String!
+  street: String
+}
+
+type Employee @context(name: "employee") {
+  address: Address
+  wallet: Wallet!
+}
+
+type Wallet @key(fields: "id") {
+  id: ID!
+  ship(address: AddressInput @fromContext(field: "$employee { address { city street } }")): String
+}

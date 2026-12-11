@@ -128,6 +128,8 @@ function subgraph(
 const scalarVersion = '2';
 // The compatibility stage adds abstract providers, fragments, multiple bindings and lists of leaf values.
 const compatibilityVersion = '3';
+// The extensions stage adds projections into input objects and lists of input objects.
+const extensionsVersion = '4';
 
 function routerConfigInput(subgraphs: Array<ComposedSubgraph>, routerCompatibilityVersion: string): Input {
   return {
@@ -162,7 +164,7 @@ describe('Router compatibility version tests', () => {
     expect(() => buildRouterConfig(input)).toThrowError('Invalid router compatibility version "99".');
   });
 
-  test.each(['1', scalarVersion, compatibilityVersion])(
+  test.each(['1', scalarVersion, compatibilityVersion, extensionsVersion])(
     'that "%s" is a valid router compatibility version',
     (routerCompatibilityVersion) => {
       const input = {
@@ -460,6 +462,122 @@ describe('Context composition pipeline tests at the compatibility stage', () => 
       const { config, errors } = composeRouterConfig(
         { accounts: contextSchema('compatibility', `invalid/${file}`) },
         compatibilityVersion,
+      );
+
+      expect(config).toBeUndefined();
+      expect(errors!.length).toBeGreaterThan(0);
+    },
+  );
+});
+
+describe('Context composition pipeline tests at the extensions stage', () => {
+  const accountsSDL = contextSchema('extensions', 'accounts.graphqls');
+
+  test('that the extensions fixture composes at version 4 with three input object projections', () => {
+    const { config, errors } = composeRouterConfig({ accounts: accountsSDL }, extensionsVersion);
+
+    expect(errors).toBeUndefined();
+    expect(config!.compatibilityVersion.split(':')[0]).toBe(extensionsVersion);
+    expect(contextArgumentsJSON(config!)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ fieldName: 'ship', argumentName: 'address' }),
+        expect.objectContaining({ fieldName: 'shipAll', argumentName: 'addresses' }),
+        expect.objectContaining({ fieldName: 'shipGroups', argumentName: 'groups' }),
+      ]),
+    );
+  });
+
+  // The selection is the same in both cases, so only the receiving argument type decides the required version.
+  const addressesSDL = `
+    type Query {
+      manager: Employee!
+    }
+
+    type Employee {
+      addresses: [Address]
+      wallet: Wallet!
+    }
+
+    type Address {
+      city: String
+    }
+
+    input AddressInput {
+      city: String
+    }
+
+    type Wallet {
+      id: ID!
+      cities(addresses: [String]): String
+      shipAll(addresses: [AddressInput]): String
+    }
+  `;
+
+  function addressesConfigurationData(fieldName: string): Map<string, ConfigurationData> {
+    return new Map<string, ConfigurationData>([
+      ['Query', rootData('Query', ['manager'])],
+      [
+        'Employee',
+        {
+          ...childData('Employee', ['addresses', 'wallet']),
+          contextProviders: [{ contextName: 'employee', kind: 'concrete', typeName: 'Employee' }],
+        },
+      ],
+      ['Address', childData('Address', ['city'])],
+      [
+        'Wallet',
+        {
+          ...childData('Wallet', ['id', 'cities', 'shipAll']),
+          contextArguments: [
+            {
+              argumentName: 'addresses',
+              contextName: 'employee',
+              contextSelection: '{ addresses { city } }',
+              fieldName,
+              typeName: 'Wallet',
+            },
+          ],
+        },
+      ],
+    ]);
+  }
+
+  test.each([
+    { argumentType: '[String]', fieldName: 'cities', minimumVersion: compatibilityVersion },
+    { argumentType: '[AddressInput]', fieldName: 'shipAll', minimumVersion: extensionsVersion },
+  ])(
+    'that the selection { addresses { city } } into $argumentType needs version $minimumVersion in the builder',
+    ({ fieldName, minimumVersion }) => {
+      const build = (version: string) =>
+        buildRouterConfig(
+          routerConfigInput([subgraph('1', 'wallets', addressesSDL, addressesConfigurationData(fieldName))], version),
+        );
+
+      for (const version of [compatibilityVersion, extensionsVersion]) {
+        if (version < minimumVersion) {
+          expect(() => build(version)).toThrowError(
+            `requires router compatibility version ${minimumVersion} or higher`,
+          );
+          continue;
+        }
+        expect(build(version).compatibilityVersion.split(':')[0]).toBe(version);
+      }
+    },
+  );
+
+  test('that version 3 rejects the extensions fixture and emits no configuration', () => {
+    const { config, errors } = composeRouterConfig({ accounts: accountsSDL }, compatibilityVersion);
+
+    expect(config).toBeUndefined();
+    expect(errors!.length).toBeGreaterThan(0);
+  });
+
+  test.each(['list-into-object.graphqls', 'nullable-item.graphqls', 'nested-field-wrapper.graphqls'])(
+    'that version 4 rejects the binding in invalid/%s and emits no configuration',
+    (file) => {
+      const { config, errors } = composeRouterConfig(
+        { accounts: contextSchema('extensions', `invalid/${file}`) },
+        extensionsVersion,
       );
 
       expect(config).toBeUndefined();
