@@ -8,6 +8,12 @@ import { DefaultHeadersDialog } from '@/components/playground/default-headers/de
 import { GraphCollectionsProvider } from '@/components/playground/graph-collections/graph-collections-provider';
 import { collectionDeepLinkParams } from '@/lib/graph-collections';
 import { collectionsPlugin } from '@/components/playground/graph-collections/collections-panel';
+import { promptToQueryPlugin } from '@/components/playground/prompt-to-query-panel';
+import { lockedPromptToQueryPlugin } from '@/components/playground/locked-prompt-to-query-panel';
+import { useCurrentOrganization } from '@/hooks/use-current-organization';
+import { promptToQueryAccess } from '@/lib/feature-terms';
+import { useGraphiQLPlugins } from '@/components/playground/use-graphiql-plugins';
+import { useRequestedPlugin } from '@/components/playground/requested-plugin';
 import { SaveOperationControl } from '@/components/playground/graph-collections/save-operation-control';
 import { PlanView } from '@/components/playground/plan-view';
 import { SharePlaygroundModal } from '@/components/playground/share-playground-modal';
@@ -37,12 +43,11 @@ import { effectiveDefaultHeadersString, substituteHeadersFromEnv, validateHeader
 import { CONFIG_TYPE_LABELS, ConfigType, isSchemaLoading, selectSchemaSdl, toConfigType } from '@/lib/schema-loading';
 import { parseSchema } from '@/lib/schema-helpers';
 import { cn } from '@/lib/utils';
-import { useMutation, useQuery } from '@connectrpc/connect-query';
+import { useQuery } from '@connectrpc/connect-query';
 import { explorerPlugin } from '@graphiql/plugin-explorer';
 import { createGraphiQLFetcher, createLocalStorage, type Storage as GraphiQLStorage } from '@graphiql/toolkit';
 import { Component2Icon, ExclamationTriangleIcon, MobileIcon } from '@radix-ui/react-icons';
 import { TooltipContent, TooltipTrigger } from '@radix-ui/react-tooltip';
-import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   getFeatureFlagsInLatestCompositionByFederatedGraph,
   getFederatedGraphSDLByName,
@@ -63,7 +68,6 @@ import { MdOutlineFeaturedPlayList } from 'react-icons/md';
 import { PiBracketsCurly, PiGraphLight } from 'react-icons/pi';
 import { TbDevicesCheck } from 'react-icons/tb';
 import { useDebounce } from 'use-debounce';
-import { z } from 'zod';
 import { groupFeatureSubgraphsByFlag, useFeatureSubgraphSchema } from '@/hooks/use-feature-subgraph-schema';
 import { SchemaNotFound } from '@/components/schema/schema-not-found';
 
@@ -564,6 +568,12 @@ const PlaygroundPortal = () => {
   );
 };
 
+/**
+ * Created once, so it keeps its identity when the list of plugins changes, and its open panel is
+ * left open (see `useGraphiQLPlugins`).
+ */
+const queryExplorerPlugin = explorerPlugin({ showAttribution: false });
+
 const PlaygroundPage: NextPageWithLayout = () => {
   const [operation] = useQueryState('operation');
   const [variables] = useQueryState('variables');
@@ -738,17 +748,28 @@ const PlaygroundPage: NextPageWithLayout = () => {
     tabs: [],
   });
 
-  const plugins = useMemo(() => [collectionsPlugin, explorerPlugin({ showAttribution: false })], []);
+  // The backend generates operations for federated graph schemas only, and only for
+  // organizations that have the feature enabled and have accepted its terms. While the
+  // terms are not accepted, the button stays in the sidebar, grayed out.
+  const organization = useCurrentOrganization();
+  const promptToQuery = organization && configType === 'graph' ? promptToQueryAccess(organization) : 'unavailable';
 
-  const [visiblePlugin, setVisiblePlugin] = useState<string | undefined>(undefined);
+  const offeredPlugins = useMemo(
+    () => [
+      collectionsPlugin,
+      ...(promptToQuery === 'available' ? [promptToQueryPlugin] : []),
+      ...(promptToQuery === 'terms-not-accepted' ? [lockedPromptToQueryPlugin] : []),
+      queryExplorerPlugin,
+    ],
+    [promptToQuery],
+  );
+
+  // When Prompt to Query stops being offered, or switches between locked and unlocked, its open panel is closed;
+  // any other open panel stays open.
+  const plugins = useGraphiQLPlugins(offeredPlugins);
 
   const [{ collectionId: linkedCollection, operationId: linkedOperation }] = useQueryStates(collectionDeepLinkParams);
-
-  useEffect(() => {
-    if ((linkedCollection || linkedOperation) && !visiblePlugin) {
-      setVisiblePlugin('Collections');
-    }
-  }, [linkedCollection, linkedOperation, visiblePlugin]);
+  const { requestedPlugin, onPanelChange } = useRequestedPlugin(!!(linkedCollection || linkedOperation));
 
   const [isHydrated, setIsHydrated] = useState(false);
   const shouldPassEditorStateProps = !!operation;
@@ -1094,6 +1115,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
         setIsHydrated,
         routingUrl,
         featureFlagName,
+        schemaVersionId: data?.versionId,
       }}
     >
       <TraceContext.Provider
@@ -1130,7 +1152,8 @@ const PlaygroundPage: NextPageWithLayout = () => {
                   headers={headers === PLAYGROUND_DEFAULT_HEADERS_TEMPLATE ? undefined : headers}
                   defaultHeaders={effectiveDefaultHeaders}
                   onEditHeaders={setHeaders}
-                  visiblePlugin={visiblePlugin}
+                  visiblePlugin={requestedPlugin}
+                  onTogglePluginVisibility={onPanelChange}
                   plugins={plugins}
                   // Rendered inside GraphiQL's own React tree, unlike the DOM
                   // portals below, so it can reach the editor and tab APIs.

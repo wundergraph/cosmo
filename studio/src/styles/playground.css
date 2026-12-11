@@ -108,3 +108,17 @@ body.graphiql-dark [data-radix-popper-content-wrapper] {
 .graphiql-toolbar button[aria-label^='Copy query'] {
   @apply hidden;
 }
+
+/*
+ * The sidebar button of the Prompt to Query plugin while its terms are not accepted. GraphiQL
+ * cannot disable a plugin button, so its icon covers the button and takes its clicks.
+ */
+.graphiql-container .graphiql-sidebar button:has(.prompt-to-query-locked) {
+  position: relative;
+  cursor: not-allowed;
+}
+
+.graphiql-container .graphiql-sidebar .prompt-to-query-locked {
+  position: absolute;
+  inset: 0;
+}

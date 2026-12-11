@@ -130,10 +130,12 @@ func (x *Response) GetDetails() string {
 type GenerateQueryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Copied from RouterConfig.version in the active router configuration.
-	Version       string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	Prompt        string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	Prompt  string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// Required for user authentication. A router token already identifies the graph.
+	FederatedGraphId *string `protobuf:"bytes,3,opt,name=federated_graph_id,json=federatedGraphId,proto3,oneof" json:"federated_graph_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GenerateQueryRequest) Reset() {
@@ -176,6 +178,13 @@ func (x *GenerateQueryRequest) GetVersion() string {
 func (x *GenerateQueryRequest) GetPrompt() string {
 	if x != nil {
 		return x.Prompt
+	}
+	return ""
+}
+
+func (x *GenerateQueryRequest) GetFederatedGraphId() string {
+	if x != nil && x.FederatedGraphId != nil {
+		return *x.FederatedGraphId
 	}
 	return ""
 }
@@ -317,10 +326,12 @@ const file_wg_cosmo_ai_v1_ai_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\x0e2\x1f.wg.cosmo.common.EnumStatusCodeR\x04code\x12\x1d\n" +
 	"\adetails\x18\x02 \x01(\tH\x00R\adetails\x88\x01\x01B\n" +
 	"\n" +
-	"\b_details\"H\n" +
+	"\b_details\"\x92\x01\n" +
 	"\x14GenerateQueryRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x16\n" +
-	"\x06prompt\x18\x02 \x01(\tR\x06prompt\"\x92\x01\n" +
+	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x121\n" +
+	"\x12federated_graph_id\x18\x03 \x01(\tH\x00R\x10federatedGraphId\x88\x01\x01B\x15\n" +
+	"\x13_federated_graph_id\"\x92\x01\n" +
 	"\x15GenerateQueryResponse\x124\n" +
 	"\bresponse\x18\x01 \x01(\v2\x18.wg.cosmo.ai.v1.ResponseR\bresponse\x129\n" +
 	"\x05query\x18\x02 \x01(\v2\x1e.wg.cosmo.ai.v1.SatisfiedQueryH\x00R\x05query\x88\x01\x01B\b\n" +
@@ -382,6 +393,7 @@ func file_wg_cosmo_ai_v1_ai_proto_init() {
 		return
 	}
 	file_wg_cosmo_ai_v1_ai_proto_msgTypes[0].OneofWrappers = []any{}
+	file_wg_cosmo_ai_v1_ai_proto_msgTypes[1].OneofWrappers = []any{}
 	file_wg_cosmo_ai_v1_ai_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
