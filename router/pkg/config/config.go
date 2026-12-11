@@ -1319,6 +1319,11 @@ type ResponseCacheStorageConfig struct {
 	// Entries are counted, not measured, so what this costs depends on how big
 	// the cached subgraph responses are.
 	MaxEntries int64 `yaml:"max_entries,omitempty" envDefault:"10000" env:"MAX_ENTRIES"`
+	// RequiredToStart makes startup fail while redis is unreachable. Left off,
+	// which is the default, the router starts anyway and serves from the
+	// subgraphs until it connects. The memory provider has nothing to connect
+	// to and ignores it.
+	RequiredToStart bool `yaml:"required_to_start" envDefault:"false" env:"REQUIRED_TO_START"`
 }
 
 type StorageProviders struct {

@@ -31,7 +31,8 @@ response_cache:
 
 - Redis 7.0 or newer is required.
 - Set `cluster_enabled: true` for Redis Cluster. List the nodes in `urls`.
-- Redis must be reachable at startup. **If it is not, the router does not start.**
+- Redis does not have to be reachable at startup. The router waits up to 5 seconds for the first connection. If Redis has not answered by then, the router logs the error, starts, and serves every request from its subgraphs. It keeps trying to connect in the background, with a delay that grows to 30 seconds, and starts using the cache once Redis answers, without a reload. Set `storage.required_to_start: true` to fail startup instead.
+- While the cache is not connected, lookups are misses and writes are dropped. An [invalidation request](/router/response-cache/invalidation#invalidation-endpoint) fails with `500`, because nothing was removed.
 - An empty or unknown `provider_id` fails startup.
 - `key_prefix` is prepended to every key, so the cache can share a Redis instance with other data.
 

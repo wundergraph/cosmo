@@ -45,6 +45,9 @@ const (
 	ResponseCacheErrorPartialWrite    = "partial_write"
 	ResponseCacheErrorInvalidArgument = "invalid_argument"
 	ResponseCacheErrorOther           = "other"
+	// ResponseCacheErrorNotConnected is a call made before the cache has connected to
+	// its store, which only a router started without Redis can make.
+	ResponseCacheErrorNotConnected = "not_connected"
 	// ResponseCacheErrorInvalidEntry is an entry that was found and could not be used.
 	ResponseCacheErrorInvalidEntry = "invalid_entry"
 	// ResponseCacheErrorInvalidResponse is a response that could not be taken apart for the cache.

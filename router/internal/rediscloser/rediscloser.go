@@ -73,7 +73,7 @@ func NewRedisCloser(opts *RedisCloserOptions) (RDCloser, error) {
 		}
 		rdb = redis.NewClient(urlEncodedOpts)
 
-		if isClusterClient(rdb) {
+		if isClusterClient(opts.Context, rdb) {
 			opts.Logger.Warn("Detected that redis is running in cluster mode. You may encounter issues as a result")
 		}
 	}
@@ -128,12 +128,15 @@ func IsFunctioningClient(ctx context.Context, rdb RDCloser) (bool, error) {
 	return err == nil && res == "PONG", err
 }
 
-func isClusterClient(rdb RDCloser) bool {
+func isClusterClient(ctx context.Context, rdb RDCloser) bool {
 	if rdb == nil {
 		return false
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 
-	info, err := rdb.Info(context.Background(), "cluster").Result()
+	info, err := rdb.Info(ctx, "cluster").Result()
 	if err != nil {
 		return false
 	}
