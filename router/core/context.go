@@ -642,6 +642,10 @@ type OperationContext interface {
 	// in Middleware is recommended
 	Timings() OperationTimings
 
+	// Complexity returns the measurements from query complexity validation.
+	// The second result is false until validation measures the operation.
+	Complexity() (OperationComplexity, bool)
+
 	// Cost returns cost results for the operation.
 	// This should be called after planning is complete; using in Middleware is recommended.
 	Cost() (OperationCost, error)
@@ -696,6 +700,8 @@ type operationContext struct {
 	normalizationCacheHit          bool
 	variablesNormalizationCacheHit bool
 	variablesRemappingCacheHit     bool
+
+	complexity complexityResult
 
 	// Costs related fields used as a cache through the lifetime of operation.
 	costEstimated    int  // populated after planning
@@ -786,6 +792,30 @@ type OperationTimings struct {
 	ValidationTime    time.Duration
 	PlanningTime      time.Duration
 	NormalizationTime time.Duration
+}
+
+// OperationComplexity holds the measurements used by the router's complexity limits.
+type OperationComplexity struct {
+	Depth       int
+	TotalFields int
+	// RootFields counts root fields without an alias.
+	RootFields int
+	// RootFieldAliases counts aliased root fields.
+	RootFieldAliases int
+}
+
+// complexityResult is the outcome of query complexity validation for one operation.
+// The zero value means validation has not measured the operation.
+type complexityResult struct {
+	value    OperationComplexity
+	measured bool
+}
+
+func (o *operationContext) Complexity() (OperationComplexity, bool) {
+	if o == nil {
+		return OperationComplexity{}, false
+	}
+	return o.complexity.value, o.complexity.measured
 }
 
 type QueryPlanStats struct {
