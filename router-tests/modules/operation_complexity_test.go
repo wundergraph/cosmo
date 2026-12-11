@@ -39,7 +39,7 @@ func (m *operationComplexityModule) OnOriginRequest(req *http.Request, ctx core.
 
 func TestCustomModuleOperationComplexity(t *testing.T) {
 	measured := core.OperationComplexity{Depth: 3, TotalFields: 7, RootFields: 1, RootFieldAliases: 2}
-	for _, tc := range []struct {
+	testCases := []struct {
 		name      string
 		mode      config.ComplexityLimitsMode
 		websocket bool
@@ -48,7 +48,8 @@ func TestCustomModuleOperationComplexity(t *testing.T) {
 		{"A module can read all four complexity measurements for an HTTP query in measure mode", config.ComplexityLimitsModeMeasure, false, measured},
 		{"A module can read all four complexity measurements for a WebSocket query in enforce mode", config.ComplexityLimitsModeEnforce, true, measured},
 		{"A module sees complexity as unavailable when complexity limits are disabled", "", false, core.OperationComplexity{}},
-	} {
+	}
+	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 

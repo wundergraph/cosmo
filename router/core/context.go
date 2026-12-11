@@ -701,8 +701,7 @@ type operationContext struct {
 	variablesNormalizationCacheHit bool
 	variablesRemappingCacheHit     bool
 
-	complexity         OperationComplexity
-	complexityMeasured bool
+	complexity complexityResult
 
 	// Costs related fields used as a cache through the lifetime of operation.
 	costEstimated    int  // populated after planning
@@ -805,11 +804,18 @@ type OperationComplexity struct {
 	RootFieldAliases int
 }
 
+// complexityResult is the outcome of query complexity validation for one operation.
+// The zero value means validation has not measured the operation.
+type complexityResult struct {
+	value    OperationComplexity
+	measured bool
+}
+
 func (o *operationContext) Complexity() (OperationComplexity, bool) {
 	if o == nil {
 		return OperationComplexity{}, false
 	}
-	return o.complexity, o.complexityMeasured
+	return o.complexity.value, o.complexity.measured
 }
 
 type QueryPlanStats struct {
