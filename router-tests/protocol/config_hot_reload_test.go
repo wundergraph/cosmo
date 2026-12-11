@@ -30,6 +30,8 @@ import (
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/controlplane/configpoller"
+	"github.com/wundergraph/cosmo/router/pkg/execution_config"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 var (
@@ -624,6 +626,95 @@ func TestConfigHotReloadManifest(t *testing.T) {
 			require.Equal(t, "initial", res.Response.Header.Get("X-Router-Config-Version"))
 		})
 	})
+}
+
+// A reload candidate with context bindings at version 1 must not replace the active graph.
+// The stage that first executes bindings still rejects them below its minimum version.
+func TestConfigHotReloadContextBinding(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a watched file with a version 1 context binding keeps the active graph", func(t *testing.T) {
+		t.Parallel()
+
+		configFile := t.TempDir() + "/config.json"
+		writeTestConfig(t, "initial", configFile)
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: []core.Option{
+				core.WithConfigVersionHeader(true),
+				core.WithExecutionConfig(&core.ExecutionConfig{
+					Path:          configFile,
+					Watch:         true,
+					WatchInterval: 100 * time.Millisecond,
+				}),
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { hello }`})
+			require.Equal(t, "initial", res.Response.Header.Get("X-Router-Config-Version"))
+
+			candidate, err := execution_config.FromFile(configFile)
+			require.NoError(t, err)
+			candidate.Version = "context"
+			candidateJSON, err := protojson.Marshal(candidate)
+			require.NoError(t, err)
+			bound := testenv.WithContextBinding(t, string(candidateJSON), "1:x", helloContextBinding)
+			require.NoError(t, os.WriteFile(configFile, []byte(bound), 0o644))
+
+			// The loop is synchronous, because require.Never can leave a request running after the environment stops.
+			for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { hello }`})
+				require.Equal(t, "initial", res.Response.Header.Get("X-Router-Config-Version"))
+				require.JSONEq(t, `{"data":{"hello":"Hello!"}}`, res.Body)
+			}
+		})
+	})
+
+	t.Run("a polled configuration with a version 1 context binding is rejected and keeps the active graph", func(t *testing.T) {
+		t.Parallel()
+
+		pm := ConfigPollerMock{
+			ready: make(chan struct{}),
+		}
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: []core.Option{
+				core.WithConfigVersionHeader(true),
+			},
+			RouterConfig: &testenv.RouterConfig{
+				ConfigPollerFactory: func(config *nodev1.RouterConfig) configpoller.ConfigPoller {
+					pm.initConfig = config
+					return &pm
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			<-pm.ready
+
+			activeJSON, err := protojson.Marshal(pm.initConfig)
+			require.NoError(t, err)
+			candidate, err := execution_config.UnmarshalConfig([]byte(
+				testenv.WithContextBinding(t, string(activeJSON), "1:x", testenv.EmployeeContextBinding),
+			))
+			require.NoError(t, err)
+			candidate.Version = "context"
+
+			require.Error(t, pm.updateConfig(&routerconfig.Response{Config: candidate}))
+
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `{ employees { id } }`})
+			require.Equal(t, xEnv.RouterConfigVersionMain(), res.Response.Header.Get("X-Router-Config-Version"))
+			require.JSONEq(t, testutils.EmployeesIDData, res.Body)
+		})
+	})
+}
+
+// helloContextBinding is a synthetic binding on the static hello data source of writeTestConfig.
+var helloContextBinding = testenv.ContextBinding{
+	DataSourceID:     "0",
+	ContextName:      "greeting",
+	ProviderTypeName: "Query",
+	TypeName:         "Query",
+	FieldName:        "hello",
+	ArgumentName:     "name",
+	Selection:        "{ world }",
 }
 
 func TestSwapConfig(t *testing.T) {
