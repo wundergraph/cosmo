@@ -62,6 +62,7 @@ import {
   normalizationFailureError,
 } from './errors.js';
 import { configurationDatasToDataSourceConfiguration, generateFieldConfigurations } from './graphql-configuration.js';
+import { contextRouterCompatibilityVersion } from './context-compatibility.js';
 
 function costsToCostConfiguration(costs?: Costs): CostConfiguration | undefined {
   if (!costs) {
@@ -270,9 +271,6 @@ export const parseGraphQLWebsocketSubprotocol = (protocolName: WebsocketSubproto
   }
 };
 
-// Routers below this compatibility version discard context metadata and send no context arguments.
-const CONTEXT_ROUTER_COMPATIBILITY_VERSION = 2;
-
 export const buildRouterConfig = function (input: Input): RouterConfig {
   if (!ROUTER_COMPATIBILITY_VERSIONS.has(input.routerCompatibilityVersion as SupportedRouterCompatibilityVersion)) {
     throw invalidRouterCompatibilityVersion(input.routerCompatibilityVersion);
@@ -315,14 +313,12 @@ export const buildRouterConfig = function (input: Input): RouterConfig {
       requires,
       rootNodes,
     } = configurationDatasToDataSourceConfiguration(subgraph.configurationDataByTypeName);
-    if (
-      (contextArguments.length > 0 || contextProviders.length > 0) &&
-      Number(input.routerCompatibilityVersion) < CONTEXT_ROUTER_COMPATIBILITY_VERSION
-    ) {
+    const contextVersion = contextRouterCompatibilityVersion(contextProviders, contextArguments, subgraph.schema);
+    if (Number(input.routerCompatibilityVersion) < contextVersion) {
       throw contextMetadataRouterCompatibilityVersionError(
         subgraph.name,
         input.routerCompatibilityVersion,
-        CONTEXT_ROUTER_COMPATIBILITY_VERSION,
+        contextVersion,
       );
     }
 
