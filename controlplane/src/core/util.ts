@@ -54,7 +54,7 @@ import {
 } from './errors/errors.js';
 import { GraphKeyAuthContext } from './services/GraphApiTokenAuthenticator.js';
 import { RBACEvaluator } from './services/RBACEvaluator.js';
-import { isActingAsStaff, staffGroup, type StaffAccess } from './services/StaffAccess.js';
+import { staffGroup, type StaffAccess } from './services/StaffAccess.js';
 import type { OidcRepository } from './repositories/OidcRepository.js';
 import type { OrganizationRepository } from './repositories/OrganizationRepository.js';
 import type { NamespaceLoginMethodRepository } from './repositories/NamespaceLoginMethodRepository.js';
@@ -1260,13 +1260,13 @@ async function resolveMemberLogin(
  *  2. Applies the IdP namespace gate for that login method.
  *  3. Builds the RBAC evaluator from the org's member groups plus the gate.
  *
- * Outside the WunderGraph organization, staff act only as staff: they skip
- * both gates and get their staff role, whether or not they are also members.
- * Everyone else must be an active member.
+ * Active members use the target organization's login rules and RBAC.
+ * Eligible staff without an active membership can use their support role
+ * outside the WunderGraph organization.
  *
- * Returns the login method, the evaluator, and the actor's staff status. The
- * namespace gate is baked into the evaluator (`rbac.idpNamespaceAccess`),
- * which is the single source of truth for it. Shared by both authenticators.
+ * Returns the login method, the evaluator, staff eligibility, and whether the
+ * request uses staff access. Both authenticators use the namespace gate stored
+ * in the evaluator (`rbac.idpNamespaceAccess`).
  */
 export async function buildAuthState(
   deps: {
@@ -1297,26 +1297,25 @@ export async function buildAuthState(
     deps.staffAccess.staffMembership({ auth: input.auth, userId: input.userId, idpAlias: input.idpAlias }),
   ]);
 
-  if (staffMembership && isActingAsStaff(staffMembership, input.organizationId)) {
+  if (!isActiveMember) {
+    if (!staffMembership || staffMembership.wunderGraphOrganizationId === input.organizationId) {
+      throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'User is not a member of the organization');
+    }
+
     return {
-      // A staff member may have signed in through the WunderGraph organization's SSO, which this organization doesn't have.
       loginMethod: staffMembership.loginMethod,
-      // Without a user ID, the evaluator doesn't give creators full access to what they made, which would exceed the
-      // staff role.
+      // Without a user ID, the evaluator limits creators to the permissions of their staff role.
       rbac: new RBACEvaluator([staffGroup(staffMembership.role)], undefined, /* isApiKey */ false, { kind: 'all' }),
       hasStaffAccess: true,
       isActingAsStaff: true,
     };
   }
 
-  if (!isActiveMember) {
-    throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'User is not a member of the organization');
-  }
-
   // In the WunderGraph organization, staff access has already checked the login against its rules and read the groups.
-  const { loginMethod, groups } = staffMembership
-    ? { loginMethod: staffMembership.loginMethod, groups: staffMembership.wunderGraphOrganizationGroups }
-    : await resolveMemberLogin(deps, input);
+  const { loginMethod, groups } =
+    staffMembership?.wunderGraphOrganizationId === input.organizationId
+      ? { loginMethod: staffMembership.loginMethod, groups: staffMembership.wunderGraphOrganizationGroups }
+      : await resolveMemberLogin(deps, input);
 
   const namespaceAccess = await deps.namespaceLoginMethodRepo.allowedNamespaces({
     organizationId: input.organizationId,

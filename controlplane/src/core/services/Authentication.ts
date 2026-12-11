@@ -113,8 +113,7 @@ export class Authentication implements Authenticator {
         ...authState,
       };
 
-      // A staff member's context comes from the staff access cache, even in the WunderGraph organization. Caching it
-      // again would double how long removing or demoting them takes.
+      // Staff eligibility is cached by StaffAccess. Caching the context again would delay removal or demotion.
       if (!userContext.hasStaffAccess) {
         this.#cache.set(cacheKey, userContext);
       }
