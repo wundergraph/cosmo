@@ -39,7 +39,8 @@ import { parseSchema } from '@/lib/schema-helpers';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery } from '@connectrpc/connect-query';
 import { explorerPlugin } from '@graphiql/plugin-explorer';
-import { createGraphiQLFetcher, createLocalStorage, type Storage as GraphiQLStorage } from '@graphiql/toolkit';
+import { createGraphiQLFetcher } from '@graphiql/toolkit';
+import { CosmoGraphiqlStorage } from '@/components/playground/graphiql-storage';
 import { Component2Icon, ExclamationTriangleIcon, MobileIcon } from '@radix-ui/react-icons';
 import { TooltipContent, TooltipTrigger } from '@radix-ui/react-tooltip';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
@@ -66,43 +67,6 @@ import { useDebounce } from 'use-debounce';
 import { z } from 'zod';
 import { groupFeatureSubgraphsByFlag, useFeatureSubgraphSchema } from '@/hooks/use-feature-subgraph-schema';
 import { SchemaNotFound } from '@/components/schema/schema-not-found';
-
-class CosmoGraphiqlStorage implements GraphiQLStorage {
-  constructor(graphId: string) {
-    this.storage = createLocalStorage({ namespace: `cosmo-playground:${graphId}` });
-  }
-
-  private storage: GraphiQLStorage;
-
-  public setItem = (key: string, value: string) => this.storage.setItem(key, value);
-  public getItem = (key: string) => {
-    // GraphiQL matches restored tabs by query, variables, and headers. When it restores headers from a
-    // separate empty key, it adds a duplicate tab instead of selecting the matching persisted tab.
-    if (key === 'graphiql:headers') {
-      const tabState = this.storage.getItem('graphiql:tabState');
-
-      if (tabState) {
-        try {
-          const parsed = JSON.parse(tabState);
-          const activeTab = parsed?.tabs?.[parsed.activeTabIndex];
-
-          if (activeTab && 'headers' in activeTab) {
-            return activeTab.headers;
-          }
-        } catch {
-          // Fall back to stored headers.
-        }
-      }
-    }
-
-    return this.storage.getItem(key);
-  };
-  public removeItem = (key: string) => this.storage.removeItem(key);
-  public clear = () => this.storage.clear();
-  public get length() {
-    return this.storage.length;
-  }
-}
 
 const executeScript = async (code: string | undefined, graphId: string) => {
   if (!code) {
@@ -1062,22 +1026,8 @@ const PlaygroundPage: NextPageWithLayout = () => {
     view,
   ]);
 
-  const { theme } = useTheme();
-
-  useEffect(() => {
-    if (theme === 'light') {
-      document.body.classList.add('graphiql-light');
-      document.body.classList.remove('graphiql-dark');
-    } else {
-      document.body.classList.add('graphiql-dark');
-      document.body.classList.remove('graphiql-light');
-    }
-
-    return () => {
-      document.body.classList.remove('graphiql-dark');
-      document.body.classList.remove('graphiql-light');
-    };
-  }, [theme]);
+  const { resolvedTheme } = useTheme();
+  const playgroundTheme = resolvedTheme === 'light' || resolvedTheme === 'dark' ? resolvedTheme : undefined;
 
   if (!graphContext?.graph) return null;
 
@@ -1113,7 +1063,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
             set of tab-to-operation bindings. */}
         <GraphCollectionsProvider graphId={graphId} tabsState={tabsState}>
           <div className="hidden h-full flex-1 md:flex">
-            {isLoadingDefaultHeaders ? (
+            {isLoadingDefaultHeaders || !playgroundTheme ? (
               <Loader fullscreen />
             ) : isUnresolvedFeatureSubgraph ? (
               <SchemaNotFound featureFlagName={activeFeatureFlag} />
@@ -1121,6 +1071,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
               <>
                 <GraphiQL
                   key={graphId}
+                  forcedTheme={playgroundTheme}
                   shouldPersistHeaders
                   showPersistHeadersSettings={false}
                   fetcher={fetcher}

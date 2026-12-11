@@ -1,31 +1,25 @@
 import { useEffect, useState } from 'react';
 
-export const syncResolvedTheme = (body: HTMLElement, root: HTMLElement, prefersDark: boolean) => {
-  let theme: 'light' | 'dark';
-  if (body.classList.contains('graphiql-dark')) {
-    theme = 'dark';
-  } else if (body.classList.contains('graphiql-light')) {
-    theme = 'light';
-  } else {
-    theme = prefersDark ? 'dark' : 'light';
-  }
-
-  root.classList.toggle('!dark', theme === 'dark');
-  return theme;
-};
-
 export const useResolvedTheme = (forcedTheme?: string) => {
   const [theme, setTheme] = useState<'light' | 'dark'>();
 
   useEffect(() => {
     const updateTheme = () => {
-      setTheme(
-        syncResolvedTheme(
-          document.body,
-          document.documentElement,
-          window.matchMedia('(prefers-color-scheme: dark)').matches,
-        ),
-      );
+      const body = document.body;
+      if (body.classList.contains('graphiql-dark')) {
+        setTheme('dark');
+      } else if (body.classList.contains('graphiql-light')) {
+        setTheme('light');
+      } else {
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        setTheme(prefersDark ? 'dark' : 'light');
+      }
+
+      if (body.classList.contains('graphiql-light')) {
+        document.documentElement.classList.remove('!dark');
+      } else {
+        document.documentElement.classList.add('!dark');
+      }
     };
 
     updateTheme();
