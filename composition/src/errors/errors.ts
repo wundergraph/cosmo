@@ -726,6 +726,20 @@ export function invalidRequiredInputValueError(
   return new Error(message);
 }
 
+// The receiver of a context value must protect the data that the context selection reads.
+export function missingTransitiveAuthRequirementsError(
+  argumentCoords: string,
+  subgraphName: string,
+  contextName: string,
+  target: string,
+): Error {
+  return new Error(
+    `The ${ARGUMENT} "${argumentCoords}" in subgraph "${subgraphName}" reads ${target} through context "${contextName}".` +
+      ` The field that defines the ${ARGUMENT} and its parent type do not require at least the authentication` +
+      ` and the scopes that ${target} requires.`,
+  );
+}
+
 export function invalidContextArgumentError(argumentCoords: string, reason: string): Error {
   return new Error(`The ${ARGUMENT} "${argumentCoords}" defines an invalid "@${FROM_CONTEXT}": ${reason}`);
 }

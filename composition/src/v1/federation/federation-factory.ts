@@ -10,6 +10,9 @@ import {
   type ListTypeNode,
   type NamedTypeNode,
   type NonNullTypeNode,
+  type OperationDefinitionNode,
+  parse,
+  type SelectionSetNode,
   type StringValueNode,
   type TypeNode,
 } from 'graphql';
@@ -28,6 +31,7 @@ import {
   allExternalFieldInstancesError,
   configureDescriptionPropagationError,
   fromContextCacheTagReferenceErrorMessage,
+  missingTransitiveAuthRequirementsError,
   requiredContextArgumentError,
   inaccessibleCacheTagReferenceErrorMessage,
   inaccessibleQueryRootTypeError,
@@ -107,6 +111,7 @@ import {
   newAuthorizationData,
   newEntityInterfaceFederationData,
   newFieldAuthorizationData,
+  satisfiesAuthorizationRequirements,
   upsertAuthorizationConfiguration,
   upsertEntityInterfaceFederationData,
   upsertFieldAuthorizationData,
@@ -137,6 +142,7 @@ import {
   type InterfaceDefinitionData,
   type NodeData,
   type ObjectDefinitionData,
+  type OriginalAuthorizationData,
   type ParentDefinitionData,
   type ScalarDefinitionData,
   type UnionDefinitionData,
@@ -2686,6 +2692,7 @@ export class FederationFactory {
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();
     // The named type auth data can only be pushed to the field once it has all been consolidated
     this.pushNamedTypeAuthDataToFields();
+    this.validateContextArgumentAuthorization();
   }
 
   // validateContextPaths checks that each client path to a contextual resolver has a provider of its context.
@@ -2700,6 +2707,116 @@ export class FederationFactory {
       this.concreteTypeNamesByAbstractTypeName,
       this.version,
     );
+  }
+
+  // declaredAuthorization returns the requirements that the directives declare on a type, or on a field without
+  // the requirements of its parent type and of its named type.
+  declaredAuthorization(typeName: TypeName, fieldName?: FieldName): OriginalAuthorizationData {
+    const typeData = this.authorizationDataByParentTypeName.get(typeName);
+    const data = fieldName === undefined ? typeData : typeData?.fieldAuthDataByFieldName.get(fieldName)?.originalData;
+    return {
+      requiredScopes: data?.requiredScopes ?? [],
+      requiresAuthentication: data?.requiresAuthentication ?? false,
+    };
+  }
+
+  // validateContextArgumentAuthorization requires that a contextual argument protects the data that it receives.
+  // The requirements of the receiving field, merged with those of its parent type, must cover the requirements
+  // of each provider type and of all data that the context selection reads.
+  validateContextArgumentAuthorization() {
+    for (const subgraph of this.internalSubgraphBySubgraphName.values()) {
+      const providers = [...subgraph.configurationDataByTypeName.values()].flatMap(
+        (data) => data.contextProviders ?? [],
+      );
+      for (const data of subgraph.configurationDataByTypeName.values()) {
+        for (const argument of data.contextArguments ?? []) {
+          const typeRequirements = this.declaredAuthorization(argument.typeName);
+          const fieldRequirements = this.declaredAuthorization(argument.typeName, argument.fieldName);
+          // The copy protects the stored type data, because the merge can push into its target.
+          const requiredScopes = mergeRequiredScopesByAND(
+            [...typeRequirements.requiredScopes],
+            fieldRequirements.requiredScopes,
+          );
+          const consumer: OriginalAuthorizationData = {
+            requiredScopes,
+            // A caller with scopes is authenticated.
+            requiresAuthentication:
+              typeRequirements.requiresAuthentication ||
+              fieldRequirements.requiresAuthentication ||
+              requiredScopes.length > 0,
+          };
+          // Normalization stores only a selection set that parses into one operation definition.
+          const definition = parse(argument.contextSelection).definitions[0] as OperationDefinitionNode;
+          for (const provider of providers) {
+            if (provider.contextName !== argument.contextName) {
+              continue;
+            }
+            const target = satisfiesAuthorizationRequirements(consumer, this.declaredAuthorization(provider.typeName))
+              ? this.unsatisfiedContextSelectionTarget(consumer, provider.typeName, definition.selectionSet)
+              : `the context type "${provider.typeName}"`;
+            if (target) {
+              this.errors.push(
+                missingTransitiveAuthRequirementsError(
+                  `${argument.typeName}.${argument.fieldName}(${argument.argumentName}: ...)`,
+                  subgraph.name,
+                  argument.contextName,
+                  target,
+                ),
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // unsatisfiedContextSelectionTarget returns the first selected field, named type of a selected field,
+  // or inline fragment type condition whose requirements the consumer does not cover.
+  unsatisfiedContextSelectionTarget(
+    consumer: OriginalAuthorizationData,
+    typeName: TypeName,
+    selectionSet: SelectionSetNode,
+  ): string | undefined {
+    for (const selection of selectionSet.selections) {
+      if (selection.kind === Kind.INLINE_FRAGMENT) {
+        const condition = selection.typeCondition?.name.value;
+        if (condition && !satisfiesAuthorizationRequirements(consumer, this.declaredAuthorization(condition))) {
+          return `the inline fragment type condition "${condition}"`;
+        }
+        const target = this.unsatisfiedContextSelectionTarget(consumer, condition ?? typeName, selection.selectionSet);
+        if (target) {
+          return target;
+        }
+        continue;
+      }
+      if (selection.kind !== Kind.FIELD) {
+        continue;
+      }
+      const parentData = this.parentDefinitionDataByTypeName.get(typeName);
+      // A union has no fields, and __typename has no field data.
+      if (!parentData || !isParentDataCompositeOutputType(parentData)) {
+        continue;
+      }
+      const fieldData = parentData.fieldDataByName.get(selection.name.value);
+      if (!fieldData) {
+        continue;
+      }
+      const fieldCoords = `${typeName}.${fieldData.name}`;
+      if (!satisfiesAuthorizationRequirements(consumer, this.declaredAuthorization(typeName, fieldData.name))) {
+        return `the field "${fieldCoords}"`;
+      }
+      if (!satisfiesAuthorizationRequirements(consumer, this.declaredAuthorization(fieldData.namedTypeName))) {
+        return `the type "${fieldData.namedTypeName}" of the field "${fieldCoords}"`;
+      }
+      if (!selection.selectionSet) {
+        continue;
+      }
+      const target = this.unsatisfiedContextSelectionTarget(consumer, fieldData.namedTypeName, selection.selectionSet);
+      if (target) {
+        return target;
+      }
+    }
+    return undefined;
   }
 
   validateInterfaceImplementationsAndPushToDocumentDefinitions(

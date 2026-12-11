@@ -8,6 +8,7 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
+  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -321,6 +322,26 @@ export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, source
     addScopes(targetScopes, sourceANDScopes);
   }
   return targetScopes.length <= MAX_OR_SCOPES;
+}
+
+// satisfiesAuthorizationRequirements reports whether every caller that passes the consumer requirements
+// also passes the target requirements. Each OR group of the consumer must contain some OR group of the target.
+export function satisfiesAuthorizationRequirements(
+  consumer: OriginalAuthorizationData,
+  target: OriginalAuthorizationData,
+): boolean {
+  if (target.requiresAuthentication && !consumer.requiresAuthentication) {
+    return false;
+  }
+  if (target.requiredScopes.length < 1) {
+    return true;
+  }
+  if (consumer.requiredScopes.length < 1) {
+    return false;
+  }
+  return consumer.requiredScopes.every((consumerANDScopes) =>
+    target.requiredScopes.some((targetANDScopes) => targetANDScopes.isSubsetOf(consumerANDScopes)),
+  );
 }
 
 export function upsertFieldAuthorizationData(
