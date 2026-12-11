@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -183,6 +184,138 @@ func staffResolvers() map[string]contextResolver {
 		},
 		"Query._entities": entityEcho,
 		"Wallet.quote":    scalarResolvers("")["Wallet.quote"],
+	}
+}
+
+func TestContextCompatibility(t *testing.T) {
+	t.Parallel()
+
+	t.Run("each interface member supplies its own fragment-selected value", func(t *testing.T) {
+		t.Parallel()
+		accounts := newContextSubgraph(compatibilityResolvers())
+
+		testenv.Run(t, contextTestConfig(testenv.ContextCompatibilityJSONTemplate, accounts), func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `{ accounts { wallet { level } } }`})
+
+			require.JSONEq(t, `{"data":{"accounts":[
+				{"wallet":{"level":"GOLD"}},
+				{"wallet":{"level":"SILVER"}},
+				{"wallet":{"level":"NULL"}}
+			]}}`, res.Body)
+			values, types := contextVariables(t, accounts.Requests())
+			require.ElementsMatch(t, []string{`"GOLD"`, `"SILVER"`, `null`}, values)
+			require.ElementsMatch(t, []string{"String", "String", "String"}, types)
+		})
+	})
+
+	listCases := []struct {
+		name, field, expected, variableType string
+	}{
+		{
+			name:         "a list of leaf values keeps its order and null items",
+			field:        "tagged",
+			expected:     `["A",null,"B"]`,
+			variableType: "[String]",
+		},
+		{
+			name:         "a list of objects projects to a list of leaf values",
+			field:        "cities",
+			expected:     `["Berlin",null,null,"Rome"]`,
+			variableType: "[String]",
+		},
+		{
+			name:         "nested lists of objects keep every list dimension and null",
+			field:        "codes",
+			expected:     `[[["a",null],null],null,[null]]`,
+			variableType: "[[[String]]]",
+		},
+	}
+	for _, tc := range listCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			accounts := newContextSubgraph(compatibilityResolvers())
+
+			testenv.Run(t, contextTestConfig(testenv.ContextCompatibilityJSONTemplate, accounts), func(t *testing.T, xEnv *testenv.Environment) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query: fmt.Sprintf(`{ manager { wallet { %s } } }`, tc.field),
+				})
+
+				require.JSONEq(t, fmt.Sprintf(`{"data":{"manager":{"wallet":{%q:%s}}}}`, tc.field, tc.expected), res.Body)
+				values, types := contextVariables(t, accounts.Requests())
+				require.Len(t, values, 1)
+				require.JSONEq(t, tc.expected, values[0])
+				require.Equal(t, []string{tc.variableType}, types)
+			})
+		})
+	}
+
+	t.Run("a context-free query on the compatible graph needs no entity request", func(t *testing.T) {
+		t.Parallel()
+		accounts := newContextSubgraph(compatibilityResolvers())
+
+		testenv.Run(t, contextTestConfig(testenv.ContextCompatibilityJSONTemplate, accounts), func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `{ manager { name tags } }`})
+
+			require.JSONEq(t, `{"data":{"manager":{"name":"manager","tags":["A",null,"B"]}}}`, res.Body)
+			require.Len(t, accounts.Requests(), 1)
+		})
+	})
+}
+
+// compatibilityResolvers serve two interface members and a manager whose wallet fields echo their context arguments.
+func compatibilityResolvers() map[string]contextResolver {
+	wallet := map[string]any{"__typename": "Wallet", "id": "shared"}
+	accountWallet := map[string]any{"__typename": "AccountWallet", "id": "shared"}
+	echo := func(argument string) contextResolver {
+		return func(_ map[string]any, args map[string]any) (any, error) {
+			value, ok := args[argument]
+			if !ok {
+				return nil, fmt.Errorf("%s requires a context argument", argument)
+			}
+			return value, nil
+		}
+	}
+	return map[string]contextResolver{
+		"Query.accounts": func(map[string]any, map[string]any) (any, error) {
+			return []any{
+				map[string]any{"__typename": "Member", "plan": "GOLD", "wallet": accountWallet},
+				map[string]any{"__typename": "Team", "tier": "SILVER", "wallet": accountWallet},
+				map[string]any{"__typename": "Member", "plan": nil, "wallet": accountWallet},
+			}, nil
+		},
+		"Query.manager": func(map[string]any, map[string]any) (any, error) {
+			return map[string]any{
+				"__typename": "Employee",
+				"name":       "manager",
+				"tags":       []any{"A", nil, "B"},
+				"addresses": []any{
+					map[string]any{"__typename": "Address", "city": "Berlin"},
+					nil,
+					map[string]any{"__typename": "Address", "city": nil},
+					map[string]any{"__typename": "Address", "city": "Rome"},
+				},
+				"groups": []any{
+					[]any{map[string]any{"__typename": "Group", "codes": []any{"a", nil}}, nil},
+					nil,
+					[]any{map[string]any{"__typename": "Group", "codes": nil}},
+				},
+				"wallet": wallet,
+			}, nil
+		},
+		"Query._entities": entityEcho,
+		"AccountWallet.level": func(_ map[string]any, args map[string]any) (any, error) {
+			level, ok := args["level"]
+			if !ok {
+				return nil, errors.New("level requires a context argument")
+			}
+			if level == nil {
+				return "NULL", nil
+			}
+			return level, nil
+		},
+		"Wallet.tagged": echo("tags"),
+		"Wallet.cities": echo("cities"),
+		"Wallet.codes":  echo("codes"),
 	}
 }
 

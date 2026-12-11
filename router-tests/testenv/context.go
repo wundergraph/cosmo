@@ -15,6 +15,8 @@ var (
 	ContextScalarJSONTemplate string
 	//go:embed testdata/context/staff.json
 	ContextStaffJSONTemplate string
+	//go:embed testdata/context/compatibility.json
+	ContextCompatibilityJSONTemplate string
 )
 
 // ContextBinding describes one context provider and one context argument on a data source.
