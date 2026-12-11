@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -14,6 +15,11 @@ import (
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router-tests/testutils"
 	"github.com/wundergraph/cosmo/router/core"
+	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
+	"github.com/wundergraph/cosmo/router/pkg/controlplane/configpoller"
+	"github.com/wundergraph/cosmo/router/pkg/execution_config"
+	"github.com/wundergraph/cosmo/router/pkg/routerconfig"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func TestContextConfiguration(t *testing.T) {
@@ -178,6 +184,117 @@ func staffResolvers() map[string]contextResolver {
 		"Query._entities": entityEcho,
 		"Wallet.quote":    scalarResolvers("")["Wallet.quote"],
 	}
+}
+
+// The load cases break one part of a version 2 configuration, so a router must reject its shape and not its version.
+// Each error must name the affected coordinate or context.
+var invalidScalarConfigurations = map[string]struct {
+	breakConfig func(dataSource map[string]any)
+	mention     string
+}{
+	"a malformed context selection": {
+		breakConfig: func(dataSource map[string]any) { contextArgument(dataSource)["contextSelection"] = "{ tier( }" },
+		mention:     "Wallet.quote",
+	},
+	"an unknown consumer argument": {
+		breakConfig: func(dataSource map[string]any) { contextArgument(dataSource)["argumentName"] = "missing" },
+		mention:     "Wallet.quote",
+	},
+	"a context provider without a provider kind": {
+		breakConfig: func(dataSource map[string]any) {
+			dataSource["contextProviders"] = []any{map[string]any{"contextName": "employee"}}
+		},
+		mention: "employee",
+	},
+}
+
+func TestContextLoadValidation(t *testing.T) {
+	t.Parallel()
+
+	for name, invalid := range invalidScalarConfigurations {
+		breakConfig := invalid.breakConfig
+		t.Run(name+" fails startup", func(t *testing.T) {
+			t.Parallel()
+			configFile := filepath.Join(t.TempDir(), "config.json")
+			broken := modifyScalarDataSource(t, testenv.ContextScalarJSONTemplate, breakConfig)
+			require.NoError(t, os.WriteFile(configFile, []byte(broken), 0o644))
+
+			testenv.FailsOnStartup(t, &testenv.Config{
+				RouterOptions: []core.Option{core.WithExecutionConfig(&core.ExecutionConfig{Path: configFile})},
+			}, func(t *testing.T, err error) {
+				require.NotContains(t, err.Error(), "compatibility version")
+				require.Contains(t, err.Error(), invalid.mention)
+			})
+		})
+
+		t.Run(name+" in a polled configuration keeps the active graph", func(t *testing.T) {
+			t.Parallel()
+			accounts := newContextSubgraph(scalarResolvers(""))
+			poller := &contextConfigPoller{ready: make(chan struct{})}
+			cfg := contextTestConfig(testenv.ContextScalarJSONTemplate, accounts)
+			cfg.RouterOptions = []core.Option{core.WithConfigVersionHeader(true)}
+			cfg.RouterConfig = &testenv.RouterConfig{
+				ConfigPollerFactory: func(config *nodev1.RouterConfig) configpoller.ConfigPoller {
+					poller.active = config
+					return poller
+				},
+			}
+
+			testenv.Run(t, cfg, func(t *testing.T, xEnv *testenv.Environment) {
+				<-poller.ready
+				activeJSON, err := protojson.Marshal(poller.active)
+				require.NoError(t, err)
+				candidate, err := execution_config.UnmarshalConfig([]byte(modifyScalarDataSource(t, string(activeJSON), breakConfig)))
+				require.NoError(t, err)
+				candidate.Version = "broken"
+
+				require.Error(t, poller.update(&routerconfig.Response{Config: candidate}))
+
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query: `query Quotes { manager { reports { name wallet { quote } } } }`,
+				})
+				require.NotEqual(t, "broken", res.Response.Header.Get("X-Router-Config-Version"))
+				require.Contains(t, res.Body, `"quote":"PRO"`)
+			})
+		})
+	}
+}
+
+func contextArgument(dataSource map[string]any) map[string]any {
+	return dataSource["contextArguments"].([]any)[0].(map[string]any)
+}
+
+// modifyScalarDataSource applies modify to the only data source of the scalar configuration.
+func modifyScalarDataSource(t *testing.T, routerConfigJSON string, modify func(dataSource map[string]any)) string {
+	t.Helper()
+	var config map[string]any
+	require.NoError(t, json.Unmarshal([]byte(routerConfigJSON), &config))
+	dataSources := config["engineConfig"].(map[string]any)["datasourceConfigurations"].([]any)
+	require.Len(t, dataSources, 1)
+	modify(dataSources[0].(map[string]any))
+	out, err := json.Marshal(config)
+	require.NoError(t, err)
+	return string(out)
+}
+
+// contextConfigPoller serves the initial configuration and lets the test push one candidate.
+type contextConfigPoller struct {
+	active *nodev1.RouterConfig
+	update func(response *routerconfig.Response) error
+	ready  chan struct{}
+}
+
+func (p *contextConfigPoller) Subscribe(_ context.Context, handler func(response *routerconfig.Response) error) {
+	p.update = handler
+	close(p.ready)
+}
+
+func (p *contextConfigPoller) GetRouterConfig(_ context.Context) (*routerconfig.Response, error) {
+	return &routerconfig.Response{Config: p.active}, nil
+}
+
+func (p *contextConfigPoller) Stop(_ context.Context) error {
+	return nil
 }
 
 // contextTestConfig serves a context configuration with the subgraph in place of the employees demo subgraph.
