@@ -218,7 +218,7 @@
             },
             {
               "name": "findEmployees",
-              "description": " This is a GraphQL query that retrieves a list of employees.",
+              "description": "This is a GraphQL query that retrieves a list of employees.",
               "args": [
                 {
                   "name": "criteria",
@@ -1141,7 +1141,7 @@
             },
             {
               "name": "updateAvailability",
-              "description": " This mutation updates the availability status of an employee in the system.",
+              "description": "This mutation updates the availability status of an employee in the system.",
               "args": [
                 {
                   "name": "employeeID",
@@ -1190,7 +1190,7 @@
             },
             {
               "name": "updateMood",
-              "description": " This mutation update the mood of an employee.",
+              "description": "This mutation update the mood of an employee.",
               "args": [
                 {
                   "name": "employeeID",
@@ -3157,7 +3157,7 @@
         {
           "kind": "INPUT_OBJECT",
           "name": "SearchInput",
-          "description": " Allows to filter employees by their details.",
+          "description": "Allows to filter employees by their details.",
           "fields": null,
           "inputFields": [
             {

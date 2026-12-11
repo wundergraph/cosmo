@@ -163,10 +163,10 @@ func TestMCP(t *testing.T) {
 				// Verify MyEmployees operation
 				require.Contains(t, resp.Tools, mcp.Tool{
 					Name:        "execute_operation_my_employees",
-					Description: " This is a GraphQL query that retrieves a list of employees.",
+					Description: "This is a GraphQL query that retrieves a list of employees.",
 					InputSchema: mcp.ToolInputSchema{
 						Type:       "object",
-						Properties: map[string]any{"criteria": map[string]any{"additionalProperties": false, "description": " Allows to filter employees by their details.", "properties": map[string]any{"hasPets": map[string]any{"type": []any{"boolean", "null"}}, "nationality": map[string]any{"enum": []any{"AMERICAN", "DUTCH", "ENGLISH", "GERMAN", "INDIAN", "SPANISH", "UKRAINIAN", nil}, "type": []any{"string", "null"}}, "nested": map[string]any{"additionalProperties": false, "properties": map[string]any{"hasChildren": map[string]any{"type": []any{"boolean", "null"}}, "maritalStatus": map[string]any{"enum": []any{"ENGAGED", "MARRIED", nil}, "type": []any{"string", "null"}}}, "type": []any{"object", "null"}}}, "type": "object"}},
+						Properties: map[string]any{"criteria": map[string]any{"additionalProperties": false, "description": "Allows to filter employees by their details.", "properties": map[string]any{"hasPets": map[string]any{"type": []any{"boolean", "null"}}, "nationality": map[string]any{"enum": []any{"AMERICAN", "DUTCH", "ENGLISH", "GERMAN", "INDIAN", "SPANISH", "UKRAINIAN", nil}, "type": []any{"string", "null"}}, "nested": map[string]any{"additionalProperties": false, "properties": map[string]any{"hasChildren": map[string]any{"type": []any{"boolean", "null"}}, "maritalStatus": map[string]any{"enum": []any{"ENGAGED", "MARRIED", nil}, "type": []any{"string", "null"}}}, "type": []any{"object", "null"}}}, "type": "object"}},
 						Required:   []string(nil)},
 					RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
@@ -183,7 +183,7 @@ func TestMCP(t *testing.T) {
 				// values instead of nil.
 				require.Contains(t, resp.Tools, mcp.Tool{
 					Name:        "execute_operation_update_mood",
-					Description: " This mutation update the mood of an employee.",
+					Description: "This mutation update the mood of an employee.",
 					InputSchema: mcp.ToolInputSchema{Type: "object", Properties: map[string]any{"employeeID": map[string]any{"type": "integer"}, "mood": map[string]any{"enum": []any{"HAPPY", "SAD"}, "type": "string"}}, Required: []string{"employeeID", "mood"}}, RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
 						Title:          "Execute operation UpdateMood",
@@ -325,11 +325,11 @@ func TestMCP(t *testing.T) {
 					bt := "```"
 					expectedContent := `Operation: MyEmployees
 Type: query
-Description:  This is a GraphQL query that retrieves a list of employees.
+Description: This is a GraphQL query that retrieves a list of employees.
 
 Input Schema:
 ` + bt + `json
-{"additionalProperties":false,"description":" This is a GraphQL query that retrieves a list of employees.","properties":{"criteria":{"additionalProperties":false,"description":" Allows to filter employees by their details.","properties":{"hasPets":{"type":["boolean","null"]},"nationality":{"enum":["AMERICAN","DUTCH","ENGLISH","GERMAN","INDIAN","SPANISH","UKRAINIAN",null],"type":["string","null"]},"nested":{"additionalProperties":false,"properties":{"hasChildren":{"type":["boolean","null"]},"maritalStatus":{"enum":["ENGAGED","MARRIED",null],"type":["string","null"]}},"type":["object","null"]}},"type":"object"}},"type":"object"}
+{"additionalProperties":false,"description":"This is a GraphQL query that retrieves a list of employees.","properties":{"criteria":{"additionalProperties":false,"description":"Allows to filter employees by their details.","properties":{"hasPets":{"type":["boolean","null"]},"nationality":{"enum":["AMERICAN","DUTCH","ENGLISH","GERMAN","INDIAN","SPANISH","UKRAINIAN",null],"type":["string","null"]},"nested":{"additionalProperties":false,"properties":{"hasChildren":{"type":["boolean","null"]},"maritalStatus":{"enum":["ENGAGED","MARRIED",null],"type":["string","null"]}},"type":["object","null"]}},"type":"object"}},"type":"object"}
 ` + bt + `
 
 GraphQL Query:
@@ -549,7 +549,7 @@ Important Notes:
 							"type": ["object", "null"],
 							"properties": {
 								"findEmployees": {
-									"description": " This is a GraphQL query that retrieves a list of employees.",
+									"description": "This is a GraphQL query that retrieves a list of employees.",
 									"type": "array",
 									"items": {
 										"type": "object",
@@ -589,7 +589,7 @@ Important Notes:
 							"type": ["object", "null"],
 							"properties": {
 								"updateMood": {
-									"description": " This mutation update the mood of an employee.",
+									"description": "This mutation update the mood of an employee.",
 									"type": "object",
 									"properties": {
 										"currentMood": {"enum": ["HAPPY", "SAD"], "type": "string"},
