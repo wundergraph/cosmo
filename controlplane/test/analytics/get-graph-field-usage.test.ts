@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test, vi, beforeEach, afterEach, beforeAll, afterAll, onTestFinished } from 'vitest';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { GetGraphFieldUsageResponse_UnresolvedSubgraphReason } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { joinLabel } from '@wundergraph/cosmo-shared';
 import { formatISO, subHours } from 'date-fns';
 import { ClickHouseClient } from '../../src/core/clickhouse/index.js';
@@ -315,6 +316,170 @@ describe('GetGraphFieldUsage', () => {
         requestCount: subgraph.requestCount,
       })),
     ).toEqual([{ subgraphId, requestCount: BigInt(6) }]);
+  });
+
+  test('Should list the subgraphs that have no name apart, with their counts and why, and say the attribution is incomplete', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName, subgraphName } = await createGraph(client);
+    const subgraphId = await readSubgraphId(client, subgraphName);
+    const unknownSubgraphId = randomUUID();
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId, unknownSubgraphId], requestCount: '6' },
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: ['1'], requestCount: '4' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(response.response?.code).toBe(EnumStatusCode.OK);
+    expect(
+      response.fields[0]?.unresolvedSubgraphs.map((subgraph) => ({
+        subgraphId: subgraph.subgraphId,
+        requestCount: subgraph.requestCount,
+        reason: subgraph.reason,
+      })),
+    ).toEqual([
+      {
+        subgraphId: unknownSubgraphId,
+        requestCount: BigInt(6),
+        reason: GetGraphFieldUsageResponse_UnresolvedSubgraphReason.SUBGRAPH_NOT_FOUND,
+      },
+      // A router config composed with wgc numbers its subgraphs.
+      {
+        subgraphId: '1',
+        requestCount: BigInt(4),
+        reason: GetGraphFieldUsageResponse_UnresolvedSubgraphReason.NON_UUID_ID,
+      },
+    ]);
+    expect(response.fields[0]?.isSubgraphAttributionComplete).toBe(false);
+  });
+
+  test('Should list a field resolved only by an unknown subgraph as incomplete, with that subgraph', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName } = await createGraph(client);
+    const unknownSubgraphId = randomUUID();
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [unknownSubgraphId], requestCount: '3' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(response.fields[0]?.unresolvedSubgraphs.map((subgraph) => subgraph.subgraphId)).toEqual([unknownSubgraphId]);
+    expect(response.fields[0]?.isSubgraphAttributionComplete).toBe(false);
+  });
+
+  test('Should name a subgraph whose id the router reported in uppercase', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName, subgraphName } = await createGraph(client);
+    const subgraphId = await readSubgraphId(client, subgraphName);
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId.toUpperCase()], requestCount: '6' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(response.fields[0]?.subgraphs.map((subgraph) => subgraph.subgraphName)).toEqual([subgraphName]);
+  });
+
+  test('Should say the attribution is complete for requests that reported no subgraph', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName, subgraphName } = await createGraph(client);
+    const subgraphId = await readSubgraphId(client, subgraphName);
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId], requestCount: '6' },
+      // The router plans no subgraph fetch for these, so no subgraph was left out.
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [], requestCount: '4' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(response.fields[0]?.requestCount).toBe(BigInt(10));
+    expect(response.fields[0]?.subgraphs.map((subgraph) => subgraph.requestCount)).toEqual([BigInt(6)]);
+    expect(response.fields[0]?.isSubgraphAttributionComplete).toBe(true);
+  });
+
+  test('Should count a subgraph once when the router reported its id in different cases', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName, subgraphName } = await createGraph(client);
+    const subgraphId = await readSubgraphId(client, subgraphName);
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId], requestCount: '6' },
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId.toUpperCase()], requestCount: '4' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(
+      response.fields[0]?.subgraphs.map((subgraph) => ({
+        subgraphId: subgraph.subgraphId,
+        subgraphName: subgraph.subgraphName,
+        requestCount: subgraph.requestCount,
+      })),
+    ).toEqual([{ subgraphId, subgraphName, requestCount: BigInt(10) }]);
+  });
+
+  test('Should count a request once when the router reported the same subgraph id in different cases', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName, subgraphName } = await createGraph(client);
+    const subgraphId = await readSubgraphId(client, subgraphName);
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId, subgraphId.toUpperCase()], requestCount: '6' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(response.fields[0]?.subgraphs.map((subgraph) => subgraph.requestCount)).toEqual([BigInt(6)]);
+  });
+
+  test('Should say per field whether every subgraph that resolved it has a name', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => server.close());
+
+    const { fedGraphName, subgraphName } = await createGraph(client);
+    const subgraphId = await readSubgraphId(client, subgraphName);
+    vi.mocked(chClient.queryPromise).mockResolvedValue([
+      { typeName: 'Employee', fieldName: 'id', subgraphIds: [subgraphId], requestCount: '6' },
+      { typeName: 'Employee', fieldName: 'name', subgraphIds: ['1'], requestCount: '4' },
+    ]);
+
+    const response = await client.getGraphFieldUsage({
+      federatedGraphName: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+
+    expect(response.fields.find((field) => field.fieldName === 'id')?.unresolvedSubgraphs).toEqual([]);
+    expect(
+      Object.fromEntries(response.fields.map((field) => [field.fieldName, field.isSubgraphAttributionComplete])),
+    ).toEqual({ id: true, name: false });
   });
 
   test('Should use the last 24 hours when no range is given, and still return the retention of the plan', async (testContext) => {
