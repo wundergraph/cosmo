@@ -1,8 +1,10 @@
 package astjson
 
 import (
+	"math"
 	"slices"
 	"strconv"
+	"unsafe"
 
 	"github.com/wundergraph/go-arena"
 )
@@ -39,6 +41,36 @@ func (v *Value) Del(key string) {
 		}
 		v.c.a = slices.Delete(elems, n, n+1)
 	}
+}
+
+const (
+	maxFields            = math.MaxInt / int(unsafe.Sizeof(kv{}))
+	fieldGrowthThreshold = 256
+)
+
+// Match the arena's growth step for repeated small insertions.
+func nextFieldCapacity(current int) int {
+	if current < fieldGrowthThreshold {
+		return max(1, current*2)
+	}
+	return min(maxFields, current+current/4)
+}
+
+// Grow reserves room for at least extra additional fields without changing
+// the length or order of o. An empty object with no storage reserves exactly
+// extra slots. Existing storage grows geometrically for small increases.
+// Grow does nothing for non-positive extra and panics if the size overflows.
+func (o *Object) Grow(a arena.Arena, extra int) {
+	if o == nil || extra <= cap(o.kvs)-len(o.kvs) {
+		return
+	}
+	if extra > maxFields-len(o.kvs) {
+		panic("astjson: object too large")
+	}
+	capacity := max(len(o.kvs)+extra, nextFieldCapacity(cap(o.kvs)))
+	fields := arena.AllocateSlice[kv](a, len(o.kvs), capacity)
+	copy(fields, o.kvs)
+	o.kvs = fields
 }
 
 // Set sets (key, value) in o. New keys are copied into a when it is non-nil.

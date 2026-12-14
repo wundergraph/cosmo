@@ -712,14 +712,19 @@ func (o *Object) Get(key string) *Value {
 	if o == nil {
 		return nil
 	}
-	// Keys are always pre-unescaped during parsing and Object.Set,
-	// so direct comparison is sufficient.
-	for i := range o.kvs {
-		if o.kvs[i].k == key {
-			return o.kvs[i].v
-		}
+	if i := fieldIndex(o.kvs, key); i >= 0 {
+		return o.kvs[i].v
 	}
 	return nil
+}
+
+func fieldIndex(fields []kv, key string) int {
+	for i := range fields {
+		if fields[i].k == key {
+			return i
+		}
+	}
+	return -1
 }
 
 // Visit calls f for each item in the o in the original order
