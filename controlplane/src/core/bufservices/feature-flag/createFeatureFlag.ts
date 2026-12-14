@@ -205,8 +205,6 @@ export function createFeatureFlag(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

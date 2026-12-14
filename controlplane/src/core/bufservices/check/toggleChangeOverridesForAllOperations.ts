@@ -12,7 +12,7 @@ import { SchemaCheckRepository } from '../../repositories/SchemaCheckRepository.
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
-import { findCheckToApprove } from '../../util/check/permissions.js';
+import { findCheckToOverride } from '../../util/check/permissions.js';
 import type { PlainMessage } from '../../../types/index.js';
 
 export function toggleChangeOverridesForAllOperations(
@@ -47,7 +47,7 @@ export function toggleChangeOverridesForAllOperations(
       throw new UnauthorizedError();
     }
 
-    const check = await findCheckToApprove({
+    const check = await findCheckToOverride({
       subgraphRepo: new SubgraphRepository(logger, opts.db, authContext.organizationId),
       schemaCheckRepo: new SchemaCheckRepository(opts.db),
       authContext,

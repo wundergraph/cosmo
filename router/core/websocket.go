@@ -1196,7 +1196,12 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 		return nil, nil, operationValidationErr
 	}
 
-	_, _, err = operationKit.ValidateQueryComplexity()
+	var complexity OperationComplexity
+	_, complexity, err = operationKit.ValidateQueryComplexity()
+	opContext.complexity = complexityResult{
+		value:    complexity,
+		measured: h.operationProcessor.complexityLimits != nil,
+	}
 	if err != nil {
 		opContext.validationTime = time.Since(startValidation)
 		return nil, nil, err
@@ -1357,7 +1362,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		_ = rw.Flush()
 		rw.Complete()
 	case *plan.SubscriptionResponsePlan:
-		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.graphqlHandler.subscriptionOnEndHandlers, reqContext)
+		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id, onSubscriptionEnd)
 		if err != nil {
 			h.logger.Warn("Resolving GraphQL subscription", zap.Error(err))
 			// Subscription setup failed so no updates will follow. Send a terminal

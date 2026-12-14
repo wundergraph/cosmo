@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       force_publish_all:
-        description: 'Version all Lerna packages, including unchanged packages.'
+        description: 'Force new versions for all the lerna packages, even the unchanged one. By not checking this only changed packages will get new releases'
         type: boolean
         default: false
 

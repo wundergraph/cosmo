@@ -731,7 +731,7 @@ message GetCheckSummaryResponse {
   repeated ProposalSchemaMatch proposalMatches = 14;
   bool isProposalsEnabled = 15;
   repeated FederatedGraphSchemaChange composedSchemaBreakingChanges = 16;
-  bool can_approve_checks = 17;
+  bool can_override_check_changes = 17;
 }
 
 message GetCheckOperationsRequest {
@@ -763,7 +763,7 @@ message GetCheckOperationsResponse {
   int32 totalOperationsCount = 6;
   bool doAllOperationsHaveIgnoreAllOverride = 7;
   bool doAllOperationsHaveAllTheirChangesMarkedSafe = 8;
-  bool can_approve_checks = 9;
+  bool can_override_check_changes = 9;
   bool can_ignore_operations = 10;
 }
 

@@ -136,14 +136,30 @@ All of these actions are taken from the check page. Members can only override ch
 **When the role applies**
 
 - The role must cover **every subgraph in the check**. A check can include several subgraphs, for example when it comes from a proposal. If the role covers only some of them, members cannot approve the check.
-- If a check includes a subgraph that **doesn't exist yet**, only members with write access to the federated graph can approve it, because the role cannot be assigned to a subgraph that doesn't exist.
-- Like other subgraph roles, the role can be assigned to specific subgraphs or to a namespace, which covers every subgraph in that namespace.
+- A check that includes a **subgraph that doesn't exist yet**, for example a new subgraph in a proposal, can only be approved when the role is assigned to the **whole namespace** or to every namespace.
+- Like other subgraph roles, the role can be assigned to specific subgraphs or to a namespace, which covers every subgraph in that namespace. If no subgraphs or namespaces are selected, the role covers every namespace.
 
 **What members cannot do**
 
-- **Ignore whole operations.** **Ignore operation**, **Ignore all operations** and **Don't ignore this operation** remove an operation from all future checks, including changes from subgraphs the team doesn't own. These require write access to the federated graph, for example the **Graph Admin** role.
-- **Manage overrides on the federated graph's Overrides page.** That page isn't tied to a check, so it is read-only for Check Approvers.
-- **Make any other change** to the subgraph or the federated graph. To publish a subgraph or create checks, assign the **Publisher** or **Checker** role.
+Members who are assigned specific subgraphs cannot:
+
+- **Ignore whole operations.** **Ignore operation**, **Ignore all operations** and **Don't ignore this operation** remove an operation from all future checks, including changes from subgraphs the team doesn't own.
+- **Manage overrides on the federated graph's Overrides page.** That page isn't tied to a check, so it is read-only for them.
+- **Approve a check that includes a subgraph that doesn't exist yet**, because the role cannot be assigned to a subgraph that doesn't exist.
+
+These require write access to the federated graph, for example the **Graph Admin** role, or the role assigned to the whole namespace as described below.
+
+No member can **make any other change** to the subgraph or the federated graph. To publish a subgraph or create checks, assign the **Publisher** or **Checker** role.
+
+**Assigning the role to a whole namespace**
+
+When the role is assigned to the namespace of the federated graph, or to every namespace, it covers every subgraph in that namespace, including subgraphs that don't exist yet. With read access to the federated graph, members can then also:
+
+- **Ignore whole operations** with **Ignore operation**, **Ignore all operations** and **Don't ignore this operation** on the check page.
+- **Manage overrides on the federated graph's Overrides page**, including removing change overrides and turning off ignoring an operation.
+- **Approve checks that include a subgraph that doesn't exist yet.**
+
+Selecting every subgraph of a namespace one by one does not count, because it doesn't cover subgraphs that are created later.
 
 **Example**
 
@@ -153,6 +169,11 @@ The `employees` team should be able to approve breaking changes of the `employee
 2. **Graph** → **Viewer**, with the `production` federated graph selected.
 
 Members can now approve a failed check of `employees` alone. They can't approve a check that also changes the `products` subgraph, unless the `products` subgraph is assigned to the rule too.
+
+To let the platform team approve every check in the `default` namespace, including checks of new subgraphs, and ignore operations there, assign their group two rules:
+
+1. **Subgraph** → **Check Approver**, with the `default` namespace selected.
+2. **Graph** → **Viewer**, with the `default` namespace selected.
 
 ## Resources
 

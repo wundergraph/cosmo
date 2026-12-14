@@ -3501,3 +3501,106 @@ response_cache:
 		})
 	}
 }
+
+func TestMCPServers(t *testing.T) {
+	t.Parallel()
+
+	load := func(t *testing.T, servers string) (*LoadResult, error) {
+		t.Helper()
+		return LoadConfig([]string{createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  servers:
+`+servers)})
+	}
+
+	rejected := map[string]string{
+		"rejects a server name that contains a slash":         "    support/admin: {}",
+		"rejects a server option that only the top level has": "    support:\n      graph_name: helpdesk",
+	}
+	for name, servers := range rejected {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := load(t, servers)
+			var js *jsonschema.ValidationError
+			require.ErrorAs(t, err, &js)
+		})
+	}
+}
+
+func TestMCPServersByPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns the top-level options on /mcp when servers has no entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := MCPConfiguration{GraphName: "mygraph", Storage: MCPStorageConfig{ProviderID: "ops"}}
+
+		require.Equal(t, map[string]MCPConfiguration{"/mcp": cfg}, cfg.ServersByPath())
+	})
+
+	t.Run("returns each server on /mcp/<name> next to the top-level options on /mcp when servers has entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := MCPConfiguration{
+			Storage: MCPStorageConfig{ProviderID: "ops"},
+			Servers: map[string]MCPServerEntry{"support": {}, "billing": {}},
+		}
+		servers := cfg.ServersByPath()
+
+		require.Len(t, servers, 3)
+		require.Equal(t, cfg, servers["/mcp"])
+		require.Contains(t, servers, "/mcp/support")
+		require.Contains(t, servers, "/mcp/billing")
+	})
+
+	t.Run("returns no server on /mcp when servers only is set", func(t *testing.T) {
+		t.Parallel()
+
+		servers := MCPConfiguration{
+			ServersOnly: true,
+			Servers:     map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()
+
+		require.Len(t, servers, 1)
+		require.Contains(t, servers, "/mcp/support")
+	})
+
+	t.Run("replaces the top-level value of each option that a server has", func(t *testing.T) {
+		t.Parallel()
+
+		server := MCPConfiguration{
+			GraphName: "mygraph",
+			Storage:   MCPStorageConfig{ProviderID: "ops", ObjectPath: "manifest.json", PollInterval: 10 * time.Second},
+			OAuth:     MCPOAuthConfiguration{Enabled: true, MaxScopeCombinations: 2048},
+			Servers: map[string]MCPServerEntry{
+				"support": {Storage: MCPStorageConfig{ProviderID: "support-ops"}},
+			},
+		}.ServersByPath()["/mcp/support"]
+
+		require.Equal(t, "support", server.GraphName)
+		require.Equal(t, MCPStorageConfig{ProviderID: "support-ops", PollInterval: 10 * time.Second}, server.Storage)
+		require.Equal(t, MCPOAuthConfiguration{MaxScopeCombinations: 2048}, server.OAuth)
+	})
+
+	t.Run("keeps the top-level value of each option that a server does not have", func(t *testing.T) {
+		t.Parallel()
+
+		server := MCPConfiguration{
+			ExcludeMutations: true,
+			Session:          MCPSessionConfig{Stateless: true},
+			Server:           MCPServer{Title: "My Graph"},
+			Servers:          map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()["/mcp/support"]
+
+		require.True(t, server.ExcludeMutations)
+		require.True(t, server.Session.Stateless)
+		require.Equal(t, "My Graph", server.Server.Title)
+	})
+}
