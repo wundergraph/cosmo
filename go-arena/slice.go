@@ -3,6 +3,7 @@
 package arena
 
 import (
+	"math/bits"
 	"unsafe"
 )
 
@@ -25,7 +26,10 @@ func AllocateSlice[T any](a Arena, len, cap int) []T {
 }
 
 // SliceAppend appends elements to a slice of type T using a provided Arena
-// for memory allocation if needed.
+// for memory allocation if needed. When len(s) == cap(s) and s is the entire
+// last allocation in a monotonic arena, growth can reuse the same storage.
+// In that case writes to the original elements through either slice are
+// visible through both, even when the result exceeds the original capacity.
 func SliceAppend[T any](a Arena, s []T, data ...T) []T {
 	if a == nil {
 		return append(s, data...)
@@ -52,6 +56,18 @@ func growSlice[T any](a Arena, s []T, dataLen int) []T {
 	}
 	if newCap == cap(s) {
 		return s
+	}
+	if ma, ok := a.(*monotonicArena); ok && len(s) == cap(s) && len(s) > 0 && newCap > cap(s) {
+		base := unsafe.SliceData(s)
+		elemSize := unsafe.Sizeof(*base)
+		hi, newSize := bits.Mul(uint(newCap), uint(elemSize))
+		if hi != 0 {
+			// Let append handle the requested length without reserving a wrapped size.
+			return s
+		}
+		if ma.tryExtendLast(unsafe.Pointer(base), uintptr(cap(s))*elemSize, uintptr(newSize)) {
+			return unsafe.Slice(base, newCap)[:len(s)]
+		}
 	}
 	s2 := AllocateSlice[T](a, len(s), newCap)
 	copy(s2, s)

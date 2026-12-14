@@ -9,6 +9,7 @@ import (
 type monotonicArena struct {
 	buffers            []*monotonicBuffer
 	totalAlloc         uintptr // running sum of s.offset across all buffers; avoids O(buffers) scans on the hot path
+	lastSize           uintptr // size of the most recent allocation, excluding padding
 	peak               uintptr // tracks peak allocated space
 	minBufferSize      uintptr // minimum size for new buffers
 	initialBufferCount int     // number of initial buffers to create
@@ -147,6 +148,7 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 		ptr, consumed, ok := a.buffers[i].alloc(size, alignment)
 		if ok {
 			a.cursor = i
+			a.lastSize = size
 			a.totalAlloc += consumed
 			if a.totalAlloc > a.peak {
 				a.peak = a.totalAlloc
@@ -183,6 +185,7 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 	newBuffer := newMonotonicBuffer(int(newBufferSize))
 	a.buffers = append(a.buffers, newBuffer)
 	a.cursor = len(a.buffers) - 1
+	a.lastSize = size
 
 	ptr, consumed, _ := newBuffer.alloc(size, alignment)
 
@@ -194,12 +197,35 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 	return ptr
 }
 
+// tryExtendLast reserves the extra bytes only if the entire old capacity
+// occupies the tail of the active buffer.
+func (a *monotonicArena) tryExtendLast(ptr unsafe.Pointer, oldSize, newSize uintptr) bool {
+	if oldSize == 0 || oldSize != a.lastSize || newSize <= oldSize {
+		return false
+	}
+	buf := a.buffers[a.cursor]
+	// A slice in another allocation can end exactly where an empty buffer starts.
+	if buf.ptr == nil || oldSize > buf.offset || ptr != unsafe.Add(buf.ptr, buf.offset-oldSize) {
+		return false
+	}
+	delta := newSize - oldSize
+	if delta > buf.size-buf.offset {
+		return false
+	}
+	buf.offset += delta
+	a.lastSize = newSize
+	a.totalAlloc += delta
+	a.peak = max(a.peak, a.totalAlloc)
+	return true
+}
+
 // Reset satisfies the Arena interface.
 func (a *monotonicArena) Reset() {
 	for _, s := range a.buffers {
 		s.reset()
 	}
 	a.totalAlloc = 0
+	a.lastSize = 0
 	a.cursor = 0
 }
 
@@ -209,6 +235,7 @@ func (a *monotonicArena) Release() {
 		s.release()
 	}
 	a.totalAlloc = 0
+	a.lastSize = 0
 	a.cursor = 0
 }
 
