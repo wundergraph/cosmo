@@ -1309,7 +1309,7 @@ Example:
   /**
    * Creates a request message for a resolver field. This message is used to
    * pass the arguments to the resolver method.
-   * 
+   *
    * @example
    * ```protobuf
       message ResolveUserPostArgs {
@@ -1325,11 +1325,11 @@ Example:
         ResolveUserPostArgs field_args = 2;
       }
 
-   * 
+   *
    * ```
    * @param requestName - The name of the request message
-   * @param field 
-   * @returns 
+   * @param field
+   * @returns
    */
   private createResolverRequestMessage(
     methodName: string,
@@ -1422,7 +1422,7 @@ Example:
   /**
    * Creates a response message for a resolver field. This message is used to
    * pass the response from the resolver method.
-   * 
+   *
    * @example
    * ```protobuf
       message ResolveUserPostsResult {
@@ -1432,7 +1432,7 @@ Example:
 
       message ResolveUserPostsResponse {
         repeated ResolveUserPostsResult result = 1;
-      }      
+      }
 
    * ```
    * @param responseName
@@ -1742,9 +1742,7 @@ Example:
       messageFields.push({
         fieldName: protoFieldName,
         typeName: fieldType.typeName,
-        fieldNumber: mask
-          ? messageLock.fields[fieldName]
-          : this.getFieldNumber(type.name, protoFieldName, this.getNextAvailableFieldNumber(type.name)),
+        fieldNumber: this.getFieldNumber(type.name, protoFieldName, this.getNextAvailableFieldNumber(type.name)),
         isRepeated: fieldType.isRepeated,
         isOptional: fieldType.isOptional,
         description: field.description ?? undefined,

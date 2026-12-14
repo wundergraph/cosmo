@@ -320,6 +320,17 @@ describe('Input field masks', () => {
     expect(disabled.lockData!.messages.QueryUserRequest).toEqual({ fields: { id: 1 }, reservedNumbers: [2, 3] });
   });
 
+  it('A new input field named displayName skips the reserved mask number after masks are disabled', () => {
+    const schema = 'type Query { product(product: ProductInput!): String } input ProductInput { id: ID! }';
+    const masked = compileGraphQLToProto(schema, { inputFieldMask: true });
+    const disabled = compileGraphQLToProto(schema, { lockData: masked.lockData! });
+    const { proto, lockData } = compileGraphQLToProto(schema.replace('id: ID!', 'id: ID! displayName: String'), {
+      lockData: disabled.lockData!,
+    });
+    expect(lockData!.messages.ProductInput).toEqual({ fields: { id: 1, displayName: 3 }, reservedNumbers: [2] });
+    expect(getFieldNumbersFromMessage(loadProtoFromText(proto), 'ProductInput')).toEqual({ id: 1, display_name: 3 });
+  });
+
   it('A schema with no inputs needs no field mask import', () => {
     const schema = 'type Query { ping: String }';
     expect(compileGraphQLToProto(schema, { inputFieldMask: true })).toEqual(compileGraphQLToProto(schema));
