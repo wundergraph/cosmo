@@ -90,8 +90,9 @@ fmt.Printf("name=%s\n", v.GetStringBytes("name"))
 // v is valid for the lifetime of a
 ```
 
-The input string is copied onto the arena automatically — the caller can drop
-the reference to it immediately after parsing.
+With a non-nil arena, `ParseWithArena` and `ParseBytesWithArena` copy the input
+so you can release it immediately. `ParseBytesWithArenaNoCopy` borrows the
+input instead. Keep it reachable and unchanged while any result is in use.
 
 ### Creating values
 
@@ -194,7 +195,7 @@ o.Visit(func(key []byte, val *astjson.Value) {
 // c: [3]
 ```
 
-Object keys are visited in their original order. The `key` slice and `val`
+Object keys are visited in their original order. The read-only `key` slice and `val`
 pointer must not be retained after the callback returns.
 
 ### Scanning a stream of JSON values
@@ -265,9 +266,13 @@ stored in arena memory is invisible to the GC**. This includes:
   * `kv.v` (`*Value`) — value pointers inside object entries
   * `Value.s` / `kv.k` (`string`) — string data pointers
 
-The library maintains safety by copying all string data onto the arena when
-a non-nil arena is provided. But **pointer fields to Value structs** are the
-caller's responsibility when inserting values across allocation boundaries.
+By default, parsing and inserting new keys copy string data onto a non-nil
+arena. The package function and parser method `ParseBytesWithArenaNoCopy`
+borrow the input, and `Object.SetStableKey` borrows new keys. Replacing a
+value preserves the original key. Keep each owner reachable outside the arena
+and its data unchanged through the last use, including after a merge. Use
+`runtime.KeepAlive(owner)` after that use if needed. You remain responsible
+for value pointers when inserting values across allocation boundaries.
 
 ### The golden rule
 
@@ -305,7 +310,7 @@ arenaObj.Set(a, "key", arenaVal)  // safe: both on same arena
 These APIs store value pointers directly. When the container is arena-allocated,
 the value must also be arena-allocated (same arena) or a package-level singleton:
 
-  * `Object.Set` / `Value.Set` — stores the value argument directly
+  * `Object.Set` / `Object.SetStableKey` / `Value.Set` — stores the value argument directly
   * `Value.SetArrayItem` — stores the value argument directly
   * `AppendToArray` / `Value.AppendArrayItems` — stores elements directly
   * `MergeValues` / `MergeValuesWithPath` — may store values from `b` into `a`

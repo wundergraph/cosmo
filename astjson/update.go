@@ -41,7 +41,8 @@ func (v *Value) Del(key string) {
 	}
 }
 
-// Set sets (key, value) entry in the o.
+// Set sets (key, value) in o. New keys are copied into a when it is non-nil.
+// Replacing a value keeps the original key and its lifetime requirements.
 //
 // The value must be unchanged during o lifetime.
 //
@@ -52,6 +53,18 @@ func (v *Value) Del(key string) {
 // heap-allocated value onto the arena before passing it here. See the package
 // documentation section "Mixing Arena and Heap Values" for details.
 func (o *Object) Set(a arena.Arena, key string, value *Value) {
+	o.set(a, key, value, false)
+}
+
+// SetStableKey behaves like [Object.Set] but borrows a new key without copying it.
+// Keep key immutable and reachable outside the arena while o is in use.
+// The GC cannot see the reference inside arena memory. Replacing a value
+// keeps the original key.
+func (o *Object) SetStableKey(a arena.Arena, key string, value *Value) {
+	o.set(a, key, value, true)
+}
+
+func (o *Object) set(a arena.Arena, key string, value *Value, stableKey bool) {
 	if o == nil {
 		return
 	}
@@ -70,7 +83,10 @@ func (o *Object) Set(a arena.Arena, key string, value *Value) {
 		}
 	}
 
-	o.appendField(a, kv{k: arenaString(a, key), v: value, keyUnescaped: true})
+	if !stableKey {
+		key = arenaString(a, key)
+	}
+	o.appendField(a, kv{k: key, v: value, keyUnescaped: true})
 }
 
 // Set sets (key, value) entry in the array or object v.

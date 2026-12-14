@@ -178,6 +178,14 @@ func ParseBytesWithArena(a arena.Arena, b []byte) (*Value, error) {
 	return p.ParseBytesWithArena(a, b)
 }
 
+// ParseBytesWithArenaNoCopy parses b without copying the input into a.
+// Keep b immutable and reachable outside the arena while the result is in use.
+// See [Parser.ParseBytesWithArenaNoCopy] for details.
+func ParseBytesWithArenaNoCopy(a arena.Arena, b []byte) (*Value, error) {
+	var p Parser
+	return p.ParseBytesWithArenaNoCopy(a, b)
+}
+
 // MustParseBytes parses b containing json. The result may reference b.
 // Do not modify b while the result is in use.
 //
