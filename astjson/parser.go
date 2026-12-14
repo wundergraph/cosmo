@@ -572,8 +572,17 @@ func stringSpecial(w uint64) bool {
 // Plain strings can be written between quotes without scanning them again.
 func parseRawStringFast(s string) (str, tail string, plain bool, err error) {
 	i := 0
-	for len(s)-i >= 8 && !stringSpecial(binary.LittleEndian.Uint64([]byte(s[i:i+8]))) {
-		i += 8
+	if len(s) >= 8 {
+		var found bool
+		if len(s) >= 32 {
+			i, found = scanStringVector(s)
+		}
+		// A vector match is exact. Only scan words in the unexamined tail.
+		if !found {
+			for i <= len(s)-8 && !stringSpecial(binary.LittleEndian.Uint64([]byte(s[i:i+8]))) {
+				i += 8
+			}
+		}
 	}
 	for ; i < len(s); i++ {
 		c := s[i]

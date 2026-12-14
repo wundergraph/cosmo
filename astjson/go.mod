@@ -1,10 +1,11 @@
 module github.com/wundergraph/astjson
 
-go 1.25
+go 1.25.0
 
 require (
 	github.com/stretchr/testify v1.11.1
 	github.com/wundergraph/go-arena v1.3.0
+	golang.org/x/sys v0.47.0
 )
 
 require (
