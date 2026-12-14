@@ -4,6 +4,22 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.193.3](https://github.com/wundergraph/cosmo/compare/studio@0.193.2...studio@0.193.3) (2026-12-14)
+
+### Bug Fixes
+
+* **studio:** keep Playground text readable after refresh ([#3726](https://github.com/wundergraph/cosmo/issues/3726)) ([eb8a4e3](https://github.com/wundergraph/cosmo/commit/eb8a4e36bb6867694f04a89408ad0eff4704ad8b)) (@endigma)
+
+## [0.193.2](https://github.com/wundergraph/cosmo/compare/studio@0.193.1...studio@0.193.2) (2026-12-11)
+
+**Note:** Version bump only for package studio
+
+## [0.193.1](https://github.com/wundergraph/cosmo/compare/studio@0.193.0...studio@0.193.1) (2026-12-11)
+
+### Bug Fixes
+
+* **studio:** resolve prettier tailwind plugin from studio ([#3713](https://github.com/wundergraph/cosmo/issues/3713)) ([a6e9f14](https://github.com/wundergraph/cosmo/commit/a6e9f14f1b13698c8ced16e195e343a296312aa5)) (@gausie)
+
 ## [0.193.0](https://github.com/wundergraph/cosmo/compare/studio@0.192.3...studio@0.193.0) (2026-12-09)
 
 ### Features

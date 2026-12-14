@@ -4,6 +4,37 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.386.0](https://github.com/wundergraph/cosmo/compare/router@0.385.0...router@0.386.0) (2026-12-14)
+
+### Features
+
+* add total variations of query and complexity metrics to query planner ([#3623](https://github.com/wundergraph/cosmo/issues/3623)) ([62a0533](https://github.com/wundergraph/cosmo/commit/62a05331a67804581a0592afd91b062f9481c38c)) (@alepane21)
+
+### Bug Fixes
+
+* **router:** decide introspection authentication on the normalized operation ([#3738](https://github.com/wundergraph/cosmo/issues/3738)) ([40c2912](https://github.com/wundergraph/cosmo/commit/40c2912627968cd5598482c74985d05d85ccf899)) (@endigma)
+
+## [0.385.0](https://github.com/wundergraph/cosmo/compare/router@0.384.1...router@0.385.0) (2026-12-14)
+
+### Features
+
+* add SubscriptionOnEnd handler ([#3603](https://github.com/wundergraph/cosmo/issues/3603)) ([376ddda](https://github.com/wundergraph/cosmo/commit/376ddda47c1ac782a82442871a15fc6d082d47ec)) (@alepane21)
+* expose complexity metrics to custom modules ([#3700](https://github.com/wundergraph/cosmo/issues/3700)) ([905558a](https://github.com/wundergraph/cosmo/commit/905558a2f39f435142a8b7c33902a52d041fd767)) (@alepane21)
+
+### Bug Fixes
+
+* **router:** update graphql-go-tools to v2.36.1 ([#3725](https://github.com/wundergraph/cosmo/issues/3725)) ([93b2dd0](https://github.com/wundergraph/cosmo/commit/93b2dd08ec2e57f3976059ec5a5feeba7c24d442)) (@fiam)
+
+## [0.384.1](https://github.com/wundergraph/cosmo/compare/router@0.384.0...router@0.384.1) (2026-12-11)
+
+**Note:** Version bump only for package router
+
+## [0.384.0](https://github.com/wundergraph/cosmo/compare/router@0.383.0...router@0.384.0) (2026-12-11)
+
+### Features
+
+* **router:** serve more MCP servers on /mcp/<name> ([#3641](https://github.com/wundergraph/cosmo/issues/3641)) ([cf1dd0f](https://github.com/wundergraph/cosmo/commit/cf1dd0f2b78d3ff409d56ad8edee2ec954dd2b77)) (@endigma)
+
 ## [0.383.0](https://github.com/wundergraph/cosmo/compare/router@0.382.1...router@0.383.0) (2026-12-09)
 
 ### Features

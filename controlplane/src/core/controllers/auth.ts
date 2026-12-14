@@ -114,8 +114,8 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
       const acceptedTermsByOrganizationId = new Map<string, OrganizationAcceptedFeatureTermDTO[]>();
       await Promise.all(
         orgs.map(async (o) => {
-          // Staff access means the WunderGraph organization allows the login, and other organizations' rules are skipped.
-          if (!staffMembership) {
+          // These are active memberships. Staff eligibility has already checked the WunderGraph organization's rules.
+          if (staffMembership?.wunderGraphOrganizationId !== o.id) {
             const { isAllowed } = await resolveLogin(
               { oidcRepo, orgLoginMethodRepo },
               {
