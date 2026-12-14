@@ -137,3 +137,43 @@ func TestPlainStringAliases(t *testing.T) {
 	require.Equal(t, `"pear"`, owned.String())
 	runtime.KeepAlive(a)
 }
+
+func TestPlainStringQuotes(t *testing.T) {
+	a := arena.NewMonotonicArena()
+	for _, tc := range []struct {
+		input, value, encoded string
+		plain                 bool
+	}{
+		{`""`, "", `""`, true},
+		{`"pear"`, "pear", `"pear"`, true},
+		{`"é世界"`, "é世界", `"é世界"`, true},
+		{`"a\"b"`, `a"b`, `"a\"b"`, false},
+		{`"a\\b"`, `a\b`, `"a\\b"`, false},
+		{`"a\u0062"`, "ab", `"ab"`, false},
+		{`"\q"`, `\q`, `"\\q"`, false},
+	} {
+		a.Reset()
+		input := []byte(`[` + tc.input + `,42]`)
+		v, err := ParseBytes(input)
+		require.NoError(t, err)
+		item := v.Get("0")
+		if tc.plain {
+			require.Equal(t, tc.input, item.s)
+			require.Same(t, &input[1], unsafe.StringData(item.s))
+		} else {
+			require.Equal(t, tc.value, item.s)
+		}
+		require.Equal(t, tc.value, string(v.GetStringBytes("0")))
+		require.Equal(t, `[`+tc.encoded+`,42]`, v.String())
+
+		cp := DeepCopy(a, item)
+		clear(input)
+		got, err := cp.StringBytes()
+		require.NoError(t, err)
+		require.Equal(t, tc.value, string(got))
+		require.Equal(t, len(got), cap(got))
+		require.Equal(t, got, cp.GetStringBytes())
+		require.Equal(t, "prefix"+tc.encoded, string(cp.MarshalTo([]byte("prefix"))))
+	}
+	runtime.KeepAlive(a)
+}

@@ -227,7 +227,7 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		v := arena.Allocate[Value](a)
 		if plain {
 			v.t = typePlainString
-			v.s = ss
+			v.s = s[:len(ss)+2]
 		} else {
 			v.t = TypeString
 			v.s = unescapeStringBestEffort(a, ss)
@@ -846,13 +846,9 @@ func (v *Value) MarshalTo(dst []byte) []byte {
 		}
 		dst = append(dst, ']')
 		return dst
-	case typePlainString:
-		dst = append(dst, '"')
-		dst = append(dst, v.s...)
-		return append(dst, '"')
 	case TypeString:
 		return escapeString(dst, v.s)
-	case TypeNumber:
+	case typePlainString, TypeNumber:
 		return append(dst, v.s...)
 	case TypeTrue:
 		return append(dst, "true"...)
@@ -904,7 +900,7 @@ const (
 	// TypeFalse is JSON false.
 	TypeFalse Type = 6
 
-	// Keep the scan result in the existing tag without increasing the size of Value.
+	// For a plain string, s includes the original quotes and needs no escaping.
 	typePlainString Type = 7
 )
 
@@ -1089,6 +1085,13 @@ func (v *Value) GetStringBytes(keys ...string) []byte {
 	if v == nil || v.Type() != TypeString {
 		return nil
 	}
+	return v.stringBytes()
+}
+
+func (v *Value) stringBytes() []byte {
+	if v.t == typePlainString {
+		return s2b(v.s[1 : len(v.s)-1])
+	}
 	return s2b(v.s)
 }
 
@@ -1139,7 +1142,7 @@ func (v *Value) StringBytes() ([]byte, error) {
 	if v.Type() != TypeString {
 		return nil, fmt.Errorf("value doesn't contain string; it contains %s", v.Type())
 	}
-	return s2b(v.s), nil
+	return v.stringBytes(), nil
 }
 
 // Float64 returns the underlying JSON number for the v.
