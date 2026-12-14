@@ -12,12 +12,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	custompolicy "github.com/wundergraph/cosmo/router-tests/modules/custom-policy"
 	"github.com/wundergraph/cosmo/router-tests/testenv"
+	"github.com/wundergraph/cosmo/router-tests/testutils"
 	"github.com/wundergraph/cosmo/router/core"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"github.com/wundergraph/cosmo/router/pkg/metric"
+	"github.com/wundergraph/cosmo/router/pkg/trace/tracetest"
+	"go.opentelemetry.io/otel/codes"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.19.0"
+	"go.uber.org/zap/zapcore"
 )
 
 // policyField builds the field configuration that composition emits for a field with @policy.
@@ -276,26 +287,170 @@ func TestPolicy(t *testing.T) {
 		})
 	})
 
-	// The module fails the decision of the request and the request asks for trace output.
-	// The router must answer with the unauthorized error instead of failing on the missing response.
+	const unauthorizedBody = `{"errors":[{"message":"Unauthorized"}],"data":null}`
 	t.Run("a failed policy decision with trace output returns the unauthorized error", func(t *testing.T) {
 		t.Parallel()
 
+		for _, tc := range []struct {
+			name          string
+			failMode      string
+			moduleError   string
+			recordedError string
+			canceled      bool
+		}{
+			{
+				name:          "module error",
+				failMode:      "true",
+				moduleError:   custompolicy.FailureMessage,
+				recordedError: "policy decision failed",
+			},
+			{
+				name:          "wrapped cancellation",
+				failMode:      "cancel",
+				moduleError:   "policy lookup stopped: context canceled",
+				recordedError: context.Canceled.Error(),
+				canceled:      true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				metricReader := sdkmetric.NewManualReader()
+				exporter := tracetest.NewInMemoryExporter(t)
+				testenv.Run(t, &testenv.Config{
+					RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+					ModifyRouterConfig: withPolicyFields(policyField("Employee", "id", []string{"read:id"})),
+					TraceExporter:      exporter,
+					MetricReader:       metricReader,
+					LogObservation: testenv.LogObservationConfig{
+						Enabled:  true,
+						LogLevel: zapcore.InfoLevel,
+					},
+					AccessLogFields: []config.CustomAttribute{
+						{
+							Key: "response_error_message",
+							ValueFrom: &config.CustomDynamicAttribute{
+								ContextField: core.ContextFieldResponseErrorMessage,
+							},
+						},
+					},
+				}, func(t *testing.T, env *testenv.Environment) {
+					const requestID = "policy-decision-test"
+					header := policyHeader("read:id")
+					header.Set(custompolicy.FailHeader, tc.failMode)
+					header.Set(middleware.RequestIDHeader, requestID)
+					header.Set("X-WG-Trace", "true")
+					res, err := env.MakeGraphQLRequest(testenv.GraphQLRequest{
+						Query:  employeesIDQuery,
+						Header: header,
+					})
+					require.NoError(t, err)
+					require.Equal(t, http.StatusOK, res.Response.StatusCode)
+					require.Equal(t, "application/json; charset=utf-8", res.Response.Header.Get("Content-Type"))
+					require.Equal(t, unauthorizedBody, res.Body)
+
+					// A completed request span ensures that the access log and metrics are ready.
+					require.Eventually(t, func() bool {
+						return slices.ContainsFunc(exporter.GetSpans().Snapshots(), func(span sdktrace.ReadOnlySpan) bool {
+							return span.Name() == "query unnamed"
+						})
+					}, 5*time.Second, 10*time.Millisecond)
+
+					warnings := env.Observer().FilterMessage("Policy decision failed").All()
+					require.Len(t, warnings, 1)
+					assert.Equal(t, zapcore.WarnLevel, warnings[0].Level)
+					assert.Equal(t, tc.moduleError, warnings[0].ContextMap()["error"])
+					assert.Equal(t, requestID, warnings[0].ContextMap()["request_id"])
+
+					accessLogs := env.Observer().FilterMessage("/graphql").All()
+					require.Len(t, accessLogs, 1)
+					assert.Equal(t, requestID, accessLogs[0].ContextMap()["request_id"])
+					assert.Equal(t, tc.recordedError, accessLogs[0].ContextMap()["response_error_message"])
+
+					var metrics metricdata.ResourceMetrics
+					require.NoError(t, metricReader.Collect(t.Context(), &metrics))
+					routerScope := testutils.GetMetricScopeByName(metrics.ScopeMetrics, "cosmo.router")
+					require.NotNil(t, routerScope)
+					require.NotNil(t, testutils.GetMetricByName(routerScope, metric.RequestCounter))
+					var errorCount int64
+					if requestErrors := testutils.GetMetricByName(routerScope, metric.RequestError); requestErrors != nil {
+						for _, point := range requestErrors.Data.(metricdata.Sum[int64]).DataPoints {
+							errorCount += point.Value
+						}
+					}
+
+					requestSpan := testutils.RequireSpanWithName(t, exporter, "query unnamed")
+					executionSpan := testutils.RequireSpanWithName(t, exporter, "Operation - Execute")
+					if tc.canceled {
+						assert.Equal(t, zapcore.InfoLevel, accessLogs[0].Level)
+						assert.Zero(t, errorCount)
+						assert.Equal(t, codes.Unset, requestSpan.Status().Code)
+						assert.Equal(t, codes.Unset, executionSpan.Status().Code)
+						assert.Empty(t, executionSpan.Events())
+					} else {
+						assert.Equal(t, zapcore.ErrorLevel, accessLogs[0].Level)
+						assert.Equal(t, int64(1), errorCount)
+						for _, span := range []sdktrace.ReadOnlySpan{requestSpan, executionSpan} {
+							assert.Equal(t, codes.Error, span.Status().Code)
+							assert.Equal(t, tc.recordedError, span.Status().Description)
+						}
+						require.Len(t, executionSpan.Events(), 1)
+						assert.Contains(t, executionSpan.Events()[0].Attributes, semconv.ExceptionMessage(tc.recordedError))
+					}
+					require.Len(t, requestSpan.Events(), 1)
+					assert.Contains(t, requestSpan.Events()[0].Attributes, semconv.ExceptionMessage(tc.recordedError))
+				})
+			})
+		}
+	})
+
+	t.Run("a failed policy decision does not stop an unprotected batch operation", func(t *testing.T) {
+		t.Parallel()
+
+		var calls atomic.Int64
 		testenv.Run(t, &testenv.Config{
-			RouterOptions:      modulePolicySource(config.AuthorizationConfiguration{}, nil),
+			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, &calls),
+			BatchingConfig: config.BatchingConfig{
+				Enabled:            true,
+				MaxConcurrency:     2,
+				MaxEntriesPerBatch: 2,
+			},
 			ModifyRouterConfig: withPolicyFields(policyField("Employee", "id", []string{"read:id"})),
+			LogObservation: testenv.LogObservationConfig{
+				Enabled:  true,
+				LogLevel: zapcore.InfoLevel,
+			},
 		}, func(t *testing.T, env *testenv.Environment) {
-			header := policyHeader("read:id")
-			header.Set(custompolicy.FailHeader, "true")
-			header.Set("X-WG-Trace", "true")
-			res, err := env.MakeGraphQLRequest(testenv.GraphQLRequest{
-				Query:  employeesIDQuery,
-				Header: header,
+			const requestID = "policy-batch-test"
+			res, err := env.MakeGraphQLBatchedRequestRequest([]testenv.GraphQLRequest{
+				{
+					Query: employeesIDQuery,
+				},
+				{
+					Query: `
+						query {
+							__typename
+						}`,
+				},
+			}, map[string]string{
+				custompolicy.FailHeader:    "true",
+				middleware.RequestIDHeader: requestID,
 			})
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, res.Response.StatusCode)
 			require.Equal(t, "application/json; charset=utf-8", res.Response.Header.Get("Content-Type"))
-			require.Contains(t, res.Body, `"message":"Unauthorized"`)
+
+			var results []json.RawMessage
+			require.NoError(t, json.Unmarshal([]byte(res.Body), &results))
+			require.Len(t, results, 2)
+			assert.Equal(t, unauthorizedBody, string(results[0]))
+			assert.Equal(t, `{"data":{"__typename":"Query"}}`, string(results[1]))
+			assert.EqualValues(t, 1, calls.Load())
+
+			warnings := env.Observer().FilterMessage("Policy decision failed").All()
+			require.Len(t, warnings, 1)
+			assert.Equal(t, requestID, warnings[0].ContextMap()["request_id"])
+			assert.Equal(t, "batch-operation-0", warnings[0].ContextMap()["batched_request_operation_id"])
 		})
 	})
 

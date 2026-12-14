@@ -1,7 +1,9 @@
 package custom_policy
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 
@@ -13,7 +15,8 @@ const (
 	// Header names one policy that the request offers. A request can repeat it.
 	Header = "X-Policy"
 	// FailHeader makes the decision of the request fail with an error.
-	FailHeader = "X-Policy-Fail"
+	FailHeader     = "X-Policy-Fail"
+	FailureMessage = "policy service unavailable for tenant-alpha"
 )
 
 // PolicyModule grants the required policies that the request offers in the Header.
@@ -33,8 +36,12 @@ func (m *PolicyModule) DecidePolicies(ctx core.RequestContext, required []string
 	if m.Calls != nil {
 		m.Calls.Add(1)
 	}
-	if ctx.Request().Header.Get(FailHeader) != "" {
-		return nil, errors.New("policy decision failed")
+	switch ctx.Request().Header.Get(FailHeader) {
+	case "":
+	case "cancel":
+		return nil, fmt.Errorf("policy lookup stopped: %w", context.Canceled)
+	default:
+		return nil, errors.New(FailureMessage)
 	}
 	offered := ctx.Request().Header.Values(Header)
 	var granted []string

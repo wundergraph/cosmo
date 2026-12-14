@@ -37,6 +37,7 @@ var (
 	errInternalServer           = errors.New("internal server error")
 	errCouldNotFlushResponse    = errors.New("could not flush response")
 	errOperationPlanUnsupported = errors.New("unsupported operation plan")
+	errPolicyDecisionFailed     = errors.New("policy decision failed")
 )
 
 const (
@@ -253,7 +254,13 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.authorizer != nil {
 		policyCtx, err := h.authorizer.decidePolicies(resolveCtx.Context(), reqCtx.operation.preparedPlan.preparedPlan)
 		if err != nil {
-			h.log.Warn("Policy decision failed", zap.Error(err))
+			reqCtx.logger.Warn("Policy decision failed", zap.Error(err))
+			// Keep module details in the warning.
+			trackedErr := errPolicyDecisionFailed
+			if errors.Is(err, context.Canceled) {
+				trackedErr = context.Canceled
+			}
+			trackFinalResponseError(resolveCtx.Context(), trackedErr)
 			// WriteError sets no media type, and this branch runs before a plan type sets one.
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			h.WriteError(resolveCtx, ErrUnauthorized, nil, w)
