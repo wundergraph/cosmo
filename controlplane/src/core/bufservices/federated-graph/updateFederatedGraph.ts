@@ -124,8 +124,6 @@ export function updateFederatedGraph(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

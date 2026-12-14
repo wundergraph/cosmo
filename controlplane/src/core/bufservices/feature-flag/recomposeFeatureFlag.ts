@@ -109,8 +109,6 @@ export function recomposeFeatureFlag(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

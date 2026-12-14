@@ -29,7 +29,6 @@ const {
   webhookProxyUrl,
   cdnBaseUrl,
   admissionJwtSecret,
-  defaultPlan,
   redis,
 } = getConfig();
 
@@ -150,8 +149,6 @@ async function enableFeatureForOrganization(
       undefined,
       webhookProxyUrl,
       true,
-      undefined,
-      defaultPlan,
       mapperUpdater,
     );
 

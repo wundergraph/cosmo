@@ -285,7 +285,7 @@ export const roles = [
     category: 'subgraph',
     displayName: 'Check Approver',
     description:
-      'Allows forcing checks to succeed and overriding breaking changes for the selected subgraphs. Only takes effect together with read access to the federated graph.',
+      'Allows forcing checks to succeed and overriding breaking changes for the selected subgraphs. When granted a whole namespace, also allows ignoring operations and managing overrides in it. Only takes effect together with read access to the federated graph.',
   },
 ];
 
