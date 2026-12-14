@@ -3,9 +3,13 @@
 package arena
 
 import (
+	"bytes"
+	"runtime"
+	"sync"
 	"testing"
 	"unsafe"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -243,4 +247,77 @@ func TestSliceAppendRepeatedExtensionAfterPadding(t *testing.T) {
 	require.Equal(t, []uint32{0, 2, 3}, grown)
 	require.Equal(t, 20, a.Len())
 	require.Equal(t, 20, a.Peak())
+}
+
+func TestSliceAppendExtendsWithinSpill(t *testing.T) {
+	p := NewBoundedArenaPool(1, 64<<10, 128<<10)
+	item := p.Acquire(1)
+	a := item.Arena
+	base := AllocateSlice[byte](a, 24<<10, 24<<10)
+	base[len(base)-1] = 1
+	tail := AllocateSlice[byte](a, 127, 127)
+	grown := SliceAppend(a, tail, 9)
+	require.Same(t, &tail[0], &grown[0])
+	require.Equal(t, 254, cap(grown))
+	require.Equal(t, (24<<10)+254, a.Len())
+	require.Equal(t, a.Len(), a.Peak())
+	require.Equal(t, 88<<10, a.Cap())
+	require.Equal(t, byte(1), base[len(base)-1])
+	p.Release(item)
+
+	next := p.Acquire(2)
+	AllocateSlice[byte](next.Arena, 24<<10, 24<<10)
+	reused := AllocateSlice[byte](next.Arena, 254, 254)
+	require.Same(t, &tail[0], &reused[0])
+	require.Equal(t, make([]byte, 254), reused)
+	p.Release(next)
+}
+
+func TestBoundedArenaLeasesRemainIsolatedDuringGrowthAndRecycling(t *testing.T) {
+	p := NewBoundedArenaPool(1, 1024, 48<<10)
+	const workers = 6
+	var ready, done sync.WaitGroup
+	ready.Add(workers)
+	for worker := range workers {
+		done.Go(func() {
+			for round := range 10 {
+				item := p.Acquire(uint64(round % 2))
+				if round == 0 {
+					// Hold more simultaneous leases than the pool retains.
+					ready.Done()
+					ready.Wait()
+				}
+				a := item.Arena
+				assert.Equal(t, 1024, a.Cap())
+				base := AllocateSlice[byte](a, 127, 127)
+				assert.Equal(t, make([]byte, 127), base)
+				marker := byte(1 + worker*10 + round)
+				for i := range base {
+					base[i] = marker
+				}
+				tail := SliceAppend(a, base, marker)
+				assert.Same(t, &base[0], &tail[0])
+				for _, alignment := range []uintptr{8, 3, 64} {
+					ptr := a.Alloc(5, alignment)
+					assert.NotNil(t, ptr)
+					assert.Zero(t, uintptr(ptr)%alignment)
+				}
+				grown := SliceAppend(a, tail, bytes.Repeat([]byte{marker}, 4096)...)
+				assert.NotSame(t, &tail[0], &grown[0])
+
+				size := []int{8 << 10, 20 << 10, 60 << 10}[round%3]
+				spill := AllocateSlice[byte](a, size, size)
+				assert.Equal(t, make([]byte, size), spill)
+				for i := range spill {
+					spill[i] = marker
+				}
+				runtime.Gosched()
+				for _, region := range [][]byte{tail, grown, spill} {
+					assert.Equal(t, len(region), bytes.Count(region, []byte{marker}))
+				}
+				p.Release(item)
+			}
+		})
+	}
+	done.Wait()
 }

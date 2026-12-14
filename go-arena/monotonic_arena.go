@@ -13,6 +13,7 @@ type monotonicArena struct {
 	peak               uintptr // tracks peak allocated space
 	minBufferSize      uintptr // minimum size for new buffers
 	initialBufferCount int     // number of initial buffers to create
+	pool               *BoundedPool
 	// cursor is the index of the buffer where the most recent Alloc found
 	// space. Subsequent Allocs start their walk at cursor instead of index 0,
 	// skipping buffers that earlier Allocs have already exhausted. The cursor
@@ -182,7 +183,13 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 		return nil
 	}
 
-	newBuffer := newMonotonicBuffer(int(newBufferSize))
+	var newBuffer *monotonicBuffer
+	if a.pool != nil && newBufferSize <= a.pool.maxRetainedBytes {
+		newBuffer = a.pool.acquireSpill(newBufferSize)
+	}
+	if newBuffer == nil {
+		newBuffer = newMonotonicBuffer(int(newBufferSize))
+	}
 	a.buffers = append(a.buffers, newBuffer)
 	a.cursor = len(a.buffers) - 1
 	a.lastSize = size
