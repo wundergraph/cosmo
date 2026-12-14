@@ -727,6 +727,42 @@ func fieldIndex(fields []kv, key string) int {
 	return -1
 }
 
+// GetHinted looks for key at the zero-based hint, then scans from the start.
+// It ignores out-of-range hints. A hit returns the value and the position
+// after the match. A nil object or missing key returns nil and the original hint.
+//
+// With duplicate keys a matching hint can select a different occurrence from
+// [Object.Get] or [Object.Set], which use the first. To keep only the first
+// occurrence, call [DeduplicateObjectKeysRecursively] before lookup.
+func (o *Object) GetHinted(key string, hint int) (*Value, int) {
+	return o.GetHintedOr(key, hint, -1)
+}
+
+// GetHintedOr is like [Object.GetHinted] but also checks alt after hint and
+// before scanning. Both positions are zero-based. To reuse a previous hit at
+// the same key, pass its returned position minus one as alt. Out-of-range
+// positions are ignored. Either probe can select a later duplicate. A nil
+// object or missing key returns nil and hint.
+func (o *Object) GetHintedOr(key string, hint, alt int) (*Value, int) {
+	if o == nil {
+		return nil, hint
+	}
+	if o.matchesKey(key, hint) {
+		return o.kvs[hint].v, hint + 1
+	}
+	if o.matchesKey(key, alt) {
+		return o.kvs[alt].v, alt + 1
+	}
+	if i := fieldIndex(o.kvs, key); i >= 0 {
+		return o.kvs[i].v, i + 1
+	}
+	return nil, hint
+}
+
+func (o *Object) matchesKey(key string, pos int) bool {
+	return pos >= 0 && pos < len(o.kvs) && o.kvs[pos].k == key
+}
+
 // Visit calls f for each item in the o in the original order
 // of the parsed JSON.
 //
