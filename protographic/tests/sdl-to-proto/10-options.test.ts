@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileGraphQLToProto } from '../../src/index.js';
-import { expectValidProto } from '../util.js';
+import { expectValidProto, getFieldNumbersFromMessage, loadProtoFromText } from '../util.js';
 
 describe('SDL to Proto Options', () => {
   const simpleSDL = `
@@ -226,5 +226,110 @@ describe('SDL to Proto Options', () => {
     expect(optionLines.length).toBeGreaterThan(0);
     const sortedOptions = [...optionLines].sort();
     expect(optionLines).toEqual(sortedOptions);
+  });
+});
+
+describe('Input field masks', () => {
+  const schema = `
+    type Query { ping: String user(id: ID!): User }
+    type Mutation { update(patch: Patch!): User }
+    input Patch { displayName: String children: [Patch!]! }
+    type User @key(fields: "id") {
+      id: ID!
+      name: String! @external
+      greeting(prefix: String): String! @requires(fields: "name")
+      posts(limit: Int): [String!]!
+    }
+  `;
+
+  it.each([
+    { scalarType: 'optional scalars', useWrapperTypes: false },
+    { scalarType: 'wrapper types', useWrapperTypes: true },
+  ])('Only input objects and argument messages gain masks when using $scalarType', ({ useWrapperTypes }) => {
+    const original = compileGraphQLToProto(schema, { useWrapperTypes });
+    expect(original.proto).not.toContain('field_mask');
+    const { proto, lockData } = compileGraphQLToProto(schema, {
+      useWrapperTypes,
+      inputFieldMask: true,
+      lockData: structuredClone(original.lockData!),
+    });
+    expectValidProto(proto);
+    expect(proto).toContain('import "google/protobuf/field_mask.proto";');
+    const root = loadProtoFromText(proto);
+    const maskNumbers = {
+      QueryUserRequest: 2,
+      MutationUpdateRequest: 2,
+      Patch: 3,
+      ResolveUserPostsArgs: 2,
+      RequireUserGreetingByIdArgs: 2,
+    };
+    for (const [name, id] of Object.entries(maskNumbers)) {
+      const message = root.lookupType(name);
+      expect(message.fields.input_field_mask).toMatchObject({ type: 'google.protobuf.FieldMask', id });
+      expect(lockData!.messages[name].fields.input_field_mask).toBe(id);
+    }
+    expect(proto.match(/google.protobuf.FieldMask input_field_mask/g)).toHaveLength(Object.keys(maskNumbers).length);
+    expect(root.lookupType('Patch').fields.display_name.id).toBe(1);
+    expect(root.lookupType('Patch').fields.children.id).toBe(2);
+    expect(lockData).toMatchObject(original.lockData!);
+  });
+
+  it('Adding fields before existing fields preserves mask numbers on inputs and resolver arguments', () => {
+    const initial = compileGraphQLToProto(schema, { inputFieldMask: true });
+    const updated = schema
+      .replace('update(patch:', 'update(id: ID!, patch:')
+      .replace('displayName: String', 'lastName: String displayName: String')
+      .replace('posts(limit:', 'posts(offset: Int, limit:')
+      .replace('greeting(prefix:', 'greeting(suffix: String, prefix:');
+    const { proto, lockData } = compileGraphQLToProto(updated, {
+      inputFieldMask: true,
+      lockData: structuredClone(initial.lockData!),
+    });
+    expectValidProto(proto);
+    const root = loadProtoFromText(proto);
+    expect(getFieldNumbersFromMessage(root, 'MutationUpdateRequest')).toEqual({ patch: 1, input_field_mask: 2, id: 3 });
+    expect(getFieldNumbersFromMessage(root, 'Patch')).toEqual({
+      display_name: 1,
+      children: 2,
+      input_field_mask: 3,
+      last_name: 4,
+    });
+    expect(getFieldNumbersFromMessage(root, 'ResolveUserPostsArgs')).toEqual({
+      limit: 1,
+      input_field_mask: 2,
+      offset: 3,
+    });
+    expect(getFieldNumbersFromMessage(root, 'RequireUserGreetingByIdArgs')).toEqual({
+      prefix: 1,
+      input_field_mask: 2,
+      suffix: 3,
+    });
+    expect(lockData).toMatchObject(initial.lockData!);
+  });
+
+  it('A removed field number stays reserved when masks are enabled and a removed mask number stays reserved', () => {
+    const original = compileGraphQLToProto('type Query { user(id: ID!, name: String): String }');
+    const schema = 'type Query { user(id: ID!): String }';
+    const masked = compileGraphQLToProto(schema, { inputFieldMask: true, lockData: original.lockData! });
+    expect(masked.lockData!.messages.QueryUserRequest).toEqual({
+      fields: { id: 1, input_field_mask: 3 },
+      reservedNumbers: [2],
+    });
+    const disabled = compileGraphQLToProto(schema, { lockData: masked.lockData! });
+    expect(disabled.proto).not.toContain('field_mask');
+    expect(disabled.lockData!.messages.QueryUserRequest).toEqual({ fields: { id: 1 }, reservedNumbers: [2, 3] });
+  });
+
+  it('A schema with no inputs needs no field mask import', () => {
+    const schema = 'type Query { ping: String }';
+    expect(compileGraphQLToProto(schema, { inputFieldMask: true })).toEqual(compileGraphQLToProto(schema));
+  });
+
+  it('An argument named inputFieldMask is allowed only when masks are disabled', () => {
+    const schema = 'type Query { user(inputFieldMask: String): String }';
+    expectValidProto(compileGraphQLToProto(schema).proto);
+    expect(() => compileGraphQLToProto(schema, { inputFieldMask: true })).toThrow(
+      'QueryUserRequest already has a field named input_field_mask',
+    );
   });
 });

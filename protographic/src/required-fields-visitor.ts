@@ -58,6 +58,7 @@ type RequiredFieldMappings = Record<string, RequiredFieldMapping>;
 export type RequiredFieldsVisitorOptions = {
   /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */
   useWrapperTypes?: boolean;
+  lockArguments?: (message: ProtoMessage) => void;
 };
 
 /**
@@ -431,6 +432,7 @@ export class RequiredFieldsVisitor {
         }),
       };
 
+      this.options.lockArguments?.(requireArgsMessage);
       this.messageDefinitions.push(requireArgsMessage);
     }
 
