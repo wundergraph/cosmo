@@ -56,7 +56,7 @@ func TestNewRouterRejectsRequestBodySizeAboveMaxInt64(t *testing.T) {
 	_, err := NewRouter(t.Context(), WithRouterTrafficConfig(&config.RouterTrafficConfiguration{
 		MaxRequestBodyBytes: math.MaxInt64 + 1,
 	}))
-	require.ErrorContains(t, err, "traffic_shaping.router.max_request_body_size")
+	assert.ErrorContains(t, err, "traffic_shaping.router.max_request_body_size")
 }
 
 func TestOverrideURLConfig(t *testing.T) {

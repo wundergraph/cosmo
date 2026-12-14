@@ -259,23 +259,15 @@ router_config_path: "config.json"
 	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.WriteTimeout)
 }
 
-func TestBytesStringInt64(t *testing.T) {
+func TestBytesStringInt64AtAndAboveMaxInt64(t *testing.T) {
 	t.Parallel()
 
-	t.Run("the largest signed 64-bit byte count is preserved", func(t *testing.T) {
-		t.Parallel()
+	size, err := BytesString(math.MaxInt64).Int64()
+	assert.NoError(t, err)
+	assert.Equal(t, int64(math.MaxInt64), size)
 
-		size, err := BytesString(math.MaxInt64).Int64()
-		require.NoError(t, err)
-		require.Equal(t, int64(math.MaxInt64), size)
-	})
-
-	t.Run("one byte above the largest signed 64-bit byte count returns an error", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := BytesString(math.MaxInt64 + 1).Int64()
-		require.Error(t, err)
-	})
+	_, err = BytesString(math.MaxInt64 + 1).Int64()
+	assert.Error(t, err)
 }
 
 func TestCustomBytesExtension(t *testing.T) {

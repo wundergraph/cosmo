@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/wundergraph/cosmo/router/internal/wsproto"
 )
 
 // The tests below run in synctest bubbles: net.Pipe deadlines follow the bubble's
@@ -35,6 +38,48 @@ func websocketTestConnection(t *testing.T, ctx context.Context, timeout time.Dur
 
 func clientFrame(op ws.OpCode, final bool, payload string) []byte {
 	return ws.MustCompileFrame(ws.MaskFrameInPlace(ws.NewFrame(op, final, []byte(payload))))
+}
+
+func readWebsocketMessage(ctx context.Context, frames []byte, limit int64) error {
+	server, client := net.Pipe()
+	conn := newWSConnectionWrapper(ctx, server, 0, 0, limit)
+	defer conn.Close()
+	go func() {
+		defer client.Close()
+		_, _ = client.Write(frames)
+	}()
+	return conn.ReadJSON(new(json.RawMessage))
+}
+
+func TestWebsocketMessageAtAndOneByteOverTheLimit(t *testing.T) {
+	t.Parallel()
+
+	const ping = `{"type":"ping"}`
+	const size = int64(len(ping))
+	cases := []struct {
+		name   string
+		frames []byte
+	}{
+		{"a single text frame", clientFrame(ws.OpText, true, ping)},
+		{"three fragments with an intervening control frame", slices.Concat(
+			clientFrame(ws.OpText, false, `{"type":`),
+			clientFrame(ws.OpContinuation, false, `"ping"`),
+			clientFrame(ws.OpPong, true, "heartbeat"),
+			clientFrame(ws.OpContinuation, true, `}`),
+		)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := readWebsocketMessage(t.Context(), tc.frames, size)
+			assert.NoError(t, err)
+
+			// The reader must reject the message before receiving the last byte.
+			err = readWebsocketMessage(t.Context(), tc.frames[:len(tc.frames)-1], size-1)
+			assert.Equal(t, ws.StatusMessageTooBig, wsproto.CloseKindOf(err).Code, "err=%v", err)
+		})
+	}
 }
 
 func TestWebsocketReadTimeoutStartsAtFirstByte(t *testing.T) {
