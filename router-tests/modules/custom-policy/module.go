@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"sync/atomic"
 
+	"github.com/gorilla/websocket"
 	"github.com/wundergraph/cosmo/router/core"
 )
 
@@ -22,7 +24,9 @@ const (
 // PolicyModule grants the required policies that the request offers in the Header.
 type PolicyModule struct {
 	// Calls counts the policy decisions. The pointer survives the copy of the module during the config setup.
-	Calls *atomic.Int64
+	Calls     *atomic.Int64
+	OnUpgrade func(context.Context)
+	Decide    func(core.RequestContext, []string) ([]string, error)
 }
 
 func (m *PolicyModule) Module() core.ModuleInfo {
@@ -32,9 +36,19 @@ func (m *PolicyModule) Module() core.ModuleInfo {
 	}
 }
 
+func (m *PolicyModule) RouterOnRequest(ctx core.RequestContext, next http.Handler) {
+	if m.OnUpgrade != nil && websocket.IsWebSocketUpgrade(ctx.Request()) {
+		m.OnUpgrade(ctx.Request().Context())
+	}
+	next.ServeHTTP(ctx.ResponseWriter(), ctx.Request())
+}
+
 func (m *PolicyModule) DecidePolicies(ctx core.RequestContext, required []string) ([]string, error) {
 	if m.Calls != nil {
 		m.Calls.Add(1)
+	}
+	if m.Decide != nil {
+		return m.Decide(ctx, required)
 	}
 	switch ctx.Request().Header.Get(FailHeader) {
 	case "":

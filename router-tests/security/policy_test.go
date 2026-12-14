@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	custompolicy "github.com/wundergraph/cosmo/router-tests/modules/custom-policy"
@@ -64,14 +65,16 @@ func withPolicyFields(fields ...*nodev1.FieldConfiguration) func(cfg *nodev1.Rou
 }
 
 // modulePolicySource configures the module decision source with the test policy module.
-// The module counts its decisions in calls when calls is not nil.
-func modulePolicySource(authorization config.AuthorizationConfiguration, calls *atomic.Int64) []core.Option {
+func modulePolicySource(authorization config.AuthorizationConfiguration, module *custompolicy.PolicyModule) []core.Option {
+	if module == nil {
+		module = &custompolicy.PolicyModule{}
+	}
 	authorization.Policies = config.PolicyConfiguration{
 		Source: "module",
 	}
 	return []core.Option{
 		core.WithModulesConfig(map[string]any{
-			custompolicy.ModuleID: custompolicy.PolicyModule{Calls: calls},
+			custompolicy.ModuleID: *module,
 		}),
 		core.WithCustomModules(&custompolicy.PolicyModule{}),
 		core.WithAuthorizationConfig(&authorization),
@@ -119,6 +122,20 @@ const policyTimeSubscription = `
 			unixTime
 		}
 	}`
+
+func readPolicyTimeEvent(t *testing.T, conn *websocket.Conn, id string) string {
+	t.Helper()
+
+	// The first tick can exceed the two-second deadline under the race detector.
+	// A read timeout makes subsequent reads fail on this connection.
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
+	var msg testenv.WebSocketMessage
+	require.NoError(t, testenv.ReadAndCheckJSON(t, conn, &msg))
+	require.NoError(t, conn.SetReadDeadline(time.Time{}))
+	require.Equal(t, "next", msg.Type, "WebSocket payload: %s", msg.Payload)
+	require.Equal(t, id, msg.ID)
+	return string(msg.Payload)
+}
 
 // runPolicySubscription opens policyTimeSubscription twice on one router through open, which returns the first events.
 // Without the policy each event must deny Time.unixTime, and with the policy each event must hold the value.
@@ -409,7 +426,9 @@ func TestPolicy(t *testing.T) {
 
 		var calls atomic.Int64
 		testenv.Run(t, &testenv.Config{
-			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, &calls),
+			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, &custompolicy.PolicyModule{
+				Calls: &calls,
+			}),
 			BatchingConfig: config.BatchingConfig{
 				Enabled:            true,
 				MaxConcurrency:     2,
@@ -512,7 +531,9 @@ func TestPolicy(t *testing.T) {
 
 		var calls atomic.Int64
 		testenv.Run(t, &testenv.Config{
-			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, &calls),
+			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, &custompolicy.PolicyModule{
+				Calls: &calls,
+			}),
 			BatchingConfig: config.BatchingConfig{
 				Enabled:            true,
 				MaxConcurrency:     2,
@@ -898,13 +919,7 @@ func TestFlakyPolicySubscription(t *testing.T) {
 			}))
 			var out []string
 			for len(out) < 2 {
-				// WSReadJSON allows 2 seconds, too short for a 1 second event source under parallel race tests.
-				// A timed-out read breaks the connection, so its retries cannot recover.
-				require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
-				var msg testenv.WebSocketMessage
-				require.NoError(t, conn.ReadJSON(&msg))
-				require.Equal(t, "next", msg.Type)
-				out = append(out, string(msg.Payload))
+				out = append(out, readPolicyTimeEvent(t, conn, "1"))
 			}
 			return out
 		})
