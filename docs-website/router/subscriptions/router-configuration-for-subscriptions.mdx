@@ -108,6 +108,8 @@ The router uses one goroutine per client WebSocket connection. The following tim
 | `websocket_server_read_timeout` | `ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT` | `5s` | Read timeout for the server-side WebSocket handler. |
 | `websocket_server_write_timeout` | `ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT` | `10s` | Write timeout for the server-side WebSocket handler. |
 
+The [`traffic_shaping.router.max_request_body_size`](/router/configuration#traffic-shaping) setting limits both HTTP request bodies and individual WebSocket messages from clients. The default is `5MB`. The limit applies from the first `connection_init` message and counts all fragments of each message together. If a message exceeds the limit, the router closes the connection with code `1009` (Message Too Big).
+
 The router still accepts `enable_net_poll`, `websocket_server_poll_timeout`, and `websocket_server_conn_buffer_size` for compatibility. It ignores these options and logs a warning for each one you set. Remove them and their [environment variables](/router/configuration#router-engine-configuration) from your deployment.
 
 <Note>

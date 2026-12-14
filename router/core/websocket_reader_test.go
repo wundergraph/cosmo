@@ -21,7 +21,7 @@ func websocketTestConnection(t *testing.T, ctx context.Context, timeout time.Dur
 	t.Helper()
 	server, client := net.Pipe()
 	t.Cleanup(func() { _ = client.Close() })
-	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second)
+	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second, 1024)
 	t.Cleanup(func() { _ = conn.Close() })
 	// A read that never returns would deadlock the bubble and abort the whole
 	// test binary. Close both ends after an hour of fake time so it fails this test instead.
@@ -183,8 +183,10 @@ func TestWebsocketFragmentedMessageWithSlowPing(t *testing.T) {
 }
 
 func TestWebsocketCloseInterruptsWriter(t *testing.T) {
+	t.Parallel()
+
 	server, client := net.Pipe()
-	conn := newWSConnectionWrapper(t.Context(), server, 0, 0)
+	conn := newWSConnectionWrapper(t.Context(), server, 0, 0, 1024)
 	t.Cleanup(func() {
 		_ = client.Close()
 		_ = conn.Close()

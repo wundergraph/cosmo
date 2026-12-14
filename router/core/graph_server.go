@@ -311,7 +311,7 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 	}
 
 	// Request traffic shaping related middlewares, happens after decompression to prevent unbounded decompression attacks
-	httpRouter.Use(rmiddleware.RequestSize(int64(s.routerTrafficConfig.MaxRequestBodyBytes)))
+	httpRouter.Use(rmiddleware.RequestSize(s.maxRequestBodyBytes))
 
 	httpRouter.Use(middleware.RequestID)
 	httpRouter.Use(middleware.RealIP)
@@ -1400,7 +1400,7 @@ func (s *graphServer) buildGraphMux(
 
 	operationProcessor, err := NewOperationProcessor(OperationProcessorOptions{
 		Executor:                            executor,
-		MaxOperationSizeInBytes:             int64(s.routerTrafficConfig.MaxRequestBodyBytes),
+		MaxOperationSizeInBytes:             s.maxRequestBodyBytes,
 		PersistedOperationClient:            s.persistedOperationClient,
 		AutomaticPersistedOperationCacheTtl: s.automaticPersistedQueriesConfig.Cache.TTL,
 		EnablePersistedOperationsCache:      s.engineExecutionConfiguration.EnablePersistedOperationsCache,
@@ -1765,6 +1765,7 @@ func (s *graphServer) buildGraphMux(
 			AccessController:          s.accessController,
 			Logger:                    s.logger,
 			Stats:                     s.engineStats,
+			MaxRequestBodyBytes:       s.maxRequestBodyBytes,
 			ReadTimeout:               s.engineExecutionConfiguration.WebSocketServerReadTimeout,
 			WriteTimeout:              s.engineExecutionConfiguration.WebSocketServerWriteTimeout,
 			WebSocketConfiguration:    s.webSocketConfiguration,
