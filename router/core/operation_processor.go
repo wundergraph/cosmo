@@ -1644,10 +1644,6 @@ func (o *OperationKit) ValidateStaticCost(opCtx *operationContext) error {
 				return &reportError{report: &sliceReport}
 			}
 			opCtx.costEstimated = costCalc.EstimateCost(vs)
-			// A negative result from an older calculator indicates overflow.
-			if opCtx.costEstimated < 0 {
-				opCtx.costEstimated = math.MaxInt
-			}
 			opCtx.costEstimatedSet = true
 		}
 	}
