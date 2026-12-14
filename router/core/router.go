@@ -2688,12 +2688,15 @@ func WithDisableUsageTracking() Option {
 	}
 }
 
-const defaultMaxRequestBodyBytes = 5_000_000 // 5 MB
+const (
+	defaultMaxRequestBodyBytes        = 5_000_000 // 5 MB
+	defaultResponseCompressionMinSize = 4 * 1024  // 4 KiB
+)
 
 func DefaultRouterTrafficConfig() *config.RouterTrafficConfiguration {
 	return &config.RouterTrafficConfiguration{
 		MaxRequestBodyBytes:        defaultMaxRequestBodyBytes,
-		ResponseCompressionMinSize: 1024 * 4, // 4 KiB
+		ResponseCompressionMinSize: defaultResponseCompressionMinSize,
 		RequestReadTimeout:         defaultServerReadTimeout,
 	}
 }

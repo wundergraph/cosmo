@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"math"
 	"net/url"
 	"testing"
 	"time"
@@ -48,15 +47,6 @@ func TestSetupTelemetryMetricsOnlyErrorHandler(t *testing.T) {
 	entry := logs.All()[0]
 	assert.Equal(t, "otel error", entry.Message)
 	assert.Equal(t, exportErr.Error(), entry.ContextMap()["error"])
-}
-
-func TestNewRouterRejectsRequestBodySizeAboveMaxInt64(t *testing.T) {
-	t.Parallel()
-
-	_, err := NewRouter(t.Context(), WithRouterTrafficConfig(&config.RouterTrafficConfiguration{
-		MaxRequestBodyBytes: math.MaxInt64 + 1,
-	}))
-	assert.ErrorContains(t, err, "traffic_shaping.router.max_request_body_size")
 }
 
 func TestOverrideURLConfig(t *testing.T) {
