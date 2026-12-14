@@ -74,28 +74,28 @@ Each message uses its next available field number for the mask. The generator re
 
 <CodeGroup>
 ```graphql schema.graphql
-input ProductPatch {
+input ProductInput {
   description: String
   displayName: String
 }
 
 type Mutation {
-  updateProduct(id: ID!, patch: ProductPatch!): Product!
+  updateProduct(id: ID!, product: ProductInput!): Product!
 }
 ```
 
 ```graphql Mutation
 mutation {
-  updateProduct(id: "1", patch: { description: null }) {
+  updateProduct(id: "1", product: { description: null }) {
     id
   }
 }
 ```
 </CodeGroup>
 
-The request mask contains `id` and `patch`. The patch mask contains only `description`. Each mask lists the direct fields of its own message using protobuf names such as `display_name`. Nested objects and objects in a list each carry their own mask.
+The request mask contains `id` and `product`. The mask on `ProductInput` contains only `description`. Each mask lists the direct fields of its own message using protobuf names such as `display_name`. Nested objects and objects in a list each carry their own mask.
 
-| GraphQL patch | Patch mask paths | Go `patch.Description` | Action |
+| `product` argument | `ProductInput` mask paths | Go `product.Description` | Action |
 | --- | --- | --- | --- |
 | `{}` | `[]` | `nil` | Keep the current description |
 | `{ description: null }` | `["description"]` | `nil` | Clear the description |
@@ -104,15 +104,15 @@ The request mask contains `id` and `patch`. The patch mask contains only `descri
 In Go, check the mask before assigning a nullable value. This example uses `slices.Contains` from the standard library and handles requests from older routers that omit the mask.
 
 ```go
-patch := req.GetPatch()
-mask := patch.GetInputFieldMask()
+product := req.GetProduct()
+mask := product.GetInputFieldMask()
 if mask == nil {
     // Preserve the previous behavior for requests without a mask.
-    if patch.Description != nil {
-        product.Description = patch.Description
+    if product.Description != nil {
+        storedProduct.Description = product.Description
     }
 } else if slices.Contains(mask.Paths, "description") {
-    product.Description = patch.Description // nil clears the stored value
+    storedProduct.Description = product.Description // nil clears the stored value
 }
 ```
 
