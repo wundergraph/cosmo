@@ -299,8 +299,8 @@ func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, 
 			continue
 		}
 		if s[0] == ']' {
-			arr := ArrayValue(a)
-			arr.a = finishContainer(a, &sc.elems, start)
+			arr := newContainer(a, TypeArray)
+			arr.c.a = finishContainer(a, &sc.elems, start)
 			return arr, s[1:], nil
 		}
 		return nil, s, fmt.Errorf("missing ',' after array value")
@@ -314,7 +314,7 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 	}
 
 	if s[0] == '}' {
-		return ObjectValue(a), s[1:], nil
+		return newContainer(a, TypeObject), s[1:], nil
 	}
 
 	start := len(sc.fields)
@@ -355,8 +355,8 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 			continue
 		}
 		if s[0] == '}' {
-			o := ObjectValue(a)
-			o.o.kvs = finishContainer(a, &sc.fields, start)
+			o := newContainer(a, TypeObject)
+			o.c.o.kvs = finishContainer(a, &sc.fields, start)
 			return o, s[1:], nil
 		}
 		return nil, s, fmt.Errorf("missing ',' after object value")
@@ -682,32 +682,61 @@ func (o *Object) Visit(f func(key []byte, v *Value)) {
 	}
 }
 
-// Value represents any JSON value.
+// Value represents any JSON value. A shallow copy shares container storage.
+// Use [DeepCopy] with a non-nil arena for an independent copy.
 //
 // Call Type in order to determine the actual type of the JSON value.
 //
 // Value cannot be used from concurrent goroutines.
 // Use per-goroutine parsers or ParserPool instead.
-//
-// Cache-friendly layout: hot data first, compact structure
 type Value struct {
-	t Type     // HOT: accessed on every operation - 8 bytes
-	s string   // HOT: frequently accessed for strings/numbers - 16 bytes
-	a []*Value // HOT: frequently accessed for arrays - 24 bytes
-	o Object   // COLD: less frequently accessed - 25 bytes
-	// Total: 73 bytes - compact and cache-friendly
+	s string
+	c *valueContainer
+	t Type
+}
+
+// Scalars and empty arrays need neither of these slice headers.
+type valueContainer struct {
+	o Object
+	a []*Value
+}
+
+// Allocate the value and its headers together when we already know we need both.
+func newContainer(a arena.Arena, t Type) *Value {
+	c := arena.Allocate[struct {
+		v    Value
+		data valueContainer
+	}](a)
+	c.v.t = t
+	c.v.c = &c.data
+	return &c.v
+}
+
+func (v *Value) array() []*Value {
+	if v.c == nil {
+		return nil
+	}
+	return v.c.a
+}
+
+func (v *Value) setArray(a arena.Arena, elems []*Value) {
+	if v.c == nil {
+		v.c = arena.Allocate[valueContainer](a)
+	}
+	v.c.a = elems
 }
 
 // MarshalTo appends marshaled v to dst and returns the result.
 func (v *Value) MarshalTo(dst []byte) []byte {
 	switch v.t {
 	case TypeObject:
-		return v.o.MarshalTo(dst)
+		return v.c.o.MarshalTo(dst)
 	case TypeArray:
 		dst = append(dst, '[')
-		for i, vv := range v.a {
+		elems := v.array()
+		for i, vv := range elems {
 			dst = vv.MarshalTo(dst)
-			if i != len(v.a)-1 {
+			if i != len(elems)-1 {
 				dst = append(dst, ',')
 			}
 		}
@@ -820,16 +849,17 @@ func (v *Value) Get(keys ...string) *Value {
 	for _, key := range keys {
 		switch v.t {
 		case TypeObject:
-			v = v.o.Get(key)
+			v = v.c.o.Get(key)
 			if v == nil {
 				return nil
 			}
 		case TypeArray:
+			elems := v.array()
 			n, err := strconv.Atoi(key)
-			if err != nil || n < 0 || n >= len(v.a) {
+			if err != nil || n < 0 || n >= len(elems) {
 				return nil
 			}
-			v = v.a[n]
+			v = elems[n]
 		default:
 			return nil
 		}
@@ -849,7 +879,7 @@ func (v *Value) GetObject(keys ...string) *Object {
 	if v == nil || v.t != TypeObject {
 		return nil
 	}
-	return &v.o
+	return &v.c.o
 }
 
 // GetArray returns array value by the given keys path.
@@ -864,7 +894,7 @@ func (v *Value) GetArray(keys ...string) []*Value {
 	if v == nil || v.t != TypeArray {
 		return nil
 	}
-	return v.a
+	return v.array()
 }
 
 // GetFloat64 returns float64 value by the given keys path.
@@ -971,7 +1001,7 @@ func (v *Value) Object() (*Object, error) {
 	if v.t != TypeObject {
 		return nil, fmt.Errorf("value doesn't contain object; it contains %s", v.Type())
 	}
-	return &v.o, nil
+	return &v.c.o, nil
 }
 
 // Array returns the underlying JSON array for the v.
@@ -983,7 +1013,7 @@ func (v *Value) Array() ([]*Value, error) {
 	if v.t != TypeArray {
 		return nil, fmt.Errorf("value doesn't contain array; it contains %s", v.Type())
 	}
-	return v.a, nil
+	return v.array(), nil
 }
 
 // StringBytes returns the underlying JSON string for the v.

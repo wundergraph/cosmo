@@ -28,16 +28,16 @@ func (v *Value) Del(key string) {
 		return
 	}
 	if v.t == TypeObject {
-		v.o.Del(key)
+		v.c.o.Del(key)
 		return
 	}
 	if v.t == TypeArray {
+		elems := v.array()
 		n, err := strconv.Atoi(key)
-		if err != nil || n < 0 || n >= len(v.a) {
+		if err != nil || n < 0 || n >= len(elems) {
 			return
 		}
-		v.a = append(v.a[:n], v.a[n+1:]...)
-		v.a[:len(v.a)+1][len(v.a)] = nil // clear hidden slot for GC
+		v.c.a = slices.Delete(elems, n, n+1)
 	}
 }
 
@@ -81,7 +81,7 @@ func (v *Value) Set(a arena.Arena, key string, value *Value) {
 		return
 	}
 	if v.t == TypeObject {
-		v.o.Set(a, key, value)
+		v.c.o.Set(a, key, value)
 		return
 	}
 	if v.t == TypeArray {
@@ -105,8 +105,10 @@ func (v *Value) SetArrayItem(a arena.Arena, idx int, value *Value) {
 	if v == nil || v.t != TypeArray {
 		return
 	}
-	for idx >= len(v.a) {
-		v.a = arena.SliceAppend(a, v.a, valueNull)
+	elems := v.array()
+	for idx >= len(elems) {
+		elems = arena.SliceAppend(a, elems, valueNull)
 	}
-	v.a[idx] = value
+	elems[idx] = value
+	v.setArray(a, elems)
 }

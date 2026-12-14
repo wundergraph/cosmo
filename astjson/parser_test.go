@@ -1656,7 +1656,7 @@ func TestObjectGetEdgeCases(t *testing.T) {
 		}
 		// Check that the specific key was unescaped
 		found := false
-		for _, kv := range v.o.kvs {
+		for _, kv := range v.GetObject().kvs {
 			if kv.k == "key\\with\\escapes" && kv.keyUnescaped {
 				found = true
 				break

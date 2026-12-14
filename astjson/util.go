@@ -115,16 +115,21 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 	if v == nil || a == nil {
 		return v
 	}
-	cp := arena.Allocate[Value](a)
-	cp.t = v.t
+	var cp *Value
+	if v.c != nil {
+		cp = newContainer(a, v.t)
+	} else {
+		cp = arena.Allocate[Value](a)
+		cp.t = v.t
+	}
 	switch v.t {
 	case TypeString, TypeNumber:
 		cp.s = arenaString(a, v.s)
 	case TypeObject:
-		if fields := v.o.kvs; len(fields) > 0 {
-			cp.o.kvs = arena.AllocateSlice[kv](a, len(fields), len(fields))
+		if fields := v.c.o.kvs; len(fields) > 0 {
+			cp.c.o.kvs = arena.AllocateSlice[kv](a, len(fields), len(fields))
 			for i, entry := range fields {
-				cp.o.kvs[i] = kv{
+				cp.c.o.kvs[i] = kv{
 					k:            arenaString(a, entry.k),
 					v:            DeepCopy(a, entry.v),
 					keyUnescaped: true,
@@ -132,11 +137,12 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 			}
 		}
 	case TypeArray:
-		if len(v.a) > 0 {
-			cp.a = arena.AllocateSlice[*Value](a, len(v.a), len(v.a))
-			for i, item := range v.a {
-				cp.a[i] = DeepCopy(a, item)
+		if elems := v.array(); len(elems) > 0 {
+			items := arena.AllocateSlice[*Value](a, len(elems), len(elems))
+			for i, item := range elems {
+				items[i] = DeepCopy(a, item)
 			}
+			cp.c.a = items
 		}
 	}
 	return cp
@@ -154,8 +160,8 @@ func (v *Value) AppendArrayItems(a arena.Arena, right *Value) {
 	if v.t != TypeArray || right.t != TypeArray {
 		return
 	}
-	for _, item := range right.a {
-		v.a = arena.SliceAppend(a, v.a, item)
+	if items := right.array(); len(items) > 0 {
+		v.setArray(a, arena.SliceAppend(a, v.array(), items...))
 	}
 }
 

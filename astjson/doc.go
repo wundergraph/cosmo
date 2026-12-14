@@ -53,8 +53,8 @@ see them, so heap string references are safe.
 
 The noscan property extends beyond string data to all pointer fields within
 arena-allocated structs. Because arena buffers are raw []byte allocations, the
-GC does not trace pointer fields such as Value.a ([]*Value), Object.kvs ([]kv),
-or kv.v (*Value) that live inside arena memory.
+GC does not trace pointers to object and array storage, field values, or array
+elements inside arena memory.
 
 This means storing a heap-allocated *Value into an arena-allocated container is
 unsafe if no other GC-visible reference to that heap Value exists. The GC may

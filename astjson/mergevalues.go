@@ -47,8 +47,7 @@ func MergeValues(ar arena.Arena, a, b *Value) (v *Value, changed bool, err error
 	}
 	switch a.Type() {
 	case TypeObject:
-		ao, _ := a.Object()
-		bo, _ := b.Object()
+		ao, bo := &a.c.o, &b.c.o
 		// Unescape keys as needed during iteration
 		for i := range bo.kvs {
 			if !bo.kvs[i].keyUnescaped {
@@ -73,8 +72,7 @@ func MergeValues(ar arena.Arena, a, b *Value) (v *Value, changed bool, err error
 		}
 		return a, false, nil
 	case TypeArray:
-		aa, _ := a.Array()
-		ba, _ := b.Array()
+		aa, ba := a.array(), b.array()
 		if len(aa) == 0 {
 			return b, true, nil
 		}

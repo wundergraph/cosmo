@@ -259,7 +259,8 @@ Arena buffers are allocated as `[]byte` slabs. Go's GC treats `[]byte` as
 containing no pointers — it never scans inside them. This means **any pointer
 stored in arena memory is invisible to the GC**. This includes:
 
-  * `Value.a` (`[]*Value`) — array element pointers
+  * `Value.c` (`*valueContainer`) — object or array storage
+  * `valueContainer.a` (`[]*Value`) — backing slice and array element pointers
   * `Object.kvs` (`[]kv`) — object entry slice backing pointer
   * `kv.v` (`*Value`) — value pointers inside object entries
   * `Value.s` / `kv.k` (`string`) — string data pointers
@@ -362,9 +363,11 @@ resetting one arena while the other is still in use causes silent corruption.
 
   * `astjson` shouldn't crash or panic when parsing input strings specially crafted
     by an attacker. It must return error on invalid input JSON.
-  * `astjson` requires up to `sizeof(Value) * len(inputJSON)` bytes of memory
-    for parsing `inputJSON` string. Limit the maximum size of the `inputJSON`
-    before parsing it in order to limit the maximum memory usage.
+  * Parsing uses memory linear in the input size. Budget for input and decoded
+    bytes, values, object and array headers, entries, elements and parser
+    scratch space. On 64-bit systems each nested non-empty array can use
+    88 bytes for a 32-byte value, 48 bytes of headers and one 8-byte element
+    pointer. Limit input size before parsing untrusted JSON.
 
 
 ## Performance optimization tips

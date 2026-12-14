@@ -108,9 +108,7 @@ func FalseValue(a arena.Arena) *Value {
 //
 // When a is nil, the Value is heap-allocated.
 func ObjectValue(a arena.Arena) *Value {
-	v := arena.Allocate[Value](a)
-	v.t = TypeObject
-	return v
+	return newContainer(a, TypeObject)
 }
 
 // ArrayValue creates an empty JSON array Value.
