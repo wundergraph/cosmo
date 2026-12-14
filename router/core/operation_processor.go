@@ -904,12 +904,7 @@ type RemapVariablesCacheEntry struct {
 	remapVariables map[string]string
 }
 
-type ComplexityCacheEntry struct {
-	Depth            int
-	TotalFields      int
-	RootFields       int
-	RootFieldAliases int
-}
+type ComplexityCacheEntry = OperationComplexity
 
 func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error) {
 	skipIncludeVariableNames := o.conditionalsVariableNames()

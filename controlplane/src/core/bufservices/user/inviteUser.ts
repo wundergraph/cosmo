@@ -35,6 +35,7 @@ export function inviteUser(
     await service.inviteUser({
       organizationId: authContext.organizationId,
       inviterUserId: authContext.userId,
+      inviterEmail: authContext.userDisplayName,
       email: req.email,
       groups: req.groups,
     });
