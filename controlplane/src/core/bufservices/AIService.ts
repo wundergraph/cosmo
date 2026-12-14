@@ -26,11 +26,18 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof AIServ
           opts.db,
           logger,
           opts.promptToQueryClient,
+          opts.lockAdapter,
           authContext.organizationId,
           opts.billingDefaultPlanId,
         );
 
-        return promptToQueryService.generateQuery(authContext.federatedGraphId, req.version, req.prompt, ctx.signal);
+        return promptToQueryService.generateQuery(
+          authContext.federatedGraphId,
+          req.version,
+          req.prompt,
+          authContext,
+          ctx.signal,
+        );
       });
     },
   };

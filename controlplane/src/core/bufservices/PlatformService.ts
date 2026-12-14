@@ -148,6 +148,8 @@ import { createGraphCollectionOperation } from './graph-collection/createGraphCo
 import { deleteGraphCollection } from './graph-collection/deleteGraphCollection.js';
 import { deleteGraphCollectionOperation } from './graph-collection/deleteGraphCollectionOperation.js';
 import { getGraphCollectionOperation } from './graph-collection/getGraphCollectionOperation.js';
+import { upsertPromptToQueryAllotment } from './prompt-to-query/upsertPromptToQueryAllotment.js';
+import { deletePromptToQueryAllotment } from './prompt-to-query/deletePromptToQueryAllotment.js';
 import { getGraphCollections } from './graph-collection/getGraphCollections.js';
 import { renameGraphCollection } from './graph-collection/renameGraphCollection.js';
 import { renameGraphCollectionOperation } from './graph-collection/renameGraphCollectionOperation.js';
@@ -1142,6 +1144,13 @@ function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     finishOnboarding: (req, ctx) => {
       return finishOnboarding(opts, req, ctx);
+    },
+
+    upsertPromptToQueryAllotment: (req, ctx) => {
+      return upsertPromptToQueryAllotment(opts, req, ctx);
+    },
+    deletePromptToQueryAllotment: (req, ctx) => {
+      return deletePromptToQueryAllotment(opts, req, ctx);
     },
   };
 }

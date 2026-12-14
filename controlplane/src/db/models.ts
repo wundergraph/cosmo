@@ -69,7 +69,8 @@ export type AuditableType =
   | 'namespace_sso_mapping'
   | 'organization_login_methods'
   | 'graph_collection'
-  | 'graph_collection_operation';
+  | 'graph_collection_operation'
+  | 'prompt_to_query_allotment';
 
 export type AuditTargetType =
   | 'organization'
@@ -176,6 +177,9 @@ export type AuditLogFullAction =
   | 'graph_collection_operation.updated'
   | 'graph_collection_operation.renamed'
   | 'graph_collection_operation.deleted'
+  | 'prompt_to_query_allotment.created'
+  | 'prompt_to_query_allotment.updated'
+  | 'prompt_to_query_allotment.deleted'
   | 'organization_invitation.created'
   | 'organization_invitation.deleted'
   | 'organization.joined'

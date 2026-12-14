@@ -679,6 +679,12 @@ const (
 	// PlatformServiceFinishOnboardingProcedure is the fully-qualified name of the PlatformService's
 	// FinishOnboarding RPC.
 	PlatformServiceFinishOnboardingProcedure = "/wg.cosmo.platform.v1.PlatformService/FinishOnboarding"
+	// PlatformServiceUpsertPromptToQueryAllotmentProcedure is the fully-qualified name of the
+	// PlatformService's UpsertPromptToQueryAllotment RPC.
+	PlatformServiceUpsertPromptToQueryAllotmentProcedure = "/wg.cosmo.platform.v1.PlatformService/UpsertPromptToQueryAllotment"
+	// PlatformServiceDeletePromptToQueryAllotmentProcedure is the fully-qualified name of the
+	// PlatformService's DeletePromptToQueryAllotment RPC.
+	PlatformServiceDeletePromptToQueryAllotmentProcedure = "/wg.cosmo.platform.v1.PlatformService/DeletePromptToQueryAllotment"
 )
 
 // PlatformServiceClient is a client for the wg.cosmo.platform.v1.PlatformService service.
@@ -1083,6 +1089,9 @@ type PlatformServiceClient interface {
 	GetOnboarding(context.Context, *connect.Request[v1.GetOnboardingRequest]) (*connect.Response[v1.GetOnboardingResponse], error)
 	CreateOnboarding(context.Context, *connect.Request[v1.CreateOnboardingRequest]) (*connect.Response[v1.CreateOnboardingResponse], error)
 	FinishOnboarding(context.Context, *connect.Request[v1.FinishOnboardingRequest]) (*connect.Response[v1.FinishOnboardingResponse], error)
+	// Prompt to Query allotments
+	UpsertPromptToQueryAllotment(context.Context, *connect.Request[v1.UpsertPromptToQueryAllotmentRequest]) (*connect.Response[v1.UpsertPromptToQueryAllotmentResponse], error)
+	DeletePromptToQueryAllotment(context.Context, *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error)
 }
 
 // NewPlatformServiceClient constructs a client for the wg.cosmo.platform.v1.PlatformService
@@ -2394,6 +2403,18 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(platformServiceMethods.ByName("FinishOnboarding")),
 			connect.WithClientOptions(opts...),
 		),
+		upsertPromptToQueryAllotment: connect.NewClient[v1.UpsertPromptToQueryAllotmentRequest, v1.UpsertPromptToQueryAllotmentResponse](
+			httpClient,
+			baseURL+PlatformServiceUpsertPromptToQueryAllotmentProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpsertPromptToQueryAllotment")),
+			connect.WithClientOptions(opts...),
+		),
+		deletePromptToQueryAllotment: connect.NewClient[v1.DeletePromptToQueryAllotmentRequest, v1.DeletePromptToQueryAllotmentResponse](
+			httpClient,
+			baseURL+PlatformServiceDeletePromptToQueryAllotmentProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("DeletePromptToQueryAllotment")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -2614,6 +2635,8 @@ type platformServiceClient struct {
 	getOnboarding                                      *connect.Client[v1.GetOnboardingRequest, v1.GetOnboardingResponse]
 	createOnboarding                                   *connect.Client[v1.CreateOnboardingRequest, v1.CreateOnboardingResponse]
 	finishOnboarding                                   *connect.Client[v1.FinishOnboardingRequest, v1.FinishOnboardingResponse]
+	upsertPromptToQueryAllotment                       *connect.Client[v1.UpsertPromptToQueryAllotmentRequest, v1.UpsertPromptToQueryAllotmentResponse]
+	deletePromptToQueryAllotment                       *connect.Client[v1.DeletePromptToQueryAllotmentRequest, v1.DeletePromptToQueryAllotmentResponse]
 }
 
 // CreatePlaygroundScript calls wg.cosmo.platform.v1.PlatformService.CreatePlaygroundScript.
@@ -3740,6 +3763,18 @@ func (c *platformServiceClient) FinishOnboarding(ctx context.Context, req *conne
 	return c.finishOnboarding.CallUnary(ctx, req)
 }
 
+// UpsertPromptToQueryAllotment calls
+// wg.cosmo.platform.v1.PlatformService.UpsertPromptToQueryAllotment.
+func (c *platformServiceClient) UpsertPromptToQueryAllotment(ctx context.Context, req *connect.Request[v1.UpsertPromptToQueryAllotmentRequest]) (*connect.Response[v1.UpsertPromptToQueryAllotmentResponse], error) {
+	return c.upsertPromptToQueryAllotment.CallUnary(ctx, req)
+}
+
+// DeletePromptToQueryAllotment calls
+// wg.cosmo.platform.v1.PlatformService.DeletePromptToQueryAllotment.
+func (c *platformServiceClient) DeletePromptToQueryAllotment(ctx context.Context, req *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error) {
+	return c.deletePromptToQueryAllotment.CallUnary(ctx, req)
+}
+
 // PlatformServiceHandler is an implementation of the wg.cosmo.platform.v1.PlatformService service.
 type PlatformServiceHandler interface {
 	// PlaygroundScripts
@@ -4142,6 +4177,9 @@ type PlatformServiceHandler interface {
 	GetOnboarding(context.Context, *connect.Request[v1.GetOnboardingRequest]) (*connect.Response[v1.GetOnboardingResponse], error)
 	CreateOnboarding(context.Context, *connect.Request[v1.CreateOnboardingRequest]) (*connect.Response[v1.CreateOnboardingResponse], error)
 	FinishOnboarding(context.Context, *connect.Request[v1.FinishOnboardingRequest]) (*connect.Response[v1.FinishOnboardingResponse], error)
+	// Prompt to Query allotments
+	UpsertPromptToQueryAllotment(context.Context, *connect.Request[v1.UpsertPromptToQueryAllotmentRequest]) (*connect.Response[v1.UpsertPromptToQueryAllotmentResponse], error)
+	DeletePromptToQueryAllotment(context.Context, *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error)
 }
 
 // NewPlatformServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -5449,6 +5487,18 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithSchema(platformServiceMethods.ByName("FinishOnboarding")),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceUpsertPromptToQueryAllotmentHandler := connect.NewUnaryHandler(
+		PlatformServiceUpsertPromptToQueryAllotmentProcedure,
+		svc.UpsertPromptToQueryAllotment,
+		connect.WithSchema(platformServiceMethods.ByName("UpsertPromptToQueryAllotment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceDeletePromptToQueryAllotmentHandler := connect.NewUnaryHandler(
+		PlatformServiceDeletePromptToQueryAllotmentProcedure,
+		svc.DeletePromptToQueryAllotment,
+		connect.WithSchema(platformServiceMethods.ByName("DeletePromptToQueryAllotment")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/wg.cosmo.platform.v1.PlatformService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlatformServiceCreatePlaygroundScriptProcedure:
@@ -5881,6 +5931,10 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceCreateOnboardingHandler.ServeHTTP(w, r)
 		case PlatformServiceFinishOnboardingProcedure:
 			platformServiceFinishOnboardingHandler.ServeHTTP(w, r)
+		case PlatformServiceUpsertPromptToQueryAllotmentProcedure:
+			platformServiceUpsertPromptToQueryAllotmentHandler.ServeHTTP(w, r)
+		case PlatformServiceDeletePromptToQueryAllotmentProcedure:
+			platformServiceDeletePromptToQueryAllotmentHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -6748,4 +6802,12 @@ func (UnimplementedPlatformServiceHandler) CreateOnboarding(context.Context, *co
 
 func (UnimplementedPlatformServiceHandler) FinishOnboarding(context.Context, *connect.Request[v1.FinishOnboardingRequest]) (*connect.Response[v1.FinishOnboardingResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.FinishOnboarding is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) UpsertPromptToQueryAllotment(context.Context, *connect.Request[v1.UpsertPromptToQueryAllotmentRequest]) (*connect.Response[v1.UpsertPromptToQueryAllotmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpsertPromptToQueryAllotment is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) DeletePromptToQueryAllotment(context.Context, *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeletePromptToQueryAllotment is not implemented"))
 }

@@ -9,6 +9,7 @@ import { create } from '@bufbuild/protobuf';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import * as z from 'zod';
 import { Client, Code, ConnectError } from '@connectrpc/connect';
+import Redlock from 'redlock';
 import {
   OperationType,
   PromptToQueryService as PtQService,
@@ -20,7 +21,10 @@ import { traced } from '../tracing.js';
 import * as schema from '../../db/schema.js';
 import { FederatedGraphRepository } from '../repositories/FederatedGraphRepository.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
+import { PromptToQueryAllotmentRepository, ReservationInfo } from '../repositories/PromptToQueryAllotmentRepository.js';
 import { retryWithBackoff } from '../util/timers.js';
+import { AuthContext } from '../../types/index.js';
+import { GraphKeyAuthContext } from './GraphApiTokenAuthenticator.js';
 
 const validationSchema = z.object({
   version: z.string().uuid(),
@@ -60,6 +64,7 @@ export class PromptToQueryService {
     private db: PostgresJsDatabase<typeof schema>,
     private logger: FastifyBaseLogger,
     private client: Client<typeof PtQService>,
+    private lockAdapter: Redlock,
     private organizationId: string,
     private defaultBillingPlanId: string | undefined,
   ) {}
@@ -68,6 +73,7 @@ export class PromptToQueryService {
     federatedGraphId: string,
     version: string,
     prompt: string,
+    authContext: AuthContext | GraphKeyAuthContext,
     signal?: AbortSignal,
   ): Promise<GenerateQueryResponse> {
     // Ensure that the provided parameters are valid
@@ -156,9 +162,36 @@ export class PromptToQueryService {
         });
       }
 
-      return PromptToQueryService.createResponse(
-        await this.client.resolve({ schemaId, prompt: parsed.data.prompt }, { signal }),
+      const allotmentRepo = new PromptToQueryAllotmentRepository(
+        this.logger,
+        this.db,
+        this.organizationId,
+        this.lockAdapter,
       );
+      const reservationResult = await allotmentRepo.reserveRequest(
+        'auth' in authContext ? authContext.userId : undefined,
+      );
+
+      if (!reservationResult.ok) {
+        return create(GenerateQueryResponseSchema, {
+          response: {
+            code: EnumStatusCode.ERR_LIMIT_REACHED,
+            details: reservationResult.details,
+          },
+        });
+      }
+
+      try {
+        const resolveResponse = await this.client.resolve({ schemaId, prompt: parsed.data.prompt }, { signal });
+        return PromptToQueryService.createResponse(resolveResponse);
+      } catch (e) {
+        // The service failed, so the request did not use the allotment. A response without a query still did.
+        if (reservationResult.reservation) {
+          await this.refundRequest(allotmentRepo, reservationResult.reservation);
+        }
+
+        this.logger.error(e, 'Failed to execute Prompt to Query due an unexpected error');
+      }
     } catch (e) {
       this.logger.error(e, 'Failed to execute Prompt to Query due an unexpected error');
     }
@@ -203,6 +236,20 @@ export class PromptToQueryService {
       }
 
       throw e;
+    }
+  }
+
+  /**
+   *  A failed refund only leaves the request counted, so it is logged instead of hiding why the service failed.
+   */
+  private async refundRequest(allotmentRepo: PromptToQueryAllotmentRepository, reservation: ReservationInfo) {
+    try {
+      await allotmentRepo.refundRequest(reservation);
+    } catch (e) {
+      this.logger.error(
+        { err: e, allotmentId: reservation.allotmentId },
+        'Failed to refund a Prompt to Query request after the service failed',
+      );
     }
   }
 
