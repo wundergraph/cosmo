@@ -332,6 +332,7 @@ const plugin: FastifyPluginCallback<ScimControllerOptions> = function Scim(fasti
       const userId = await service.inviteUser({
         organizationId: authContext.organizationId,
         inviterUserId: authContext.userId,
+        inviterEmail: authContext.userDisplayName,
         email,
         firstName: name.givenName,
         lastName: name.familyName,
