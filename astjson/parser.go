@@ -8,6 +8,7 @@ import (
 	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/wundergraph/astjson/fastfloat"
 	"github.com/wundergraph/go-arena"
@@ -170,10 +171,11 @@ type kv struct {
 // MaxDepth is the maximum depth for nested JSON.
 const MaxDepth = 300
 
-// Nested containers share these stacks. Only the completed slices escape the parser.
+// Nested containers share the stacks for pending fields and elements.
 type parseScratch struct {
-	fields []kv
-	elems  []*Value
+	fields  []kv
+	elems   []*Value
+	scalars []Value // Unused slots in the current block. Nil disables batching.
 }
 
 var scratchPool = sync.Pool{
@@ -187,7 +189,12 @@ var scratchPool = sync.Pool{
 
 func parseNext(a arena.Arena, s string, pool *sync.Pool) (*Value, string, error) {
 	sc := pool.Get().(*parseScratch)
+	// Small inputs may leave most of a scalar block unused.
+	if a != nil && len(s) >= 64<<10 {
+		sc.scalars = []Value{}
+	}
 	v, tail, err := sc.parseValue(a, s, 0)
+	sc.scalars = nil
 	// An incomplete parse can leave both stacks holding input and values.
 	clear(sc.fields)
 	clear(sc.elems)
@@ -195,6 +202,18 @@ func parseNext(a arena.Arena, s string, pool *sync.Pool) (*Value, string, error)
 	sc.elems = sc.elems[:0]
 	pool.Put(sc)
 	return v, tail, err
+}
+
+// Reserve a fresh block only when needed. Earlier blocks stay in the arena
+// so pointers already stored in arrays and objects remain valid.
+func (sc *parseScratch) nextScalar(a arena.Arena) *Value {
+	if len(sc.scalars) == 0 {
+		const blockSize = 64
+		sc.scalars = arena.AllocateSlice[Value](a, blockSize, blockSize)
+	}
+	v := &sc.scalars[0]
+	sc.scalars = sc.scalars[1:]
+	return v
 }
 
 func finishContainer[T any](a arena.Arena, stack *[]T, start int) []T {
@@ -215,24 +234,27 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		return nil, s, fmt.Errorf("too big depth for the nested JSON; it exceeds %d", MaxDepth)
 	}
 
+	var typ Type
+	var raw, tail string
+	var err error
+
 	// Branch prediction optimization: order by frequency
 	// Most JSON contains strings and numbers, then objects, then arrays, then literals
 	switch s[0] {
 	case '"':
 		// String - most common in JSON
-		ss, tail, plain, err := parseRawStringFast(s[1:])
+		var plain bool
+		raw, tail, plain, err = parseRawStringFast(s[1:])
 		if err != nil {
 			return nil, tail, fmt.Errorf("cannot parse string: %s", err)
 		}
-		v := arena.Allocate[Value](a)
 		if plain {
-			v.t = typePlainString
-			v.s = s[:len(ss)+2]
+			typ = typePlainString
+			raw = s[:len(raw)+2]
 		} else {
-			v.t = TypeString
-			v.s = unescapeStringBestEffort(a, ss)
+			typ = TypeString
+			raw = unescapeStringBestEffort(a, raw)
 		}
-		return v, tail, nil
 	case '{':
 		// Object - very common
 		v, tail, err := sc.parseObject(a, s[1:], depth)
@@ -261,28 +283,34 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		return valueFalse, s[len("false"):], nil
 	case 'n':
 		// null literal - less common
-		if len(s) < len("null") || s[:len("null")] != "null" {
-			// Try parsing NaN
-			if len(s) >= 3 && strings.EqualFold(s[:3], "nan") {
-				v := arena.Allocate[Value](a)
-				v.t = TypeNumber
-				v.s = s[:3]
-				return v, s[3:], nil
-			}
+		if strings.HasPrefix(s, "null") {
+			return valueNull, s[len("null"):], nil
+		}
+		if len(s) < 3 || !strings.EqualFold(s[:3], "nan") {
 			return nil, s, fmt.Errorf("unexpected value found: %q", s)
 		}
-		return valueNull, s[len("null"):], nil
+		typ, raw, tail = TypeNumber, s[:3], s[3:]
 	default:
 		// Number - very common, but handled last due to complex parsing
-		ns, tail, err := parseRawNumber(s)
+		raw, tail, err = parseRawNumber(s)
 		if err != nil {
 			return nil, tail, fmt.Errorf("cannot parse number: %s", err)
 		}
-		v := arena.Allocate[Value](a)
-		v.t = TypeNumber
-		v.s = ns
-		return v, tail, nil
+		typ = TypeNumber
 	}
+
+	var v *Value
+	if sc.scalars != nil {
+		v = sc.nextScalar(a)
+	} else if a != nil {
+		// Keep the single-value path inline, with the same heap fallback as arena.Allocate.
+		v = (*Value)(a.Alloc(unsafe.Sizeof(Value{}), unsafe.Alignof(Value{})))
+	}
+	if v == nil {
+		v = new(Value)
+	}
+	v.t, v.s = typ, raw
+	return v, tail, nil
 }
 
 func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, string, error) {
