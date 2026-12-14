@@ -5,8 +5,11 @@ package arena
 import (
 	"runtime"
 	"slices"
+	"strconv"
+	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -339,6 +342,9 @@ func TestBoundedPoolReleaseManyOverflow(t *testing.T) {
 		clear(items[:])
 		require.Len(t, p.free, 4)
 		require.Len(t, p.slabs, 4)
+		for _, spill := range p.slabs {
+			require.Zero(t, spill.offset)
+		}
 		require.Len(t, p.sizes, len(items))
 	}
 }
@@ -364,8 +370,8 @@ func TestBoundedPoolReleaseManySkipsForeignOverflow(t *testing.T) {
 	other.Release(foreign)
 }
 
-// Size the strong cache for the maximum number of concurrent leases so
-// retainedBytes accounts for every idle slab without draining sync.Pool.
+// retainedBytes counts only strongly held bases and spills. Overflow slabs
+// may remain in their sync.Pools until reuse or garbage collection.
 func BenchmarkBoundedArenaPool(b *testing.B) {
 	benchmarkArenaPool(b, func() benchmarkPool {
 		return NewBoundedArenaPool(burstSize*runtime.GOMAXPROCS(0), 64<<10, 4<<20)
@@ -384,33 +390,206 @@ func (p *BoundedPool) retainedBytes() int {
 }
 
 func TestBoundedPoolRetainSpillReplacesFirstMismatch(t *testing.T) {
-	buf := func(size uintptr) *monotonicBuffer { return &monotonicBuffer{size: size} }
 	for _, tc := range []struct {
-		name      string
-		cached    []uintptr
-		spill     uintptr
-		wantSizes []uintptr
+		name   string
+		cached []int
+		spill  int
+		extra  int // index in the original cache followed by the incoming slab
 	}{
-		{"SkipsCompatibleBounds", []uintptr{64, 128, 32, 100}, 64, []uintptr{64, 128, 100, 64}},
-		{"KeepsAllCompatible", []uintptr{64, 128, 100, 64}, 64, []uintptr{64, 128, 100, 64}},
-		{"EvictsAboveTwiceSize", []uintptr{126, 127, 63, 100}, 63, []uintptr{126, 63, 100, 63}},
+		{"SkipsCompatibleBounds", []int{64, 128, 32, 100}, 64, 2},
+		{"KeepsAllCompatible", []int{64, 128, 100, 64}, 64, 4},
+		{"KeepsSameSize", []int{64, 64, 64, 64}, 64, 4},
+		{"EvictsAboveTwiceSize", []int{126, 127, 63, 100}, 63, 1},
+		{"EvictsFirst", []int{32, 32, 64, 64}, 64, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &BoundedPool{slabs: make([]*monotonicBuffer, 0, len(tc.cached))}
+			p := NewBoundedArenaPool(len(tc.cached), 16, 128)
 			for _, size := range tc.cached {
-				p.slabs = append(p.slabs, buf(size))
+				require.Nil(t, p.retainSpillLocked(newMonotonicBuffer(size)))
 			}
-			spill := buf(tc.spill)
-			p.retainSpillLocked(spill)
-			got := make([]uintptr, len(p.slabs))
-			for i, s := range p.slabs {
-				got[i] = s.size
-			}
-			require.Equal(t, tc.wantSizes, got)
-			require.Equal(t, cap(p.slabs), len(p.slabs))
-			if !slices.Equal(tc.cached, tc.wantSizes) {
-				require.Same(t, spill, p.slabs[len(p.slabs)-1])
+			spill := newMonotonicBuffer(tc.spill)
+			original := append(slices.Clone(p.slabs), spill)
+			extra := p.retainSpillLocked(spill)
+			require.Same(t, original[tc.extra], extra)
+			want := slices.Delete(original, tc.extra, tc.extra+1)
+			require.Len(t, p.slabs, len(want))
+			for i, s := range want {
+				require.Same(t, s, p.slabs[i])
 			}
 		})
 	}
+}
+
+func TestBoundedPoolDisplacedSpillHasOneOwner(t *testing.T) {
+	p := NewBoundedArenaPool(1, 64<<10, 4<<20)
+	first, second := p.Acquire(1), p.Acquire(2)
+	first.Arena.Alloc(80<<10, 1)
+	second.Arena.Alloc(300<<10, 1)
+	replacement := second.Arena.(*monotonicArena).buffers[1]
+	p.ReleaseMany([]*PoolItem{first, second})
+	require.Len(t, p.slabs, 1)
+	require.Same(t, replacement, p.slabs[0])
+
+	// Neither overflow class may also hand out the live replacement.
+	owner := p.Acquire(3)
+	x := AllocateSlice[byte](owner.Arena, 300<<10, 300<<10)
+	require.Same(t, replacement, owner.Arena.(*monotonicArena).buffers[1])
+	x[0] = 7
+	for i, size := range []int{80 << 10, 300 << 10} {
+		other := p.Acquire(uint64(i + 4))
+		y := AllocateSlice[byte](other.Arena, size, size)
+		require.NotSame(t, &x[0], &y[0])
+		require.Zero(t, y[0])
+		y[0] = 8
+		p.Release(other)
+		require.Equal(t, byte(7), x[0])
+	}
+	p.Release(owner)
+}
+
+func TestBoundedPoolSpillClasses(t *testing.T) {
+	for _, tc := range []struct {
+		limit, class int
+	}{
+		{1, 0}, {2, 1}, {3, 2}, {4, 2},
+		{16 << 10, 14}, {(16 << 10) + 1, 15}, {20 << 10, 15},
+		{50 << 10, 16}, {100 << 10, 17}, {1_000_000, 20},
+		{4 << 20, 22}, {(4 << 20) + 1, 23}, {8 << 20, 23},
+		{maxInt, strconv.IntSize - 1},
+	} {
+		p := NewBoundedArenaPool(1, 0, tc.limit)
+		require.Equal(t, tc.class, spillClass(uintptr(tc.limit)))
+		require.Len(t, p.spillPools, tc.class+1)
+		require.Equal(t, uintptr(tc.limit), p.maxRetainedBytes)
+	}
+}
+
+func TestBoundedPoolSpillClassFit(t *testing.T) {
+	// Supply a known candidate even if the runtime drops idle sync.Pool entries.
+	for _, size := range []int{90, 92, 100} {
+		p := NewBoundedArenaPool(1, 64<<10, 100<<10)
+		candidate := newMonotonicBuffer(size << 10)
+		p.spillPools[spillClass(100<<10)].New = func() any { return candidate }
+		item := p.Acquire(1)
+		b := AllocateSlice[byte](item.Arena, 92<<10, 92<<10)
+		a := item.Arena.(*monotonicArena)
+		require.Len(t, a.buffers, 2)
+		if size < 92 {
+			require.NotSame(t, candidate, a.buffers[1])
+		} else {
+			require.Same(t, candidate, a.buffers[1])
+		}
+		require.Equal(t, (24+max(size, 92))<<10, a.Cap())
+		require.Equal(t, 92<<10, a.Len())
+		b[len(b)-1] = 7
+		p.Release(item)
+		require.Len(t, p.slabs, 1)
+		require.Zero(t, p.slabs[0].offset)
+	}
+}
+
+func TestBoundedPoolMultiSpillPreservesStrongCache(t *testing.T) {
+	const size = 1 << 20
+	p := NewBoundedArenaPool(2, 64<<10, 4<<20)
+	first, second := p.Acquire(1), p.Acquire(2)
+	first.Arena.Alloc(size, 1)
+	second.Arena.Alloc(size, 1)
+	p.ReleaseMany([]*PoolItem{first, second})
+	require.Len(t, p.slabs, 2)
+	original := slices.Clone(p.slabs)
+
+	multi := p.Acquire(3)
+	a := multi.Arena.(*monotonicArena)
+	x := AllocateSlice[byte](a, size, size)
+	y := AllocateSlice[byte](a, size, size)
+	x[0], y[0] = 1, 2
+	require.Same(t, original[1], a.buffers[1])
+	require.NotSame(t, original[0], a.buffers[2])
+	require.Len(t, p.slabs, 1)
+	require.Same(t, original[0], p.slabs[0])
+	a.Reset()
+	AllocateSlice[byte](a, size, size)[0] = 3
+	p.Release(multi)
+	require.Nil(t, a.buffers[:3][1])
+	require.Nil(t, a.buffers[:3][2])
+	require.Len(t, p.slabs, 2)
+	require.Same(t, original[0], p.slabs[0])
+	require.Same(t, original[1], p.slabs[1])
+
+	// A new multi-spill lease on the same arena must not displace either slab.
+	fresh := p.Acquire(4)
+	require.Same(t, multi, fresh)
+	fresh.Arena.Alloc(64<<10, 1)
+	fresh.Arena.Alloc(64<<10, 1)
+	p.ReleaseMany([]*PoolItem{fresh})
+	runtime.GC()
+	runtime.GC()
+	require.Len(t, p.slabs, 2)
+	for i, s := range original {
+		require.Same(t, s, p.slabs[i])
+	}
+
+	left, right := p.Acquire(5), p.Acquire(6)
+	for i, item := range []*PoolItem{left, right} {
+		b := AllocateSlice[byte](item.Arena, size, size)
+		require.Same(t, original[1-i], item.Arena.(*monotonicArena).buffers[1])
+		require.Zero(t, b[0])
+	}
+	require.Empty(t, p.slabs)
+	p.ReleaseMany([]*PoolItem{left, right})
+}
+
+func TestBoundedPoolOversizeSpillInTopClass(t *testing.T) {
+	p := NewBoundedArenaPool(1, 64<<10, 100<<10)
+	item := p.Acquire(1)
+	item.Arena.Alloc((100<<10)+1, 1)
+	p.Release(item)
+	require.Empty(t, p.slabs)
+	require.Nil(t, p.spillPools[spillClass(100<<10)].Get())
+	require.Equal(t, uintptr(100<<10), p.sizes[1])
+}
+
+func TestBoundedPoolParallelMixedSpills(t *testing.T) {
+	const workers = 6
+	p := NewBoundedArenaPool(1, 64<<10, 320<<10)
+	zeros := make([]byte, 320<<10)
+	var done, ready sync.WaitGroup
+	ready.Add(workers)
+	for worker := range workers {
+		done.Go(func() {
+			for round := range 6 {
+				first, second := 80<<10, 320<<10
+				if (worker+round)%2 == 1 {
+					first, second = second, first
+				}
+				item := p.Acquire(uint64(worker))
+				a := item.Arena
+				x := AllocateSlice[byte](a, first, first)
+				y := AllocateSlice[byte](a, second, second)
+				assert.Len(t, a.(*monotonicArena).buffers, 3)
+				assert.Equal(t, zeros[:first], x)
+				assert.Equal(t, zeros[:second], y)
+				marker := byte(1 + worker*6 + round)
+				x[0], x[first-1] = marker, marker
+				y[0], y[second-1] = marker+1, marker+1
+				if round == 0 {
+					ready.Done()
+					ready.Wait()
+				}
+				runtime.Gosched()
+				assert.Equal(t, marker, x[0])
+				assert.Equal(t, marker, x[first-1])
+				assert.Equal(t, marker+1, y[0])
+				assert.Equal(t, marker+1, y[second-1])
+				if round%2 == 0 {
+					a.Reset()
+					assert.Zero(t, a.Len())
+					assert.Equal(t, zeros[:first], AllocateSlice[byte](a, first, first))
+				}
+				p.Release(item)
+			}
+		})
+	}
+	done.Wait()
+	require.Empty(t, p.slabs)
 }

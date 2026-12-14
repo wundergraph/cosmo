@@ -22,7 +22,8 @@ type monotonicArena struct {
 	// to 0 so a reused arena can re-fill its early buffers from scratch. For
 	// allocations of roughly uniform size that still fit at cursor, this
 	// reduces per-Alloc cost from O(len(buffers)) to O(1).
-	cursor int
+	cursor        int
+	borrowedSpill bool // the first spill came from the pool's strong cache
 }
 
 type monotonicBuffer struct {
@@ -185,7 +186,7 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 
 	var newBuffer *monotonicBuffer
 	if a.pool != nil && newBufferSize <= a.pool.maxRetainedBytes {
-		newBuffer = a.pool.acquireSpill(newBufferSize)
+		newBuffer = a.acquireSpill(newBufferSize)
 	}
 	if newBuffer == nil {
 		newBuffer = newMonotonicBuffer(int(newBufferSize))

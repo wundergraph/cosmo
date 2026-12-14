@@ -3,6 +3,7 @@
 package arena
 
 import (
+	"math/bits"
 	"runtime"
 	"slices"
 	"sync"
@@ -18,12 +19,15 @@ type BoundedPool struct {
 	baseSize         int
 	defaultSize      uintptr
 	maxRetainedBytes uintptr
+	spillPools       []sync.Pool
 }
 
-// NewBoundedArenaPool strongly retains up to maxRetained bases and as many spills.
-// defaultSize sets the initial spill size. maxRetainedBytes caps each retained slab.
+// NewBoundedArenaPool strongly retains up to maxRetained bases and up to
+// min(maxRetained, max(16, 6*GOMAXPROCS)) spills, using GOMAXPROCS at creation.
+// Extra bases and spills can be reused through GC-reclaimable sync.Pools.
+// defaultSize sets the initial spill size. Bases use at most min(24 KiB, defaultSize).
+// maxRetainedBytes caps each retained slab, including bases, across both caches.
 // Nonpositive arguments default to 64, 64 KiB and 4 MiB, respectively.
-// Bases use at most 24 KiB each. Extra bases go to a GC-reclaimable sync.Pool.
 func NewBoundedArenaPool(maxRetained, defaultSize, maxRetainedBytes int) *BoundedPool {
 	if maxRetained <= 0 {
 		maxRetained = 64
@@ -43,6 +47,7 @@ func NewBoundedArenaPool(maxRetained, defaultSize, maxRetainedBytes int) *Bounde
 		baseSize:         min(24<<10, defaultSize),
 		defaultSize:      uintptr(defaultSize),
 		maxRetainedBytes: uintptr(maxRetainedBytes),
+		spillPools:       make([]sync.Pool, spillClass(uintptr(maxRetainedBytes))+1),
 	}
 }
 
@@ -70,7 +75,27 @@ func (p *BoundedPool) Acquire(key uint64) *PoolItem {
 	return item
 }
 
-func (p *BoundedPool) acquireSpill(minSize uintptr) *monotonicBuffer {
+// spillClass groups positive sizes by the next power of two. The last class
+// ends at maxRetainedBytes. Slabs keep their actual capacities within a class.
+func spillClass(size uintptr) int {
+	return bits.Len(uint(size - 1))
+}
+
+func (a *monotonicArena) acquireSpill(minSize uintptr) *monotonicBuffer {
+	if len(a.buffers) == 1 {
+		if s := a.pool.takeStrongSpill(minSize); s != nil {
+			a.borrowedSpill = true
+			return s
+		}
+	}
+	s, _ := a.pool.spillPools[spillClass(minSize)].Get().(*monotonicBuffer)
+	if s != nil && s.size >= minSize {
+		return s
+	}
+	return nil
+}
+
+func (p *BoundedPool) takeStrongSpill(minSize uintptr) *monotonicBuffer {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for i, s := range slices.Backward(p.slabs) {
@@ -85,23 +110,63 @@ func (p *BoundedPool) acquireSpill(minSize uintptr) *monotonicBuffer {
 	return nil
 }
 
-func (p *BoundedPool) retainSpillLocked(spill *monotonicBuffer) {
+// retainSpillLocked returns the displaced slab, or the incoming slab if
+// every entry in the full cache can already satisfy a request of this size.
+func (p *BoundedPool) retainSpillLocked(spill *monotonicBuffer) *monotonicBuffer {
 	if len(p.slabs) < cap(p.slabs) {
 		p.slabs = append(p.slabs, spill)
-		return
+		return nil
 	}
-	// Replace at most one mismatch, and only when a reusable slab returns.
 	for i, s := range p.slabs {
 		if s.size < spill.size || s.size > 2*spill.size {
 			p.slabs = append(slices.Delete(p.slabs, i, i+1), spill)
-			return
+			return s
 		}
 	}
+	return spill
+}
+
+// releaseSpills clears reusable spills and returns them to their size classes.
+// Leave a single spill or a borrowed first spill attached for the strong cache.
+func (p *BoundedPool) releaseSpills(a *monotonicArena) {
+	borrowed := a.borrowedSpill
+	a.borrowedSpill = false
+	keep := 1
+	for i, s := range a.buffers[1:] {
+		if s.ptr == nil || s.size > p.maxRetainedBytes {
+			continue
+		}
+		s.reset()
+		if len(a.buffers) == 2 {
+			return
+		}
+		if i == 0 && borrowed {
+			keep = 2
+		} else {
+			p.spillPools[spillClass(s.size)].Put(s)
+		}
+	}
+	a.buffers = slices.Delete(a.buffers, keep, len(a.buffers))
 }
 
 // Release returns item to its pool. Do not reuse the item or its allocations.
 func (p *BoundedPool) Release(item *PoolItem) {
-	p.ReleaseMany([]*PoolItem{item})
+	a := p.ownedArena(item)
+	if a == nil {
+		return
+	}
+	if len(a.buffers) > 1 {
+		p.releaseSpills(a)
+	}
+	p.mu.Lock()
+	spill, full := p.releaseLocked(item, a)
+	p.mu.Unlock()
+	if spill != nil {
+		p.spillPools[spillClass(spill.size)].Put(spill)
+	}
+	if full {
+		p.baseOverflow.Put(item)
+	}
 }
 
 func (p *BoundedPool) ownedArena(item *PoolItem) *monotonicArena {
@@ -118,11 +183,7 @@ func (p *BoundedPool) ReleaseMany(items []*PoolItem) {
 	// Clear spills before locking, keeping the base offset to measure demand.
 	for _, item := range items {
 		if a := p.ownedArena(item); a != nil && len(a.buffers) > 1 {
-			if len(a.buffers) == 2 && a.buffers[1].size <= p.maxRetainedBytes && a.buffers[1].ptr != nil {
-				a.buffers[1].reset()
-			} else {
-				a.buffers = slices.Delete(a.buffers, 1, len(a.buffers))
-			}
+			p.releaseSpills(a)
 		}
 	}
 
@@ -133,18 +194,11 @@ func (p *BoundedPool) ReleaseMany(items []*PoolItem) {
 		if a == nil {
 			continue
 		}
-		if used := a.totalAlloc - a.buffers[0].offset; used > 0 {
-			p.recordSizeLocked(item.Key, min(used, p.maxRetainedBytes))
+		spill, full := p.releaseLocked(item, a)
+		if spill != nil {
+			p.spillPools[spillClass(spill.size)].Put(spill)
 		}
-		item.Key = 0
-		if len(a.buffers) == 2 {
-			p.retainSpillLocked(a.buffers[1])
-			a.buffers = slices.Delete(a.buffers, 1, 2)
-		}
-		a.Reset()
-		if len(p.free) < cap(p.free) {
-			p.free = append(p.free, item)
-		} else if extra == nil {
+		if full && extra == nil {
 			extra = items[i:]
 		}
 	}
@@ -154,6 +208,25 @@ func (p *BoundedPool) ReleaseMany(items []*PoolItem) {
 			p.baseOverflow.Put(item)
 		}
 	}
+}
+
+// releaseLocked returns any overflow spill and reports whether the base cache is full.
+func (p *BoundedPool) releaseLocked(item *PoolItem, a *monotonicArena) (*monotonicBuffer, bool) {
+	if used := a.totalAlloc - a.buffers[0].offset; used > 0 {
+		p.recordSizeLocked(item.Key, min(used, p.maxRetainedBytes))
+	}
+	item.Key = 0
+	var spill *monotonicBuffer
+	if len(a.buffers) == 2 {
+		spill = p.retainSpillLocked(a.buffers[1])
+		a.buffers = slices.Delete(a.buffers, 1, 2)
+	}
+	a.Reset()
+	if len(p.free) == cap(p.free) {
+		return spill, true
+	}
+	p.free = append(p.free, item)
+	return spill, false
 }
 
 func (p *BoundedPool) spillSize(estimate uintptr) uintptr {
