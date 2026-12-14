@@ -492,16 +492,7 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 		DisableVariablesRemapping:    h.disableVariablesRemapping,
 		ApolloCompatibilityFlags:     h.apolloCompatibilityFlags,
 	})
-	err = handler.Initialize()
-	if err != nil {
-
-		// Don't produce errors logs here because it can only be client side errors
-		// e.g. slow client, aborted connection, invalid JSON, etc.
-		// We log it as debug because it's not a server side error
-
-		requestLogger.Debug("Initializing websocket connection", zap.Error(err))
-
-		handler.Close(false, h.closeKind(err))
+	if !h.initializeConnection(handler) {
 		return
 	}
 
@@ -557,6 +548,16 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 
 	conn.reader.MarkInitialized()
 	go h.handleConnectionSync(handler)
+}
+
+func (h *WebsocketHandler) initializeConnection(handler *WebSocketConnectionHandler) bool {
+	if err := handler.Initialize(); err != nil {
+		// Client errors during initialization are expected, e.g. a timeout or invalid JSON.
+		handler.logger.Debug("Initializing websocket connection", zap.Error(err))
+		handler.Close(false, h.closeKind(err))
+		return false
+	}
+	return true
 }
 
 func (h *WebsocketHandler) closeKind(err error) wsproto.CloseKind {

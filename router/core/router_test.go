@@ -49,6 +49,14 @@ func TestSetupTelemetryMetricsOnlyErrorHandler(t *testing.T) {
 	assert.Equal(t, exportErr.Error(), entry.ContextMap()["error"])
 }
 
+func TestZeroRequestBodySizeUsesTheDefaultLimit(t *testing.T) {
+	t.Parallel()
+
+	router, err := NewRouter(t.Context(), WithRouterTrafficConfig(&config.RouterTrafficConfiguration{}))
+	require.NoError(t, err)
+	assert.EqualValues(t, defaultMaxRequestBodyBytes, router.maxRequestBodyBytes)
+}
+
 func TestOverrideURLConfig(t *testing.T) {
 	options := []Option{
 		WithOverrideRoutingURL(config.OverrideRoutingURLConfiguration{

@@ -327,7 +327,7 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 	}
 
 	var err error
-	r.maxRequestBodyBytes, err = r.routerTrafficConfig.MaxRequestBodyBytes.Int64()
+	r.maxRequestBodyBytes, err = cmp.Or(r.routerTrafficConfig.MaxRequestBodyBytes, defaultMaxRequestBodyBytes).Int64()
 	if err != nil {
 		return nil, fmt.Errorf("traffic_shaping.router.max_request_body_size: %w", err)
 	}
