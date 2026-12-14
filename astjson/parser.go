@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -108,7 +109,7 @@ func (p *Parser) ParseBytesWithArena(a arena.Arena, b []byte) (*Value, error) {
 func (p *Parser) parse(a arena.Arena, s string) (*Value, error) {
 	s = skipWS(s)
 
-	v, tail, err := parseValue(a, s, 0)
+	v, tail, err := parseNext(a, s, &scratchPool)
 	if err != nil {
 		return nil, NewParseError(fmt.Errorf("cannot parse JSON: %s; unparsed tail: %q", err, startEndString(tail)))
 	}
@@ -157,7 +158,43 @@ type kv struct {
 // MaxDepth is the maximum depth for nested JSON.
 const MaxDepth = 300
 
-func parseValue(a arena.Arena, s string, depth int) (*Value, string, error) {
+// Nested containers share these stacks. Only the completed slices escape the parser.
+type parseScratch struct {
+	fields []kv
+	elems  []*Value
+}
+
+var scratchPool = sync.Pool{
+	New: func() any {
+		return &parseScratch{
+			fields: make([]kv, 0, 64),
+			elems:  make([]*Value, 0, 64),
+		}
+	},
+}
+
+func parseNext(a arena.Arena, s string, pool *sync.Pool) (*Value, string, error) {
+	sc := pool.Get().(*parseScratch)
+	v, tail, err := sc.parseValue(a, s, 0)
+	// An incomplete parse can leave both stacks holding input and values.
+	clear(sc.fields)
+	clear(sc.elems)
+	sc.fields = sc.fields[:0]
+	sc.elems = sc.elems[:0]
+	pool.Put(sc)
+	return v, tail, err
+}
+
+func finishContainer[T any](a arena.Arena, stack *[]T, start int) []T {
+	entries := (*stack)[start:]
+	dst := arena.AllocateSlice[T](a, len(entries), len(entries))
+	copy(dst, entries)
+	clear(entries)
+	*stack = (*stack)[:start]
+	return dst
+}
+
+func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, string, error) {
 	if len(s) == 0 {
 		return nil, s, fmt.Errorf("cannot parse empty string")
 	}
@@ -181,14 +218,14 @@ func parseValue(a arena.Arena, s string, depth int) (*Value, string, error) {
 		return v, tail, nil
 	case '{':
 		// Object - very common
-		v, tail, err := parseObject(a, s[1:], depth)
+		v, tail, err := sc.parseObject(a, s[1:], depth)
 		if err != nil {
 			return nil, tail, fmt.Errorf("cannot parse object: %s", err)
 		}
 		return v, tail, nil
 	case '[':
 		// Array - common
-		v, tail, err := parseArray(a, s[1:], depth)
+		v, tail, err := sc.parseArray(a, s[1:], depth)
 		if err != nil {
 			return nil, tail, fmt.Errorf("cannot parse array: %s", err)
 		}
@@ -231,37 +268,27 @@ func parseValue(a arena.Arena, s string, depth int) (*Value, string, error) {
 	}
 }
 
-func parseArray(a arena.Arena, s string, depth int) (*Value, string, error) {
+func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, string, error) {
 	s = skipWS(s)
 	if len(s) == 0 {
 		return nil, s, fmt.Errorf("missing ']'")
 	}
 
 	if s[0] == ']' {
-		v := arena.Allocate[Value](a)
-		v.t = TypeArray
-		v.a = v.a[:0]
-		return v, s[1:], nil
+		return ArrayValue(a), s[1:], nil
 	}
 
-	arr := arena.Allocate[Value](a)
-	arr.t = TypeArray
-	arr.a = arr.a[:0]
+	start := len(sc.elems)
 	for {
 		var v *Value
 		var err error
 
 		s = skipWS(s)
-		v, s, err = parseValue(a, s, depth)
+		v, s, err = sc.parseValue(a, s, depth)
 		if err != nil {
 			return nil, s, fmt.Errorf("cannot parse array value: %s", err)
 		}
-		if arr.a == nil {
-			arr.a = arena.AllocateSlice[*Value](a, 1, 1)
-			arr.a[0] = v
-		} else {
-			arr.a = arena.SliceAppendInPlace(a, arr.a, v)
-		}
+		sc.elems = append(sc.elems, v)
 
 		s = skipWS(s)
 		if len(s) == 0 {
@@ -272,44 +299,40 @@ func parseArray(a arena.Arena, s string, depth int) (*Value, string, error) {
 			continue
 		}
 		if s[0] == ']' {
-			s = s[1:]
-			return arr, s, nil
+			arr := ArrayValue(a)
+			arr.a = finishContainer(a, &sc.elems, start)
+			return arr, s[1:], nil
 		}
 		return nil, s, fmt.Errorf("missing ',' after array value")
 	}
 }
 
-func parseObject(a arena.Arena, s string, depth int) (*Value, string, error) {
+func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value, string, error) {
 	s = skipWS(s)
 	if len(s) == 0 {
 		return nil, s, fmt.Errorf("missing '}'")
 	}
 
 	if s[0] == '}' {
-		v := arena.Allocate[Value](a)
-		v.t = TypeObject
-		v.o.reset()
-		return v, s[1:], nil
+		return ObjectValue(a), s[1:], nil
 	}
 
-	o := arena.Allocate[Value](a)
-	o.t = TypeObject
-	o.o.reset()
+	start := len(sc.fields)
 	for {
+		var entry kv
 		var err error
-		kv := o.o.getKV(a)
 
 		// Parse key.
 		s = skipWS(s)
 		if len(s) == 0 || s[0] != '"' {
 			return nil, s, fmt.Errorf(`cannot find opening '"" for object key`)
 		}
-		kv.k, s, err = parseRawKey(s[1:])
+		entry.k, s, err = parseRawKey(s[1:])
 		if err != nil {
 			return nil, s, fmt.Errorf("cannot parse object key: %s", err)
 		}
-		kv.k = unescapeStringBestEffort(a, kv.k)
-		kv.keyUnescaped = true
+		entry.k = unescapeStringBestEffort(a, entry.k)
+		entry.keyUnescaped = true
 		s = skipWS(s)
 		if len(s) == 0 || s[0] != ':' {
 			return nil, s, fmt.Errorf("missing ':' after object key")
@@ -318,10 +341,11 @@ func parseObject(a arena.Arena, s string, depth int) (*Value, string, error) {
 
 		// Parse value
 		s = skipWS(s)
-		kv.v, s, err = parseValue(a, s, depth)
+		entry.v, s, err = sc.parseValue(a, s, depth)
 		if err != nil {
 			return nil, s, fmt.Errorf("cannot parse object value: %s", err)
 		}
+		sc.fields = append(sc.fields, entry)
 		s = skipWS(s)
 		if len(s) == 0 {
 			return nil, s, fmt.Errorf("unexpected end of object")
@@ -331,6 +355,8 @@ func parseObject(a arena.Arena, s string, depth int) (*Value, string, error) {
 			continue
 		}
 		if s[0] == '}' {
+			o := ObjectValue(a)
+			o.o.kvs = finishContainer(a, &sc.fields, start)
 			return o, s[1:], nil
 		}
 		return nil, s, fmt.Errorf("missing ',' after object value")
@@ -570,21 +596,15 @@ func parseRawNumber(s string) (string, string, error) {
 //
 // Object cannot be used from concurrent goroutines.
 // Use per-goroutine parsers or ParserPool instead.
-//
-// Cache-friendly layout: hot data first
 type Object struct {
-	kvs []*kv // HOT: frequently accessed - 24 bytes
-	// Total: 24 bytes - compact and cache-friendly
-}
-
-func (o *Object) reset() {
-	o.kvs = o.kvs[:0]
+	kvs []kv
 }
 
 // MarshalTo appends marshaled o to dst and returns the result.
 func (o *Object) MarshalTo(dst []byte) []byte {
 	dst = append(dst, '{')
-	for i, kv := range o.kvs {
+	for i := range o.kvs {
+		kv := &o.kvs[i]
 		if kv.keyUnescaped {
 			dst = escapeString(dst, kv.k)
 		} else {
@@ -613,12 +633,8 @@ func (o *Object) String() string {
 	return b2s(b)
 }
 
-func (o *Object) getKV(a arena.Arena) *kv {
-	if o.kvs == nil {
-		o.kvs = arena.AllocateSlice[*kv](a, 0, 1)
-	}
-	o.kvs = arena.SliceAppend(a, o.kvs, arena.Allocate[kv](a))
-	return o.kvs[len(o.kvs)-1]
+func (o *Object) appendField(a arena.Arena, entry kv) {
+	o.kvs = arena.SliceAppend(a, o.kvs, entry)
 }
 
 // unescapeKey unescapes a specific key.
@@ -644,9 +660,9 @@ func (o *Object) Get(key string) *Value {
 	}
 	// Keys are always pre-unescaped during parsing and Object.Set,
 	// so direct comparison is sufficient.
-	for _, kv := range o.kvs {
-		if kv.k == key {
-			return kv.v
+	for i := range o.kvs {
+		if o.kvs[i].k == key {
+			return o.kvs[i].v
 		}
 	}
 	return nil
@@ -661,8 +677,8 @@ func (o *Object) Visit(f func(key []byte, v *Value)) {
 		return
 	}
 	// Keys are always pre-unescaped during parsing and Object.Set.
-	for _, kv := range o.kvs {
-		f(s2b(kv.k), kv.v)
+	for i := range o.kvs {
+		f(s2b(o.kvs[i].k), o.kvs[i].v)
 	}
 }
 

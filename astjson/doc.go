@@ -23,10 +23,10 @@ parsing. Parsed values remain valid for the lifetime of the arena. Use
 [ParseWithArena], [ParseBytesWithArena], or [Parser.ParseWithArena] /
 [Parser.ParseBytesWithArena] for this mode.
 
-Arena mode is useful for high-throughput parsing where GC pressure from millions
-of small Value allocations would degrade performance. Instead of creating heap
-garbage, all allocations go into a contiguous arena buffer that can be reset and
-reused.
+Both modes use pooled heap slices for pending fields and array elements.
+A parse may allocate scratch space when the pool is empty or a stack grows.
+Completed containers have independent storage. The parser clears scratch
+references before returning the slices to the pool, including on errors.
 
 # GC Safety Invariant
 
@@ -53,7 +53,7 @@ see them, so heap string references are safe.
 
 The noscan property extends beyond string data to all pointer fields within
 arena-allocated structs. Because arena buffers are raw []byte allocations, the
-GC does not trace pointer fields such as Value.a ([]*Value), Object.kvs ([]*kv),
+GC does not trace pointer fields such as Value.a ([]*Value), Object.kvs ([]kv),
 or kv.v (*Value) that live inside arena memory.
 
 This means storing a heap-allocated *Value into an arena-allocated container is

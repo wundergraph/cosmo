@@ -2118,10 +2118,10 @@ func TestObjectMarshalToRawKey(t *testing.T) {
 	// Construct an object with a key that hasn't been unescaped (keyUnescaped=false).
 	// In this case MarshalTo should emit the raw key wrapped in quotes without escaping.
 	o := &Object{}
-	entry := &kv{
-		k:             `already\"escaped`,
-		v:             valueNull,
-		keyUnescaped:  false,
+	entry := kv{
+		k:            `already\"escaped`,
+		v:            valueNull,
+		keyUnescaped: false,
 	}
 	o.kvs = append(o.kvs, entry)
 

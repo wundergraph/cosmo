@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/wundergraph/go-arena"
 )
 
 func TestMergeValues(t *testing.T) {
@@ -315,19 +314,19 @@ func TestMergeValues(t *testing.T) {
 	})
 	t.Run("object with unescaped key", func(t *testing.T) {
 		t.Parallel()
-		ar := arena.NewMonotonicArena()
 		left := MustParse(`{"foo":1}`)
 
-		right := &Value{t: TypeObject}
-		entry := &kv{
-			k:            `bar`,
+		right := ObjectValue(nil)
+		entry := kv{
+			k:            `b\u0061r`,
 			v:            MustParse(`2`),
 			keyUnescaped: false,
 		}
-		right.o.kvs = append(right.o.kvs, entry)
+		right.GetObject().kvs = append(right.GetObject().kvs, entry)
 
-		merged, _, err := MergeValues(ar, left, right)
+		merged, _, err := MergeValues(nil, left, right)
 		require.NoError(t, err)
-		require.NotNil(t, merged.Get("bar"))
+		require.Equal(t, `{"foo":1,"bar":2}`, merged.String())
+		require.True(t, right.GetObject().kvs[0].keyUnescaped)
 	})
 }

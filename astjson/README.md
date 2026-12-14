@@ -9,7 +9,7 @@
   * Fast. Up to 15x faster than the standard [encoding/json](https://golang.org/pkg/encoding/json/).
     See [benchmarks](#benchmarks).
   * Parses arbitrary JSON without schema, reflection, struct magic and code generation.
-  * Optional arena allocation for zero-GC-overhead parsing in high-throughput paths.
+  * Optional arena allocation reduces heap allocations during parsing.
   * Outperforms [jsonparser](https://github.com/buger/jsonparser) and [gjson](https://github.com/tidwall/gjson)
     when accessing multiple unrelated fields, since `astjson` parses the input JSON only once.
   * Validates the parsed JSON unlike [jsonparser](https://github.com/buger/jsonparser)
@@ -75,8 +75,9 @@ v.GetInt("matrix", "1", "2")         // matrix[1][2] as int
 
 ### Arena-mode parsing
 
-Arena mode allocates all parsed values on a monotonic arena instead of the heap,
-eliminating GC pressure. See [GC & Arena Safety](#gc--arena-safety) for the rules.
+Arena mode stores parsed values on a monotonic arena. The parser reuses heap
+slices for pending fields and array elements. These slices can allocate when
+they grow or the pool is empty. See [GC & Arena Safety](#gc--arena-safety).
 
 ```go
 a := arena.NewMonotonicArena()
@@ -259,7 +260,7 @@ containing no pointers — it never scans inside them. This means **any pointer
 stored in arena memory is invisible to the GC**. This includes:
 
   * `Value.a` (`[]*Value`) — array element pointers
-  * `Object.kvs` (`[]*kv`) — key-value entry pointers
+  * `Object.kvs` (`[]kv`) — object entry slice backing pointer
   * `kv.v` (`*Value`) — value pointers inside object entries
   * `Value.s` / `kv.k` (`string`) — string data pointers
 

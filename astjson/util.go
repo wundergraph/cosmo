@@ -121,7 +121,16 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 	case TypeString, TypeNumber:
 		cp.s = arenaString(a, v.s)
 	case TypeObject:
-		cp.o = deepCopyObject(a, &v.o)
+		if fields := v.o.kvs; len(fields) > 0 {
+			cp.o.kvs = arena.AllocateSlice[kv](a, len(fields), len(fields))
+			for i, entry := range fields {
+				cp.o.kvs[i] = kv{
+					k:            arenaString(a, entry.k),
+					v:            DeepCopy(a, entry.v),
+					keyUnescaped: true,
+				}
+			}
+		}
 	case TypeArray:
 		if len(v.a) > 0 {
 			cp.a = arena.AllocateSlice[*Value](a, len(v.a), len(v.a))
@@ -129,25 +138,8 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 				cp.a[i] = DeepCopy(a, item)
 			}
 		}
-	// TypeTrue, TypeFalse, TypeNull need no extra work: cp.t = v.t (line 119) is sufficient.
 	}
 	return cp
-}
-
-func deepCopyObject(a arena.Arena, o *Object) Object {
-	var result Object
-	if len(o.kvs) == 0 {
-		return result
-	}
-	result.kvs = arena.AllocateSlice[*kv](a, len(o.kvs), len(o.kvs))
-	for i, entry := range o.kvs {
-		newKv := arena.Allocate[kv](a)
-		newKv.k = arenaString(a, entry.k)
-		newKv.keyUnescaped = true
-		newKv.v = DeepCopy(a, entry.v)
-		result.kvs[i] = newKv
-	}
-	return result
 }
 
 // AppendArrayItems appends all elements from right into v. Both v and right
@@ -199,8 +191,6 @@ func DeduplicateObjectKeysRecursively(v *Value) {
 		n++
 		DeduplicateObjectKeysRecursively(kv.v)
 	}
-	for i := n; i < len(o.kvs); i++ {
-		o.kvs[i] = nil // clear trailing slots for GC
-	}
+	clear(o.kvs[n:])
 	o.kvs = o.kvs[:n]
 }
