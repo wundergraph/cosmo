@@ -1,6 +1,7 @@
 package astjson
 
 import (
+	"encoding/binary"
 	"fmt"
 	"strconv"
 	"strings"
@@ -77,7 +78,8 @@ func (p *Parser) ParseWithArena(a arena.Arena, s string) (*Value, error) {
 
 // ParseBytes parses b containing JSON.
 //
-// The returned Value is valid until the next call to Parse*.
+// The returned Value may reference b. Do not modify b while the result is in use.
+// The result is valid until the next call to a Parse method on p.
 //
 // Use Scanner if a stream of JSON values must be parsed.
 func (p *Parser) ParseBytes(b []byte) (*Value, error) {
@@ -208,13 +210,18 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 	switch s[0] {
 	case '"':
 		// String - most common in JSON
-		ss, tail, err := parseRawString(s[1:])
+		ss, tail, plain, err := parseRawStringFast(s[1:])
 		if err != nil {
 			return nil, tail, fmt.Errorf("cannot parse string: %s", err)
 		}
 		v := arena.Allocate[Value](a)
-		v.t = TypeString
-		v.s = unescapeStringBestEffort(a, ss)
+		if plain {
+			v.t = typePlainString
+			v.s = ss
+		} else {
+			v.t = TypeString
+			v.s = unescapeStringBestEffort(a, ss)
+		}
 		return v, tail, nil
 	case '{':
 		// Object - very common
@@ -327,11 +334,14 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 		if len(s) == 0 || s[0] != '"' {
 			return nil, s, fmt.Errorf(`cannot find opening '"" for object key`)
 		}
-		entry.k, s, err = parseRawKey(s[1:])
+		var escaped bool
+		entry.k, s, escaped, err = parseRawKey(s[1:])
 		if err != nil {
 			return nil, s, fmt.Errorf("cannot parse object key: %s", err)
 		}
-		entry.k = unescapeStringBestEffort(a, entry.k)
+		if escaped {
+			entry.k = unescapeStringBestEffort(a, entry.k)
+		}
 		entry.keyUnescaped = true
 		s = skipWS(s)
 		if len(s) == 0 || s[0] != ':' {
@@ -519,20 +529,53 @@ func unescapeStringBestEffort(a arena.Arena, s string) string {
 	return b2s(b)
 }
 
-// parseRawKey is similar to parseRawString, but is optimized
-// for small-sized keys without escape sequences.
-func parseRawKey(s string) (string, string, error) {
+// Short object keys usually need no decoding.
+func parseRawKey(s string) (key, tail string, escaped bool, err error) {
 	for i := 0; i < len(s); i++ {
-		if s[i] == '"' {
-			// Fast path.
-			return s[:i], s[i+1:], nil
-		}
-		if s[i] == '\\' {
-			// Slow path.
-			return parseRawString(s)
+		switch s[i] {
+		case '"':
+			return s[:i], s[i+1:], false, nil
+		case '\\':
+			key, tail, err = parseRawString(s)
+			return key, tail, true, err
 		}
 	}
-	return s, "", fmt.Errorf(`missing closing '"'`)
+	return s, "", false, fmt.Errorf(`missing closing '"'`)
+}
+
+// stringSpecial reports whether a word contains a quote, backslash or control byte.
+// Subtraction sets a high bit in a low byte. XOR first turns a match into zero.
+// Borrow can mark a later byte too, so only use the result to skip whole words.
+func stringSpecial(w uint64) bool {
+	const (
+		ones uint64 = 0x0101010101010101
+		high        = ones * 0x80
+	)
+	quote := w ^ (ones * '"')
+	slash := w ^ (ones * '\\')
+	controls := (w - ones*0x20) &^ w
+	quotes := (quote - ones) &^ quote
+	slashes := (slash - ones) &^ slash
+	return (controls|quotes|slashes)&high != 0
+}
+
+// Plain strings can be written between quotes without scanning them again.
+func parseRawStringFast(s string) (str, tail string, plain bool, err error) {
+	i := 0
+	for len(s)-i >= 8 && !stringSpecial(binary.LittleEndian.Uint64([]byte(s[i:i+8]))) {
+		i += 8
+	}
+	for ; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			return s[:i], s[i+1:], true, nil
+		}
+		if c == '\\' || c < 0x20 {
+			str, tail, err = parseRawString(s)
+			return str, tail, false, err
+		}
+	}
+	return s, "", false, fmt.Errorf(`missing closing '"'`)
 }
 
 func parseRawString(s string) (string, string, error) {
@@ -653,7 +696,7 @@ func (o *Object) Len() int {
 //
 // Returns nil if the value for the given key isn't found.
 //
-// The returned value is valid until Parse is called on the Parser returned o.
+// The returned value shares the lifetime of o.
 func (o *Object) Get(key string) *Value {
 	if o == nil {
 		return nil
@@ -742,6 +785,10 @@ func (v *Value) MarshalTo(dst []byte) []byte {
 		}
 		dst = append(dst, ']')
 		return dst
+	case typePlainString:
+		dst = append(dst, '"')
+		dst = append(dst, v.s...)
+		return append(dst, '"')
 	case TypeString:
 		return escapeString(dst, v.s)
 	case TypeNumber:
@@ -795,6 +842,9 @@ const (
 
 	// TypeFalse is JSON false.
 	TypeFalse Type = 6
+
+	// Keep the scan result in the existing tag without increasing the size of Value.
+	typePlainString Type = 7
 )
 
 // String returns string representation of t.
@@ -815,8 +865,6 @@ func (t Type) String() string {
 	case TypeNull:
 		return "null"
 
-	// typeRawString is skipped intentionally,
-	// since it shouldn't be visible to user.
 	default:
 		panic(fmt.Errorf("BUG: unknown Value type: %d", t))
 	}
@@ -824,6 +872,9 @@ func (t Type) String() string {
 
 // Type returns the type of the v.
 func (v *Value) Type() Type {
+	if v.t == typePlainString {
+		return TypeString
+	}
 	return v.t
 }
 
@@ -841,7 +892,7 @@ func (v *Value) Exists(keys ...string) bool {
 //
 // nil is returned for non-existing keys path.
 //
-// The returned value is valid until Parse is called on the Parser returned v.
+// The returned value shares the lifetime of v.
 func (v *Value) Get(keys ...string) *Value {
 	if v == nil {
 		return nil
@@ -873,7 +924,7 @@ func (v *Value) Get(keys ...string) *Value {
 //
 // nil is returned for non-existing keys path or for invalid value type.
 //
-// The returned object is valid until Parse is called on the Parser returned v.
+// The returned object shares the lifetime of v.
 func (v *Value) GetObject(keys ...string) *Object {
 	v = v.Get(keys...)
 	if v == nil || v.t != TypeObject {
@@ -888,7 +939,7 @@ func (v *Value) GetObject(keys ...string) *Object {
 //
 // nil is returned for non-existing keys path or for invalid value type.
 //
-// The returned array is valid until Parse is called on the Parser returned v.
+// The returned array shares the lifetime of v.
 func (v *Value) GetArray(keys ...string) []*Value {
 	v = v.Get(keys...)
 	if v == nil || v.t != TypeArray {
@@ -970,7 +1021,8 @@ func (v *Value) GetUint64(keys ...string) uint64 {
 //
 // nil is returned for non-existing keys path or for invalid value type.
 //
-// The returned string is valid until Parse is called on the Parser returned v.
+// The returned bytes alias storage in v and must not be modified.
+// They are valid for the lifetime of v.
 func (v *Value) GetStringBytes(keys ...string) []byte {
 	v = v.Get(keys...)
 	if v == nil || v.Type() != TypeString {
@@ -994,7 +1046,7 @@ func (v *Value) GetBool(keys ...string) bool {
 
 // Object returns the underlying JSON object for the v.
 //
-// The returned object is valid until Parse is called on the Parser returned v.
+// The returned object shares the lifetime of v.
 //
 // Use GetObject if you don't need error handling.
 func (v *Value) Object() (*Object, error) {
@@ -1006,7 +1058,7 @@ func (v *Value) Object() (*Object, error) {
 
 // Array returns the underlying JSON array for the v.
 //
-// The returned array is valid until Parse is called on the Parser returned v.
+// The returned array shares the lifetime of v.
 //
 // Use GetArray if you don't need error handling.
 func (v *Value) Array() ([]*Value, error) {
@@ -1018,7 +1070,8 @@ func (v *Value) Array() ([]*Value, error) {
 
 // StringBytes returns the underlying JSON string for the v.
 //
-// The returned string is valid until Parse is called on the Parser returned v.
+// The returned bytes alias storage in v and must not be modified.
+// They are valid for the lifetime of v.
 //
 // Use GetStringBytes if you don't need error handling.
 func (v *Value) StringBytes() ([]byte, error) {

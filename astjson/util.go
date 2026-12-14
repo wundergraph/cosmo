@@ -123,7 +123,7 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 		cp.t = v.t
 	}
 	switch v.t {
-	case TypeString, TypeNumber:
+	case TypeString, typePlainString, TypeNumber:
 		cp.s = arenaString(a, v.s)
 	case TypeObject:
 		if fields := v.c.o.kvs; len(fields) > 0 {
