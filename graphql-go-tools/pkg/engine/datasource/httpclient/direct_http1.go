@@ -252,6 +252,9 @@ func (a *directAttempt) finish(parent context.Context, err error) {
 // do releases the host slot before following a redirect or finishing the attempt.
 func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, redirect *http.Response, handled bool, err error) {
 	ctx, req := a.ctx, a.req
+	if err := ctx.Err(); err != nil {
+		return nil, nil, true, err
+	}
 	addr := net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), "80"))
 	p, release := t.acquire(addr)
 	defer release()
@@ -311,7 +314,17 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 		}
 		data, err = finishBody(data, err, resp.Body.Close())
 	}
-	if stop() && err == nil && redirect == nil && !resp.Close && c.reader.Buffered() == 0 {
+	// A complete frame can already be buffered when cancellation closes
+	// the socket. Discard it before publishing data or following a redirect.
+	stop()
+	if canceled := ctx.Err(); canceled != nil {
+		_ = c.Close()
+		if redirect != nil {
+			_ = redirect.Body.Close()
+		}
+		return nil, nil, true, canceled
+	}
+	if err == nil && redirect == nil && !resp.Close && c.reader.Buffered() == 0 {
 		t.put(p, c)
 	} else {
 		_ = c.Close()

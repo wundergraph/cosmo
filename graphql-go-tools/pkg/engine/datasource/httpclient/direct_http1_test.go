@@ -498,6 +498,7 @@ type scriptedConn struct {
 	writes        []int
 	writeErr      error
 	closed        atomic.Bool
+	closedReads   atomic.Int32
 	deadlines     []time.Time
 	failDeadline  int
 	peer          net.Conn
@@ -506,6 +507,7 @@ type scriptedConn struct {
 
 func (c *scriptedConn) Read(p []byte) (int, error) {
 	if c.closed.Load() {
+		c.closedReads.Add(1)
 		return 0, net.ErrClosed
 	}
 	// Idle reads block on a pipe until take interrupts them. The scripted
