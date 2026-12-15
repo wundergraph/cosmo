@@ -386,6 +386,11 @@ func (l *Loader) Free() {
 	l.taintedObjs = nil
 	l.erroredFetchIDs = nil
 	l.subgraphErrors = nil
+	// Init also resets these results. Clear them here so idle loaders
+	// don't retain request or arena memory in the pool.
+	l.errors = nil
+	l.subgraphExtensions = nil
+	l.skipValueCompletion = false
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -398,6 +403,7 @@ func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse
 func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.entities = nil
 	l.errors = nil
+	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
 	l.subgraphErrors = nil
 	l.ctx = ctx
@@ -3121,18 +3127,20 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 			trace.DurationSinceStartNano = GetDurationNanoSinceTraceStart(ctx)
 			trace.DurationSinceStartPretty = time.Duration(trace.DurationSinceStartNano).String()
 			trace.LoadStats = &LoadStats{}
+			// HTTP callbacks can outlive the fetch and run after the loader is reused.
+			predictable := l.ctx.TracingOptions.EnablePredictableDebugTimings
 			clientTrace := &httptrace.ClientTrace{
 				GetConn: func(hostPort string) {
 					trace.LoadStats.GetConn.DurationSinceStartNano = GetDurationNanoSinceTraceStart(ctx)
 					trace.LoadStats.GetConn.DurationSinceStartPretty = time.Duration(trace.LoadStats.GetConn.DurationSinceStartNano).String()
-					if !l.ctx.TracingOptions.EnablePredictableDebugTimings {
+					if !predictable {
 						trace.LoadStats.GetConn.HostPort = hostPort
 					}
 				},
 				GotConn: func(info httptrace.GotConnInfo) {
 					trace.LoadStats.GotConn.DurationSinceStartNano = GetDurationNanoSinceTraceStart(ctx)
 					trace.LoadStats.GotConn.DurationSinceStartPretty = time.Duration(trace.LoadStats.GotConn.DurationSinceStartNano).String()
-					if !l.ctx.TracingOptions.EnablePredictableDebugTimings {
+					if !predictable {
 						trace.LoadStats.GotConn.Reused = info.Reused
 						trace.LoadStats.GotConn.WasIdle = info.WasIdle
 						trace.LoadStats.GotConn.IdleTimeNano = info.IdleTime.Nanoseconds()
@@ -3149,7 +3157,7 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 				DNSStart: func(info httptrace.DNSStartInfo) {
 					trace.LoadStats.DNSStart.DurationSinceStartNano = GetDurationNanoSinceTraceStart(ctx)
 					trace.LoadStats.DNSStart.DurationSinceStartPretty = time.Duration(trace.LoadStats.DNSStart.DurationSinceStartNano).String()
-					if !l.ctx.TracingOptions.EnablePredictableDebugTimings {
+					if !predictable {
 						trace.LoadStats.DNSStart.Host = info.Host
 					}
 				},
@@ -3160,7 +3168,7 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 				ConnectStart: func(network, addr string) {
 					trace.LoadStats.ConnectStart.DurationSinceStartNano = GetDurationNanoSinceTraceStart(ctx)
 					trace.LoadStats.ConnectStart.DurationSinceStartPretty = time.Duration(trace.LoadStats.ConnectStart.DurationSinceStartNano).String()
-					if !l.ctx.TracingOptions.EnablePredictableDebugTimings {
+					if !predictable {
 						trace.LoadStats.ConnectStart.Network = network
 						trace.LoadStats.ConnectStart.Addr = addr
 					}
@@ -3168,7 +3176,7 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 				ConnectDone: func(network, addr string, err error) {
 					trace.LoadStats.ConnectDone.DurationSinceStartNano = GetDurationNanoSinceTraceStart(ctx)
 					trace.LoadStats.ConnectDone.DurationSinceStartPretty = time.Duration(trace.LoadStats.ConnectDone.DurationSinceStartNano).String()
-					if !l.ctx.TracingOptions.EnablePredictableDebugTimings {
+					if !predictable {
 						trace.LoadStats.ConnectDone.Network = network
 						trace.LoadStats.ConnectDone.Addr = addr
 					}

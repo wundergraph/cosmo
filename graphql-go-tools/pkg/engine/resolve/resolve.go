@@ -21,6 +21,7 @@ import (
 	"github.com/pkg/errors"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/go-arena"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -95,6 +96,7 @@ type Resolver struct {
 
 	resolveArenaPool   *arena.Pool
 	responseBufferPool responseBufferPool
+	loaderPool         chan *Loader
 
 	// subgraphRequestSingleFlight is used to de-duplicate subgraph requests
 	subgraphRequestSingleFlight *SubgraphRequestSingleFlight
@@ -309,6 +311,7 @@ func New(ctx context.Context, options ResolverOptions) *Resolver {
 		maxSubscriptionFetchTimeout:  options.MaxSubscriptionFetchTimeout,
 		resolveArenaPool:             arena.NewArenaPool(),
 		responseBufferPool:           make(responseBufferPool, min(options.MaxConcurrency, 64)),
+		loaderPool:                   make(chan *Loader, min(options.MaxConcurrency, 64)),
 		subgraphRequestSingleFlight:  NewSingleFlight(options.SubgraphRequestDeduplicationShardCount),
 		inboundRequestSingleFlight:   NewRequestSingleFlight(options.InboundRequestDeduplicationShardCount),
 	}
@@ -349,6 +352,48 @@ func NewLoader(options ResolverOptions, allowedExtensionFields map[string]struct
 		enableEntityReuse:                              options.EnableEntityReuse,
 		singleFlight:                                   sf,
 		jsonArena:                                      a,
+	}
+}
+
+// loadResponse borrows a loader until all fetches have joined. The response
+// tree belongs to the resolvable. Deferred groups share a DataBuffer across
+// renders and manage their loaders separately.
+func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLResponse) error {
+	var loader *Loader
+	select {
+	case loader = <-r.loaderPool:
+	default:
+		loader = NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, nil, &DataBuffer{}, nil)
+	}
+	loader.dataBuffer.Set(resolvable.data)
+	loader.jsonArena = resolvable.astjsonArena
+	loader.authorization = resolvable.authorization
+	defer r.releaseLoader(loader)
+
+	if err := loader.LoadGraphQLResponseData(resolvable.ctx, response); err != nil {
+		return err
+	}
+	resolvable.data = loader.dataBuffer.Get()
+	resolvable.subgraphExtensions = loader.subgraphExtensions
+	resolvable.skipValueCompletion = loader.skipValueCompletion
+	// Preserve trigger errors before fetch errors. A selected JSON null
+	// produces a non-nil value that cannot accept array items.
+	if resolvable.errors == nil || resolvable.errors.Type() != astjson.TypeArray {
+		resolvable.errors = loader.errors
+	} else if loader.errors != nil {
+		resolvable.errors.AppendArrayItems(resolvable.astjsonArena, loader.errors)
+	}
+	return nil
+}
+
+func (r *Resolver) releaseLoader(loader *Loader) {
+	loader.Free()
+	loader.dataBuffer.Set(nil)
+	loader.authorization = nil
+	loader.jsonArena = nil
+	select {
+	case r.loaderPool <- loader:
+	default:
 	}
 }
 
@@ -429,11 +474,6 @@ func (r *Resolver) ResolveGraphQLResponse(ctx *Context, response *GraphQLRespons
 		return nil, err
 	}
 
-	// The DataBuffer wraps the base tree produced by Init (which may already
-	// contain initialData). The loader fetches/merges into it.
-	db := &DataBuffer{data: resolvable.data}
-	loader := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, nil, db, authorization)
-
 	if !ctx.ExecutionOptions.SkipLoader {
 		// Pre-fetch field authorization only matters when fetches actually run. When the loader is
 		// skipped (e.g. query-plan-only responses) there are no origin fetches, so we must not invoke
@@ -441,15 +481,10 @@ func (r *Resolver) ResolveGraphQLResponse(ctx *Context, response *GraphQLRespons
 		if err = authorization.authorizePreFetch(response); err != nil {
 			return nil, err
 		}
-		err = loader.LoadGraphQLResponseData(ctx, response)
+		err = r.loadResponse(resolvable, response)
 		if err != nil {
 			return nil, err
 		}
-		// Inject loader output into Resolvable before rendering.
-		resolvable.data = loader.dataBuffer.Get()
-		resolvable.errors = loader.errors
-		resolvable.subgraphExtensions = loader.subgraphExtensions
-		resolvable.skipValueCompletion = loader.skipValueCompletion
 	}
 
 	responseResolveStart := time.Now()
@@ -542,10 +577,6 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		return nil, err
 	}
 
-	// The DataBuffer wraps the base tree produced by Init. The loader merges into it.
-	db := &DataBuffer{data: resolvable.data}
-	loader := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, resolveArena.Arena, db, authorization)
-
 	loadedWhileCancelled := false
 	if !ctx.ExecutionOptions.SkipLoader {
 		// Pre-fetch field authorization only matters when fetches actually run. When the loader is
@@ -555,7 +586,7 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 			r.resolveArenaPool.Release(resolveArena)
 			return nil, err
 		}
-		err = loader.LoadGraphQLResponseData(ctx, response)
+		err = r.loadResponse(resolvable, response)
 		// A data source may report a cancel as an error body and no error (gRPC),
 		// so only the leader's ctx tells whether the loaded data is the followers' too.
 		loadedWhileCancelled = ctx.ctx.Err() != nil
@@ -563,10 +594,6 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 			r.resolveArenaPool.Release(resolveArena)
 			return nil, err
 		}
-		resolvable.data = loader.dataBuffer.Get()
-		resolvable.errors = loader.errors
-		resolvable.subgraphExtensions = loader.subgraphExtensions
-		resolvable.skipValueCompletion = loader.skipValueCompletion
 	}
 	if lead != nil && loadedWhileCancelled {
 		// Nothing will be published: release the followers before render and write.
@@ -1427,12 +1454,7 @@ func (r *Resolver) executeSubscriptionUpdate(resolveCtx *Context, sub *subscript
 		return
 	}
 
-	// The DataBuffer wraps the base tree produced by InitSubscription (the
-	// subscription event payload). The loader merges fetched data into it.
-	db := &DataBuffer{data: resolvable.data}
-	loader := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, resolveArena.Arena, db, authorization)
-
-	if err := loader.LoadGraphQLResponseData(resolveCtx, sub.resolve.Response); err != nil {
+	if err := r.loadResponse(resolvable, sub.resolve.Response); err != nil {
 		r.resolveArenaPool.Release(resolveArena)
 		sub.writeError(r.errorFormatter, resolveCtx, err, sub.resolve.Response)
 		if r.options.Debug {
@@ -1450,20 +1472,6 @@ func (r *Resolver) executeSubscriptionUpdate(resolveCtx *Context, sub *subscript
 		r.resolveArenaPool.Release(resolveArena)
 		return
 	}
-
-	// Inject loader output into Resolvable before rendering. InitSubscription may
-	// have already set resolvable.errors from the event payload, so append the
-	// loader's fetch errors rather than overwrite them.
-	resolvable.data = loader.dataBuffer.Get()
-	resolvable.subgraphExtensions = loader.subgraphExtensions
-	if loader.errors != nil {
-		if resolvable.errors == nil {
-			resolvable.errors = loader.errors
-		} else {
-			resolvable.errors.AppendArrayItems(resolveArena.Arena, loader.errors)
-		}
-	}
-	resolvable.skipValueCompletion = loader.skipValueCompletion
 
 	if err := resolvable.ResolveFrozen(resolveCtx.ctx, sub.frozen, sub.resolve.Response.Fetches, sub.writer); err != nil {
 		r.resolveArenaPool.Release(resolveArena)
