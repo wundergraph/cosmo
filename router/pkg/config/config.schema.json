@@ -2174,7 +2174,7 @@
               "bytes": {
                 "minimum": "1MB"
               },
-              "description": "Maximum size of an HTTP request body or a single WebSocket message from a client, including all fragments. Specify a byte size such as 1MB or 5MB."
+              "description": "Maximum size of an HTTP request body (except multipart/form-data) or a single WebSocket message from a client, including all fragments. Use file_upload.max_file_size and file_upload.max_files to limit the size and number of uploaded files. Specify a byte size such as 1MB or 5MB."
             },
             "max_header_bytes": {
               "type": "string",

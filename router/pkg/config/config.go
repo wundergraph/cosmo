@@ -231,7 +231,9 @@ type FileUpload struct {
 }
 
 type RouterTrafficConfiguration struct {
-	// MaxRequestBodyBytes limits each HTTP request body and each client WebSocket message across all fragments.
+	// MaxRequestBodyBytes limits each HTTP request body (except multipart/form-data)
+	// and each client WebSocket message across all fragments.
+	// FileUpload.MaxFileSizeBytes and FileUpload.MaxFiles limit the size and number of uploaded files.
 	MaxRequestBodyBytes BytesString `yaml:"max_request_body_size" envDefault:"5MB"`
 	// MaxHeaderBytes is the maximum size of the request headers in bytes
 	MaxHeaderBytes BytesString `yaml:"max_header_bytes" envDefault:"0MiB" env:"MAX_HEADER_BYTES"`
