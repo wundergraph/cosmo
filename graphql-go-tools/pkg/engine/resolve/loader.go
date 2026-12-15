@@ -2212,38 +2212,110 @@ type batchItemRef struct {
 	start, end int
 }
 
+// The index is needed only during input preparation. Store positions so
+// pooled scratch never points into the request tree.
+type batchIndex struct {
+	byHash  map[uint64]batchItemRef
+	targets []batchTarget
+	counts  []int
+}
+
+type batchTarget struct {
+	group, item int
+}
+
+var batchIndexPool sync.Pool
+
+func acquireBatchIndex(items int) *batchIndex {
+	if cached := batchIndexPool.Get(); cached != nil {
+		return cached.(*batchIndex)
+	}
+	return &batchIndex{byHash: make(map[uint64]batchItemRef, items)}
+}
+
+func (b *batchIndex) reset() {
+	clear(b.byHash)
+	b.targets = b.targets[:0]
+	b.counts = b.counts[:0]
+}
+
+func (b *batchIndex) release() {
+	b.reset()
+	batchIndexPool.Put(b)
+}
+
+// A hash collision alone must never combine representations.
+func (b *batchIndex) duplicate(hash uint64, input, representation []byte, item int) bool {
+	ref, ok := b.byHash[hash]
+	if !ok || !bytes.Equal(input[ref.start:ref.end], representation) {
+		return false
+	}
+	b.counts[ref.index]++
+	b.targets = append(b.targets, batchTarget{group: ref.index, item: item})
+	return true
+}
+
+func (b *batchIndex) add(hash uint64, start, end, item int) {
+	group := len(b.counts)
+	b.byHash[hash] = batchItemRef{index: group, start: start, end: end}
+	b.counts = append(b.counts, 1)
+	b.targets = append(b.targets, batchTarget{group: group, item: item})
+}
+
+// Keep merge targets on GC-traced storage owned by the fetch. Each entry
+// gets disjoint slices, even when several share the same tools.
+func (b *batchIndex) groupTargets(tools *batchEntityTools, items []*astjson.Value) [][]*astjson.Value {
+	first, end := len(tools.groups), len(tools.groups)+len(b.counts)
+	tools.groups = slices.Grow(tools.groups, len(b.counts))[:end]
+	groups := tools.groups[first:end:end]
+
+	first, end = len(tools.flat), len(tools.flat)+len(b.targets)
+	tools.flat = slices.Grow(tools.flat, len(b.targets))[:end]
+	flat := tools.flat[first:end:end]
+	if len(groups) == len(flat) {
+		for i, target := range b.targets {
+			flat[i] = items[target.item]
+			groups[i] = flat[i : i+1 : i+1]
+		}
+		return groups
+	}
+	// Reuse the counts as insertion offsets, preserving input order.
+	offset := 0
+	for i, count := range b.counts {
+		groups[i] = flat[offset : offset+count : offset+count]
+		b.counts[i] = offset
+		offset += count
+	}
+	for _, target := range b.targets {
+		flat[b.counts[target.group]] = items[target.item]
+		b.counts[target.group]++
+	}
+	return groups
+}
+
 type batchEntityTools struct {
-	keyGen           *xxhash.Digest
-	batchHashToIndex map[uint64]batchItemRef
-	a                arena.Arena
+	a      arena.Arena
+	groups [][]*astjson.Value
+	flat   []*astjson.Value
 }
 
 func (b *batchEntityTools) reset() {
-	b.keyGen.Reset()
 	b.a.Reset()
-	for i := range b.batchHashToIndex {
-		delete(b.batchHashToIndex, i)
-	}
-}
-
-// clearDedupState resets the per-entry dedup scope without touching the
-// arena, whose buffers must survive until final input assembly.
-func (b *batchEntityTools) clearDedupState() {
-	b.keyGen.Reset()
-	clear(b.batchHashToIndex)
+	clear(b.groups)
+	clear(b.flat)
+	b.groups = b.groups[:0]
+	b.flat = b.flat[:0]
 }
 
 type _batchEntityToolPool struct {
 	pool sync.Pool
 }
 
-func (p *_batchEntityToolPool) Get(items int) *batchEntityTools {
+func (p *_batchEntityToolPool) Get() *batchEntityTools {
 	item := p.pool.Get()
 	if item == nil {
 		return &batchEntityTools{
-			keyGen:           xxhash.New(),
-			batchHashToIndex: make(map[uint64]batchItemRef, items),
-			a:                arena.NewMonotonicArena(arena.WithMinBufferSize(1024)),
+			a: arena.NewMonotonicArena(arena.WithMinBufferSize(1024)),
 		}
 	}
 	return item.(*batchEntityTools)
@@ -2275,25 +2347,16 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 		}
 	}
 
-	res.tools = batchEntityToolPool.Get(len(items))
+	res.tools = batchEntityToolPool.Get()
 	preparedInput := arena.NewArenaBuffer(res.tools.a)
 	itemInput := arena.NewArenaBuffer(res.tools.a)
-	batchStats := arena.AllocateSlice[[]*astjson.Value](res.tools.a, 0, len(items))
-	defer func() {
-		// we need to clear the batchStats slice to avoid memory corruption
-		// once the outer func returns, we must not keep pointers to items on the arena
-		for i := range batchStats {
-			batchStats[i] = nil
-		}
-		batchStats = nil
-	}()
+	index := acquireBatchIndex(len(items))
+	defer index.release()
 
 	if fetch.QueryTemplate != nil {
 		repsBuf := arena.NewArenaBuffer(res.tools.a)
 		_ = repsBuf.WriteByte('[')
 		var responseCacheItems []caching.Digest
-		batchItemIndex := 0
-		addSeparator := false
 
 	WithNextTemplateItem:
 		for i, item := range items {
@@ -2315,15 +2378,11 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 				if fetch.Input.SkipEmptyObjectItems && itemInput.Len() == 2 && bytes.Equal(itemInput.Bytes(), emptyObject) {
 					continue
 				}
-				res.tools.keyGen.Reset()
-				_, _ = res.tools.keyGen.Write(itemInput.Bytes())
-				itemHash := res.tools.keyGen.Sum64()
-				if ref, ok := res.tools.batchHashToIndex[itemHash]; ok &&
-					bytes.Equal(repsBuf.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
-					batchStats[ref.index] = arena.SliceAppend(res.tools.a, batchStats[ref.index], items[i])
+				itemHash := xxhash.Sum64(itemInput.Bytes())
+				if index.duplicate(itemHash, repsBuf.Bytes(), itemInput.Bytes(), i) {
 					continue WithNextTemplateItem
 				}
-				if addSeparator {
+				if len(index.counts) > 0 {
 					_ = repsBuf.WriteByte(',')
 				}
 				if l.responseCacheEnabledFor(res.ds.Name) {
@@ -2331,16 +2390,11 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 				}
 				start := repsBuf.Len()
 				_, _ = itemInput.WriteTo(repsBuf)
-				res.tools.batchHashToIndex[itemHash] = batchItemRef{index: batchItemIndex, start: start, end: repsBuf.Len()}
-				bucket := arena.AllocateSlice[*astjson.Value](res.tools.a, 1, 1)
-				bucket[0] = items[i]
-				batchStats = arena.SliceAppend(res.tools.a, batchStats, bucket)
-				batchItemIndex++
-				addSeparator = true
+				index.add(itemHash, start, repsBuf.Len(), i)
 			}
 		}
 
-		if len(batchStats) == 0 {
+		if len(index.counts) == 0 {
 			res.fetchSkipped = true
 			prepared.skipLoad = true
 			if l.ctx.TracingOptions.Enable {
@@ -2371,11 +2425,7 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 			l.responseCacheSetKeys(prepared, selection, responseCacheItems)
 		}
 
-		res.batchStats = make([][]*astjson.Value, len(batchStats))
-		for i := range batchStats {
-			res.batchStats[i] = make([]*astjson.Value, len(batchStats[i]))
-			copy(res.batchStats[i], batchStats[i])
-		}
+		res.batchStats = index.groupTargets(res.tools, items)
 
 		allowed, err := l.validatePreFetch(rendered.Input, fetch.Info, res)
 		if err != nil {
@@ -2403,9 +2453,6 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 	responseCacheHeaderEnd := preparedInput.Len()
 	var responseCacheItems []caching.Digest
 
-	batchItemIndex := 0
-	addSeparator := false
-
 WithNextItem:
 	for i, item := range items {
 		for j := range fetch.Input.Items {
@@ -2427,19 +2474,14 @@ WithNextItem:
 				continue
 			}
 
-			res.tools.keyGen.Reset()
-			_, _ = res.tools.keyGen.Write(itemInput.Bytes())
-			itemHash := res.tools.keyGen.Sum64()
-			// The hash narrows, the bytes decide: a collision is a new representation.
-			if ref, ok := res.tools.batchHashToIndex[itemHash]; ok &&
-				bytes.Equal(preparedInput.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
-				batchStats[ref.index] = arena.SliceAppend(res.tools.a, batchStats[ref.index], items[i])
+			itemHash := xxhash.Sum64(itemInput.Bytes())
+			if index.duplicate(itemHash, preparedInput.Bytes(), itemInput.Bytes(), i) {
 				continue WithNextItem
 			}
 			if res.reuse != nil && l.reuseEntity(res, item, itemInput.Bytes()) {
 				continue WithNextItem
 			}
-			if addSeparator {
+			if len(index.counts) > 0 {
 				err = fetch.Input.Separator.Render(l.ctx, nil, preparedInput)
 				if err != nil {
 					return errors.WithStack(err)
@@ -2451,20 +2493,11 @@ WithNextItem:
 			}
 			start := preparedInput.Len()
 			_, _ = itemInput.WriteTo(preparedInput)
-			// new unique representation
-			res.tools.batchHashToIndex[itemHash] = batchItemRef{index: batchItemIndex, start: start, end: preparedInput.Len()}
-			// A new targets bucket for the unique index must be allocated on the arena:
-			// a heap-allocated bucket would only be referenced from arena memory,
-			// so the GC could collect its backing array while it is still in use.
-			bucket := arena.AllocateSlice[*astjson.Value](res.tools.a, 1, 1)
-			bucket[0] = items[i]
-			batchStats = arena.SliceAppend(res.tools.a, batchStats, bucket)
-			batchItemIndex++
-			addSeparator = true
+			index.add(itemHash, start, preparedInput.Len(), i)
 		}
 	}
 
-	if len(batchStats) == 0 {
+	if len(index.counts) == 0 {
 		// all items were skipped - discard fetch
 		res.fetchSkipped = true
 		if l.ctx.TracingOptions.Enable {
@@ -2501,12 +2534,7 @@ WithNextItem:
 	}
 
 	fetchInput := preparedInput.Bytes()
-	// it's important to copy the *astjson.Value's off the arena to avoid memory corruption
-	res.batchStats = make([][]*astjson.Value, len(batchStats))
-	for i := range batchStats {
-		res.batchStats[i] = make([]*astjson.Value, len(batchStats[i]))
-		copy(res.batchStats[i], batchStats[i])
-	}
+	res.batchStats = index.groupTargets(res.tools, items)
 
 	if l.ctx.TracingOptions.Enable && res.fetchSkipped {
 		l.setTracingInput(fetchItem, fetchInput, fetch.Trace)

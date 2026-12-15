@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/cespare/xxhash/v2"
 	"github.com/pkg/errors"
 
 	"github.com/wundergraph/astjson"
@@ -71,7 +72,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 	if l.ctx.TracingOptions.Enable {
 		fetch.Trace = &DataSourceLoadTrace{}
 	}
-	res.tools = batchEntityToolPool.Get(len(fetch.Input.Entries))
+	res.tools = batchEntityToolPool.Get()
 
 	entries := make([]preparedMultiEntry, len(fetch.Input.Entries))
 	// included entries send representations and render includeFN:true
@@ -246,10 +247,8 @@ type renderEntryRepresentationsResult struct {
 
 // renderEntryRepresentations renders this entry's representations exactly like a
 // batch entity fetch: per item apply skip flags, xxhash-dedup, and comma
-// separators. The per-entry batchStats are copied to the heap and the dedup
-// state is cleared before the next entry reuses the shared tools; the arena
-// buffers themselves survive until assembly. An entry with zero unique items is
-// excluded (fetchSkipped) and reports entryIncluded=false.
+// separators. Each entry has its own deduplication scope. The representation
+// buffers survive until assembly, and the targets survive until merge.
 func (l *Loader) renderEntryRepresentations(
 	entry *MultiEntityFetchEntry,
 	entryRes *result,
@@ -259,9 +258,8 @@ func (l *Loader) renderEntryRepresentations(
 	cacheItems bool,
 ) (*renderEntryRepresentationsResult, error) {
 	repsBuf := arena.NewArenaBuffer(tools.a)
-	batchStats := arena.AllocateSlice[[]*astjson.Value](tools.a, 0, len(items))
-	batchItemIndex := 0
-	addSeparator := false
+	index := acquireBatchIndex(len(items))
+	defer index.release()
 
 	var responseCacheItems []caching.Digest
 
@@ -280,19 +278,14 @@ func (l *Loader) renderEntryRepresentations(
 		if entry.SkipEmptyObjectItems && itemInput.Len() == 2 && bytes.Equal(itemInput.Bytes(), emptyObject) {
 			continue
 		}
-		tools.keyGen.Reset()
-		_, _ = tools.keyGen.Write(itemInput.Bytes())
-		itemHash := tools.keyGen.Sum64()
-		// The hash narrows, the bytes decide: a collision is a new representation.
-		if ref, ok := tools.batchHashToIndex[itemHash]; ok &&
-			bytes.Equal(repsBuf.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
-			batchStats[ref.index] = arena.SliceAppend(tools.a, batchStats[ref.index], items[i])
+		itemHash := xxhash.Sum64(itemInput.Bytes())
+		if index.duplicate(itemHash, repsBuf.Bytes(), itemInput.Bytes(), i) {
 			continue
 		}
 		if entryRes.reuse != nil && l.reuseEntity(entryRes, item, itemInput.Bytes()) {
 			continue
 		}
-		if addSeparator {
+		if len(index.counts) > 0 {
 			_ = repsBuf.WriteByte(',')
 		}
 		// Digested before WriteTo drains the buffer.
@@ -301,26 +294,10 @@ func (l *Loader) renderEntryRepresentations(
 		}
 		start := repsBuf.Len()
 		_, _ = itemInput.WriteTo(repsBuf)
-		tools.batchHashToIndex[itemHash] = batchItemRef{index: batchItemIndex, start: start, end: repsBuf.Len()}
-		// The targets bucket must live on the arena: a heap bucket referenced
-		// only from arena memory could be collected while still in use.
-		bucket := arena.AllocateSlice[*astjson.Value](tools.a, 1, 1)
-		bucket[0] = items[i]
-		batchStats = arena.SliceAppend(tools.a, batchStats, bucket)
-		batchItemIndex++
-		addSeparator = true
+		index.add(itemHash, start, repsBuf.Len(), i)
 	}
 
-	// Copy the entry's batchStats to the heap before the next entry reuses
-	// the dedup scope; the arena buffers themselves survive until assembly.
-	entryRes.batchStats = make([][]*astjson.Value, len(batchStats))
-	for i := range batchStats {
-		entryRes.batchStats[i] = make([]*astjson.Value, len(batchStats[i]))
-		copy(entryRes.batchStats[i], batchStats[i])
-		batchStats[i] = nil
-	}
-	tools.clearDedupState()
-
+	entryRes.batchStats = index.groupTargets(tools, items)
 	if len(entryRes.batchStats) == 0 {
 		entryRes.fetchSkipped = true
 		return &renderEntryRepresentationsResult{
