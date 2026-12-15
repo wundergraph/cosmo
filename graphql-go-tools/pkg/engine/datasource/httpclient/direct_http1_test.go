@@ -21,6 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/buger/jsonparser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -976,4 +977,134 @@ func TestDirectHTTP1HeaderWriteError(t *testing.T) {
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 	require.True(t, nc.closed.Load())
 	require.Empty(t, tr.hosts)
+}
+
+func TestDirectHTTP1RequestBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, body string
+		agents             []string
+		agent              string
+	}{
+		{"default", "GET", "", nil, "Go-http-client/1.1"},
+		{"suppressed", "HEAD", "", []string{""}, ""},
+		{"zero length", "POST", "", []string{"agent", "ignored"}, "agent"},
+		{"small", "POST", "small", []string{"agent"}, "agent"},
+		{"large", "POST", strings.Repeat("x", 70000), nil, "Go-http-client/1.1"},
+		{"get with body", "GET", "payload", nil, "Go-http-client/1.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nc := &scriptedConn{src: strings.NewReader(okFrame)}
+			tr := testTransport(t, DirectHTTP1Config{})
+			queuedConn(tr, "[::1]:8080", nc)
+			headers := http.Header{"X-Name": {"  value  ", "another"}}
+			if tc.agents != nil {
+				headers["User-Agent"] = tc.agents
+			}
+			body := []byte(tc.body)
+			ctx, rc := InjectResponseContext(t.Context())
+			_, handled, err := tr.doDirect(ctx, headers, []byte("http://[::1]:8080/a%2Fb?raw=1#fragment"), []byte(tc.method), nil, body, time.Second)
+			require.True(t, handled)
+			require.NoError(t, err)
+			require.Equal(t, tc.body, string(body))
+			require.Equal(t, http.NoBody, rc.Request.Body)
+			require.Nil(t, rc.Request.GetBody)
+			if tc.name == "large" {
+				require.Equal(t, []int{4096, nc.dst.Len() - 4096}, nc.writes)
+			} else {
+				require.Equal(t, []int{nc.dst.Len()}, nc.writes)
+			}
+			reader := bufio.NewReader(&nc.dst)
+			req, err := http.ReadRequest(reader)
+			require.NoError(t, err)
+			require.Equal(t, tc.method, req.Method)
+			require.Equal(t, "HTTP/1.1", req.Proto)
+			require.Equal(t, "[::1]:8080", req.Host)
+			require.Equal(t, "/a%2Fb?raw=1", req.RequestURI)
+			expected := http.Header{
+				"X-Name":          {"value", "another"},
+				"Content-Type":    {"application/json"},
+				"Accept":          {"application/json"},
+				"Accept-Encoding": {"gzip", "deflate"},
+			}
+			if tc.agent != "" {
+				expected.Set("User-Agent", tc.agent)
+			}
+			if tc.method == "POST" || len(body) > 0 {
+				expected.Set("Content-Length", strconv.Itoa(len(body)))
+			}
+			require.Equal(t, expected, req.Header)
+			got, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			require.NoError(t, req.Body.Close())
+			require.Equal(t, tc.body, string(got))
+			require.Zero(t, reader.Buffered())
+			require.Zero(t, nc.dst.Len())
+		})
+	}
+}
+
+func TestDirectHTTP1DecodedInput(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{})
+	client := &http.Client{Transport: tr}
+	conn := &scriptedConn{src: strings.NewReader(okFrame)}
+	queuedConn(tr, "example.test:80", conn)
+	data, err := Do(client, t.Context(), nil, []byte(`{"url":"http://example.test/invalid\q"}`))
+	require.ErrorIs(t, err, jsonparser.MalformedValueError)
+	require.Nil(t, data)
+	require.Zero(t, conn.dst.Len())
+
+	const input = `{"method":"\u0050OST","url":"http://example.test/with\u0020space","header":{"X-Key":["a\\b"]},"body":"say \"hi\""}`
+	data, err = Do(client, t.Context(), nil, []byte(input))
+	require.NoError(t, err)
+	require.Equal(t, "ok", string(data))
+	req, err := http.ReadRequest(bufio.NewReader(&conn.dst))
+	require.NoError(t, err)
+	require.Equal(t, "POST", req.Method)
+	require.Equal(t, "/with%20space", req.RequestURI)
+	require.Equal(t, `a\b`, req.Header.Get("X-Key"))
+	body, err := io.ReadAll(req.Body)
+	require.NoError(t, err)
+	require.NoError(t, req.Body.Close())
+	require.Equal(t, `say "hi"`, string(body))
+}
+
+func TestDirectHTTP1HeaderOrder(t *testing.T) {
+	for _, sz := range []int{1, 8192} {
+		t.Run(strconv.Itoa(sz), func(t *testing.T) {
+			conn := &scriptedConn{}
+			c := &directConn{Conn: conn, writer: bufio.NewWriter(conn)}
+			req, ok := buildDirectHTTPRequest(t.Context(), http.Header{
+				"Z-Last": {"a", "b"}, "A-First": {"leading"}, "X-Long": {strings.Repeat("x", sz)},
+			}, []byte("http://example.test/"), []byte("POST"), nil, nil)
+			require.True(t, ok)
+			for range 3 {
+				conn.dst.Reset()
+				require.NoError(t, c.writeRequest(req, nil))
+				require.Equal(t, "POST / HTTP/1.1\r\nHost: example.test\r\nContent-Length: 0\r\n"+
+					"User-Agent: Go-http-client/1.1\r\nA-First: leading\r\nAccept: application/json\r\n"+
+					"Accept-Encoding: gzip\r\nAccept-Encoding: deflate\r\nContent-Type: application/json\r\n"+
+					"X-Long: "+strings.Repeat("x", sz)+"\r\nZ-Last: a\r\nZ-Last: b\r\n\r\n", conn.dst.String())
+			}
+		})
+	}
+}
+
+func TestDirectHTTP1WriteBoundary(t *testing.T) {
+	body := []byte("payload")
+	req, ok := buildDirectHTTPRequest(t.Context(), nil, []byte("http://example.test/"), []byte("POST"), nil, body)
+	require.True(t, ok)
+	want := append(appendDirectHeader(nil, req), body...)
+	for _, delta := range []int{0, 1} {
+		nc := &scriptedConn{}
+		size := len(want) - delta
+		c := &directConn{Conn: nc, writer: bufio.NewWriterSize(nc, size)}
+		require.NoError(t, c.writeRequest(req, body))
+		require.Equal(t, want, nc.dst.Bytes())
+		require.Zero(t, c.writer.Buffered())
+		if delta == 0 {
+			require.Equal(t, []int{size}, nc.writes)
+		} else {
+			require.Equal(t, []int{size, 1}, nc.writes)
+		}
+	}
 }

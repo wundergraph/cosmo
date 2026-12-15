@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
 	"math"
 	"net"
 	"net/http"
@@ -175,9 +174,9 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		defer cancel()
 	}
 	SetResponseStatus(ctx, req, nil)
-	data, redirect, err := t.do(ctx, req)
+	data, redirect, err := t.do(ctx, req, body)
 	if redirect != nil {
-		data, err = followRedirect(ctx, t.base, redirect)
+		data, err = followRedirect(ctx, t.base, redirect, body)
 	}
 	if _, wrapped := errors.AsType[*url.Error](err); err != nil && !wrapped {
 		err = &url.Error{Op: req.Method[:1] + strings.ToLower(req.Method[1:]), URL: req.URL.String(), Err: err}
@@ -186,7 +185,7 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 }
 
 // do releases the host slot and the connection before handing off a redirect.
-func (t *DirectHTTP1Transport) do(ctx context.Context, req *http.Request) (data []byte, redirect *http.Response, err error) {
+func (t *DirectHTTP1Transport) do(ctx context.Context, req *http.Request, body []byte) (data []byte, redirect *http.Response, err error) {
 	addr := net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), "80"))
 	p, release := t.acquire(addr)
 	defer release()
@@ -211,7 +210,7 @@ func (t *DirectHTTP1Transport) do(ctx context.Context, req *http.Request) (data 
 		c.reader = bufio.NewReader(c)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
-	resp, err := c.roundTrip(req, t.cfg)
+	resp, err := c.roundTrip(req, body, t.cfg)
 	if err == nil && shouldRedirect(resp) {
 		redirect = resp
 	} else if err == nil {
@@ -250,15 +249,27 @@ func (c *directConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *directConn) roundTrip(req *http.Request, cfg DirectHTTP1Config) (*http.Response, error) {
+func (c *directConn) writeRequest(req *http.Request, body []byte) error {
+	// Borrow the writer's array for one small write. For larger requests
+	// let bufio fill the first write and send the remaining body directly.
+	w := c.writer
+	header := appendDirectHeader(w.AvailableBuffer(), req)
+	if len(body) <= w.Available()-len(header) {
+		_, err := c.Write(append(header, body...))
+		return err
+	}
+	if _, err := w.Write(header); err != nil {
+		return err
+	}
+	if _, err := w.Write(body); err != nil {
+		return err
+	}
+	return w.Flush()
+}
+
+func (c *directConn) roundTrip(req *http.Request, body []byte, cfg DirectHTTP1Config) (*http.Response, error) {
 	c.remaining = cfg.MaxResponseHeaderBytes
-	if _, err := c.writer.Write(appendDirectHeader(c.writer.AvailableBuffer(), req)); err != nil {
-		return nil, err
-	}
-	if _, err := io.Copy(c.writer, req.Body); err != nil {
-		return nil, err
-	}
-	if err := c.writer.Flush(); err != nil {
+	if err := c.writeRequest(req, body); err != nil {
 		return nil, err
 	}
 	if cfg.ResponseHeaderTimeout > 0 {

@@ -135,10 +135,8 @@ func TestBuildDirectHTTPRequest(t *testing.T) {
 			"Accept-Encoding": {"gzip", "deflate"},
 		}, req.Header)
 		require.Equal(t, int64(4), req.ContentLength)
-		body, err := io.ReadAll(req.Body)
-		require.NoError(t, err)
-		require.NoError(t, req.Body.Close())
-		require.Equal(t, "body", string(body))
+		require.Equal(t, http.NoBody, req.Body)
+		require.Nil(t, req.GetBody)
 		req.Header["X-Key"][0] = "changed"
 		require.Equal(t, http.Header{"X-Key": {"caller"}, "Accept-Encoding": {"br"}}, base)
 		res := &http.Response{StatusCode: 429}
@@ -322,7 +320,7 @@ func TestDirectRedirectHandoff(t *testing.T) {
 			}
 			return &http.Response{Request: r, StatusCode: 202, Body: io.NopCloser(strings.NewReader("final"))}, nil
 		})
-		got, err := followRedirect(ctx, base, first)
+		got, err := followRedirect(ctx, base, first, []byte("request"))
 		require.NoError(t, err)
 		require.Equal(t, []byte("final"), got)
 		require.Equal(t, 1, body.closes)

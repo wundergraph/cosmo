@@ -3,6 +3,7 @@ package httpclient
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -40,7 +41,7 @@ func buildDirectHTTPRequest(ctx context.Context, baseHeaders http.Header, url, m
 	if !directTarget(url, method) {
 		return nil, false
 	}
-	req, err := buildRequest(ctx, baseHeaders.Clone(), string(url), string(method), headers, nil, bytes.NewReader(body), ContentTypeJSON, len(body))
+	req, err := buildRequest(ctx, baseHeaders.Clone(), string(url), string(method), headers, nil, http.NoBody, ContentTypeJSON, len(body))
 	if err != nil || !directRequest(req) {
 		return nil, false
 	}
@@ -99,9 +100,16 @@ func (t *redirectTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // followRedirect takes over after the direct connection has been closed.
-func followRedirect(ctx context.Context, base http.RoundTripper, resp *http.Response) ([]byte, error) {
+func followRedirect(ctx context.Context, base http.RoundTripper, resp *http.Response, body []byte) ([]byte, error) {
 	_ = resp.Body.Close()
 	resp.Body = http.NoBody
 	client := &http.Client{Transport: &redirectTransport{first: resp, base: base}}
-	return doRequest(client, ctx, resp.Request.WithContext(ctx), false)
+	req := resp.Request.WithContext(ctx)
+	// Only redirects that preserve a nonempty body need a reader.
+	if len(body) > 0 && (resp.StatusCode == http.StatusTemporaryRedirect || resp.StatusCode == http.StatusPermanentRedirect) {
+		req.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(body)), nil
+		}
+	}
+	return doRequest(client, ctx, req, false)
 }
