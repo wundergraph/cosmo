@@ -95,6 +95,7 @@ type Planner[T Configuration] struct {
 
 	addedInlineFragments map[onTypeInlineFragment]struct{}
 	hasFederationRoot    bool
+	hasFieldRename       bool
 
 	minifier *astminify.Minifier
 
@@ -367,7 +368,7 @@ func (p *Planner[T]) buildUpstreamVariablesAndOperation() (variables, operation 
 }
 
 // setUpstreamVariable writes a top-level body.variables entry and, when
-// MultiFetch recording is on, mirrors it into upstreamVariablesList in write
+// recording for MultiFetch or entity reuse, mirrors it into upstreamVariablesList in write
 // order with replace-in-slot semantics on duplicate names. The synthetic
 // representations key is renamed away from any client variable of the same name
 // (see representationsVariableName), so a duplicate write to that slot cannot
@@ -377,7 +378,7 @@ func (p *Planner[T]) setUpstreamVariable(target []byte, name string, raw []byte)
 	if err != nil {
 		return out, err
 	}
-	if p.recordUpstreamVariables {
+	if p.recordUpstreamVariables || (p.dataSourcePlannerConfig.Options.EnableEntityReuse && p.hasFederationRoot && name != p.representationsVariableNameCached) {
 		value := make([]byte, len(raw))
 		copy(value, raw)
 		for i := range p.upstreamVariablesList {
@@ -537,6 +538,15 @@ func (p *Planner[T]) ConfigureFetch() resolve.FetchConfiguration {
 		}
 	}
 
+	var entityReuse *resolve.EntityReusePlan
+	if p.dataSourcePlannerConfig.Options.EnableEntityReuse && (requiresEntityFetch || requiresEntityBatchFetch) && p.config.IsFederationEnabled() {
+		// Template arguments in the envelope can depend on the fetch location.
+		static := func(s string) bool { return !strings.Contains(s, "{{") && !strings.Contains(s, "$$") }
+		if static(fetchMethod) && static(fetchURL) && static(string(header)) {
+			entityReuse = p.entityReusePlan()
+		}
+	}
+
 	var subgraphOperation *resolve.SubgraphOperation
 	if deferInput || deferGRPC {
 		// Record only the header bytes that are actually printed into the
@@ -569,7 +579,7 @@ func (p *Planner[T]) ConfigureFetch() resolve.FetchConfiguration {
 		p.upstreamOperation = nil
 	}
 
-	return resolve.FetchConfiguration{
+	fc := resolve.FetchConfiguration{
 		Input:                                 string(input),
 		DataSource:                            dataSource,
 		Variables:                             p.variables,
@@ -581,6 +591,8 @@ func (p *Planner[T]) ConfigureFetch() resolve.FetchConfiguration {
 		OperationName:                         p.propagatedOperationName,
 		SubgraphOperation:                     subgraphOperation,
 	}
+	fc.SetEntityReuse(entityReuse)
+	return fc
 }
 
 func (p *Planner[T]) shouldSelectSingleEntity() bool {
@@ -1067,6 +1079,7 @@ func (p *Planner[T]) EnterDocument(_, _ *ast.Document) {
 	p.hasConditionalSelections = false
 	p.variables = p.variables[:0]
 	p.hasFederationRoot = false
+	p.hasFieldRename = false
 	p.queryPlan = nil
 	p.propagatedOperationName = ""
 
@@ -1967,6 +1980,9 @@ func (p *Planner[T]) handleFieldAlias(ref int) (newFieldName string, alias ast.A
 				alias.Name = p.upstreamOperation.Input.AppendInputBytes(aliasBytes)
 			}
 
+			if p.visitor.Config.Fields[i].Path[0] != fieldName {
+				p.hasFieldRename = true
+			}
 			// override fieldName with mapping path value
 			fieldName = p.visitor.Config.Fields[i].Path[0]
 

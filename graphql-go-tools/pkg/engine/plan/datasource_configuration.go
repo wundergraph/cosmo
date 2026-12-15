@@ -97,13 +97,19 @@ func (d *DataSourceMetadata) Init() error {
 }
 
 func (d *DataSourceMetadata) InitKeys() error {
-	d.FederationMetaData.entityTypeNames = make(map[string]struct{})
+	d.entityKeys = make(map[string][]entityKey)
 
 	for i := 0; i < len(d.FederationMetaData.Keys); i++ {
 		if err := d.FederationMetaData.Keys[i].parseSelectionSet(); err != nil {
 			return err
 		}
-		d.FederationMetaData.entityTypeNames[d.FederationMetaData.Keys[i].TypeName] = struct{}{}
+		cfg := &d.Keys[i]
+		var fields []resolve.EntityKeyField
+		if len(cfg.Conditions) == 0 && len(cfg.RemappedPaths) == 0 {
+			doc := cfg.parsedSelectionSet
+			fields = entityKeyFields(doc, doc.FragmentDefinitions[0].SelectionSet)
+		}
+		d.entityKeys[cfg.TypeName] = append(d.entityKeys[cfg.TypeName], entityKey{cfg.SelectionSet, fields})
 	}
 
 	return nil
@@ -339,6 +345,7 @@ func (d *dataSourceConfiguration[T]) CreatePlannerConfiguration(logger abstractl
 			EnableOperationNamePropagation: configuration.EnableOperationNamePropagation,
 			EnableMultiFetch:               configuration.EnableMultiFetch,
 			EnableConditionalPlanning:      configuration.EnableConditionalPlanning,
+			EnableEntityReuse:              configuration.EnableEntityReuse,
 		},
 	}
 

@@ -22,6 +22,7 @@ type plannerConfigurationOptions struct {
 	EnableOperationNamePropagation bool
 	EnableMultiFetch               bool
 	EnableConditionalPlanning      bool
+	EnableEntityReuse              bool
 }
 
 type PlannerConfiguration interface {
