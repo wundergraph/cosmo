@@ -237,7 +237,7 @@ func Benchmark_ArenaGCSafety(b *testing.B) {
 			},
 		},
 		{
-			// Codepath 9: Authorization rejected → renderAuthorizationRejectedErrors → astjson.ParseWithArena
+			// Codepath 9: Authorization rejected → renderAuthorizationRejectedErrors
 			name:         "authorizationRejected",
 			resolverOpts: baseResolverOpts,
 			setupCtx: func() *Context {
@@ -259,7 +259,7 @@ func Benchmark_ArenaGCSafety(b *testing.B) {
 			},
 		},
 		{
-			// Codepath 10: Rate limit rejected → renderRateLimitRejectedErrors → astjson.ParseWithArena
+			// Codepath 10: Rate limit rejected → renderRateLimitRejectedErrors
 			name:         "rateLimitRejected",
 			resolverOpts: baseResolverOpts,
 			setupCtx: func() *Context {
@@ -278,7 +278,7 @@ func Benchmark_ArenaGCSafety(b *testing.B) {
 			},
 		},
 		{
-			// Codepath 14: Rate limit with extension code → extra astjson.ParseWithArena for extension
+			// Codepath 14: Rate limit with extension code
 			name:         "rateLimitWithExtensionCode",
 			resolverOpts: baseResolverOpts,
 			setupCtx: func() *Context {

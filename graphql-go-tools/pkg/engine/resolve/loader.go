@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/buger/jsonparser"
 	"github.com/cespare/xxhash/v2"
@@ -1087,18 +1088,12 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		return l.renderErrorsFailedToFetch(fetchItem, res, reason)
 	}
 	if res.authorizationRejected {
-		err := l.renderAuthorizationRejectedErrors(fetchItem, res)
-		if err != nil {
-			return err
-		}
+		l.renderAuthorizationRejectedErrors(fetchItem, res)
 		l.setSkipErrors(res, items)
 		return nil
 	}
 	if res.rateLimitRejected {
-		err := l.renderRateLimitRejectedErrors(fetchItem, res)
-		if err != nil {
-			return err
-		}
+		l.renderRateLimitRejectedErrors(fetchItem, res)
 		l.setSkipErrors(res, items)
 		return nil
 	}
@@ -1712,7 +1707,7 @@ func (l *Loader) renderAtPathErrorPart(path string) string {
 	if path == "" {
 		return ""
 	}
-	return fmt.Sprintf(` at Path '%s'`, path)
+	return " at Path '" + path + "'"
 }
 
 func (l *Loader) addApolloRouterCompatibilityError(res *result) error {
@@ -1812,100 +1807,61 @@ func (l *Loader) renderSubgraphBaseError(ds DataSourceInfo, path, reason string)
 	return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph '%s'%s, Reason: %s."}`, ds.Name, pathPart, reason)
 }
 
-func (l *Loader) renderAuthorizationRejectedErrors(fetchItem *FetchItem, res *result) error {
-	for i := range res.authorizationRejectedReasons {
-		l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, res.authorizationRejectedReasons[i], res.statusCode))
+// Generated messages and codes are arbitrary text. Let the JSON writer
+// escape them, replacing invalid UTF-8 bytes as encoding/json does.
+func (l *Loader) errorString(s string) *astjson.Value {
+	if !utf8.ValidString(s) {
+		s = string([]rune(s))
 	}
-	pathPart := l.renderAtPathErrorPart(fetchItem.ResponsePath)
-	extensionErrorCode := fmt.Sprintf(`"extensions":{"code":"%s"}`, errorcodes.UnauthorizedFieldOrType)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	if res.ds.Name == "" {
-		for _, reason := range res.authorizationRejectedReasons {
-			if reason == "" {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized Subgraph request%s.",%s}`, pathPart, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			} else {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized Subgraph request%s, Reason: %s.",%s}`, pathPart, reason, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			}
-		}
-	} else {
-		for _, reason := range res.authorizationRejectedReasons {
-			if reason == "" {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized request to Subgraph '%s'%s.",%s}`, res.ds.Name, pathPart, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			} else {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized request to Subgraph '%s'%s, Reason: %s.",%s}`, res.ds.Name, pathPart, reason, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			}
-		}
-	}
-	return nil
+	return astjson.StringValue(l.jsonArena, s)
 }
 
-func (l *Loader) renderRateLimitRejectedErrors(fetchItem *FetchItem, res *result) error {
-	l.recordSubgraphError(res, res.err, NewRateLimitError(res.ds.Name, fetchItem.ResponsePath, res.rateLimitRejectedReason))
-	pathPart := l.renderAtPathErrorPart(fetchItem.ResponsePath)
-	var (
-		err         error
-		errorObject *astjson.Value
-	)
-	if res.ds.Name == "" {
-		if res.rateLimitRejectedReason == "" {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph request%s."}`, pathPart))
-			if err != nil {
-				return err
-			}
-		} else {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph request%s, Reason: %s."}`, pathPart, res.rateLimitRejectedReason))
-			if err != nil {
-				return err
-			}
-		}
-	} else {
-		if res.rateLimitRejectedReason == "" {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph '%s'%s."}`, res.ds.Name, pathPart))
-			if err != nil {
-				return err
-			}
-		} else {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph '%s'%s, Reason: %s."}`, res.ds.Name, pathPart, res.rateLimitRejectedReason))
-			if err != nil {
-				return err
-			}
-		}
+func (l *Loader) newErrorObject(message string) *astjson.Value {
+	obj := astjson.ObjectValue(l.jsonArena)
+	obj.GetObject().SetStableKey(l.jsonArena, "message", l.errorString(message))
+	return obj
+}
+
+func (l *Loader) addErrorCode(obj *astjson.Value, code string) {
+	ext := astjson.ObjectValue(l.jsonArena)
+	ext.GetObject().SetStableKey(l.jsonArena, "code", l.errorString(code))
+	obj.GetObject().SetStableKey(l.jsonArena, "extensions", ext)
+}
+
+func errorReasonSuffix(reason string) string {
+	if reason == "" {
+		return "."
 	}
-	if l.ctx.RateLimitOptions.ErrorExtensionCode.Enabled {
-		extension, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"code":"%s"}`, l.ctx.RateLimitOptions.ErrorExtensionCode.Code))
-		if err != nil {
-			return err
-		}
-		errorObject, _, err = astjson.MergeValuesWithPath(l.jsonArena, errorObject, extension, "extensions")
-		if err != nil {
-			return err
-		}
+	return ", Reason: " + reason + "."
+}
+
+func (l *Loader) renderAuthorizationRejectedErrors(fetchItem *FetchItem, res *result) {
+	prefix := "Unauthorized Subgraph request"
+	if res.ds.Name != "" {
+		prefix = "Unauthorized request to Subgraph '" + res.ds.Name + "'"
 	}
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
+	path := l.renderAtPathErrorPart(fetchItem.ResponsePath)
 	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	for _, reason := range res.authorizationRejectedReasons {
+		l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, reason, res.statusCode))
+		obj := l.newErrorObject(prefix + path + errorReasonSuffix(reason))
+		l.addErrorCode(obj, errorcodes.UnauthorizedFieldOrType)
+		astjson.AppendToArray(l.jsonArena, l.errors, obj)
+	}
+}
+
+func (l *Loader) renderRateLimitRejectedErrors(fetchItem *FetchItem, res *result) {
+	l.recordSubgraphError(res, res.err, NewRateLimitError(res.ds.Name, fetchItem.ResponsePath, res.rateLimitRejectedReason))
+	prefix := "Rate limit exceeded for Subgraph request"
+	if res.ds.Name != "" {
+		prefix = "Rate limit exceeded for Subgraph '" + res.ds.Name + "'"
+	}
+	obj := l.newErrorObject(prefix + l.renderAtPathErrorPart(fetchItem.ResponsePath) + errorReasonSuffix(res.rateLimitRejectedReason))
+	if code := l.ctx.RateLimitOptions.ErrorExtensionCode; code.Enabled {
+		l.addErrorCode(obj, code.Code)
+	}
+	l.ensureErrorsInitialized()
+	astjson.AppendToArray(l.jsonArena, l.errors, obj)
 }
 
 func (l *Loader) isFetchAuthorized(input []byte, info *FetchInfo, res *result) (authorized bool, err error) {
