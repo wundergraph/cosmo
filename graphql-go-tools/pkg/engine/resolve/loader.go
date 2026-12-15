@@ -1327,19 +1327,17 @@ func (l *Loader) renderErrorsInvalidInput(fetchItem *FetchItem) []byte {
 }
 
 func (l *Loader) appendSubgraphError(res *result, fetchItem *FetchItem, value *astjson.Value, values []*astjson.Value) error {
-	// print them into the buffer to be able to parse them
-	errorsJSON := value.MarshalTo(nil)
-	graphqlErrors := make([]GraphQLError, 0, len(values))
-	err := json.Unmarshal(errorsJSON, &graphqlErrors)
-	if err != nil {
-		return errors.WithStack(err)
+	graphqlErrors := make([]GraphQLError, len(values))
+	if !readGraphQLErrors(values, graphqlErrors) {
+		if err := json.Unmarshal(value.MarshalTo(nil), &graphqlErrors); err != nil {
+			return errors.WithStack(err)
+		}
 	}
 
 	subgraphError := NewSubgraphError(res.ds, fetchItem.ResponsePath, failedToFetchNoReason, res.statusCode)
-
-	for _, gqlError := range graphqlErrors {
-		gErr := gqlError
-		subgraphError.AppendDownstreamError(&gErr)
+	subgraphError.DownstreamErrors = make([]*GraphQLError, len(graphqlErrors))
+	for i := range graphqlErrors {
+		subgraphError.DownstreamErrors[i] = &graphqlErrors[i]
 	}
 
 	l.recordSubgraphError(res, res.err, subgraphError)
