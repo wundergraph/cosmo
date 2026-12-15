@@ -55,7 +55,7 @@ func benchmarkHTTPPost(b *testing.B, body string, useTLS, parallel bool) {
 		TLSClientConfig:     srv.Client().Transport.(*http.Transport).TLSClientConfig,
 		MaxIdleConnsPerHost: runtime.GOMAXPROCS(0),
 	}
-	client := &http.Client{Transport: base, Timeout: 5 * time.Second}
+	client := &http.Client{Transport: NewDirectHTTP1Transport(base, DirectHTTP1Config{}), Timeout: 5 * time.Second}
 	defer client.CloseIdleConnections()
 	input := []byte(fmt.Sprintf(`{"method":"POST","url":"%s/graphql","body":%s}`, srv.URL, body))
 	worker := func() func() {

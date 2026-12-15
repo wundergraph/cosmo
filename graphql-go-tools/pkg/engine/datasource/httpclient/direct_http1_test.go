@@ -1,0 +1,979 @@
+package httpclient
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/iotest"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func testTransport(t *testing.T, cfg DirectHTTP1Config) *DirectHTTP1Transport {
+	t.Helper()
+	tr := NewDirectHTTP1Transport(&http.Transport{}, cfg)
+	t.Cleanup(tr.CloseIdleConnections)
+	return tr
+}
+
+func TestDirectHTTP1KeepAlive(t *testing.T) {
+	var conns atomic.Int32
+	payload := strings.Repeat("1234567890", 8800)
+	body := strings.Repeat("z", 64000)
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "HTTP/1.1", r.Proto)
+		assert.Equal(t, "POST", r.Method)
+		assert.Equal(t, "/a%2Fb?q=abc", r.RequestURI)
+		assert.Equal(t, []string{"first", `a\b`}, r.Header.Values("X-Name"))
+		assert.Equal(t, []string{"gzip", "deflate"}, r.Header.Values("Accept-Encoding"))
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+		assert.Equal(t, "application/json", r.Header.Get("Accept"))
+		assert.Equal(t, int64(len(body)), r.ContentLength)
+		in, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.Equal(t, body, string(in))
+		w.Header().Set("Retry-After", "12")
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.WriteHeader(429)
+		_, err = io.WriteString(w, payload)
+		assert.NoError(t, err)
+	}))
+	s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	s.Start()
+	t.Cleanup(s.Close)
+	tr := testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 1})
+	headers := http.Header{"X-Name": {"first"}}
+	ctx, rc := InjectResponseContext(t.Context())
+	url := []byte(s.URL + "/a%2Fb?q=abc#ignored")
+	var retained []byte
+	for i := range 5 {
+		data, handled, err := tr.doDirect(ctx, headers, url, []byte("POST"), []byte(`{"X-Name":["a\\b"]}`), []byte(body), 5*time.Second)
+		require.NoError(t, err)
+		require.True(t, handled)
+		require.Equal(t, 429, rc.StatusCode)
+		require.Same(t, rc.Request, rc.Response.Request)
+		require.Equal(t, "12", rc.Response.Header.Get("Retry-After"))
+		require.Equal(t, payload, string(data))
+		if i == 0 {
+			retained = data
+			retained[0] = 'x'
+		} else {
+			require.Equal(t, "x"+payload[1:], string(retained))
+		}
+	}
+
+	require.Equal(t, int32(1), conns.Load())
+	require.Equal(t, http.Header{"X-Name": {"first"}}, headers)
+	p := tr.hosts[s.Listener.Addr().String()]
+	require.Len(t, p.idle, 1)
+	require.Empty(t, p.slots)
+	tr.CloseIdleConnections()
+	require.Empty(t, p.idle)
+}
+
+func TestDirectHTTP1Fallbacks(t *testing.T) {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	for name, base := range map[string]*http.Transport{
+		"proxy":              {Proxy: http.ProxyFromEnvironment},
+		"custom dialer":      {DialContext: new(net.Dialer).DialContext},
+		"legacy dialer":      {Dial: new(net.Dialer).Dial},
+		"disabled keepalive": {DisableKeepAlives: true},
+		"http1 disabled":     {Protocols: new(http.Protocols)},
+		"cleartext http2":    {Protocols: protocols},
+		"default clone":      http.DefaultTransport.(*http.Transport).Clone(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := NewDirectHTTP1Transport(base, DirectHTTP1Config{})
+			got, handled, err := tr.doDirect(t.Context(), nil, []byte("http://127.0.0.1:99999"), []byte("POST"), nil, nil, 0)
+			require.NoError(t, err)
+			require.False(t, handled)
+			require.Nil(t, got)
+			require.Empty(t, tr.hosts)
+		})
+	}
+	for _, tr := range []*DirectHTTP1Transport{nil, testTransport(t, DirectHTTP1Config{})} {
+		got, handled, err := tr.doDirect(t.Context(), nil, []byte("https://example.test"), nil, nil, nil, 0)
+		require.NoError(t, err)
+		require.False(t, handled)
+		require.Nil(t, got)
+	}
+}
+
+func TestDirectHTTP1ServerIdleTimeout(t *testing.T) {
+	var calls, connections atomic.Int32
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "POST", r.Method)
+		data, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.Equal(t, "mutation", string(data))
+		calls.Add(1)
+		_, err = io.WriteString(w, "ok")
+		assert.NoError(t, err)
+	}))
+	s.Config.IdleTimeout = 50 * time.Millisecond
+	s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	s.Start()
+	t.Cleanup(s.Close)
+	tr := testTransport(t, DirectHTTP1Config{})
+	for i := range 20 {
+		if i > 0 {
+			time.Sleep(100 * time.Millisecond)
+		}
+		data, handled, err := tr.doDirect(t.Context(), nil, []byte(s.URL), []byte("POST"), nil, []byte("mutation"), time.Second)
+		require.NoError(t, err, "POST %d", i)
+		require.True(t, handled)
+		require.Equal(t, "ok", string(data))
+	}
+	require.Equal(t, int32(20), calls.Load())
+	require.Equal(t, int32(20), connections.Load())
+}
+
+func TestDirectHTTP1Idle(t *testing.T) {
+	for _, name := range []string{"expiry", "EOF", "unsolicited data"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := DirectHTTP1Config{}
+			if name == "expiry" {
+				cfg.IdleConnTimeout = time.Millisecond
+			}
+			tr := testTransport(t, cfg)
+			client, server := net.Pipe()
+			defer server.Close()
+			queuedConn(tr, "host:80", client)
+			switch name {
+			case "EOF":
+				require.NoError(t, server.Close())
+			case "unsolicited data":
+				require.NoError(t, server.SetWriteDeadline(time.Now().Add(time.Second)))
+				_, err := io.WriteString(server, "HTTP/1.1 200 OK\r\n\r\n")
+				require.NoError(t, err)
+			}
+			require.Eventually(t, func() bool {
+				tr.mu.Lock()
+				defer tr.mu.Unlock()
+				return len(tr.hosts) == 0
+			}, time.Second, time.Millisecond)
+			if name != "EOF" {
+				_, err := server.Read(make([]byte, 1))
+				require.ErrorIs(t, err, io.EOF)
+			}
+		})
+	}
+}
+
+func TestDirectHTTP1Settings(t *testing.T) {
+	tr := NewDirectHTTP1Transport(nil, DirectHTTP1Config{})
+	require.NotNil(t, tr.base)
+	defaults := DirectHTTP1Config{IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost, MaxResponseHeaderBytes: 10 << 20}
+	require.Equal(t, defaults, tr.cfg)
+	base := &http.Transport{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
+	tr = NewDirectHTTP1Transport(base, DirectHTTP1Config{})
+	want := DirectHTTP1Config{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
+	require.Equal(t, want, tr.cfg)
+	base.MaxIdleConnsPerHost = 512
+	require.Equal(t, 128, NewDirectHTTP1Transport(base, DirectHTTP1Config{}).cfg.MaxIdleConnsPerHost)
+	cfg := DirectHTTP1Config{MaxConnsPerHost: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: time.Second, MaxResponseHeaderBytes: 4096}
+	tr = NewDirectHTTP1Transport(base, cfg)
+	t.Cleanup(tr.CloseIdleConnections)
+	require.Equal(t, cfg, tr.cfg)
+	require.Same(t, base, tr.base)
+	require.Equal(t, &http.Transport{
+		MaxConnsPerHost: 6, MaxIdleConnsPerHost: 512, IdleConnTimeout: 4 * time.Second,
+		ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234,
+	}, base)
+	p, release := tr.acquire("host:80")
+	require.Equal(t, 2, cap(p.slots))
+	a, b := &scriptedConn{}, &scriptedConn{}
+	c := queuedConn(tr, "host:80", a)
+	queuedConn(tr, "host:80", b)
+	require.True(t, b.closed.Load())
+	require.Same(t, c, tr.take(p))
+	require.Nil(t, tr.take(p))
+	require.False(t, a.closed.Load())
+	require.Nil(t, p.idle[:1][0])
+	tr.put(p, c)
+	tr.CloseIdleConnections()
+	require.Nil(t, p.idle)
+	require.True(t, a.closed.Load())
+	require.Same(t, p, tr.hosts["host:80"])
+	release()
+	require.Empty(t, tr.hosts)
+}
+
+func TestDirectHTTP1FallbackSettings(t *testing.T) {
+	require.Equal(t, 30*time.Second, directDialer.Timeout)
+	require.Equal(t, 30*time.Second, directDialer.KeepAlive)
+	for _, tc := range []struct {
+		name string
+		cfg  DirectHTTP1Config
+		want DirectHTTP1Config
+	}{
+		{
+			name: "defaults",
+			want: DirectHTTP1Config{
+				IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost,
+				MaxResponseHeaderBytes: 10 << 20,
+			},
+		},
+		{
+			name: "overrides and idle cap",
+			cfg: DirectHTTP1Config{
+				IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 2 * time.Second,
+				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 512, MaxResponseHeaderBytes: 4096,
+			},
+			want: DirectHTTP1Config{
+				IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 2 * time.Second,
+				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 128, MaxResponseHeaderBytes: 4096,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := NewDirectHTTP1Transport(nil, tc.cfg)
+			require.Equal(t, tc.want, tr.cfg)
+			base := tr.base
+			require.Nil(t, base.Proxy)
+			require.NotNil(t, base.DialContext)
+			require.True(t, base.ForceAttemptHTTP2)
+			require.Equal(t, 10*time.Second, base.TLSHandshakeTimeout)
+			require.Equal(t, time.Second, base.ExpectContinueTimeout)
+			require.Equal(t, tc.want.IdleConnTimeout, base.IdleConnTimeout)
+			require.Equal(t, tc.want.ResponseHeaderTimeout, base.ResponseHeaderTimeout)
+			require.Equal(t, tc.want.MaxConnsPerHost, base.MaxConnsPerHost)
+			require.Equal(t, tc.want.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost)
+			require.Equal(t, tc.want.MaxResponseHeaderBytes, base.MaxResponseHeaderBytes)
+		})
+	}
+}
+
+func TestDirectHTTP1HeaderLimit(t *testing.T) {
+	const interim = "HTTP/1.1 103 Early Hints\r\n\r\n"
+	const header = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n"
+	const limit = int64(len(interim + header))
+	for _, tc := range []struct {
+		name, frame string
+		limit       int64
+		wantErr     bool
+	}{
+		{"at limit", interim + header + "data", limit, false},
+		{"one over", interim + header + "data", limit - 1, true},
+		{"body crosses limit", interim + header + "data", limit + 1, false},
+		{"larger than 64 KiB", "HTTP/1.1 200 OK\r\nX-Test: " + strings.Repeat("x", 70000) + "\r\nContent-Length: 4\r\n\r\ndata", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := NewDirectHTTP1Transport(&http.Transport{MaxResponseHeaderBytes: tc.limit}, DirectHTTP1Config{})
+			t.Cleanup(tr.CloseIdleConnections)
+			nc := &scriptedConn{src: strings.NewReader(tc.frame)}
+			queuedConn(tr, "host:80", nc)
+			data, handled, err := tr.doDirect(t.Context(), nil, []byte("http://host"), []byte("POST"), nil, nil, time.Second)
+			require.True(t, handled)
+			if tc.wantErr {
+				require.EqualError(t, err, `Post "http://host": httpclient: response headers exceed MaxResponseHeaderBytes`)
+				require.True(t, nc.closed.Load())
+				require.Nil(t, data)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "data", string(data))
+		})
+	}
+}
+
+func TestDirectHTTP1RedirectPolicy(t *testing.T) {
+	for _, status := range []int{301, 302, 303, 307, 308} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var starts, ends atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				if r.URL.Path == "/start" {
+					starts.Add(1)
+					assert.Equal(t, "POST", r.Method)
+					assert.Equal(t, "payload", string(body))
+					w.Header().Set("Location", "next")
+					w.WriteHeader(status)
+					return
+				}
+				ends.Add(1)
+				assert.Equal(t, "/next", r.URL.Path)
+				if status == 307 || status == 308 {
+					assert.Equal(t, "POST", r.Method)
+					assert.Equal(t, "payload", string(body))
+				} else {
+					assert.Equal(t, "GET", r.Method)
+					assert.Empty(t, body)
+				}
+				w.Header().Set("X-Result", "final")
+				w.WriteHeader(http.StatusAccepted)
+				_, err = io.WriteString(w, "ok")
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(s.Close)
+			client := &http.Client{Transport: testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 1}), Timeout: 3 * time.Second}
+			input := []byte(fmt.Sprintf(`{"url":"%s/start","method":"POST","body":"payload"}`, s.URL))
+			ctx, rc := InjectResponseContext(t.Context())
+			// A query_params field forces the ordinary path on the same client.
+			for i, in := range [][]byte{input, SetInputQueryParams(input, []byte("[]"))} {
+				got, err := Do(client, ctx, nil, in)
+				require.NoError(t, err)
+				require.Equal(t, "ok", string(got))
+				require.Equal(t, http.StatusAccepted, rc.StatusCode)
+				require.Equal(t, "/start", rc.Request.URL.Path)
+				require.Equal(t, "/next", rc.Response.Request.URL.Path)
+				require.Equal(t, "final", rc.Response.Header.Get("X-Result"))
+				require.Equal(t, int32(i+1), starts.Load())
+				require.Equal(t, int32(i+1), ends.Load())
+			}
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			_, err := Do(client, ctx, nil, input)
+			require.NoError(t, err)
+			require.Equal(t, status, rc.StatusCode)
+			require.Equal(t, "next", rc.Response.Header.Get("Location"))
+			require.Equal(t, int32(3), starts.Load())
+			require.Equal(t, int32(2), ends.Load())
+		})
+	}
+}
+
+func TestDirectHTTP1RedirectReleasesHostSlot(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 1})
+	client := &http.Client{Transport: tr, Timeout: 3 * time.Second}
+	origin := httptest.NewUnstartedServer(nil)
+	originURL := "http://" + origin.Listener.Addr().String()
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Completing the redirect requires a second request to the original host.
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		got, err := Do(client, ctx, nil, []byte(fmt.Sprintf(`{"url":"%s/second"}`, originURL)))
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, err = w.Write(got)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(destination.Close)
+	origin.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/first" {
+			http.Redirect(w, r, destination.URL, http.StatusFound)
+			return
+		}
+		assert.Equal(t, "/second", r.URL.Path)
+		_, err := io.WriteString(w, "ok")
+		assert.NoError(t, err)
+	})
+	origin.Start()
+	t.Cleanup(origin.Close)
+
+	got, err := Do(client, t.Context(), nil, []byte(fmt.Sprintf(`{"url":"%s/first"}`, originURL)))
+	require.NoError(t, err)
+	require.Equal(t, "ok", string(got))
+}
+
+func TestDirectHTTP1RedirectHopError(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/next", http.StatusFound)
+			return
+		}
+		w.Header().Set("X-Large", strings.Repeat("x", 1024))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(s.Close)
+	tr := NewDirectHTTP1Transport(nil, DirectHTTP1Config{MaxResponseHeaderBytes: 512})
+	t.Cleanup(tr.CloseIdleConnections)
+	ctx, rc := InjectResponseContext(t.Context())
+	data, handled, err := tr.doDirect(ctx, nil, []byte(s.URL+"/start"), []byte("GET"), nil, nil, time.Second)
+	require.True(t, handled)
+	require.Nil(t, data)
+	var hop *url.Error
+	require.ErrorAs(t, err, &hop)
+	require.Same(t, hop, err)
+	require.Equal(t, "Get", hop.Op)
+	require.Equal(t, s.URL+"/next", hop.URL)
+	require.NotErrorAs(t, hop.Err, new(*url.Error))
+	require.Zero(t, rc.StatusCode)
+	require.Nil(t, rc.Response)
+}
+
+func TestDirectHTTP1RedirectLoop(t *testing.T) {
+	var calls atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Location", "/again")
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(s.Close)
+	client := &http.Client{Transport: testTransport(t, DirectHTTP1Config{})}
+	ctx, rc := InjectResponseContext(t.Context())
+	_, err := Do(client, ctx, nil, []byte(fmt.Sprintf(`{"url":"%s"}`, s.URL)))
+	require.EqualError(t, err, `Get "/again": stopped after 10 redirects`)
+	require.Equal(t, int32(10), calls.Load())
+	require.Zero(t, rc.StatusCode)
+	require.Nil(t, rc.Response)
+}
+
+func TestDirectHTTP1FallbackRoundTrip(t *testing.T) {
+	var connections atomic.Int32
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "POST", r.Method)
+		w.Header().Set("X-Response", "present")
+		_, err := io.WriteString(w, "fallback")
+		assert.NoError(t, err)
+	}))
+	s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	client := s.Client()
+	base := &http.Transport{TLSClientConfig: client.Transport.(*http.Transport).TLSClientConfig}
+	tr := NewDirectHTTP1Transport(base, DirectHTTP1Config{})
+	client.Transport = tr
+	client.Timeout = 5 * time.Second
+	var first *http.Client
+	defer client.CloseIdleConnections()
+	ctx, rc := InjectResponseContext(t.Context())
+	for i, want := range []int32{1, 1, 2} {
+		if i == 2 {
+			client.CloseIdleConnections()
+			client.Timeout = 3 * time.Second
+		}
+		got, err := Do(client, ctx, nil, []byte(fmt.Sprintf(`{"url":"%s","method":"POST"}`, s.URL)))
+		require.NoError(t, err)
+		require.Equal(t, "fallback", string(got))
+		require.Equal(t, 200, rc.StatusCode)
+		require.Equal(t, "present", rc.Response.Header.Get("X-Response"))
+		require.Equal(t, want, connections.Load())
+		require.Same(t, tr, client.Transport)
+		fallback := tr.fallback.Load()
+		require.NotNil(t, fallback)
+		require.Same(t, base, fallback.Transport)
+		require.Equal(t, client.Timeout, fallback.Timeout)
+		switch i {
+		case 0:
+			first = fallback
+		case 1:
+			require.Same(t, first, fallback)
+		case 2:
+			require.NotSame(t, first, fallback)
+			require.Equal(t, 5*time.Second, first.Timeout)
+		}
+	}
+	require.Empty(t, tr.hosts)
+}
+
+type scriptedConn struct {
+	net.Conn
+
+	src           io.Reader
+	dst           bytes.Buffer
+	writes        []int
+	writeErr      error
+	closed        atomic.Bool
+	deadlines     []time.Time
+	failDeadline  int
+	peer          net.Conn
+	idle, started bool
+}
+
+func (c *scriptedConn) Read(p []byte) (int, error) {
+	if c.closed.Load() {
+		return 0, net.ErrClosed
+	}
+	// Idle reads block on a pipe until take interrupts them. The scripted
+	// response becomes readable only after the request is written.
+	if c.idle {
+		return c.Conn.Read(p)
+	}
+	c.started = true
+	return c.src.Read(p)
+}
+func (c *scriptedConn) Write(p []byte) (int, error) {
+	c.idle, c.started = false, false
+	if c.writeErr != nil {
+		return 0, c.writeErr
+	}
+	c.writes = append(c.writes, len(p))
+	return c.dst.Write(p)
+}
+func (c *scriptedConn) Close() error {
+	c.closed.Store(true)
+	_ = c.peer.Close()
+	return c.Conn.Close()
+}
+func (c *scriptedConn) SetReadDeadline(deadline time.Time) error {
+	c.deadlines = append(c.deadlines, deadline)
+	if len(c.deadlines) == c.failDeadline {
+		return net.ErrClosed
+	}
+	if deadline.After(time.Now()) && c.started {
+		c.idle = true
+	}
+	return c.Conn.SetReadDeadline(deadline)
+}
+
+func queuedConn(tr *DirectHTTP1Transport, addr string, nc net.Conn) *directConn {
+	if mock, ok := nc.(*scriptedConn); ok {
+		mock.Conn, mock.peer = net.Pipe()
+		mock.idle = true
+	}
+	c := &directConn{Conn: nc, remaining: math.MaxInt64, ready: make(chan bool, 1), writer: bufio.NewWriter(nc)}
+	c.reader = bufio.NewReader(c)
+	p, release := tr.acquire(addr)
+	tr.put(p, c)
+	release()
+	return c
+}
+
+const okFrame = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+
+func TestDirectHTTP1Framing(t *testing.T) {
+	const payload = `{"ok":1}`
+	gz := compressedBody(t, EncodingGzip, payload)
+	df := compressedBody(t, EncodingDeflate, payload)
+	for _, tc := range []struct {
+		name, method, frame string
+		code                int
+		want                string
+		keep                bool
+	}{
+		{"fixed", "POST", okFrame, 200, "ok", true},
+		{"chunk extensions and trailers", "GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n2;ext=x\r\nhi\r\n3\r\nabc\r\n0\r\nX-End: yes\r\n\r\n", 200, "hiabc", true},
+		{"interim gzip", "GET", fmt.Sprintf("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n%s", len(gz), gz), 201, payload, true},
+		{"deflate", "POST", fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", len(df), df), 200, payload, true},
+		{"close delimited", "GET", "HTTP/1.1 200 OK\r\n\r\nlast", 200, "last", false},
+		{"close", "POST", "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok", 200, "ok", false},
+		{"HTTP 1.0", "GET", "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", 200, "ok", false},
+		{"HTTP 1.0 keep alive", "GET", "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nok", 200, "ok", true},
+		{"head", "HEAD", "HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\n", 200, "", true},
+		{"empty", "GET", "HTTP/1.1 204 No Content\r\n\r\n", 204, "", true},
+		{"unchanged", "GET", "HTTP/1.1 304 Not Modified\r\nContent-Length: 200\r\n\r\n", 304, "", true},
+		{"excess fixed", "POST", okFrame + "unexpected", 200, "ok", false},
+		{"excess empty", "GET", "HTTP/1.1 204 No Content\r\n\r\nx", 204, "", false},
+		{"excess chunked", "POST", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nextra", 200, "", false},
+		{"redirect without location", "POST", "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n", 302, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := testTransport(t, DirectHTTP1Config{ResponseHeaderTimeout: time.Minute})
+			var src io.Reader = strings.NewReader(tc.frame)
+			if tc.keep {
+				src = io.MultiReader(iotest.OneByteReader(src), strings.NewReader(okFrame))
+			}
+			nc := &scriptedConn{src: src}
+			c := queuedConn(tr, "example.test:80", nc)
+			ctx, rc := InjectResponseContext(t.Context())
+			data, handled, err := tr.doDirect(ctx, nil, []byte("http://example.test?test"), []byte(tc.method), nil, nil, 0)
+			require.NoError(t, err)
+			require.True(t, handled)
+			require.Equal(t, tc.want, string(data))
+			require.Equal(t, !tc.keep, nc.closed.Load())
+			require.Equal(t, tc.code, rc.StatusCode)
+			require.Equal(t, "/?test", rc.Request.URL.RequestURI())
+			if tc.name == "chunk extensions and trailers" {
+				require.Equal(t, "yes", rc.Response.Trailer.Get("X-End"))
+			}
+			if !tc.keep {
+				require.Empty(t, tr.hosts)
+				return
+			}
+			p := tr.hosts["example.test:80"]
+			require.Len(t, p.idle, 1)
+			require.Same(t, c, p.idle[0])
+			next, err := Do(&http.Client{Transport: tr}, ctx, nil, []byte(`{"url":"http://example.test","method":"POST"}`))
+			require.NoError(t, err)
+			require.Equal(t, "ok", string(next))
+			require.Equal(t, tc.want, string(data))
+			require.Same(t, c, p.idle[0])
+		})
+	}
+}
+
+func TestDirectHTTP1IncompleteResponse(t *testing.T) {
+	// A partial response on a reused connection must close the socket.
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.WriteString(w, "fresh")
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(s.Close)
+	addr := s.Listener.Addr().String()
+	const chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+	df := compressedBody(t, EncodingDeflate, "ok")
+	for _, tc := range []struct {
+		name, frame string
+		code        int
+		wantErr     string
+	}{
+		{"status", "HTTP/1.", 0, `malformed HTTP response "HTTP/1."`},
+		{"partial headers", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n", 0, "unexpected EOF"},
+		{"interim", "HTTP/1.1 100 Continue\r\n\r\n", 0, "unexpected EOF"},
+		{"oversize", "HTTP/1.1 200 OK\r\nX: " + strings.Repeat("x", 512) + "\r\n\r\n", 0, "httpclient: response headers exceed MaxResponseHeaderBytes"},
+		{"disagreeing lengths", "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 3\r\n\r\nabc", 0, `http: message cannot contain multiple Content-Length headers; got ["1" "3"]`},
+		{"upgrade", "HTTP/1.1 101 Switching Protocols\r\n\r\n", 0, "httpclient: unexpected response protocol"},
+		{"unknown protocol", "HTTP/2.0 200 OK\r\n\r\n", 0, "httpclient: unexpected response protocol"},
+		{"invalid status", "HTTP/1.1 099 Bad\r\n\r\n", 0, "httpclient: unexpected response protocol"},
+		{"fixed", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabc", 200, "unexpected EOF"},
+		{"partial chunk", chunked + "5\r\nabc", 200, "unexpected EOF"},
+		{"unterminated chunk", chunked + "3\r\nabc\r\n", 200, "unexpected EOF"},
+		{"truncated trailer", chunked + "0\r\n", 200, "http: unexpected EOF reading trailer"},
+		{"gzip", "HTTP/1.1 200 OK\r\nContent-Length: 300\r\nContent-Encoding: gzip\r\n\r\nnot compressed", 200, "gzip: invalid header"},
+		{"deflate missing last chunk", fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n", len(df), df), 200, "unexpected EOF"},
+		{"deflate missing trailer", fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n", len(df), df), 200, "http: unexpected EOF reading trailer"},
+		{"deflate before end", fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\nContent-Length: %d\r\n\r\n%s", len(df)+10, df), 200, "unexpected EOF"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 1, MaxResponseHeaderBytes: 512})
+			nc := &scriptedConn{src: strings.NewReader(tc.frame)}
+			queuedConn(tr, addr, nc)
+			ctx, rc := InjectResponseContext(t.Context())
+			data, handled, err := tr.doDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, time.Second)
+			var ue *url.Error
+			require.ErrorAs(t, err, &ue)
+			require.Equal(t, "Post", ue.Op)
+			require.Equal(t, s.URL, ue.URL)
+			require.EqualError(t, ue.Err, tc.wantErr)
+			require.Equal(t, tc.code, rc.StatusCode)
+			require.True(t, handled)
+			require.Nil(t, data)
+			require.True(t, nc.closed.Load())
+			require.Empty(t, tr.hosts)
+			data, handled, err = tr.doDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, time.Second)
+			require.NoError(t, err)
+			require.True(t, handled)
+			require.Equal(t, 200, rc.StatusCode)
+			require.Equal(t, "fresh", string(data))
+		})
+	}
+}
+
+func TestDirectHTTP1SetupErrors(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{})
+	ctx, rc := InjectResponseContext(t.Context())
+	rc.StatusCode, rc.Response = 200, &http.Response{StatusCode: 200}
+	url := []byte("http://127.0.0.1:99999")
+	data, handled, err := tr.doDirect(ctx, nil, url, []byte("POST"), nil, nil, time.Second)
+	require.EqualError(t, err, `Post "http://127.0.0.1:99999": dial tcp: address 99999: invalid port`)
+	require.Zero(t, rc.StatusCode)
+	require.Nil(t, rc.Response)
+	require.Equal(t, string(url), rc.Request.URL.String())
+	require.Nil(t, data)
+	require.True(t, handled)
+	for _, tc := range []struct {
+		name   string
+		body   []byte
+		conn   *scriptedConn
+		want   error
+		status int
+	}{
+		{"write", make([]byte, 8192), &scriptedConn{writeErr: io.ErrClosedPipe}, io.ErrClosedPipe, 0},
+		{"coalesced write", nil, &scriptedConn{writeErr: io.ErrShortWrite}, io.ErrShortWrite, 0},
+		{"set deadline", nil, &scriptedConn{failDeadline: 4}, net.ErrClosed, 0},
+		{"clear deadline", nil, &scriptedConn{failDeadline: 5, src: strings.NewReader(okFrame)}, net.ErrClosed, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := testTransport(t, DirectHTTP1Config{ResponseHeaderTimeout: time.Minute})
+			queuedConn(tr, "host:80", tc.conn)
+			ctx, rc := InjectResponseContext(t.Context())
+			data, handled, err := tr.doDirect(ctx, nil, []byte("http://host"), []byte("POST"), nil, tc.body, time.Second)
+			require.EqualError(t, err, `Post "http://host": `+tc.want.Error())
+			require.Nil(t, data)
+			require.True(t, handled)
+			require.Equal(t, tc.status, rc.StatusCode)
+			require.True(t, tc.conn.closed.Load())
+			require.Empty(t, tr.hosts)
+		})
+	}
+}
+
+func TestDirectHTTP1Deadlines(t *testing.T) {
+	t.Run("header timeout before any response bytes", func(t *testing.T) {
+		tr := testTransport(t, DirectHTTP1Config{ResponseHeaderTimeout: time.Second})
+		nc := &scriptedConn{src: iotest.ErrReader(os.ErrDeadlineExceeded)}
+		queuedConn(tr, "127.0.0.1:99999", nc)
+		ctx, rc := InjectResponseContext(t.Context())
+		data, handled, err := tr.doDirect(ctx, nil, []byte("http://127.0.0.1:99999"), []byte("GET"), nil, nil, 0)
+		require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+		require.True(t, handled)
+		require.Zero(t, rc.StatusCode)
+		require.Nil(t, data)
+		require.True(t, nc.closed.Load())
+	})
+	t.Run("cancel before reuse", func(t *testing.T) {
+		tr := testTransport(t, DirectHTTP1Config{})
+		conn := &scriptedConn{src: strings.NewReader(okFrame)}
+		queuedConn(tr, "[::1]:80", conn)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, handled, err := tr.doDirect(ctx, nil, []byte("http://[::1]"), nil, nil, nil, 0)
+		require.True(t, handled)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Zero(t, conn.dst.Len())
+		require.Len(t, tr.hosts["[::1]:80"].idle, 1)
+		require.Len(t, tr.hosts, 1)
+	})
+	t.Run("budget includes waiting for admission", func(t *testing.T) {
+		tr := testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 1})
+		p, release := tr.acquire("host:80")
+		defer release()
+		p.slots <- struct{}{}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, handled, err := tr.doDirect(ctx, nil, []byte("http://host"), nil, nil, nil, 10*time.Millisecond)
+		require.True(t, handled)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NoError(t, ctx.Err())
+		require.Len(t, p.slots, 1)
+		<-p.slots
+	})
+	for _, name := range []string{"header", "body", "cancel", "write"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := DirectHTTP1Config{MaxConnsPerHost: 1}
+			timeout := 2 * time.Second
+			want := context.DeadlineExceeded
+			switch name {
+			case "header":
+				cfg.ResponseHeaderTimeout = 100 * time.Millisecond
+				want = os.ErrDeadlineExceeded
+			case "body", "write":
+				timeout = 100 * time.Millisecond
+			case "cancel":
+				want = context.Canceled
+			}
+			tr := testTransport(t, cfg)
+			client, server := net.Pipe()
+			defer server.Close()
+			queuedConn(tr, "host:80", client)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, _, err := tr.doDirect(ctx, nil, []byte("http://host"), []byte("POST"), nil, nil, timeout)
+				done <- err
+			}()
+			if name != "write" {
+				require.NoError(t, server.SetDeadline(time.Now().Add(time.Second)))
+				req, err := http.ReadRequest(bufio.NewReader(server))
+				require.NoError(t, err)
+				require.Equal(t, "POST", req.Method)
+				require.NoError(t, req.Body.Close())
+				switch name {
+				case "body":
+					_, err = io.WriteString(server, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nx")
+				case "header":
+					_, err = io.WriteString(server, "HTTP/1.1 100 Continue\r\n\r\n")
+				case "cancel":
+					cancel()
+				}
+				require.NoError(t, err)
+			}
+			require.ErrorIs(t, <-done, want)
+			require.Empty(t, tr.hosts)
+			_, err := server.Read(make([]byte, 1))
+			require.ErrorIs(t, err, io.EOF)
+		})
+	}
+}
+
+func TestDirectHTTP1Concurrent(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.WriteString(w, r.Header.Get("X-Request"))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(s.Close)
+	tr := testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 2})
+	headers := http.Header{"X-Base": {"shared"}}
+	var wg sync.WaitGroup
+	for i := range 32 {
+		wg.Go(func() {
+			id := strconv.Itoa(i)
+			ctx, rc := InjectResponseContext(t.Context())
+			got, handled, err := tr.doDirect(ctx, headers, []byte(s.URL), nil, []byte(`{"X-Request":["`+id+`"]}`), nil, 3*time.Second)
+			assert.NoError(t, err)
+			assert.True(t, handled)
+			assert.Equal(t, 200, rc.StatusCode)
+			assert.Equal(t, id, string(got))
+		})
+	}
+	wg.Wait()
+	require.Equal(t, http.Header{"X-Base": {"shared"}}, headers)
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	p := tr.hosts[s.Listener.Addr().String()]
+	require.NotNil(t, p)
+	require.Zero(t, p.users)
+	require.Len(t, p.slots, 0)
+}
+
+func TestDirectHTTP1ExactDeadlines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const idle = 22 * time.Second
+		const header = 3 * time.Second
+		tr := NewDirectHTTP1Transport(&http.Transport{ResponseHeaderTimeout: header, IdleConnTimeout: idle}, DirectHTTP1Config{})
+		defer tr.CloseIdleConnections()
+		now := time.Now()
+		nc := &scriptedConn{src: strings.NewReader(okFrame)}
+		queuedConn(tr, "host:80", nc)
+		data, handled, err := tr.doDirect(t.Context(), nil, []byte("http://host"), []byte("POST"), nil, nil, 0)
+		require.NoError(t, err)
+		require.True(t, handled)
+		require.Equal(t, "ok", string(data))
+		require.Equal(t, []time.Time{now.Add(idle), now, {}, now.Add(header), {}, now.Add(idle)}, nc.deadlines)
+	})
+}
+
+func TestDirectHTTP1StaleBeforeWrite(t *testing.T) {
+	for _, failure := range []int{1, 2, 3} {
+		tr := testTransport(t, DirectHTTP1Config{})
+		p, release := tr.acquire("host:80")
+		mock := &scriptedConn{failDeadline: failure}
+		queuedConn(tr, "host:80", mock)
+		require.Nil(t, tr.take(p))
+		require.True(t, mock.closed.Load())
+		require.Zero(t, mock.dst.Len())
+		release()
+		require.Empty(t, tr.hosts)
+	}
+}
+
+func TestDirectHTTP1TimeoutStatus(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if partial {
+				w.Header().Set("Content-Length", "4")
+				w.Header().Set("Retry-After", "3")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, err := io.WriteString(w, "x")
+				assert.NoError(t, err)
+				w.(http.Flusher).Flush()
+			}
+			<-r.Context().Done()
+		}))
+		t.Cleanup(s.Close)
+		client := &http.Client{Transport: testTransport(t, DirectHTTP1Config{}), Timeout: 250 * time.Millisecond}
+		input := []byte(fmt.Sprintf(`{"url":"%s","method":"POST"}`, s.URL))
+		ctx, rc := InjectResponseContext(t.Context())
+		for _, in := range [][]byte{input, SetInputQueryParams(input, []byte("[]"))} {
+			*rc = ResponseContext{StatusCode: 404, Request: &http.Request{}, Response: &http.Response{StatusCode: 404}}
+			got, err := Do(client, ctx, nil, in)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Nil(t, got)
+			require.Equal(t, "POST", rc.Request.Method)
+			if partial {
+				require.Equal(t, 429, rc.StatusCode)
+				require.Equal(t, "3", rc.Response.Header.Get("Retry-After"))
+			} else {
+				require.Zero(t, rc.StatusCode)
+				require.Nil(t, rc.Response)
+			}
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			got, err = Do(client, canceled, nil, in)
+			require.ErrorIs(t, err, context.Canceled)
+			require.Nil(t, got)
+			require.Zero(t, rc.StatusCode)
+			require.Nil(t, rc.Response)
+			require.Equal(t, s.URL, rc.Request.URL.String())
+		}
+	}
+}
+
+func TestDirectHTTP1CancelDuringBody(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{})
+	client, server := net.Pipe()
+	defer server.Close()
+	queuedConn(tr, "host:80", client)
+	require.NoError(t, server.SetDeadline(time.Now().Add(2*time.Second)))
+	ctx, rc := InjectResponseContext(t.Context())
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Do(&http.Client{Transport: tr}, ctx, nil, []byte(`{"url":"http://host"}`))
+		done <- err
+	}()
+	req, err := http.ReadRequest(bufio.NewReader(server))
+	require.NoError(t, err)
+	require.NoError(t, req.Body.Close())
+	_, err = io.WriteString(server, "HTTP/1.1 503 Busy\r\nContent-Length: 3\r\nRetry-After: 6\r\n\r\n")
+	require.NoError(t, err)
+	// A separate write to the pipe completes only once the body read starts.
+	_, err = io.WriteString(server, "x")
+	require.NoError(t, err)
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+	require.Equal(t, 503, rc.StatusCode)
+	require.Equal(t, "6", rc.Response.Header.Get("Retry-After"))
+	require.Same(t, rc.Request, rc.Response.Request)
+}
+
+func TestDirectHTTP1OrdinaryClient(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(s.Close)
+	tr := testTransport(t, DirectHTTP1Config{})
+	client := &http.Client{Transport: tr}
+	resp, err := client.Get(s.URL)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	require.Empty(t, tr.hosts)
+}
+
+func TestDirectHTTP1FastDecline(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{})
+	ctx := t.Context()
+	headers := http.Header{"X-Base": {"value"}}
+	for _, tc := range []struct{ url, method string }{
+		{"https://example.test/graphql", "POST"},
+		{"http://example.test/graphql", "PATCH"},
+	} {
+		rawURL, method := []byte(tc.url), []byte(tc.method)
+		allocs := testing.AllocsPerRun(100, func() {
+			data, handled, err := tr.doDirect(ctx, headers, rawURL, method, nil, nil, time.Second)
+			if data != nil || handled || err != nil {
+				t.Fatalf("unexpected result: %v, %v, %v", data, handled, err)
+			}
+		})
+		require.Zero(t, allocs)
+	}
+}
+
+func TestDirectHTTP1HeaderWriteError(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{})
+	nc := &scriptedConn{writeErr: io.ErrClosedPipe}
+	queuedConn(tr, "host:80", nc)
+	headers := http.Header{"X-Long": {strings.Repeat("x", 8192)}}
+	data, handled, err := tr.doDirect(t.Context(), headers, []byte("http://host"), []byte("POST"), nil, nil, time.Second)
+	require.Nil(t, data)
+	require.True(t, handled)
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	require.True(t, nc.closed.Load())
+	require.Empty(t, tr.hosts)
+}

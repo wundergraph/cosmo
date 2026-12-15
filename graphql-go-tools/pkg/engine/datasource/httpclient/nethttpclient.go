@@ -353,6 +353,16 @@ func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.
 
 func doRequest(client *http.Client, ctx context.Context, request *http.Request, enableTrace bool) ([]byte, error) {
 	SetResponseStatus(ctx, request, nil)
+	// Expose the base to avoid the legacy cancellation goroutine. Cache
+	// only the last timeout and never retain a caller's jar or redirect hook.
+	if tr, ok := client.Transport.(*DirectHTTP1Transport); ok && client.Timeout > 0 && client.Jar == nil && client.CheckRedirect == nil {
+		fallback := tr.fallback.Load()
+		if fallback == nil || fallback.Timeout != client.Timeout {
+			fallback = &http.Client{Transport: tr.base, Timeout: client.Timeout}
+			tr.fallback.Store(fallback)
+		}
+		client = fallback
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
