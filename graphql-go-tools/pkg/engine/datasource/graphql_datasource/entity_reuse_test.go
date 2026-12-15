@@ -1,6 +1,7 @@
 package graphql_datasource
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -33,4 +34,26 @@ func TestEntityReuseExecution(t *testing.T) {
 			require.JSONEq(t, `{"staff":[{"__typename":"Employee","id":"1","name":"Sam","manager":{"__typename":"Employee","id":"2","peers":[{"__typename":"Employee","id":"1","label":"Sam"}]}}]}`, output)
 		}
 	}
+}
+
+func TestEntityReusePartialSelection(t *testing.T) {
+	transport := new(staffTransport)
+	response := staffBatchPlan(t, transport, partialStaffQuery, 2, "1", "Sam")
+	for _, node := range response.Fetches.ChildNodes {
+		require.Nil(t, node.Item.Fetch.FetchInfo().EntityReuse)
+	}
+	run := func(enabled bool) string {
+		transport.calls = 0
+		ctx := resolve.NewContext(t.Context())
+		resolver := resolve.New(t.Context(), resolve.ResolverOptions{EnableEntityReuse: enabled})
+		var out bytes.Buffer
+		_, err := resolver.ResolveGraphQLResponse(ctx, response, nil, &out)
+		require.NoError(t, err)
+		require.NoError(t, ctx.SubgraphErrors())
+		require.Equal(t, 4, transport.calls)
+		return out.String()
+	}
+	want := run(false)
+	require.Equal(t, `{"data":{"staff":[{"id":"0","name":"Sam","manager":{"__typename":"Employee","id":"500","peers":[{"id":"1","label":"Sam","boss":null}]}},{"id":"1","name":"Sam","manager":null}]}}`, want)
+	require.Equal(t, want, run(true))
 }

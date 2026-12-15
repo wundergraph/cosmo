@@ -161,15 +161,37 @@ func (s staffBatchSource) Load(context.Context, http.Header, []byte) ([]byte, er
 func BenchmarkEntityReuseNoHitBatch(b *testing.B) {
 	const query = "{staff{id name manager{__typename id peers{id label:name boss:manager{__typename id}}}}}"
 	transport := new(staffTransport)
-	response := staffPlanner(b, transport, true, query)()
+	response := staffBatchPlan(b, transport, query, 500, "501", "Kim")
 	nodes := response.Fetches.ChildNodes
-	require.Len(b, nodes, 4)
+	require.Equal(b, []resolve.EntityField{
+		{ResponseKey: "name", Selection: "name"},
+		{ResponseKey: "manager", Selection: "manager{__typename,id,}"},
+	}, nodes[1].Item.Fetch.FetchInfo().EntityReuse.Selections[0].Produces)
+	require.Equal(b, []resolve.EntityField{
+		{ResponseKey: "label", Selection: "name"},
+		{ResponseKey: "boss", Selection: "manager{__typename,id,}"},
+	}, nodes[3].Item.Fetch.FetchInfo().EntityReuse.Selections[0].Fields)
+	benchmarkStaff(b, transport, response, []string{"staff", "0", "manager", "peers", "0", "label"}, "Kim")
+}
+
+// The peer is in the first batch. Its manager selection differs, so
+// reusing just the name cannot remove the peer from the last request.
+const partialStaffQuery = "{staff{id name manager{__typename id peers{id label:name boss:manager{id}}}}}"
+
+func BenchmarkEntityReusePartialSelection(b *testing.B) {
+	transport := new(staffTransport)
+	response := staffBatchPlan(b, transport, partialStaffQuery, 500, "1", "Sam")
+	benchmarkStaff(b, transport, response, []string{"staff", "0", "manager", "peers", "0", "label"}, "Sam")
+}
+
+func staffBatchPlan(tb testing.TB, transport *staffTransport, query string, count int, peerID, label string) *resolve.GraphQLResponse {
+	tb.Helper()
+	response := staffPlanner(tb, transport, true, query)()
+	nodes := response.Fetches.ChildNodes
+	require.Len(tb, nodes, 4)
 	producer := nodes[1].Item.Fetch.(*resolve.BatchEntityFetch)
 	consumer := nodes[3].Item.Fetch.(*resolve.BatchEntityFetch)
-	require.Len(b, producer.Info.EntityReuse.Selections[0].Produces, 2)
-	require.Len(b, consumer.Info.EntityReuse.Selections[0].Fields, 2)
-
-	staff, people := make([]string, 500), make([]string, 500)
+	staff, people := make([]string, count), make([]string, count)
 	for i := range staff {
 		staff[i] = fmt.Sprintf(`{"__typename":"Employee","id":"%d"}`, i)
 		people[i] = `{"name":"Sam","manager":null}`
@@ -180,9 +202,9 @@ func BenchmarkEntityReuseNoHitBatch(b *testing.B) {
 	}
 	nodes[0].Item.Fetch.(*resolve.SingleFetch).DataSource = source(`"staff":[` + strings.Join(staff, ",") + `]`)
 	producer.DataSource = source(`"_entities":[` + strings.Join(people, ",") + `]`)
-	nodes[2].Item.Fetch.(*resolve.BatchEntityFetch).DataSource = source(`"_entities":[{"peers":[{"__typename":"Employee","id":"501"}]}]`)
-	consumer.DataSource = source(`"_entities":[{"label":"Kim","boss":null}]`)
-	benchmarkStaff(b, transport, response, []string{"staff", "0", "manager", "peers", "0", "label"}, "Kim")
+	nodes[2].Item.Fetch.(*resolve.BatchEntityFetch).DataSource = source(`"_entities":[{"peers":[{"__typename":"Employee","id":"` + peerID + `"}]}]`)
+	consumer.DataSource = source(`"_entities":[{"label":"` + label + `","boss":null}]`)
+	return response
 }
 
 func benchmarkStaff(b *testing.B, transport *staffTransport, response *resolve.GraphQLResponse, path []string, want string) {
@@ -215,5 +237,6 @@ func benchmarkStaff(b *testing.B, transport *staffTransport, response *resolve.G
 	for b.Loop() {
 		run()
 	}
+	b.ReportMetric(float64(a.Len()), "arena-B")
 	b.ReportMetric(float64(transport.calls)/float64(b.N), "requests/op")
 }

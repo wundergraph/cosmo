@@ -353,7 +353,10 @@ func TestEntityReusePlannedFetches(t *testing.T) {
 		}
 		require.Len(t, producer.EntityReuse.Selections, 1)
 		require.Equal(t, []resolve.EntityField{{ResponseKey: "name", Selection: "name"}}, producer.EntityReuse.Selections[0].Produces)
-		require.Len(t, producer.EntityReuse.Selections[0].Fields, 2)
+		require.Equal(t, []resolve.EntityField{
+			{ResponseKey: "name", Selection: "name"},
+			{ResponseKey: "manager", Selection: "manager{id,__typename,}"},
+		}, producer.EntityReuse.Selections[0].Fields)
 		require.Equal(t, &resolve.EntityReusePlan{Selections: []resolve.EntitySelection{{
 			TypeName: "Employee", Key: []resolve.EntityKeyField{{Name: "id"}}, Fields: []resolve.EntityField{{ResponseKey: "label", Selection: "name"}},
 		}}}, consumer.EntityReuse)

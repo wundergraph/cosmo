@@ -152,3 +152,164 @@ func TestEntityReusePrunedKeyExecution(t *testing.T) {
 	require.Equal(t, []string{scalar, compound, scalar}, all)
 	require.Equal(t, []string{scalar, compound}, sent)
 }
+
+func TestEntityReuseCompleteConsumers(t *testing.T) {
+	name := resolve.EntityField{Selection: "name", ResponseKey: "name"}
+	price := resolve.EntityField{Selection: "price(currency: USD){amount,}", ResponseKey: "price"}
+	alias := resolve.EntityField{Selection: price.Selection, ResponseKey: "total"}
+	fetch := func(fields ...resolve.EntityField) *resolve.FetchTreeNode {
+		return resolve.Single(&resolve.EntityFetch{Info: &resolve.FetchInfo{
+			DataSourceID: "store",
+			EntityReuse: &resolve.EntityReusePlan{Selections: []resolve.EntitySelection{{
+				TypeName: "Product", Key: []resolve.EntityKeyField{{Name: "id"}}, Fields: fields,
+			}}},
+		}})
+	}
+	plan := func(node *resolve.FetchTreeNode) *resolve.EntityReusePlan {
+		return node.Item.Fetch.FetchInfo().EntityReuse
+	}
+
+	for _, selection := range []string{"price(currency: EUR){amount,}", "price(currency: USD){amount,currency,}"} {
+		t.Run(selection, func(t *testing.T) {
+			other := resolve.EntityField{Selection: selection, ResponseKey: "price"}
+			first, second, third := fetch(name, price), fetch(other, name), fetch(name, other)
+			pruneEntityReuse(resolve.Sequence(first, second))
+			require.Nil(t, plan(first))
+			require.Nil(t, plan(second))
+
+			// A later complete consumer can draw from multiple fetches.
+			first, second = fetch(name, price), fetch(other)
+			pruneEntityReuse(resolve.Sequence(first, second, third))
+			require.Equal(t, []resolve.EntityField{name}, plan(first).Selections[0].Produces)
+			require.Equal(t, []resolve.EntityField{other}, plan(second).Selections[0].Produces)
+			require.Equal(t, []resolve.EntityField{name, other}, plan(third).Selections[0].Fields)
+			require.Nil(t, plan(third).Selections[0].Produces)
+		})
+	}
+
+	t.Run("a producer does not need to be a complete consumer", func(t *testing.T) {
+		first, second, third := fetch(name), fetch(name, price), fetch(alias)
+		pruneEntityReuse(resolve.Sequence(first, second, third))
+		require.Nil(t, plan(first))
+		require.Equal(t, []resolve.EntityField{price}, plan(second).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{alias}, plan(third).Selections[0].Fields)
+	})
+
+	t.Run("merged entries share one position", func(t *testing.T) {
+		for _, downstream := range []bool{false, true} {
+			first, a, b := fetch(price), fetch(alias), fetch(price)
+			merged := resolve.Single(&resolve.MultiEntityFetch{Input: resolve.MultiEntityInput{Entries: []resolve.MultiEntityFetchEntry{
+				{Info: a.Item.Fetch.FetchInfo()}, {Info: b.Item.Fetch.FetchInfo()},
+			}}})
+			tree := resolve.Sequence(first, merged)
+			var want []resolve.EntityField
+			if downstream {
+				tree.ChildNodes = append(tree.ChildNodes, fetch(price))
+				want = []resolve.EntityField{alias}
+			}
+			pruneEntityReuse(tree)
+			require.Equal(t, []resolve.EntityField{price}, plan(first).Selections[0].Produces)
+			require.Equal(t, want, plan(a).Selections[0].Produces)
+			require.Equal(t, []resolve.EntityField{price}, plan(b).Selections[0].Fields)
+		}
+	})
+
+	t.Run("parallel siblings cannot combine fields", func(t *testing.T) {
+		for _, earlierWave := range []bool{false, true} {
+			a, b, both := fetch(name), fetch(price), fetch(name, alias)
+			tree := resolve.Parallel(a, b, both)
+			if earlierWave {
+				tree = resolve.Sequence(a, resolve.Parallel(b, both))
+			}
+			pruneEntityReuse(tree)
+			require.Nil(t, plan(a))
+			require.Nil(t, plan(b))
+			require.Nil(t, plan(both))
+		}
+	})
+
+	t.Run("only complete earlier siblings produce", func(t *testing.T) {
+		partial, full, both := fetch(name), fetch(name, price), fetch(name, alias)
+		pruneEntityReuse(resolve.Parallel(partial, full, both))
+		require.Nil(t, plan(partial))
+		require.Equal(t, []resolve.EntityField{name, price}, plan(full).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{name, alias}, plan(both).Selections[0].Fields)
+		require.Nil(t, plan(both).Selections[0].Produces)
+	})
+
+	t.Run("later sibling cannot supply earlier one", func(t *testing.T) {
+		first, later := fetch(name), fetch(name, price)
+		pruneEntityReuse(resolve.Parallel(first, later))
+		require.Nil(t, plan(first))
+		require.Nil(t, plan(later))
+	})
+
+	t.Run("every complete sibling can supply a subset", func(t *testing.T) {
+		a, b, c := fetch(name, price), fetch(alias, name), fetch(alias)
+		pruneEntityReuse(resolve.Parallel(a, b, c))
+		require.Equal(t, []resolve.EntityField{name, price}, plan(a).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{alias}, plan(b).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{alias}, plan(c).Selections[0].Fields)
+		require.Nil(t, plan(c).Selections[0].Produces)
+	})
+
+	t.Run("completed steps and complete siblings can supply different entities", func(t *testing.T) {
+		seed, partial, a, b := fetch(price), fetch(name), fetch(name, price), fetch(alias)
+		pruneEntityReuse(resolve.Sequence(seed, resolve.Parallel(partial, a, b)))
+		require.Equal(t, []resolve.EntityField{price}, plan(seed).Selections[0].Produces)
+		require.NotNil(t, plan(a))
+		require.Equal(t, []resolve.EntityField{price}, plan(a).Selections[0].Produces)
+		require.Nil(t, plan(partial))
+		require.Equal(t, []resolve.EntityField{alias}, plan(b).Selections[0].Fields)
+	})
+
+	t.Run("after a parallel group all its fields are available", func(t *testing.T) {
+		a, b, both := fetch(name), fetch(price), fetch(alias, name)
+		pruneEntityReuse(resolve.Sequence(resolve.Parallel(a, b), both))
+		require.Equal(t, []resolve.EntityField{name}, plan(a).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{price}, plan(b).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{alias, name}, plan(both).Selections[0].Fields)
+	})
+
+	t.Run("merged sibling supplies the complete selection", func(t *testing.T) {
+		a, b, both := fetch(name), fetch(price), fetch(alias, name)
+		merged := resolve.Single(&resolve.MultiEntityFetch{Input: resolve.MultiEntityInput{Entries: []resolve.MultiEntityFetchEntry{
+			{Info: a.Item.Fetch.FetchInfo()}, {Info: b.Item.Fetch.FetchInfo()},
+		}}})
+		pruneEntityReuse(resolve.Parallel(merged, both))
+		require.Equal(t, []resolve.EntityField{name}, plan(a).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{price}, plan(b).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{alias, name}, plan(both).Selections[0].Fields)
+	})
+
+	t.Run("scheduled sequences are independent", func(t *testing.T) {
+		direct, a, b, c := fetch(name), fetch(price), fetch(alias), fetch(name, price)
+		pruneEntityReuse(resolve.Parallel(direct, resolve.Sequence(a), resolve.Sequence(b), c))
+		for _, node := range []*resolve.FetchTreeNode{direct, a, b, c} {
+			require.Nil(t, plan(node))
+		}
+	})
+
+	t.Run("scheduled branch sees its predecessors and feeds later waves", func(t *testing.T) {
+		seed, a, b, c := fetch(name), fetch(price), fetch(name, alias), fetch(name, price)
+		pruneEntityReuse(resolve.Sequence(seed, resolve.Parallel(resolve.Sequence(a, b), resolve.Single(nil)), c))
+		require.Equal(t, []resolve.EntityField{name}, plan(seed).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{price}, plan(a).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{name, alias}, plan(b).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{name, price}, plan(c).Selections[0].Fields)
+	})
+
+	t.Run("sibling source names must match", func(t *testing.T) {
+		a, b := fetch(name), fetch(name)
+		b.Item.Fetch.FetchInfo().DataSourceName = "other"
+		pruneEntityReuse(resolve.Parallel(a, b))
+		require.Nil(t, plan(a))
+		require.Nil(t, plan(b))
+	})
+
+	t.Run("no fields", func(t *testing.T) {
+		empty := fetch()
+		pruneEntityReuse(empty)
+		require.Nil(t, plan(empty))
+	})
+}
