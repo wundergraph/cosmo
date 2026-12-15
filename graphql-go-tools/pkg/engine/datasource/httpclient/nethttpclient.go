@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/buger/jsonparser"
@@ -128,15 +130,106 @@ func redactHeaders(headers http.Header) http.Header {
 	return redactedHeaders
 }
 
-func respBodyReader(res *http.Response) (io.Reader, error) {
+func readBody(r io.Reader, hint int) ([]byte, error) {
+	buf := make([]byte, 0, hint)
+	for {
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err == nil && len(buf) == cap(buf) {
+			// Some readers report EOF on the next read even for an exact fit.
+			var probe [1]byte
+			n, err = r.Read(probe[:])
+			if n > 0 {
+				next := make([]byte, len(buf), 2*cap(buf))
+				copy(next, buf)
+				buf = append(next, probe[0])
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return buf, nil
+			}
+			return nil, err
+		}
+	}
+}
+
+type gzipDecoder struct {
+	input  bufio.Reader
+	reader gzip.Reader
+}
+
+var gzipDecoders = sync.Pool{New: func() any { return new(gzipDecoder) }}
+
+func readResponseBody(ctx context.Context, res *http.Response) ([]byte, error) {
+	if res.Body == http.NoBody {
+		return []byte{}, nil
+	}
+	hint, _ := ctx.Value(sizeHintKey).(int)
+	// Ignore implausible sizes that would overflow a 32-bit allocation.
+	if hint <= 0 || hint > math.MaxInt32 {
+		hint = 1024
+	}
 	switch res.Header.Get(ContentEncodingHeader) {
 	case EncodingGzip:
-		return gzip.NewReader(res.Body)
+		d := gzipDecoders.Get().(*gzipDecoder)
+		d.input.Reset(res.Body)
+		defer func() {
+			// Detach the response and its request context before pooling.
+			d.input.Reset(nil)
+			gzipDecoders.Put(d)
+		}()
+		if err := d.reader.Reset(&d.input); err != nil {
+			if errors.Is(err, io.EOF) && res.ContentLength <= 0 {
+				return []byte{}, nil
+			}
+			return nil, err
+		}
+		return readDecoded(&d.reader, hint)
 	case EncodingDeflate:
-		return flate.NewReader(res.Body), nil
+		// A deflate stream can finish before the HTTP reader reports a
+		// truncated chunk or trailer. Check its buffered error before reuse.
+		input := bufio.NewReader(res.Body)
+		data, err := readDecoded(flate.NewReader(input), hint)
+		if err != nil {
+			return nil, err
+		}
+		// Bytes after the stream are ignored, as compress/flate does it.
+		if _, err = input.ReadByte(); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		return data, nil
 	default:
-		return res.Body, nil
+		if res.ContentLength > 0 {
+			// A peer can overstate the length. Only a caller hint can raise
+			// the initial allocation above 1 MiB. Grow as bytes arrive.
+			hint = int(min(res.ContentLength, int64(max(hint, 1<<20))))
+		}
+		data, err := readBody(res.Body, hint)
+		if err == nil && int64(len(data)) < res.ContentLength {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return data, err
 	}
+}
+
+func readDecoded(reader io.ReadCloser, hint int) ([]byte, error) {
+	data, err := readBody(reader, hint)
+	return finishBody(data, err, reader.Close())
+}
+
+func finishBody(data []byte, err, closeErr error) ([]byte, error) {
+	if err == nil && closeErr != nil {
+		return nil, closeErr
+	}
+	return data, err
+}
+
+// ReadResponseBody reads and decompresses the response, closing its body on
+// both success and failure. The returned bytes belong to the caller.
+func ReadResponseBody(ctx context.Context, res *http.Response) ([]byte, error) {
+	data, err := readResponseBody(ctx, res)
+	return finishBody(data, err, res.Body.Close())
 }
 
 type httpClientContext string
@@ -150,16 +243,6 @@ const (
 // This reduces allocations by reducing the buffer grow calls, which always copies the buffer
 func WithHTTPClientSizeHint(ctx context.Context, size int) context.Context {
 	return context.WithValue(ctx, sizeHintKey, size)
-}
-
-func buffer(ctx context.Context) *bytes.Buffer {
-	if sizeHint, ok := ctx.Value(sizeHintKey).(int); ok && sizeHint > 0 {
-		return bytes.NewBuffer(make([]byte, 0, sizeHint))
-	}
-	// if we start with zero, doubling will take a while until we reach the required size
-	// if we start with a high number, e.g. 1024, we just increase the memory usage of the engine
-	// 64 seems to be a healthy middle ground
-	return bytes.NewBuffer(make([]byte, 0, 64))
 }
 
 // eachJSONArrayValue preserves the first error from visit because ArrayEach
@@ -213,7 +296,6 @@ func addQueryParam(query url.Values, input []byte) error {
 }
 
 func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.Header, url, method string, headers, queryParams []byte, body io.Reader, enableTrace bool, contentType string, contentLength int) ([]byte, error) {
-
 	request, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return nil, err
@@ -269,32 +351,16 @@ func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
-
 	setResponseStatus(ctx, request, response)
 
-	respReader, err := respBodyReader(response)
+	data, err := ReadResponseBody(ctx, response)
 	if err != nil {
 		return nil, err
 	}
-
-	// we intentionally don't use a pool of sorts here
-	// we're buffering the response and then later, in the engine,
-	// parse it into an JSON AST with the use of an arena, which is quite efficient
-	// Through trial and error it turned out that it's best to leave this buffer to the GC
-	// It'll know best the lifecycle of the buffer
-	// Using an arena here just increased overall memory usage
-	out := buffer(ctx)
-	_, err = out.ReadFrom(respReader)
-	if err != nil {
-		return nil, err
-	}
-
 	if !enableTrace {
-		return out.Bytes(), nil
+		return data, nil
 	}
 
-	data := out.Bytes()
 	responseTrace := TraceHTTP{
 		Request: TraceHTTPRequest{
 			Method:  request.Method,
