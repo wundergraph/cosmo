@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/introspection"
 )
 
@@ -19,6 +20,12 @@ type Source struct {
 	introspectionData *introspection.Data
 }
 
+// CanBorrowFetchInput applies only to the unwrapped source. Load decodes
+// the request synchronously and marshals each response into a new slice.
+func (s *Source) CanBorrowFetchInput(source resolve.DataSource) bool {
+	return source == s
+}
+
 func (s *Source) Load(ctx context.Context, headers http.Header, input []byte) (data []byte, err error) {
 	var req introspectionInput
 	if err := json.Unmarshal(input, &req); err != nil {
@@ -26,7 +33,7 @@ func (s *Source) Load(ctx context.Context, headers http.Header, input []byte) (d
 	}
 
 	if req.RequestType == TypeRequestType {
-		return s.singleTypeBytes(req.TypeName)
+		return json.Marshal(s.typeInfo(req.TypeName))
 	}
 
 	return json.Marshal(s.introspectionData.Schema)
@@ -56,13 +63,4 @@ func (s *Source) singleType(w io.Writer, typeName *string) error {
 	}
 
 	return json.NewEncoder(w).Encode(typeInfo)
-}
-
-func (s *Source) singleTypeBytes(typeName *string) ([]byte, error) {
-	typeInfo := s.typeInfo(typeName)
-	if typeInfo == nil {
-		return null, nil
-	}
-
-	return json.Marshal(typeInfo)
 }

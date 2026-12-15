@@ -88,13 +88,22 @@ func TestEntityReuseSnapshot(t *testing.T) {
 			l.dataBuffer.data = data
 			source := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"info":{"tags":[]}},{"info":{"tags":[{"text":"vert"}]},"nickname":null}]}}`)}
 			unused := new(recordingDataSource)
+			var body []byte
+			l.ctx.LoaderHooks = &spyLoaderHooks{onFinished: func(_ context.Context, _ DataSourceInfo, info *ResponseInfo) {
+				body = info.responseBody
+			}}
 			require.NoError(t, l.ResolveFetchNode(reuseBatch(source, "seed", producer)))
 			require.Equal(t, 1, source.calls)
+			require.Equal(t, source.response, body)
+			require.NotSame(t, &source.response[0], &body[0])
+			// A later cache hit must still see the loader's snapshot after
+			// the source has reused its own response.
+			clear(source.response)
 			for _, fields := range l.entities.entries {
 				for _, field := range fields {
 					if field.response != nil {
 						require.Nil(t, field.response.data)
-						require.Same(t, &source.response[0], &field.response.body[0])
+						require.Same(t, &body[0], &field.response.body[0])
 					}
 				}
 			}

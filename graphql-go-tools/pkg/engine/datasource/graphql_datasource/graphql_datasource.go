@@ -35,7 +35,6 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/escape"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/quotes"
-	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/unsafebytes"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/lexer/literal"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/operationreport"
 )
@@ -2238,50 +2237,48 @@ type Source struct {
 	httpClient *http.Client
 }
 
-func (s *Source) compactAndUnNullVariables(input []byte) []byte {
-	undefinedVariables := httpclient.UndefinedVariables(input)
-	variables, _, _, err := jsonparser.Get(input, "body", "variables")
-	if err != nil {
-		return input
-	}
-
-	// if variables are null or empty object, do nothing
-	if bytes.Equal(variables, []byte("null")) || bytes.Equal(variables, []byte("{}")) {
-		return input
-	}
-
-	// remove null variables which actually was undefined in the original user request
-	variables = s.cleanupVariables(variables, undefinedVariables)
-
-	// compact
-	if !bytes.ContainsAny(variables, " \t\n\r") {
-		buf := bytes.NewBuffer(make([]byte, 0, len(variables)))
-		if err := json.Compact(buf, variables); err != nil {
-			return variables
-		}
-		variables = buf.Bytes()
-	}
-
-	input, _ = jsonparser.Set(input, variables, "body", "variables")
-	return input
+// CanBorrowFetchInput reports whether source reads its input only during
+// Load or LoadWithFiles and hands ownership of its response to the loader.
+// A wrapper embedding Source may override either method.
+func (s *Source) CanBorrowFetchInput(source resolve.DataSource) bool {
+	return source == s
 }
 
-// cleanupVariables removes null variables which listed in the list of undefinedVariables
-func (s *Source) cleanupVariables(variables []byte, undefinedVariables []string) []byte {
-	// remove null variables from JSON: {"a":null,"b":1} -> {"b":1}
-	if len(undefinedVariables) == 0 {
-		return variables
+func (s *Source) compactAndUnNullVariables(input []byte) []byte {
+	undefined := httpclient.UndefinedVariables(input)
+	if len(undefined) == 0 {
+		return input
 	}
-	_ = jsonparser.ObjectEach(variables, func(key []byte, value []byte, dataType jsonparser.ValueType, offset int) error {
-		if dataType == jsonparser.Null {
-			stringKey := unsafebytes.BytesToString(key)
-			if slices.Contains(undefinedVariables, stringKey) {
-				variables = jsonparser.Delete(variables, stringKey)
+	variables, kind, end, err := jsonparser.Get(input, "body", "variables")
+	if err != nil || kind != jsonparser.Object {
+		return input
+	}
+
+	// ObjectEach reports the end of each value. On the first deletion,
+	// copy the prefix through the last kept value into a separate slice.
+	// Keep the remaining entries in their original order and encoding.
+	start := end - len(variables)
+	prev := 1 // skip the opening brace
+	var out []byte
+	err = jsonparser.ObjectEach(variables, func(key, _ []byte, kind jsonparser.ValueType, offset int) error {
+		if kind == jsonparser.Null && slices.Contains(undefined, string(key)) {
+			if out == nil {
+				out = make([]byte, 0, len(input))
+				out = append(out, input[:start+prev]...)
 			}
+		} else if out != nil {
+			if len(out) > start+1 {
+				out = append(out, ',')
+			}
+			out = append(out, bytes.TrimLeft(variables[prev:offset], ", \t\n\r")...)
 		}
+		prev = offset
 		return nil
 	})
-	return variables
+	if err != nil || out == nil {
+		return input
+	}
+	return append(out, input[end-1:]...)
 }
 
 // removeEmptyObjects removes empty objects from JSON: {"b": "b", "c": {}} -> {"b": "b"}
