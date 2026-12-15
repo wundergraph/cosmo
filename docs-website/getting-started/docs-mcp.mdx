@@ -1,0 +1,90 @@
+---
+title: "Connect AI assistants to Cosmo documentation"
+description: "Search and read the Cosmo documentation from Claude, Cursor, VS Code, and other AI assistants with the docs MCP server."
+sidebarTitle: "Docs MCP Server"
+keywords: ["MCP", "Model Context Protocol", "Claude", "Claude Code", "Cursor", "VS Code", "add-mcp", "AI assistants"]
+icon: "plug"
+---
+
+Search and read the official WunderGraph Cosmo documentation directly from your AI assistant using the Model Context Protocol (MCP).
+
+The connector searches and reads public Cosmo documentation and can send documentation feedback to the WunderGraph docs team. It does not access Cosmo accounts, execute GraphQL operations, or modify configurations.
+
+<Note>
+  This server covers documentation only. To manage Cosmo resources from your IDE, use the [Cosmo MCP Server](/cli/mcp). To expose your graph's operations as MCP tools, use the [MCP Gateway](/router/mcp).
+</Note>
+
+## MCP endpoint
+
+```text
+https://cosmo-docs.wundergraph.com/mcp
+```
+
+No Cosmo account, API key, or authentication is required.
+
+## Connect your assistant
+
+### Claude
+
+On Free, Pro, Max, and Ultra plans:
+
+1. Open [**Customize → Connectors**](https://claude.ai/customize/connectors).
+2. Select **Add**, then **Add custom connector**.
+3. Enter the name `Cosmo Docs` and the MCP endpoint above, then select **Continue**.
+4. Under **Authentication**, keep **No sign-in**. Claude usually selects it automatically.
+5. Select **Add**.
+6. In a conversation, turn on the connector under **+ → Connectors**.
+
+On Team and Enterprise plans, an organization Owner or Primary Owner must first add the connector under **Organization settings → Connectors**. Members can then find Cosmo Docs in their connector list and select **Connect**.
+
+### Claude Code
+
+Run:
+
+```bash
+claude mcp add --transport http cosmo-docs https://cosmo-docs.wundergraph.com/mcp
+```
+
+Then run `/mcp` in Claude Code to verify the connection.
+
+### Cursor
+
+On any page of this documentation, open the contextual menu next to the page title and select **Connect to Cursor**.
+
+To add the server manually, add this to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json` for all projects:
+
+```json
+{
+  "mcpServers": {
+    "cosmo-docs": {
+      "url": "https://cosmo-docs.wundergraph.com/mcp"
+    }
+  }
+}
+```
+
+### VS Code
+
+On any page of this documentation, open the contextual menu next to the page title and select **Connect to VS Code**.
+
+Alternatively, in VS Code open the Command Palette, run **MCP: Add Server**, choose **HTTP**, and enter the MCP endpoint above.
+
+### Other coding agents
+
+On any page of this documentation, open the contextual menu next to the page title and select **Copy MCP install command**, or run:
+
+```bash
+npx add-mcp https://cosmo-docs.wundergraph.com/mcp
+```
+
+[add-mcp](https://github.com/neon-solutions/add-mcp) detects the coding agents you use and asks where to install the server. It supports Codex, Gemini CLI, OpenCode, Amp, and more than 20 other agents. Add `-g` to install it for all projects.
+
+### Other MCP clients
+
+Connect to the MCP endpoint above using the Streamable HTTP transport. No credentials are needed.
+
+## Example questions
+
+- How do I configure Cosmo Router?
+- How do I expose GraphQL operations as MCP tools using Cosmo MCP Gateway?
+- How do I troubleshoot schema composition errors in Cosmo?
