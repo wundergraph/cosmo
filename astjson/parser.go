@@ -353,16 +353,17 @@ func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, 
 }
 
 func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value, string, error) {
-	s = skipWS(s)
-	if len(s) == 0 {
-		return nil, s, fmt.Errorf("missing '}'")
-	}
-
-	if s[0] == '}' {
-		return newContainer(a, TypeObject), s[1:], nil
-	}
-
 	start := len(sc.fields)
+	// Leading whitespace usually means later fields need whitespace handling too.
+	// Keep parseValue's depth check when a scalar child would exceed MaxDepth.
+	if sc.scalars != nil && len(s) > 0 && s[0] == '"' && depth < MaxDepth {
+		var complete bool
+		s, complete = sc.parseCompactFields(a, s)
+		if complete {
+			goto done
+		}
+	}
+
 	for {
 		var entry kv
 		var err error
@@ -370,6 +371,15 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 		// Parse key.
 		s = skipWS(s)
 		if len(s) == 0 || s[0] != '"' {
+			// An empty object can close here, but a comma requires another field.
+			if len(sc.fields) == start {
+				if len(s) == 0 {
+					return nil, s, fmt.Errorf("missing '}'")
+				}
+				if s[0] == '}' {
+					return newContainer(a, TypeObject), s[1:], nil
+				}
+			}
 			return nil, s, fmt.Errorf(`cannot find opening '"" for object key`)
 		}
 		var escaped bool
@@ -402,13 +412,75 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 			continue
 		}
 		if s[0] == '}' {
-			o := newParsedObject(a, sc.fields[start:])
-			sc.peakFields = max(sc.peakFields, len(sc.fields))
-			sc.fields = sc.fields[:start]
-			return o, s[1:], nil
+			s = s[1:]
+			break
 		}
 		return nil, s, fmt.Errorf("missing ',' after object value")
 	}
+
+done:
+	o := newParsedObject(a, sc.fields[start:])
+	sc.peakFields = max(sc.peakFields, len(sc.fields))
+	sc.fields = sc.fields[:start]
+	return o, s, nil
+}
+
+// parseCompactFields consumes a prefix of string and numeric fields with plain keys.
+// Leave the first unhandled field intact for the general parser, including
+// malformed tokens so it can report the same error and unparsed tail.
+func (sc *parseScratch) parseCompactFields(a arena.Arena, s string) (string, bool) {
+	// The run cannot recurse, so publish its fields to the shared stack once.
+	fields := sc.fields
+	complete := false
+run:
+	for len(s) > 0 && s[0] == '"' {
+		key, tail, escaped, err := parseRawKey(s[1:])
+		// The shortest tail has a colon, one value byte and a delimiter.
+		if err != nil || escaped || len(tail) < 3 || tail[0] != ':' {
+			break run
+		}
+		tail = tail[1:]
+		var raw string
+		var typ Type
+		switch ch := tail[0]; {
+		case ch == '"':
+			str, end, plain, err := parseRawStringFast(tail[1:])
+			if err != nil {
+				break run
+			}
+			if plain {
+				raw, typ = tail[:len(str)+2], typePlainString
+			} else {
+				raw, typ = str, TypeString
+			}
+			tail = end
+		case ch >= '0' && ch <= '9' || ch == '-':
+			raw, tail, err = parseRawNumber(tail)
+			if err != nil {
+				break run
+			}
+			typ = TypeNumber
+		default:
+			break run
+		}
+		if len(tail) == 0 || tail[0] != ',' && tail[0] != '}' {
+			break run
+		}
+		// Defer decoding until the delimiter confirms we can consume this field.
+		if typ == TypeString {
+			raw = unescapeStringBestEffort(a, raw)
+		}
+		v := sc.nextScalar(a)
+		v.t, v.s = typ, raw
+		fields = append(fields, kv{k: key, v: v})
+		s = tail[1:]
+		if tail[0] == '}' {
+			complete = true
+			break run
+		}
+	}
+	sc.fields = fields
+	return s, complete
 }
 
 func escapeString(dst []byte, s string) []byte {
