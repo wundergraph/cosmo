@@ -304,6 +304,10 @@ describe('Input field masks', () => {
       input_field_mask: 2,
       suffix: 3,
     });
+    for (const name of ['MutationUpdateRequest', 'Patch', 'ResolveUserPostsArgs', 'RequireUserGreetingByIdArgs']) {
+      const numbers = root.lookupType(name).fieldsArray.map((field) => field.id);
+      expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
+    }
     expect(lockData).toMatchObject(initial.lockData!);
   });
 

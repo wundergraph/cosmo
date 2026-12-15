@@ -939,118 +939,68 @@ Example:
     return messageLines;
   }
 
-  private reconcileInputFields(messageName: string, fieldNames: string[]) {
-    const maskName = 'input_field_mask';
-    const includeMask = this.inputFieldMask && fieldNames.length > 0;
-    if (includeMask) {
-      if (fieldNames.some((name) => graphqlFieldToProtoField(name) === maskName)) {
-        throw new Error(`${messageName} already has a field named ${maskName}`);
+  private createInputMessage(
+    messageName: string,
+    fields: readonly Omit<ProtoMessageField, 'fieldNumber'>[],
+  ): ProtoMessage {
+    // Existing input object locks use GraphQL names. Argument messages use protobuf names.
+    const fieldsByName = new Map(fields.map((field) => [field.graphqlName ?? field.fieldName, field]));
+    if (this.inputFieldMask && fields.length > 0) {
+      const fieldName = 'input_field_mask';
+      if (fields.some((field) => field.fieldName === fieldName)) {
+        throw new Error(`${messageName} already has a field named ${fieldName}`);
       }
       this.addImport('google/protobuf/field_mask.proto');
+      fieldsByName.set(fieldName, { fieldName, typeName: 'google.protobuf.FieldMask' });
     }
 
-    const orderedFieldNames = this.lockManager.reconcileMessageFieldOrder(
-      messageName,
-      includeMask ? [...fieldNames, maskName] : fieldNames,
-    );
+    const orderedFieldNames = this.lockManager.reconcileMessageFieldOrder(messageName, [...fieldsByName.keys()]);
     const lock = this.lockManager.getLockData().messages[messageName];
-    const mask = includeMask
-      ? { fieldName: maskName, typeName: 'google.protobuf.FieldMask', fieldNumber: lock.fields[maskName] }
-      : undefined;
-    return { orderedFieldNames, lock, mask };
+    return {
+      messageName,
+      fields: orderedFieldNames.map((name) => ({ ...fieldsByName.get(name)!, fieldNumber: lock.fields[name] })),
+      reservedNumbers: lock.reservedNumbers?.length ? this.formatReservedNumbers(lock.reservedNumbers) : undefined,
+    };
   }
 
   private lockResolverArguments(message: ProtoMessage): void {
-    // Resolver arguments were numbered by position before masks were enabled.
-    // Once locked, keep honoring those numbers even if the mask is removed.
+    // Keep positional numbering for resolvers that have never used a lock.
     if (!this.inputFieldMask && !this.lockManager.getLockData().messages[message.messageName]) {
       return;
     }
-    const names = message.fields.map((field) => field.fieldName);
-    const { lock, mask } = this.reconcileInputFields(message.messageName, names);
-    for (const field of message.fields) {
-      field.fieldNumber = lock.fields[field.fieldName];
-    }
-    if (mask) {
-      message.fields.push(mask);
-    }
-    if (lock.reservedNumbers?.length) {
-      message.reservedNumbers = this.formatReservedNumbers(lock.reservedNumbers);
-    }
+    const { fields, reservedNumbers } = this.createInputMessage(message.messageName, message.fields);
+    message.fields = fields;
+    message.reservedNumbers = reservedNumbers;
   }
 
   /**
    * Creates a request message for a query/mutation field
    */
   private createFieldRequestMessage(requestName: string, field: GraphQLField<any, any>): string[] {
-    const messageLines: string[] = [];
+    const fields = field.args.map((arg) => {
+      const namedType = getNamedType(arg.type);
+      if (isInputObjectType(namedType)) {
+        this.queueTypeForProcessing(namedType);
+      }
+      return {
+        fieldName: graphqlFieldToProtoField(arg.name),
+        ...this.getProtoTypeFromGraphQL(arg.type),
+        description: arg.description ?? undefined,
+      };
+    });
 
-    // Get current field names and check for removals
-    const argNames = field.args.map((arg) => graphqlFieldToProtoField(arg.name));
-    const { lock: messageLock, mask } = this.reconcileInputFields(requestName, argNames);
-
-    // Add a description comment for the request message
-    if (this.includeComments) {
-      const description = field.description
-        ? `Request message for ${field.name} operation${field.description ? ': ' + field.description : ''}.`
-        : `Request message for ${field.name} operation.`;
-      messageLines.push(...this.formatComment(description, 0)); // Top-level comment, no indent
-    }
-
-    messageLines.push(`message ${requestName} {`);
-
-    // Add reserved field numbers if any exist
-    if (messageLock?.reservedNumbers && messageLock.reservedNumbers.length > 0) {
-      messageLines.push(`  reserved ${this.formatReservedNumbers(messageLock.reservedNumbers)};`);
-    }
+    const request = this.createInputMessage(requestName, fields);
+    request.description = `Request message for ${field.name} operation${field.description ? ': ' + field.description : ''}.`;
 
     if (field.args.length > 0) {
-      const argNames = field.args.map((arg) => arg.name);
-
-      // Extract operation name from the request name (e.g., GetUsersRequest -> GetUsers)
       const operationName = requestName.replace(/Request$/, '');
-
-      // Use the specific argument ordering for this operation
-      const orderedArgNames = this.lockManager.reconcileArgumentOrder(operationName, argNames);
-
-      // Process arguments in the order specified by the lock manager
-      for (const argName of orderedArgNames) {
-        const arg = field.args.find((a) => a.name === argName);
-        if (!arg) {
-          continue;
-        }
-
-        const argType = this.getProtoTypeFromGraphQL(arg.type);
-        const argProtoName = graphqlFieldToProtoField(arg.name);
-
-        const fieldNumber = this.getFieldNumber(
-          requestName,
-          argProtoName,
-          this.getNextAvailableFieldNumber(requestName),
-        );
-
-        // Add argument description as comment
-        if (arg.description) {
-          // Use 1 level indent for field comments
-          messageLines.push(...this.formatComment(arg.description, 1));
-        }
-
-        messageLines.push(`  ${fieldLabel(argType)}${argType.typeName} ${argProtoName} = ${fieldNumber};`);
-
-        // Add complex input types to the queue for processing
-        const namedType = getNamedType(arg.type);
-        if (isInputObjectType(namedType) && !this.processedTypes.has(namedType.name)) {
-          this.messageQueue.push(namedType);
-        }
-      }
+      this.lockManager.reconcileArgumentOrder(
+        operationName,
+        field.args.map((arg) => arg.name),
+      );
     }
 
-    if (mask) {
-      messageLines.push(`  ${mask.typeName} ${mask.fieldName} = ${mask.fieldNumber};`);
-    }
-    messageLines.push('}');
-
-    return messageLines;
+    return this.trimEmptyLines(this.buildMessage(request));
   }
 
   /**
@@ -1725,50 +1675,25 @@ Example:
    * @param type - The GraphQL input object type
    */
   private processInputObjectType(type: GraphQLInputObjectType): void {
-    const fields = type.getFields();
-    const { orderedFieldNames, lock: messageLock, mask } = this.reconcileInputFields(type.name, Object.keys(fields));
-
-    const messageFields: ProtoMessageField[] = [];
-    for (const fieldName of orderedFieldNames) {
-      if (!fields[fieldName]) {
-        continue;
-      }
-
-      const field = fields[fieldName];
-      const fieldType = this.getProtoTypeFromGraphQL(field.type);
-      const protoFieldName = graphqlFieldToProtoField(fieldName);
+    const fields = Object.values(type.getFields()).map((field) => {
       const deprecationInfo = this.fieldIsDeprecated(field, []);
-
-      messageFields.push({
-        fieldName: protoFieldName,
-        typeName: fieldType.typeName,
-        fieldNumber: messageLock.fields[fieldName],
-        isRepeated: fieldType.isRepeated,
-        isOptional: fieldType.isOptional,
+      const namedType = getNamedType(field.type);
+      if (!isScalarType(namedType)) {
+        this.queueTypeForProcessing(namedType);
+      }
+      return {
+        graphqlName: field.name,
+        fieldName: graphqlFieldToProtoField(field.name),
+        ...this.getProtoTypeFromGraphQL(field.type),
         description: field.description ?? undefined,
         isDeprecated: deprecationInfo.deprecated,
         deprecationReason: deprecationInfo.reason,
-      });
-
-      // Queue complex field types for processing
-      const namedType = getNamedType(field.type);
-      if (!isScalarType(namedType) && !this.processedTypes.has(namedType.name)) {
-        this.messageQueue.push(namedType);
-      }
-    }
-
-    if (mask) {
-      messageFields.push(mask);
-    }
-
-    this.appendMessageToProtoText({
-      messageName: type.name,
-      description: type.description ?? undefined,
-      reservedNumbers: messageLock?.reservedNumbers?.length
-        ? this.formatReservedNumbers(messageLock.reservedNumbers)
-        : undefined,
-      fields: messageFields,
+      };
     });
+
+    const message = this.createInputMessage(type.name, fields);
+    message.description = type.description ?? undefined;
+    this.appendMessageToProtoText(message);
   }
 
   /**
