@@ -55,3 +55,30 @@ jobs:
         shell: bash
         # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
         run: gh release upload ${{ github.event.release.tag_name }} out/wgc-${{ matrix.platform }}*.gz --clobber
+
+  # Stores latest `wgc` version in a `latest` file on `wgc-releases` branch.
+  # File is used by installer to detect latest version.
+  publish-latest:
+    needs: wgc-releases-matrix
+    name: Point latest at this wgc release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: wgc-releases-branch
+      queue: max
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Publish latest version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: VERSION="${TAG#wgc@}" .github/scripts/publish-wgc-latest.sh
