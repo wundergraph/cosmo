@@ -18,16 +18,29 @@ type SubgraphRequestSingleFlight struct {
 }
 
 type singleFlightShard struct {
-	items sync.Map // map[uint64]*SingleFlightItem
-	sizes sync.Map // map[uint64]*fetchSize
+	buckets [1 << singleFlightBucketBits]singleFlightBucket
+	sizes   sync.Map // map[uint64]*fetchSize
 }
 
-const defaultSingleFlightShardCount = 4
+type singleFlightBucket struct {
+	mu    sync.Mutex
+	items map[uint64]*SingleFlightItem
+}
+
+const (
+	defaultSingleFlightShardCount = 4
+	singleFlightBucketBits        = 3
+)
+
+// Use the high hash bits to spread joins across locks without splitting the shard's size estimates.
+func (s *singleFlightShard) bucketFor(key uint64) *singleFlightBucket {
+	return &s.buckets[key>>(64-singleFlightBucketBits)]
+}
 
 // SingleFlightItem is used to communicate between leader and followers
 // If an Item for a key doesn't exist, the leader creates and followers can join
 type SingleFlightItem struct {
-	// loaded will be closed by the leader to indicate to followers when the work is done
+	// The first follower creates loaded under the bucket lock. The leader closes it on completion.
 	loaded chan struct{}
 	// response is the shared result, it must not be modified
 	response []byte
@@ -39,10 +52,10 @@ type SingleFlightItem struct {
 	statusCode int
 	// err is non nil if the leader produced an error while doing the work
 	err error
-	// leaderCancelled is true when the leader's own request was cancelled during the fetch.
+	// leaderAborted is true when the leader's own request was cancelled during the fetch, or its goroutine ended.
 	// A deadline does not count: a timeout is shared.
 	// Then response and err are not the followers', and they fetch again.
-	leaderCancelled bool
+	leaderAborted bool
 	// sizeHint keeps track of the last 50 responses per fetchKey to give an estimate on the size
 	// this gives a leader a hint on how much space it should pre-allocate for buffers when fetching
 	// this reduces memory usage
@@ -80,22 +93,27 @@ func NewSingleFlight(shardCount int) *SubgraphRequestSingleFlight {
 // item.err must always be checked.
 // item.response must never be mutated.
 func (s *SubgraphRequestSingleFlight) GetOrCreateItem(fetchItem *FetchItem, input []byte, extraKey uint64) (item *SingleFlightItem, shared bool) {
-	sfKey, fetchKey := s.computeKeys(fetchItem, input, extraKey)
+	return s.getOrCreateItemByKey(s.computeKeys(fetchItem, input, extraKey))
+}
 
-	// Get shard based on sfKey for items
+func (s *SubgraphRequestSingleFlight) getOrCreateItemByKey(sfKey, fetchKey uint64) (item *SingleFlightItem, shared bool) {
 	shard := s.shardFor(sfKey)
-
-	item = &SingleFlightItem{
-		// empty chan to indicate to all followers when we're done (close)
-		loaded:   make(chan struct{}),
-		SFKey:    sfKey,
-		FetchKey: fetchKey,
+	bucket := shard.bucketFor(sfKey)
+	bucket.mu.Lock()
+	if item = bucket.items[sfKey]; item != nil {
+		if item.loaded == nil {
+			item.loaded = make(chan struct{})
+		}
+		bucket.mu.Unlock()
+		return item, true
 	}
-
-	if existing, ok := shard.items.LoadOrStore(sfKey, item); ok {
-		return existing.(*SingleFlightItem), true
+	if bucket.items == nil {
+		bucket.items = make(map[uint64]*SingleFlightItem)
 	}
-	// Read size hint from the same shard (both items and sizes use the same shard now)
+	item = &SingleFlightItem{SFKey: sfKey, FetchKey: fetchKey}
+	bucket.items[sfKey] = item
+	bucket.mu.Unlock()
+
 	if sizeValue, ok := shard.sizes.Load(fetchKey); ok {
 		size := sizeValue.(*fetchSize)
 		size.mu.Lock()
@@ -108,14 +126,20 @@ func (s *SubgraphRequestSingleFlight) GetOrCreateItem(fetchItem *FetchItem, inpu
 	return item, false
 }
 
-// Finish is for the leader to mark the SingleFlightItem as "done"
-// trigger all followers to look at the err & response of the item
-// and to update the size estimates
+// Finish wakes the followers and updates the size estimate for successful loads.
 func (s *SubgraphRequestSingleFlight) Finish(item *SingleFlightItem) {
 	shard := s.shardFor(item.SFKey)
-	// Delete before close: a woken follower must not find this item again.
-	shard.items.Delete(item.SFKey)
-	close(item.loaded)
+	bucket := shard.bucketFor(item.SFKey)
+	// Remove the leader before waking followers so a retry joins a new flight.
+	bucket.mu.Lock()
+	delete(bucket.items, item.SFKey)
+	bucket.mu.Unlock()
+	if item.loaded != nil {
+		close(item.loaded)
+	}
+	if item.err != nil || item.leaderAborted {
+		return
+	}
 
 	sizeValue, ok := shard.sizes.Load(item.FetchKey)
 	if !ok {

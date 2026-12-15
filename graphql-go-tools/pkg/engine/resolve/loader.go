@@ -2754,30 +2754,27 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 		return err
 	}
 	item, shared := l.singleFlight.GetOrCreateItem(fetchItem, input, extraKey)
-	if res.singleFlightStats != nil {
-		res.singleFlightStats.used = true
-		res.singleFlightStats.shared = shared
-	}
-	for shared {
+	for {
+		if res.singleFlightStats != nil {
+			res.singleFlightStats.used = true
+			res.singleFlightStats.shared = shared
+		}
+		if !shared {
+			break
+		}
 		select {
 		case <-item.loaded:
 		case <-ctx.Done():
-			return ctx.Err()
 		}
-		if !item.leaderCancelled {
-			break
-		}
-		// select picks at random when ctx is done too: do not fetch again then.
+		// Cancellation wins even if the leader finished at the same time.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		item, shared = l.singleFlight.GetOrCreateItem(fetchItem, input, extraKey)
-		if res.singleFlightStats != nil {
-			res.singleFlightStats.shared = shared
+		if item.leaderAborted {
+			// Rejoin so that the followers can share the retry.
+			item, shared = l.singleFlight.getOrCreateItemByKey(item.SFKey, item.FetchKey)
+			continue
 		}
-	}
-
-	if shared {
 		if item.err != nil {
 			return item.err
 		}
@@ -2802,10 +2799,12 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 		return nil
 	}
 
+	// A panic or runtime.Goexit must wake followers without publishing an empty success.
+	item.leaderAborted = true
+	defer l.singleFlight.Finish(item)
+
 	// helps the http client to create buffers at the right size
 	ctx = httpclient.WithHTTPClientSizeHint(ctx, item.sizeHint)
-
-	defer l.singleFlight.Finish(item)
 
 	// Perform the actual load
 	err := l.loadByContextDirect(ctx, source, headers, input, res)
@@ -2813,13 +2812,12 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 	// Check ctx, not err: a data source may report a cancel as an error body and no error (gRPC).
 	// Only a cancel counts. A timeout is still shared: a subgraph client timeout does not end ctx,
 	// and a ctx deadline (e.g. the subscription fetch timeout) would hit the followers too.
-	item.leaderCancelled = goerrors.Is(ctx.Err(), context.Canceled)
+	aborted := goerrors.Is(ctx.Err(), context.Canceled)
 	if err != nil {
-		item.err = err
+		item.err, item.leaderAborted = err, aborted
 		return err
 	}
 
-	item.response = res.out
 	// Capture the leader's HTTP response metadata so followers can reuse it.
 	// The ResponseContext was populated by the HTTP client during loadByContextDirect.
 	if rc := httpclient.GetResponseContext(ctx); rc != nil {
@@ -2831,6 +2829,7 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 			item.requestHeaders = rc.Response.Request.Header.Clone()
 		}
 	}
+	item.response, item.leaderAborted = res.out, aborted
 	return nil
 }
 
