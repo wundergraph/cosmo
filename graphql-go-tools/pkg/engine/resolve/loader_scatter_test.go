@@ -401,16 +401,53 @@ func TestScatterScratch(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	scope := &parallelScope{ctx: ctx, cancel: cancel}
-	done := make(chan error, 1)
+	done := make(chan *parallelTask, 1)
 	for range 32 {
-		p := parallelFetchPool.Get().(*preparedFetch)
+		task := acquireParallelTask()
+		require.NotNil(t, task.run)
+		require.Nil(t, task.loader)
+		require.Nil(t, task.node)
+		require.Nil(t, task.scope)
+		require.Nil(t, task.done)
+		require.NoError(t, task.err)
+		task.loader, task.node, task.scope, task.done = parallelLoader(ctx), Single(nil), scope, done
+		p := &task.prepared
 		require.Equal(t, &preparedFetch{res: &result{}}, p)
 		p.skipLoad = true
 		p.input = []byte("payload")
 		p.item = &FetchItem{}
 		*p.res = result{loaderHookContext: ctx, out: []byte("response"), statusCode: http.StatusBadGateway}
-		scope.complete(done, p, nil)
-		require.NoError(t, <-done)
+		task.complete()
+		finished := <-done
+		require.Same(t, task, finished)
+		require.Equal(t, "payload", string(finished.prepared.input))
+		require.NoError(t, finished.release())
 		require.NoError(t, ctx.Err())
+	}
+}
+
+func TestScatterReusedWorkers(t *testing.T) {
+	for _, width := range []int{9, 10, 9} {
+		l := parallelLoader(t.Context())
+		nodes := make([]*FetchTreeNode, width)
+		calls := make([]atomic.Int32, width)
+		for i := range nodes {
+			key := fmt.Sprintf("field%d", i)
+			ds := parallelLoad(func(_ context.Context, _ http.Header, input []byte) ([]byte, error) {
+				calls[i].Add(1)
+				assert.Equal(t, key, string(input))
+				return fmt.Appendf(nil, `{"data":{%q:%d}}`, key, i+1), nil
+			})
+			nodes[i] = parallelNode(i, ds, key)
+			if i%2 == 0 {
+				nodes[i] = Sequence(nodes[i])
+			}
+		}
+		require.NoError(t, l.ResolveFetchNode(Parallel(nodes...)))
+		require.Nil(t, l.errors)
+		for i := range nodes {
+			require.Equal(t, int32(1), calls[i].Load())
+			require.Equal(t, i+1, l.dataBuffer.Get().GetInt(fmt.Sprintf("field%d", i)))
+		}
 	}
 }

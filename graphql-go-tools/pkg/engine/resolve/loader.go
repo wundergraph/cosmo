@@ -472,22 +472,53 @@ type parallelScope struct {
 
 // Each prepared sibling owns its scratch through merge and cache writes.
 // The request context, response bytes and entity signals can outlive it.
-var parallelFetchPool = sync.Pool{
-	New: func() any { return &preparedFetch{res: &result{}} },
+type parallelTask struct {
+	run      func()
+	loader   *Loader
+	node     *FetchTreeNode
+	scope    *parallelScope
+	done     chan<- *parallelTask
+	err      error
+	prepared preparedFetch
 }
 
-func (s *parallelScope) complete(done chan<- error, prepared *preparedFetch, err error) {
+var parallelTaskPool = sync.Pool{
+	New: func() any { return &parallelTask{prepared: preparedFetch{res: &result{}}} },
+}
+
+func acquireParallelTask() *parallelTask {
+	task := parallelTaskPool.Get().(*parallelTask)
+	// Reuse the same closure for every launch of this task.
+	if task.run == nil {
+		task.run = func() {
+			// Report completion even if a source exits the goroutine with runtime.Goexit.
+			defer task.complete()
+			if task.prepared.item != nil {
+				task.err = task.loader.resolvePrepared(task.scope.ctx, &task.prepared)
+			} else {
+				task.err = task.loader.resolveFetchNode(task.node, task.scope)
+			}
+		}
+	}
+	return task
+}
+
+func (t *parallelTask) complete() {
 	// Processing errors discard the response. Ordinary subgraph failures
 	// are merged into the response and report a nil processing error.
-	if err != nil {
-		s.cancel()
+	if t.err != nil {
+		t.scope.cancel()
 	}
-	if prepared != nil {
-		*prepared.res = result{}
-		*prepared = preparedFetch{res: prepared.res}
-		parallelFetchPool.Put(prepared)
-	}
-	done <- err
+	t.done <- t
+}
+
+// The receiver owns the task after the worker reports completion.
+func (t *parallelTask) release() error {
+	err := t.err
+	*t.prepared.res = result{}
+	*t = parallelTask{run: t.run, prepared: preparedFetch{res: t.prepared.res}}
+	parallelTaskPool.Put(t)
+	return err
 }
 
 func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) error {
@@ -519,20 +550,20 @@ func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) err
 }
 
 func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope) error {
-	done := make(chan error, len(nodes))
+	done := make(chan *parallelTask, len(nodes))
 	l.startParallel(nodes, scope, done)
 
 	// Join every worker before releasing the loader, even after cancellation.
 	var firstErr error
 	for range nodes {
-		if err := <-done; err != nil && firstErr == nil {
+		if err := (<-done).release(); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
 	return errors.WithStack(firstErr)
 }
 
-func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan error) {
+func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan *parallelTask) {
 	// Prepare sibling inputs under one lock. Each load can start immediately,
 	// but merges wait until all sibling inputs here are ready.
 	started, completed := 0, false
@@ -544,7 +575,7 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 		if !completed {
 			scope.cancel()
 			for range started {
-				<-done
+				_ = (<-done).release()
 			}
 		}
 	}()
@@ -553,33 +584,22 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 	// Each completed iteration has either queued a result or started a worker.
 	for ; started < len(nodes); started++ {
 		node := nodes[started]
-		var prepared *preparedFetch
+		task := acquireParallelTask()
+		task.loader, task.node, task.scope, task.done = l, node, scope, done
 		if node != nil && node.Kind == FetchTreeNodeKindSingle {
-			scratch := parallelFetchPool.Get().(*preparedFetch)
-			var err error
-			prepared, err = l.preparePhaseLocked(node.Item, scratch)
+			prepared, err := l.preparePhaseLocked(node.Item, &task.prepared)
 			if prepared == nil {
-				scope.complete(done, scratch, err)
+				task.err = err
+				task.complete()
 				continue
 			}
 			if prepared.res.reuse != nil {
 				producers.connect(prepared, nodes[started+1:])
 			}
 		}
-		go l.resolveParallelBranch(node, prepared, scope, done)
+		go task.run()
 	}
 	completed = true
-}
-
-func (l *Loader) resolveParallelBranch(node *FetchTreeNode, prepared *preparedFetch, scope *parallelScope, done chan<- error) {
-	// Report completion even if a source exits the goroutine with runtime.Goexit.
-	var err error
-	defer func() { scope.complete(done, prepared, err) }()
-	if prepared != nil {
-		err = l.resolvePrepared(scope.ctx, prepared)
-	} else {
-		err = l.resolveFetchNode(node, scope)
-	}
 }
 
 func (l *Loader) resolveSerial(nodes []*FetchTreeNode, scope *parallelScope) error {

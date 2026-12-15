@@ -14,20 +14,34 @@ func TestScatterRecyclesPreparation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	scope := &parallelScope{ctx: ctx, cancel: cancel}
-	done := make(chan error, 1)
+	done := make(chan *parallelTask, 1)
 	l := parallelLoader(ctx)
 	nodes := []*FetchTreeNode{{Kind: FetchTreeNodeKindSingle}}
-	item := Single(nil).Item
+
 	require.Zero(t, testing.AllocsPerRun(100, func() {
 		l.startParallel(nodes, scope, done)
-		<-done
+		if err := (<-done).release(); err != nil {
+			t.Fatal(err)
+		}
 	}))
+	item := Single(nil).Item
 	require.Zero(t, testing.AllocsPerRun(100, func() {
-		prepared := parallelFetchPool.Get().(*preparedFetch)
-		prepared.item = item
-		prepared.skipLoad = true
-		prepared.res.fetchSkipped = true
-		l.resolveParallelBranch(nodes[0], prepared, scope, done)
-		<-done
+		task := acquireParallelTask()
+		task.loader, task.node, task.scope, task.done = l, nodes[0], scope, done
+		task.prepared.item = item
+		task.prepared.skipLoad = true
+		task.prepared.res.fetchSkipped = true
+		task.run()
+		if err := (<-done).release(); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	// Start a worker with no fetch input or response allocations.
+	nodes[0] = Sequence()
+	require.Zero(t, testing.AllocsPerRun(100, func() {
+		l.startParallel(nodes, scope, done)
+		if err := (<-done).release(); err != nil {
+			t.Fatal(err)
+		}
 	}))
 }
