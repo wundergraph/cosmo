@@ -352,19 +352,54 @@ describe('Authorization directives tests', () => {
       expect(result.warnings).toHaveLength(0);
     });
 
-    test('that an error is returned if @requiresScopes scopes are not a list of lists', () => {
-      const { errors } = normalizeSubgraphFailure(nk, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toStrictEqual([
-        invalidDirectiveError(REQUIRES_SCOPES, 'Query.a', FIRST_ORDINAL, [
-          invalidArgumentValueErrorMessage('"a"', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
-        ]),
-        invalidDirectiveError(REQUIRES_SCOPES, 'Query.b', FIRST_ORDINAL, [
-          invalidArgumentValueErrorMessage('["a", "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
-        ]),
-        invalidDirectiveError(REQUIRES_SCOPES, 'Query.c', FIRST_ORDINAL, [
-          invalidArgumentValueErrorMessage('[["a"], "b"]', `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
-        ]),
-      ]);
+    describe('@requiresScopes coercion', () => {
+      test.each([
+        { input: '"a"', expected: '[["a"]]' },
+        { input: '["a"]', expected: '[["a"]]' },
+        { input: '["a", "b"]', expected: '[["a"], ["b"]]' },
+        { input: '[["a", "b"], "c"]', expected: '[["a", "b"], ["c"]]' },
+        { input: '["a", ["b", "c"]]', expected: '[["a"], ["b", "c"]]' },
+      ])('Composition coerces @requiresScopes(scopes: $input) and warns once', ({ input, expected }) => {
+        const subgraph = subgraphWithScopes(input);
+        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+          [subgraph],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations[0].requiredScopes).toEqual(JSON.parse(expected));
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0].subgraph.name).toBe('catalog');
+        expect(warnings[0].message).toContain(
+          'For the "@requiresScopes" directive on "Query.item" in subgraph "catalog"',
+        );
+        expect(warnings[0].message).toContain(`coerced the "scopes" argument from ${input} to ${expected}.`);
+        expect(warnings[0].message).toContain(
+          'If you intended a different grouping, consider specifying it explicitly with nested lists.',
+        );
+      });
+
+      test('Composition preserves explicit scope groups without a warning', () => {
+        const subgraph = subgraphWithScopes('[["a", "b"], ["c"]]');
+        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+          [subgraph],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations[0].requiredScopes).toEqual([['a', 'b'], ['c']]);
+        expect(warnings).toHaveLength(0);
+      });
+
+      test.each(['null', '1', '["a", null]', '[["a", 1]]', '[[["a"]]]'])(
+        'Normalization rejects @requiresScopes(scopes: %s) without a coercion warning',
+        (input) => {
+          const subgraph = subgraphWithScopes(input);
+          const { errors, warnings } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+          expect(errors).toStrictEqual([
+            invalidDirectiveError(REQUIRES_SCOPES, 'Query.item', FIRST_ORDINAL, [
+              invalidArgumentValueErrorMessage(input, `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+            ]),
+          ]);
+          expect(warnings).toHaveLength(0);
+        },
+      );
     });
 
     test('that merged scopes remove any superfluous scopes #1', () => {
@@ -2026,6 +2061,17 @@ const ne: Subgraph = {
   `),
 };
 
+function subgraphWithScopes(input: string): Subgraph {
+  return createSubgraph(
+    'catalog',
+    `
+      type Query {
+        item: ID @requiresScopes(scopes: ${input})
+      }
+    `,
+  );
+}
+
 function subgraphOverScopeLimit(): Subgraph {
   const scopesOverLimit = scopeAlternatives('scope', 8193);
   return createSubgraph(
@@ -2086,18 +2132,6 @@ const nj: Subgraph = {
     }
     
     scalar Scalar @requiresScopes(scopes: [["a", "b"], ["a"]])
-  `),
-};
-
-const nk: Subgraph = {
-  name: 'nk',
-  url: '',
-  definitions: parse(`
-    type Query {
-      a: ID @requiresScopes(scopes: "a")
-      b: ID @requiresScopes(scopes: ["a", "b"])
-      c: ID @requiresScopes(scopes: [["a"], "b"])
-    }
   `),
 };
 

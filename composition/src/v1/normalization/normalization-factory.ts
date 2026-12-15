@@ -214,6 +214,7 @@ import {
 } from '../../router-configuration/types';
 import { printTypeNode } from '@graphql-tools/merge';
 import {
+  coercedScopesArgumentWarning,
   composedOneOfDirectiveWarning,
   consumerInactiveThresholdInvalidValueWarning,
   externalEntityExtensionKeyFieldWarning,
@@ -795,25 +796,9 @@ export class NormalizationFactory {
       if (!isRequiresScopes || argumentName !== SCOPES) {
         continue;
       }
-      /* The validator coerces a single value into a list: "a" becomes [["a"]], and ["a", "b"] becomes [["a"], ["b"]].
-       * [["a"], ["b"]] means a OR b, but the author of ["a", "b"] can mean a AND b.
-       * So the requirements must be a list of lists, with no coercion.
-       * */
-      const requirementsNode = argumentNode.value;
-      if (requirementsNode.kind !== Kind.LIST || requirementsNode.values.some((node) => node.kind !== Kind.LIST)) {
-        errorMessages.push(
-          invalidArgumentValueErrorMessage(
-            print(requirementsNode),
-            `@${directiveName}`,
-            argumentName,
-            printTypeNode(argumentData.type),
-          ),
-        );
-        continue;
-      }
       this.extractRequiredScopes({
         directiveCoords,
-        orScopes: requirementsNode.values,
+        orScopes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
         requiredScopes,
       });
     }
@@ -3119,6 +3104,25 @@ export class NormalizationFactory {
     }
     const fieldCoords = `${typeName}.${data.name}`;
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
+  }
+
+  #coerceScopesArgument(value: ConstValueNode, directiveCoords: string): ReadonlyArray<ListValueNode> {
+    const groups = value.kind === Kind.LIST ? value.values : [value];
+    if (groups.every((group) => group.kind === Kind.LIST)) {
+      return groups;
+    }
+    const coerced = groups.map<ListValueNode>((group) =>
+      group.kind === Kind.LIST ? group : { kind: Kind.LIST, values: [group] },
+    );
+    this.warnings.push(
+      coercedScopesArgumentWarning({
+        coords: directiveCoords,
+        subgraphName: this.subgraphName,
+        originalValue: print(value),
+        coercedValue: print({ kind: Kind.LIST, values: coerced }),
+      }),
+    );
+    return coerced;
   }
 
   extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {

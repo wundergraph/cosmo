@@ -1,6 +1,7 @@
 import { Warning } from '../../warnings/types';
 import { QUOTATION_JOIN } from '../../utils/string-constants';
 import type {
+  CoercedScopesArgumentWarningParams,
   InconsistentCacheTagFormatsWarningParams,
   InvalidRepeatedComposedDirectiveWarningParams,
   OverrideDirectiveLabelArgumentWarningParams,
@@ -13,6 +14,21 @@ import type {
 } from './params';
 import { type SubgraphName } from '../../types/types';
 import { MAX_OR_SCOPES } from '../constants/constants';
+
+export function coercedScopesArgumentWarning({
+  coords,
+  subgraphName,
+  originalValue,
+  coercedValue,
+}: CoercedScopesArgumentWarningParams): Warning {
+  return new Warning({
+    message:
+      `For the "@requiresScopes" directive on "${coords}" in subgraph "${subgraphName}", composition coerced` +
+      ` the "scopes" argument from ${originalValue} to ${coercedValue}. ` +
+      'If you intended a different grouping, consider specifying it explicitly with nested lists.',
+    subgraph: { name: subgraphName },
+  });
+}
 
 export function highScopeCountWarning(fieldCoords: string, count: number): Warning {
   return new Warning({
