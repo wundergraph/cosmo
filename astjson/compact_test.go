@@ -86,7 +86,7 @@ func TestContainerAllocation(t *testing.T) {
 	for _, tc := range []struct {
 		doc    string
 		allocs float64
-	}{{"{}", 1}, {"[]", 1}, {"[true]", 2}, {`{"k":true}`, 2}} {
+	}{{"{}", 1}, {"[]", 1}, {"[true]", 2}, {`{"k":true}`, 1}} {
 		var v *Value
 		var err error
 		allocs := testing.AllocsPerRun(100, func() {

@@ -70,6 +70,45 @@ func (o *Object) Grow(a arena.Arena, extra int) {
 	capacity := max(len(o.kvs)+extra, nextFieldCapacity(cap(o.kvs)))
 	fields := arena.AllocateSlice[kv](a, len(o.kvs), capacity)
 	copy(fields, o.kvs)
+	if a == nil {
+		o.replaceHeapFields(fields)
+		return
+	}
+	o.kvs = fields
+}
+
+func (o *Object) appendField(a arena.Arena, entry kv) {
+	if a == nil && len(o.kvs) == cap(o.kvs) && cap(o.kvs) <= 8 {
+		old := o.kvs
+		n := len(old)
+		fields := make([]kv, nextFieldCapacity(n))
+		copy(fields, old)
+		fields[n] = entry
+		o.replaceHeapFields(fields[:n+1])
+		return
+	}
+	o.kvs = arena.SliceAppend(a, o.kvs, entry)
+}
+
+// In an inlineObject the field array immediately follows the valueContainer.
+// Compare addresses without forming a pointer beyond the object.
+func (o *Object) atInlineOffset(fields []kv) bool {
+	const offset = unsafe.Sizeof(valueContainer{}) - unsafe.Offsetof(valueContainer{}.o)
+	return cap(fields) <= 8 && uintptr(unsafe.Pointer(unsafe.SliceData(fields))) == uintptr(unsafe.Pointer(o))+offset
+}
+
+// Both callers have already copied the live fields into a new allocation.
+func (o *Object) replaceHeapFields(fields []kv) {
+	if o.atInlineOffset(o.kvs) {
+		// The old array remains reachable through the Value.
+		clear(o.kvs)
+	} else if o.atInlineOffset(fields) {
+		// A separate allocation can land next to the object. Keep that
+		// address exclusive to inline storage for the next growth.
+		dst := make([]kv, len(fields), cap(fields))
+		copy(dst, fields)
+		fields = dst
+	}
 	o.kvs = fields
 }
 
@@ -106,19 +145,21 @@ func (o *Object) set(a arena.Arena, key string, value *Value, stableKey bool) {
 
 	// Try substituting already existing entry with the given key.
 	for i := range o.kvs {
-		if !o.kvs[i].keyUnescaped {
-			o.unescapeKey(a, &o.kvs[i])
-		}
 		if o.kvs[i].k == key {
 			o.kvs[i].v = value
 			return
 		}
 	}
 
+	if a == nil {
+		o.appendField(nil, kv{k: key, v: value})
+		return
+	}
 	if !stableKey {
 		key = arenaString(a, key)
 	}
-	o.appendField(a, kv{k: key, v: value, keyUnescaped: true})
+	// The fields are never handed out, so nobody uses the old slice.
+	o.kvs = arena.SliceAppendInPlace(a, o.kvs, kv{k: key, v: value})
 }
 
 // Set sets (key, value) entry in the array or object v.

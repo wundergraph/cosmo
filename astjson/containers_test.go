@@ -13,12 +13,15 @@ import (
 
 func TestParseScratchReuse(t *testing.T) {
 	sc := scratchPool.New().(*parseScratch)
+	pool := &sync.Pool{New: func() any { return sc }}
 	require.Equal(t, 64, cap(sc.fields))
 	require.Equal(t, 64, cap(sc.elems))
 	checkEmpty := func() {
 		t.Helper()
 		require.Empty(t, sc.fields)
 		require.Empty(t, sc.elems)
+		require.Zero(t, sc.peakFields)
+		require.Zero(t, sc.peakElems)
 		for _, field := range sc.fields[:cap(sc.fields)] {
 			require.Zero(t, field)
 		}
@@ -28,7 +31,7 @@ func TestParseScratchReuse(t *testing.T) {
 	}
 	// Both nested containers outgrow their stacks with an outer entry pending.
 	doc := `{"a":1,"b":[0,{` + strings.Repeat(`"k":2,`, 70) + `"s":[` + strings.Repeat("3,", 70) + `4]}]}`
-	v, tail, err := sc.parseValue(nil, doc+" end", 0)
+	v, tail, err := parseNext(nil, doc+" end", pool)
 	require.NoError(t, err)
 	require.Equal(t, " end", tail)
 	require.Equal(t, 2, cap(v.GetObject().kvs))
@@ -37,7 +40,7 @@ func TestParseScratchReuse(t *testing.T) {
 	require.Equal(t, 71, cap(v.GetArray("b", "1", "s")))
 	checkEmpty()
 
-	second, tail, err := sc.parseValue(nil, `[{"x":true}]`, 0)
+	second, tail, err := parseNext(nil, `[{"x":true}]`, pool)
 	require.NoError(t, err)
 	require.Empty(t, tail)
 	require.Equal(t, `[{"x":true}]`, second.String())
@@ -105,7 +108,7 @@ func TestInlineDuplicateKeys(t *testing.T) {
 	require.Equal(t, v.String(), cp.String())
 	require.NotSame(t, &o.kvs[0], &cp.GetObject().kvs[0])
 	require.NotSame(t, unsafe.StringData(o.kvs[0].k), unsafe.StringData(cp.GetObject().kvs[0].k))
-	require.True(t, cp.GetObject().kvs[0].keyUnescaped)
+	require.Equal(t, "a", cp.GetObject().kvs[1].k)
 	require.NotSame(t, o.Get("b"), cp.Get("b"))
 	DeduplicateObjectKeysRecursively(v)
 	require.Equal(t, `{"a":1,"b":[{"c":3}]}`, v.String())

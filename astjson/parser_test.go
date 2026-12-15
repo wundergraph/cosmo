@@ -1634,37 +1634,13 @@ func TestObjectGetEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("keys unescaped flag", func(t *testing.T) {
-		v, err := p.Parse(`{"key\\with\\escapes": "value"}`)
-		if err != nil {
-			t.Fatalf("unexpected error: %s", err)
+	t.Run("keys decoded before lookup", func(t *testing.T) {
+		o := MustParse(`{"key\\with\\escapes":"value"}`).GetObject()
+		if got := o.kvs[0].k; got != `key\with\escapes` {
+			t.Fatalf("unexpected key %q", got)
 		}
-		o, err := v.Object()
-		if err != nil {
-			t.Fatalf("unexpected error: %s", err)
-		}
-
-		// This should trigger the unescapeKeys path since the key has escapes
-		value := o.Get("key\\with\\escapes")
-		if value == nil {
-			t.Errorf("expected value to be not nil")
-			return
-		}
-		if string(value.GetStringBytes()) != `value` {
-			t.Errorf("unexpected value: got %q, want %q", value.String(), `value`)
-			return
-		}
-		// Check that the specific key was unescaped
-		found := false
-		for _, kv := range v.GetObject().kvs {
-			if kv.k == "key\\with\\escapes" && kv.keyUnescaped {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("expected key to be unescaped after Get")
-			return
+		if got := string(o.Get(`key\with\escapes`).GetStringBytes()); got != "value" {
+			t.Fatalf("unexpected value %q", got)
 		}
 	})
 }
@@ -2114,17 +2090,8 @@ func TestParseBytesWithArenaNilArena(t *testing.T) {
 	}
 }
 
-func TestObjectMarshalToRawKey(t *testing.T) {
-	// Construct an object with a key that hasn't been unescaped (keyUnescaped=false).
-	// In this case MarshalTo should emit the raw key wrapped in quotes without escaping.
-	o := &Object{}
-	entry := kv{
-		k:            `already\"escaped`,
-		v:            valueNull,
-		keyUnescaped: false,
-	}
-	o.kvs = append(o.kvs, entry)
-
+func TestObjectMarshalToEscapedKey(t *testing.T) {
+	o := MustParse(`{"already\"escaped":null}`).GetObject()
 	result := string(o.MarshalTo(nil))
 	expected := `{"already\"escaped":null}`
 	if result != expected {

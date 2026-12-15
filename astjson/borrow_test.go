@@ -107,9 +107,8 @@ func TestStableKeyReplacement(t *testing.T) {
 	o.SetStableKey(nil, "fo\no", valueFalse)
 	o.SetStableKey(nil, "b", nil)
 	require.Equal(t, `{"fo\no":false,"fo\no":2,"b":null}`, v.String())
-	o = &Object{kvs: []kv{{k: `f\u006fo`, v: valueTrue}}}
+	o = MustParse(`{"f\u006fo":true}`).GetObject()
 	o.SetStableKey(nil, "foo", nil)
-	require.True(t, o.kvs[0].keyUnescaped)
 	require.Equal(t, `{"foo":null}`, o.String())
 }
 

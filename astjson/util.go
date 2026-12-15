@@ -130,9 +130,8 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 			cp.c.o.kvs = arena.AllocateSlice[kv](a, len(fields), len(fields))
 			for i, entry := range fields {
 				cp.c.o.kvs[i] = kv{
-					k:            arenaString(a, entry.k),
-					v:            DeepCopy(a, entry.v),
-					keyUnescaped: true,
+					k: arenaString(a, entry.k),
+					v: DeepCopy(a, entry.v),
 				}
 			}
 		}

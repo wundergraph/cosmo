@@ -312,21 +312,14 @@ func TestMergeValues(t *testing.T) {
 		_, _, err := MergeValues(nil, a, b)
 		require.Equal(t, ErrMergeUnknownType, err)
 	})
-	t.Run("object with unescaped key", func(t *testing.T) {
+	t.Run("object with a Unicode escape in its key", func(t *testing.T) {
 		t.Parallel()
 		left := MustParse(`{"foo":1}`)
 
-		right := ObjectValue(nil)
-		entry := kv{
-			k:            `b\u0061r`,
-			v:            MustParse(`2`),
-			keyUnescaped: false,
-		}
-		right.GetObject().kvs = append(right.GetObject().kvs, entry)
-
+		right := MustParse(`{"b\u0061r":2}`)
 		merged, _, err := MergeValues(nil, left, right)
 		require.NoError(t, err)
 		require.Equal(t, `{"foo":1,"bar":2}`, merged.String())
-		require.True(t, right.GetObject().kvs[0].keyUnescaped)
+		require.Equal(t, `{"bar":2}`, right.String())
 	})
 }

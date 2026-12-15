@@ -159,13 +159,10 @@ func skipWSSlow(s string) string {
 	return ""
 }
 
-// kv represents a key-value pair in JSON objects.
-// Cache-friendly layout: hot data first
+// Keys are decoded during parsing. Setters also take decoded keys.
 type kv struct {
-	keyUnescaped bool   // 1 byte - tracks if this specific key has been unescaped
-	k            string // 16 bytes
-	v            *Value // 8 bytes
-	// Total: 25 bytes - still fits in cache line
+	k string
+	v *Value
 }
 
 // MaxDepth is the maximum depth for nested JSON.
@@ -176,6 +173,8 @@ type parseScratch struct {
 	fields  []kv
 	elems   []*Value
 	scalars []Value // Unused slots in the current block. Nil disables batching.
+
+	peakFields, peakElems int
 }
 
 var scratchPool = sync.Pool{
@@ -194,12 +193,7 @@ func parseNext(a arena.Arena, s string, pool *sync.Pool) (*Value, string, error)
 		sc.scalars = []Value{}
 	}
 	v, tail, err := sc.parseValue(a, s, 0)
-	sc.scalars = nil
-	// An incomplete parse can leave both stacks holding input and values.
-	clear(sc.fields)
-	clear(sc.elems)
-	sc.fields = sc.fields[:0]
-	sc.elems = sc.elems[:0]
+	sc.reset()
 	pool.Put(sc)
 	return v, tail, err
 }
@@ -216,13 +210,15 @@ func (sc *parseScratch) nextScalar(a arena.Arena) *Value {
 	return v
 }
 
-func finishContainer[T any](a arena.Arena, stack *[]T, start int) []T {
-	entries := (*stack)[start:]
-	dst := arena.AllocateSlice[T](a, len(entries), len(entries))
-	copy(dst, entries)
-	clear(entries)
-	*stack = (*stack)[:start]
-	return dst
+// Sibling containers reuse slots. Clear each stack once, including any
+// unfinished entries left above the last completed container on error.
+func (sc *parseScratch) reset() {
+	sc.scalars = nil
+	clear(sc.fields[:max(sc.peakFields, len(sc.fields))])
+	clear(sc.elems[:max(sc.peakElems, len(sc.elems))])
+	sc.fields = sc.fields[:0]
+	sc.elems = sc.elems[:0]
+	sc.peakFields, sc.peakElems = 0, 0
 }
 
 func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, string, error) {
@@ -345,7 +341,11 @@ func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, 
 		}
 		if s[0] == ']' {
 			arr := newContainer(a, TypeArray)
-			arr.c.a = finishContainer(a, &sc.elems, start)
+			n := len(sc.elems) - start
+			arr.c.a = arena.AllocateSlice[*Value](a, n, n)
+			copy(arr.c.a, sc.elems[start:])
+			sc.peakElems = max(sc.peakElems, len(sc.elems))
+			sc.elems = sc.elems[:start]
 			return arr, s[1:], nil
 		}
 		return nil, s, fmt.Errorf("missing ',' after array value")
@@ -380,7 +380,6 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 		if escaped {
 			entry.k = unescapeStringBestEffort(a, entry.k)
 		}
-		entry.keyUnescaped = true
 		s = skipWS(s)
 		if len(s) == 0 || s[0] != ':' {
 			return nil, s, fmt.Errorf("missing ':' after object key")
@@ -403,8 +402,9 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 			continue
 		}
 		if s[0] == '}' {
-			o := newContainer(a, TypeObject)
-			o.c.o.kvs = finishContainer(a, &sc.fields, start)
+			o := newParsedObject(a, sc.fields[start:])
+			sc.peakFields = max(sc.peakFields, len(sc.fields))
+			sc.fields = sc.fields[:start]
 			return o, s[1:], nil
 		}
 		return nil, s, fmt.Errorf("missing ',' after object value")
@@ -695,13 +695,7 @@ func (o *Object) MarshalTo(dst []byte) []byte {
 	dst = append(dst, '{')
 	for i := range o.kvs {
 		kv := &o.kvs[i]
-		if kv.keyUnescaped {
-			dst = escapeString(dst, kv.k)
-		} else {
-			dst = append(dst, '"')
-			dst = append(dst, kv.k...)
-			dst = append(dst, '"')
-		}
+		dst = escapeString(dst, kv.k)
 		dst = append(dst, ':')
 		dst = kv.v.MarshalTo(dst)
 		if i != len(o.kvs)-1 {
@@ -721,18 +715,6 @@ func (o *Object) String() string {
 	// It is safe converting b to string without allocation, since b is no longer
 	// reachable after this line.
 	return b2s(b)
-}
-
-func (o *Object) appendField(a arena.Arena, entry kv) {
-	// The fields are never handed out, so nobody uses the old slice.
-	o.kvs = arena.SliceAppendInPlace(a, o.kvs, entry)
-}
-
-// unescapeKey unescapes a specific key.
-// Callers must check kv.keyUnescaped before calling.
-func (o *Object) unescapeKey(a arena.Arena, kv *kv) {
-	kv.k = unescapeStringBestEffort(a, kv.k)
-	kv.keyUnescaped = true
 }
 
 // Len returns the number of items in the o.
@@ -833,15 +815,64 @@ type valueContainer struct {
 	a []*Value
 }
 
-// Allocate the value and its headers together when we already know we need both.
+// containerStorage keeps a value and its container headers in one allocation.
+type containerStorage struct {
+	v    Value
+	data valueContainer
+}
+
 func newContainer(a arena.Arena, t Type) *Value {
-	c := arena.Allocate[struct {
-		v    Value
-		data valueContainer
-	}](a)
+	return arena.Allocate[containerStorage](a).init(t)
+}
+
+func (c *containerStorage) init(t Type) *Value {
 	c.v.t = t
 	c.v.c = &c.data
 	return &c.v
+}
+
+// Use a typed array so the GC can trace the fields on the heap. Each
+// parsed object has exactly enough capacity for its original fields.
+type inlineObject[T any] struct {
+	containerStorage
+	fields T
+}
+
+func newParsedObject(a arena.Arena, fields []kv) *Value {
+	var c *containerStorage
+	var dst []kv
+	switch len(fields) {
+	case 1:
+		block := arena.Allocate[inlineObject[[1]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 2:
+		block := arena.Allocate[inlineObject[[2]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 3:
+		block := arena.Allocate[inlineObject[[3]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 4:
+		block := arena.Allocate[inlineObject[[4]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 5:
+		block := arena.Allocate[inlineObject[[5]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 6:
+		block := arena.Allocate[inlineObject[[6]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 7:
+		block := arena.Allocate[inlineObject[[7]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	case 8:
+		block := arena.Allocate[inlineObject[[8]kv]](a)
+		c, dst = &block.containerStorage, block.fields[:]
+	default:
+		c = arena.Allocate[containerStorage](a)
+		dst = arena.AllocateSlice[kv](a, len(fields), len(fields))
+	}
+	copy(dst, fields)
+	c.data.o.kvs = dst
+	return c.init(TypeObject)
 }
 
 func (v *Value) array() []*Value {
