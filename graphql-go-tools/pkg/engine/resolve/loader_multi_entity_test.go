@@ -1393,3 +1393,26 @@ func TestLoadGraphQLResponseData_MultiEntity_ResponseCacheSurrogateKeys(t *testi
 		assert.Nil(t, ctx.ResponseCacheSurrogateKeys())
 	})
 }
+
+func TestMultiEntityResponseErrors(t *testing.T) {
+	f := multiFetchFixture(t)
+	f.loader.propagateSubgraphErrors = true
+	f.loader.rewriteSubgraphErrorPaths = true
+	f.fetch.DataSource = &recordingDataSource{response: []byte(`{
+		"data":{"f1":[{"products":null}],"f2":[{"notes":"ok"}]},
+		"errors":[{"message":"missing","path":["f1",0,"products"]},{"message":"unassigned"}]
+	}`)}
+
+	p, err := f.loader.preparePhase(f.item)
+	require.NoError(t, err)
+	require.NotNil(t, p)
+	assert.Zero(t, p.res.postProcessing)
+	assert.Equal(t, "products-id", p.res.ds.ID)
+	require.NoError(t, f.loader.resolvePrepared(t.Context(), p))
+
+	assertMergedErrors(t, f.loader, `[
+		{"message":"Failed to fetch from Subgraph.","extensions":{"errors":[{"message":"unassigned"}]}},
+		{"message":"Failed to fetch from Subgraph at Path 'employees'.","extensions":{"errors":[{"message":"missing","path":["products"]}]}}
+	]`)
+	require.JSONEq(t, `{"employees":[{"__typename":"Employee","id":1,"products":null}],"employee":{"__typename":"Employee","id":9,"notes":"ok"}}`, string(f.loader.dataBuffer.Get().MarshalTo(nil)))
+}

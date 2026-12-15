@@ -68,7 +68,7 @@ type multiAssembly struct {
 // variable coercion still passes on the subgraph. Rate limiting runs once for
 // the merged request.
 func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntityFetch, res *result, prepared *preparedFetch) error {
-	res.init(PostProcessingConfiguration{SelectResponseErrorsPath: []string{"errors"}}, fetch.Info)
+	res.init(PostProcessingConfiguration{}, fetch.Info)
 	if l.ctx.TracingOptions.Enable {
 		fetch.Trace = &DataSourceLoadTrace{}
 	}
