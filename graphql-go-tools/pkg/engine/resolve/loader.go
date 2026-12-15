@@ -864,7 +864,10 @@ func (l *Loader) callOnFinished(res *result) {
 // the error on res (for OnFinished) and in l.subgraphErrors, which appendSubgraphErrorsToContext later
 // merges into the Context.
 func (l *Loader) recordSubgraphError(res *result, errs ...error) {
-	joined := goerrors.Join(errs...)
+	joined := joinSubgraphErrors(errs...)
+	if joined == nil {
+		return
+	}
 	res.subgraphError = goerrors.Join(res.subgraphError, joined)
 	// The router takes a canceled request for a client that went away, and does not count it as failed.
 	// So a fetch that only the failure of another one canceled must not hide that failure.
@@ -874,7 +877,7 @@ func (l *Loader) recordSubgraphError(res *result, errs ...error) {
 	if l.subgraphErrors == nil {
 		l.subgraphErrors = make(map[string]error)
 	}
-	l.subgraphErrors[res.ds.Name] = goerrors.Join(l.subgraphErrors[res.ds.Name], joined)
+	l.subgraphErrors[res.ds.Name] = joinSubgraphErrors(l.subgraphErrors[res.ds.Name], joined)
 }
 
 // appendSubgraphErrorsToContext merges this Loader's accumulated subgraph errors into the

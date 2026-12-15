@@ -487,11 +487,31 @@ func (c *Context) SubgraphErrors() error {
 	return joined
 }
 
+// Keep a single cause directly in the per-subgraph maps. SubgraphErrors
+// and the per-fetch hook still return a joined error at their boundaries.
+func joinSubgraphErrors(errs ...error) error {
+	var single error
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		if single != nil {
+			return errors.Join(errs...)
+		}
+		single = err
+	}
+	return single
+}
+
 func (c *Context) appendSubgraphErrors(ds DataSourceInfo, errs ...error) {
+	joined := joinSubgraphErrors(errs...)
+	if joined == nil {
+		return
+	}
 	if c.subgraphErrors == nil {
 		c.subgraphErrors = make(map[string]error)
 	}
-	c.subgraphErrors[ds.Name] = errors.Join(c.subgraphErrors[ds.Name], errors.Join(errs...))
+	c.subgraphErrors[ds.Name] = joinSubgraphErrors(c.subgraphErrors[ds.Name], joined)
 }
 
 type Request struct {
