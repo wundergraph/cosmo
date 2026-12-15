@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -128,8 +129,17 @@ func TestParallelFetchPreparationErrors(t *testing.T) {
 	))
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Equal(t, []string{"source1", "source2", "source3", "source4"}, prepared)
-	require.JSONEq(t, `{"ok":true,"__skipErrors":true}`, string(l.dataBuffer.Get().MarshalTo(nil)))
-	require.Equal(t, `[{"message":"Rate limit exceeded for Subgraph 'source2', Reason: quota."}]`, string(l.errors.MarshalTo(nil)))
+	// The error discards the response, so the loads that it canceled never start.
+	require.JSONEq(t, `{"__skipErrors":true}`, string(l.dataBuffer.Get().MarshalTo(nil)))
+	messages := make([]string, 0, 2)
+	for _, value := range l.errors.GetArray() {
+		messages = append(messages, string(value.GetStringBytes("message")))
+	}
+	slices.Sort(messages)
+	require.Equal(t, []string{
+		"Failed to fetch from Subgraph 'source3'.",
+		"Rate limit exceeded for Subgraph 'source2', Reason: quota.",
+	}, messages)
 }
 
 func TestParallelFetchDrainsOnPreparationExit(t *testing.T) {
@@ -190,11 +200,13 @@ func TestParallelFetchDrainsAfterMergeError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := parallelLoader(t.Context())
 		l.dataBuffer.Set(astjson.MustParse(`{"items":[1]}`))
-		release := make(chan struct{})
+		started, release := make(chan struct{}), make(chan struct{})
 		ds := parallelLoad(func(_ context.Context, _ http.Header, input []byte) ([]byte, error) {
 			if string(input) == "fail" {
+				<-started // A canceled fetch never calls its source.
 				return []byte(`{"data":{"items":[1,2]}}`), nil
 			}
+			close(started)
 			<-release
 			return []byte(`{"data":{"other":true}}`), nil
 		})
