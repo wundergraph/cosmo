@@ -1054,11 +1054,18 @@ func TestOperationProcessorDeferValidation(t *testing.T) {
 
 func newTestRistrettoCache[V any](t *testing.T) *ristretto.Cache[uint64, V] {
 	t.Helper()
-	cache, err := ristretto.NewCache[uint64, V](&ristretto.Config[uint64, V]{
+	return newTestRistrettoCacheWithKey[uint64, V](t, nil)
+}
+
+// keyToHash nil = ristretto default.
+func newTestRistrettoCacheWithKey[K ristretto.Key, V any](t *testing.T, keyToHash func(K) (uint64, uint64)) *ristretto.Cache[K, V] {
+	t.Helper()
+	cache, err := ristretto.NewCache[K, V](&ristretto.Config[K, V]{
 		MaxCost:            1024,
 		NumCounters:        1024 * 10,
 		IgnoreInternalCost: true,
 		BufferItems:        64,
+		KeyToHash:          keyToHash,
 	})
 	require.NoError(t, err)
 	return cache
@@ -1091,7 +1098,7 @@ func TestOperationProcessorParserLimitsOnCachedNormalizedOperation(t *testing.T)
 		require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&clientSchema))
 
 		caches := NewOperationCaches()
-		caches.Normalization = newTestRistrettoCache[NormalizationCacheEntry](t)
+		caches.Normalization = newTestRistrettoCacheWithKey[[]byte, NormalizationCacheEntry](t, nil)
 		caches.VariablesNormalization = newTestRistrettoCache[VariablesNormalizationCacheEntry](t)
 		caches.RemapVariables = newTestRistrettoCache[RemapVariablesCacheEntry](t)
 

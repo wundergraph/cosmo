@@ -165,7 +165,9 @@ type parseKit struct {
 	// keyGen is used to calculate caching keys. Always "Reset" it after "Sum64".
 	keyGen *xxhash.Digest
 
-	sha256Hash          hash.Hash
+	sha256Hash hash.Hash
+	// keyBuf backs normalizationCacheKey; on the kit to avoid a heap alloc.
+	keyBuf              [sha256.Size]byte
 	staticNormalizer    *astnormalization.OperationNormalizer
 	variablesNormalizer *astnormalization.VariablesNormalizer
 	variablesRemapper   *astnormalization.VariablesMapper
@@ -192,7 +194,7 @@ type OperationCache struct {
 	automaticPersistedOperationCacheTtl float64
 
 	persistedOperationNormalizationCache *ristretto.Cache[uint64, NormalizationCacheEntry]
-	normalizationCache                   *ristretto.Cache[uint64, NormalizationCacheEntry]
+	normalizationCache                   *ristretto.Cache[[]byte, NormalizationCacheEntry]
 	variablesNormalizationCache          *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
 	remapVariablesCache                  *ristretto.Cache[uint64, RemapVariablesCacheEntry]
 	complexityCache                      *ristretto.Cache[uint64, ComplexityCacheEntry]
@@ -871,11 +873,6 @@ type NormalizationCacheEntry struct {
 	inlineArguments          []astnormalization.InlineArgument
 
 	removedSkipIncludeVariableNames []string
-
-	// keyFingerprint is a SHA-256 over the exact key material (query, operation
-	// name, skip/include flags). The cache key is a non-cryptographic xxhash, so it
-	// is re-checked on a hit to confirm the entry belongs to this operation.
-	keyFingerprint [sha256.Size]byte
 }
 
 type VariablesNormalizationCacheEntry struct {
@@ -914,12 +911,10 @@ type ComplexityCacheEntry = OperationComplexity
 
 func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error) {
 	skipIncludeVariableNames := o.conditionalsVariableNames()
-	cacheKey, keyFingerprint := o.normalizationCacheKeyAndFingerprint(skipIncludeVariableNames)
+	cacheKey := o.normalizationCacheKey(skipIncludeVariableNames)
 	if o.cache != nil && o.cache.normalizationCache != nil {
 		entry, ok := o.cache.normalizationCache.Get(cacheKey)
-		// Confirm the entry matches this operation: the cache key is a
-		// non-cryptographic hash, so two operations can share a key. A mismatch is a miss.
-		if ok && entry.keyFingerprint == keyFingerprint {
+		if ok {
 			o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 			o.parsedOperation.Type = entry.operationType
 			o.parsedOperation.NormalizationCacheHit = true
@@ -996,7 +991,6 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 			operationType:                   o.parsedOperation.Type,
 			inlineArguments:                 o.parsedOperation.InlineArguments,
 			removedSkipIncludeVariableNames: removedSkipIncludeVariableNames,
-			keyFingerprint:                  keyFingerprint,
 		}
 		o.cache.normalizationCache.Set(cacheKey, entry, 1)
 	}
@@ -1415,17 +1409,11 @@ func (o *OperationKit) generatePersistedOperationCacheKey(clientName string, ski
 	return sum
 }
 
-func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) uint64 {
-	key, _ := o.normalizationCacheKeyAndFingerprint(skipIncludeVariableNames)
-	return key
-}
-
 func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames []string) {
 	o.writeSkipIncludeCacheKey(o.kit.keyGen, skipIncludeVariableNames)
 }
 
-// writeSkipIncludeCacheKey writes the skip/include key material to w. Shared by
-// the xxhash cache key and the SHA-256 key fingerprint so both cover the same bytes.
+// writeSkipIncludeCacheKey writes skip/include flags to w.
 func (o *OperationKit) writeSkipIncludeCacheKey(w io.Writer, skipIncludeVariableNames []string) {
 	for i := range skipIncludeVariableNames {
 		value := o.parsedOperation.Variables.Get(skipIncludeVariableNames[i])
@@ -1442,30 +1430,25 @@ func (o *OperationKit) writeSkipIncludeCacheKey(w io.Writer, skipIncludeVariable
 	}
 }
 
-// normalizationCacheKeyAndFingerprint derives the normalization cache key and its
-// fingerprint from a single SHA-256 over the key material: the length-prefixed
-// query and operation name, then the skip/include flags. The uint64 cache key is
-// the first 8 bytes of the digest; the full digest is the fingerprint, re-checked
-// on a hit to confirm the entry belongs to the looked-up operation (the uint64 key
-// alone can clash). Length prefixes keep field boundaries unambiguous, e.g.
-// (query="D", name="BA") and (query="DB", name="A").
-func (o *OperationKit) normalizationCacheKeyAndFingerprint(skipIncludeVariableNames []string) (uint64, [sha256.Size]byte) {
+// normalizationCacheKey is SHA-256 of length-prefixed query and operation name,
+// then skip/include flags. Passed to ristretto as []byte: a primary-hash clash
+// with a differing conflict hash is a miss, never another entry.
+// Returns o.kit.keyBuf; valid until the next call or kit.Free.
+func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) []byte {
 	h := o.kit.sha256Hash
 	h.Reset()
-	var lenBuf [8]byte
+	buf := o.kit.keyBuf[:]
 	writeField := func(s string) {
-		binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(s)))
-		_, _ = h.Write(lenBuf[:])
-		// StringToBytes avoids copying the string; h only reads it during Sum.
+		binary.LittleEndian.PutUint64(buf[:8], uint64(len(s)))
+		_, _ = h.Write(buf[:8])
 		_, _ = h.Write(unsafebytes.StringToBytes(s))
 	}
 	writeField(o.parsedOperation.Request.Query)
 	writeField(o.parsedOperation.Request.OperationName)
 	o.writeSkipIncludeCacheKey(h, skipIncludeVariableNames)
-	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
+	key := h.Sum(buf[:0])
 	h.Reset()
-	return binary.LittleEndian.Uint64(sum[:8]), sum
+	return key
 }
 
 // operationValidationCacheKey returns the cache key used for the operation
