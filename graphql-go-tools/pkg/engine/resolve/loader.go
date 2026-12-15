@@ -47,6 +47,16 @@ type LoaderHooks interface {
 	OnFinished(ctx context.Context, ds DataSourceInfo, info *ResponseInfo)
 }
 
+// DirectLoaderHooks lets metrics-only observers skip OnLoad and OnFinished.
+// With DirectMetricsOnly enabled, OnDirectFinished receives the fetch context,
+// status, elapsed time through merge and the fetch's own error. Tracing, file
+// uploads and response caching still use the full LoaderHooks callbacks.
+type DirectLoaderHooks interface {
+	LoaderHooks
+	DirectMetricsOnly() bool
+	OnDirectFinished(ctx context.Context, ds DataSourceInfo, statusCode int, latency time.Duration, err error)
+}
+
 type DataSourceInfo struct {
 	ID   string
 	Name string
@@ -162,9 +172,13 @@ type result struct {
 	//	[item1, item3], // merge response[1] into item1 and item3
 	//
 	// ]
-	batchStats   [][]*astjson.Value
-	fetchSkipped bool
-	batchMerged  bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
+	batchStats [][]*astjson.Value
+
+	// Group the outcome flags so the hook state fits in the same allocation.
+	fetchSkipped          bool
+	batchMerged           bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
+	authorizationRejected bool
+	rateLimitRejected     bool
 
 	statusCode int
 	err        error
@@ -175,16 +189,14 @@ type result struct {
 	subgraphError error
 	ds            DataSourceInfo
 
-	authorizationRejected        bool
 	authorizationRejectedReasons []string
+	rateLimitRejectedReason      string
 
-	rateLimitRejected       bool
-	rateLimitRejectedReason string
-
-	// loaderHookContext is set by OnLoad during fetch execution.
-	// It is nil when the fetch was skipped (e.g. null parent data, auth rejection),
-	// in which case OnFinished must not be called.
+	// Skipped fetches have no hook context. Keep the metrics observer that
+	// opted in at load time until this fetch's errors have been merged.
 	loaderHookContext context.Context
+	directHooks       DirectLoaderHooks
+	directStart       time.Time
 
 	httpResponseContext *httpclient.ResponseContext
 	// sentHeaders is what the subgraph request went out with. The response
@@ -792,7 +804,9 @@ func (l *Loader) recordErroredFetchIDLocked(item *FetchItem) {
 }
 
 func (l *Loader) callOnFinished(res *result) {
-	if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
+	if res.directHooks != nil {
+		res.directHooks.OnDirectFinished(res.loaderHookContext, res.ds, res.statusCode, time.Since(res.directStart), res.subgraphError)
+	} else if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
 		l.ctx.LoaderHooks.OnFinished(res.loaderHookContext, res.ds, newResponseInfo(res))
 	}
 }
@@ -3214,12 +3228,15 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 	}
 	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
 
-	if l.ctx.LoaderHooks != nil {
-		res.loaderHookContext = l.ctx.LoaderHooks.OnLoad(requestCtx, res.ds)
-		if res.loaderHookContext == nil {
-			res.loaderHookContext = requestCtx
+	if hooks := l.ctx.LoaderHooks; hooks != nil {
+		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() &&
+			!l.ctx.TracingOptions.Enable && l.ctx.Files == nil && !l.responseCacheEnabled() {
+			res.directHooks = direct
+			res.directStart = time.Now()
+		} else if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {
+			requestCtx = hookCtx
 		}
-		requestCtx = res.loaderHookContext
+		res.loaderHookContext = requestCtx
 	}
 	res.err = l.loadByContext(requestCtx, source, fetchItem, input, res)
 	res.statusCode = responseContext.StatusCode
