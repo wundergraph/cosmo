@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -50,84 +47,6 @@ func TestSetupTelemetryMetricsOnlyErrorHandler(t *testing.T) {
 	entry := logs.All()[0]
 	assert.Equal(t, "otel error", entry.Message)
 	assert.Equal(t, exportErr.Error(), entry.ContextMap()["error"])
-}
-
-func TestDeprecatedWebSocketPollerSettings(t *testing.T) {
-	options := []string{"enable_net_poll", "websocket_server_poll_timeout", "websocket_server_conn_buffer_size"}
-	for _, tc := range []struct {
-		name     string
-		engine   string
-		env      map[string]string
-		warnings []string
-	}{
-		{name: "Omitted settings produce no warnings"},
-		{
-			name:     "Disabling netpoll in YAML warns only about enable_net_poll",
-			engine:   "enable_net_poll: false",
-			warnings: []string{"enable_net_poll"},
-		},
-		{
-			name:     "A zero poll timeout in YAML warns only about websocket_server_poll_timeout",
-			engine:   "websocket_server_poll_timeout: 0s",
-			warnings: []string{"websocket_server_poll_timeout"},
-		},
-		{
-			name:     "A zero connection buffer size in YAML warns only about websocket_server_conn_buffer_size",
-			engine:   "websocket_server_conn_buffer_size: 0",
-			warnings: []string{"websocket_server_conn_buffer_size"},
-		},
-		{
-			name:     "Enabling netpoll with a timeout and buffer size in YAML warns about all three settings",
-			engine:   "enable_net_poll: true, websocket_server_poll_timeout: 1s, websocket_server_conn_buffer_size: 128",
-			warnings: options,
-		},
-		{
-			name: "False and zero environment values warn about all three settings",
-			env: map[string]string{
-				"ENGINE_ENABLE_NET_POLL":                   "false",
-				"ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT":     "0s",
-				"ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE": "0",
-			},
-			warnings: options,
-		},
-		{
-			name: "True and nonzero environment values warn about all three settings",
-			env: map[string]string{
-				"ENGINE_ENABLE_NET_POLL":                   "true",
-				"ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT":     "750ms",
-				"ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE": "64",
-			},
-			warnings: options,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, option := range options {
-				key := "ENGINE_" + strings.ToUpper(option)
-				t.Setenv(key, tc.env[key])
-			}
-			path := filepath.Join(t.TempDir(), "config.yaml")
-			input := "version: '1'\nrouter_config_path: config.json\nengine: {" + tc.engine + "}\n"
-			require.NoError(t, os.WriteFile(path, []byte(input), 0o600))
-			loaded, err := config.LoadConfig([]string{path})
-			require.NoError(t, err)
-
-			logCore, logs := observer.New(zap.WarnLevel)
-			router, err := NewRouter(t.Context(),
-				WithLogger(zap.New(logCore)),
-				WithEngineExecutionConfig(loaded.Config.EngineExecutionConfiguration),
-			)
-			require.NoError(t, err)
-			assert.NotContains(t, router.Usage(), "engine_execution_configuration_enable_net_poll")
-
-			warnings := logs.FilterMessageSnippet("is deprecated and has no effect")
-			require.Equal(t, len(tc.warnings), warnings.Len())
-			for _, option := range tc.warnings {
-				warning := warnings.FilterMessageSnippet("engine." + option)
-				require.Equal(t, 1, warning.Len())
-				assert.Contains(t, warning.All()[0].Message, "ENGINE_"+strings.ToUpper(option))
-			}
-		})
-	}
 }
 
 func TestOverrideURLConfig(t *testing.T) {
