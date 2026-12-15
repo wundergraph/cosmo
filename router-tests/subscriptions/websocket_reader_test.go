@@ -12,7 +12,7 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/config"
 )
 
-func TestWebSocketGoroutineShutdownWithoutReadTimeout(t *testing.T) {
+func TestWebSocketShutdownWithoutReadTimeout(t *testing.T) {
 	t.Parallel()
 
 	newConfig := func() *testenv.Config {
@@ -84,7 +84,7 @@ func TestWebSocketGoroutineShutdownWithoutReadTimeout(t *testing.T) {
 	})
 }
 
-func TestWebSocketGoroutinePartialPongDoesNotStallSharedTrigger(t *testing.T) {
+func TestWebSocketPartialPongDoesNotStallSharedTrigger(t *testing.T) {
 	testenv.Run(t, &testenv.Config{
 		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
 			cfg.WebSocketServerReadTimeout = 0

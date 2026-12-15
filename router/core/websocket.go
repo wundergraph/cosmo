@@ -143,11 +143,11 @@ type wsConnectionWrapper struct {
 	conn         net.Conn
 	mu           sync.Mutex
 	writeTimeout time.Duration
-	reader       *wsGoroutineReader
+	reader       *wsReader
 }
 
-// wsGoroutineReader owns read-ahead, deadlines and cancellation for blocking reads.
-type wsGoroutineReader struct {
+// wsReader owns read-ahead, deadlines and cancellation for blocking reads.
+type wsReader struct {
 	conn                       net.Conn
 	readTimeout                time.Duration
 	handleControlFrame         func(ws.Header, io.Reader) error
@@ -162,7 +162,7 @@ func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, wri
 		conn:         conn,
 		writeTimeout: writeTimeout,
 	}
-	c.reader = &wsGoroutineReader{
+	c.reader = &wsReader{
 		conn:               conn,
 		readTimeout:        readTimeout,
 		handleControlFrame: c.handleControlFrame,
@@ -179,16 +179,16 @@ func (c *wsConnectionWrapper) ReadJSON(v any) error {
 	return c.reader.ReadJSON(v)
 }
 
-func (c *wsGoroutineReader) MarkInitialized() {
+func (c *wsReader) MarkInitialized() {
 	c.initialized = true
 }
 
-func (c *wsGoroutineReader) Close() error {
+func (c *wsReader) Close() error {
 	c.unregisterReadCancellation()
 	return c.conn.Close()
 }
 
-func (c *wsGoroutineReader) ReadJSON(v any) error {
+func (c *wsReader) ReadJSON(v any) error {
 	// Initialization has one deadline for receiving connection_init, including
 	// any preceding control or binary frames and the entire initial message.
 	var initDeadline time.Time
@@ -238,7 +238,7 @@ func (c *wsGoroutineReader) ReadJSON(v any) error {
 }
 
 // Before initialization, all reads share the initial message's deadline.
-func (c *wsGoroutineReader) setReadDeadline(idle bool, initDeadline time.Time) error {
+func (c *wsReader) setReadDeadline(idle bool, initDeadline time.Time) error {
 	if c.readTimeout > 0 {
 		var deadline time.Time
 		if !c.initialized {
