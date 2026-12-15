@@ -11,15 +11,37 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-// directHTTP1Doer is the internal dispatch contract for Do. Returning handled=false
-// requests the ordinary http.Client path and must never follow a send.
-// Treat the inputs as read-only. A handler must apply the default redirect
-// policy and call SetResponseStatus with the request and final response,
-// including headers, before reading its body. A custom CheckRedirect, cookie
-// jar or client trace keeps the request on the ordinary path.
-type directHTTP1Doer interface {
-	doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte,
+// DirectHTTP1Doer lets a transport wrapper participate in Do's plain HTTP/1
+// dispatch. Returning handled=false requests the ordinary http.Client path
+// and must never follow a send. Inputs are borrowed until DoDirect returns.
+// Each attempt must honor the client timeout, follow the default redirect
+// policy and publish the request and response via SetResponseStatus before
+// reading the body so status, ContentLength and Retry-After survive read errors.
+//
+// Wrappers should reuse GetResponseContext(ctx) when present. InjectResponseContext
+// shadows the caller's response context. A wrapper that injects its own must
+// publish the final attempt with SetResponseStatus(ctx, rc.Request, rc.Response)
+// on the incoming context. Clear it with SetResponseStatus(ctx, nil, nil) when
+// returning handled=false.
+type DirectHTTP1Doer interface {
+	DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte,
 		timeout time.Duration) (data []byte, handled bool, err error)
+}
+
+// DirectAttemptTracer starts after validation and host admission. It may add
+// propagation headers to req.Header during StartDirectAttempt. Leave other
+// fields unchanged. The request describes the body by ContentLength only.
+// Return a context derived from req.Context() (nil keeps it) and an optional
+// finish hook. Return (req.Context(), nil, true) for an unsampled request.
+// Returning ok=false declines the direct path before sending anything.
+type DirectAttemptTracer interface {
+	StartDirectAttempt(req *http.Request) (ctx context.Context, hook DirectAttemptFinishHook, ok bool)
+}
+
+// DirectAttemptFinishHook runs once before DoDirect returns to its caller.
+// The length is the response Content-Length, or -1 if unknown.
+type DirectAttemptFinishHook interface {
+	OnDirectFinish(statusCode int, contentLength int64, err error)
 }
 
 // Reject common fallbacks before cloning headers or parsing a request.

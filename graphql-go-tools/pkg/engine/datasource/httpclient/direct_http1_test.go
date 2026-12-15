@@ -68,7 +68,7 @@ func TestDirectHTTP1KeepAlive(t *testing.T) {
 	url := []byte(s.URL + "/a%2Fb?q=abc#ignored")
 	var retained []byte
 	for i := range 5 {
-		data, handled, err := tr.doDirect(ctx, headers, url, []byte("POST"), []byte(`{"X-Name":["a\\b"]}`), []byte(body), 5*time.Second)
+		data, handled, err := tr.DoDirect(ctx, headers, url, []byte("POST"), []byte(`{"X-Name":["a\\b"]}`), []byte(body), 5*time.Second)
 		require.NoError(t, err)
 		require.True(t, handled)
 		require.Equal(t, 429, rc.StatusCode)
@@ -107,7 +107,7 @@ func TestDirectHTTP1Fallbacks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tr := NewDirectHTTP1Transport(base, DirectHTTP1Config{})
-			got, handled, err := tr.doDirect(t.Context(), nil, []byte("http://127.0.0.1:99999"), []byte("POST"), nil, nil, 0)
+			got, handled, err := tr.DoDirect(t.Context(), nil, []byte("http://127.0.0.1:99999"), []byte("POST"), nil, nil, 0)
 			require.NoError(t, err)
 			require.False(t, handled)
 			require.Nil(t, got)
@@ -115,7 +115,7 @@ func TestDirectHTTP1Fallbacks(t *testing.T) {
 		})
 	}
 	for _, tr := range []*DirectHTTP1Transport{nil, testTransport(t, DirectHTTP1Config{})} {
-		got, handled, err := tr.doDirect(t.Context(), nil, []byte("https://example.test"), nil, nil, nil, 0)
+		got, handled, err := tr.DoDirect(t.Context(), nil, []byte("https://example.test"), nil, nil, nil, 0)
 		require.NoError(t, err)
 		require.False(t, handled)
 		require.Nil(t, got)
@@ -146,7 +146,7 @@ func TestDirectHTTP1ServerIdleTimeout(t *testing.T) {
 		if i > 0 {
 			time.Sleep(100 * time.Millisecond)
 		}
-		data, handled, err := tr.doDirect(t.Context(), nil, []byte(s.URL), []byte("POST"), nil, []byte("mutation"), time.Second)
+		data, handled, err := tr.DoDirect(t.Context(), nil, []byte(s.URL), []byte("POST"), nil, []byte("mutation"), time.Second)
 		require.NoError(t, err, "POST %d", i)
 		require.True(t, handled)
 		require.Equal(t, "ok", string(data))
@@ -290,7 +290,7 @@ func TestDirectHTTP1HeaderLimit(t *testing.T) {
 			t.Cleanup(tr.CloseIdleConnections)
 			nc := &scriptedConn{src: strings.NewReader(tc.frame)}
 			queuedConn(tr, "host:80", nc)
-			data, handled, err := tr.doDirect(t.Context(), nil, []byte("http://host"), []byte("POST"), nil, nil, time.Second)
+			data, handled, err := tr.DoDirect(t.Context(), nil, []byte("http://host"), []byte("POST"), nil, nil, time.Second)
 			require.True(t, handled)
 			if tc.wantErr {
 				require.EqualError(t, err, `Post "http://host": httpclient: response headers exceed MaxResponseHeaderBytes`)
@@ -408,7 +408,7 @@ func TestDirectHTTP1RedirectHopError(t *testing.T) {
 	tr := NewDirectHTTP1Transport(nil, DirectHTTP1Config{MaxResponseHeaderBytes: 512})
 	t.Cleanup(tr.CloseIdleConnections)
 	ctx, rc := InjectResponseContext(t.Context())
-	data, handled, err := tr.doDirect(ctx, nil, []byte(s.URL+"/start"), []byte("GET"), nil, nil, time.Second)
+	data, handled, err := tr.DoDirect(ctx, nil, []byte(s.URL+"/start"), []byte("GET"), nil, nil, time.Second)
 	require.True(t, handled)
 	require.Nil(t, data)
 	var hop *url.Error
@@ -590,7 +590,7 @@ func TestDirectHTTP1Framing(t *testing.T) {
 			nc := &scriptedConn{src: src}
 			c := queuedConn(tr, "example.test:80", nc)
 			ctx, rc := InjectResponseContext(t.Context())
-			data, handled, err := tr.doDirect(ctx, nil, []byte("http://example.test?test"), []byte(tc.method), nil, nil, 0)
+			data, handled, err := tr.DoDirect(ctx, nil, []byte("http://example.test?test"), []byte(tc.method), nil, nil, 0)
 			require.NoError(t, err)
 			require.True(t, handled)
 			require.Equal(t, tc.want, string(data))
@@ -653,7 +653,7 @@ func TestDirectHTTP1IncompleteResponse(t *testing.T) {
 			nc := &scriptedConn{src: strings.NewReader(tc.frame)}
 			queuedConn(tr, addr, nc)
 			ctx, rc := InjectResponseContext(t.Context())
-			data, handled, err := tr.doDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, time.Second)
+			data, handled, err := tr.DoDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, time.Second)
 			var ue *url.Error
 			require.ErrorAs(t, err, &ue)
 			require.Equal(t, "Post", ue.Op)
@@ -664,7 +664,7 @@ func TestDirectHTTP1IncompleteResponse(t *testing.T) {
 			require.Nil(t, data)
 			require.True(t, nc.closed.Load())
 			require.Empty(t, tr.hosts)
-			data, handled, err = tr.doDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, time.Second)
+			data, handled, err = tr.DoDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, time.Second)
 			require.NoError(t, err)
 			require.True(t, handled)
 			require.Equal(t, 200, rc.StatusCode)
@@ -678,7 +678,7 @@ func TestDirectHTTP1SetupErrors(t *testing.T) {
 	ctx, rc := InjectResponseContext(t.Context())
 	rc.StatusCode, rc.Response = 200, &http.Response{StatusCode: 200}
 	url := []byte("http://127.0.0.1:99999")
-	data, handled, err := tr.doDirect(ctx, nil, url, []byte("POST"), nil, nil, time.Second)
+	data, handled, err := tr.DoDirect(ctx, nil, url, []byte("POST"), nil, nil, time.Second)
 	require.EqualError(t, err, `Post "http://127.0.0.1:99999": dial tcp: address 99999: invalid port`)
 	require.Zero(t, rc.StatusCode)
 	require.Nil(t, rc.Response)
@@ -701,7 +701,7 @@ func TestDirectHTTP1SetupErrors(t *testing.T) {
 			tr := testTransport(t, DirectHTTP1Config{ResponseHeaderTimeout: time.Minute})
 			queuedConn(tr, "host:80", tc.conn)
 			ctx, rc := InjectResponseContext(t.Context())
-			data, handled, err := tr.doDirect(ctx, nil, []byte("http://host"), []byte("POST"), nil, tc.body, time.Second)
+			data, handled, err := tr.DoDirect(ctx, nil, []byte("http://host"), []byte("POST"), nil, tc.body, time.Second)
 			require.EqualError(t, err, `Post "http://host": `+tc.want.Error())
 			require.Nil(t, data)
 			require.True(t, handled)
@@ -718,7 +718,7 @@ func TestDirectHTTP1Deadlines(t *testing.T) {
 		nc := &scriptedConn{src: iotest.ErrReader(os.ErrDeadlineExceeded)}
 		queuedConn(tr, "127.0.0.1:99999", nc)
 		ctx, rc := InjectResponseContext(t.Context())
-		data, handled, err := tr.doDirect(ctx, nil, []byte("http://127.0.0.1:99999"), []byte("GET"), nil, nil, 0)
+		data, handled, err := tr.DoDirect(ctx, nil, []byte("http://127.0.0.1:99999"), []byte("GET"), nil, nil, 0)
 		require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 		require.True(t, handled)
 		require.Zero(t, rc.StatusCode)
@@ -731,7 +731,7 @@ func TestDirectHTTP1Deadlines(t *testing.T) {
 		queuedConn(tr, "[::1]:80", conn)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, handled, err := tr.doDirect(ctx, nil, []byte("http://[::1]"), nil, nil, nil, 0)
+		_, handled, err := tr.DoDirect(ctx, nil, []byte("http://[::1]"), nil, nil, nil, 0)
 		require.True(t, handled)
 		require.ErrorIs(t, err, context.Canceled)
 		require.Zero(t, conn.dst.Len())
@@ -745,7 +745,7 @@ func TestDirectHTTP1Deadlines(t *testing.T) {
 		p.slots <- struct{}{}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		_, handled, err := tr.doDirect(ctx, nil, []byte("http://host"), nil, nil, nil, 10*time.Millisecond)
+		_, handled, err := tr.DoDirect(ctx, nil, []byte("http://host"), nil, nil, nil, 10*time.Millisecond)
 		require.True(t, handled)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.NoError(t, ctx.Err())
@@ -774,7 +774,7 @@ func TestDirectHTTP1Deadlines(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				_, _, err := tr.doDirect(ctx, nil, []byte("http://host"), []byte("POST"), nil, nil, timeout)
+				_, _, err := tr.DoDirect(ctx, nil, []byte("http://host"), []byte("POST"), nil, nil, timeout)
 				done <- err
 			}()
 			if name != "write" {
@@ -814,7 +814,7 @@ func TestDirectHTTP1Concurrent(t *testing.T) {
 		wg.Go(func() {
 			id := strconv.Itoa(i)
 			ctx, rc := InjectResponseContext(t.Context())
-			got, handled, err := tr.doDirect(ctx, headers, []byte(s.URL), nil, []byte(`{"X-Request":["`+id+`"]}`), nil, 3*time.Second)
+			got, handled, err := tr.DoDirect(ctx, headers, []byte(s.URL), nil, []byte(`{"X-Request":["`+id+`"]}`), nil, 3*time.Second)
 			assert.NoError(t, err)
 			assert.True(t, handled)
 			assert.Equal(t, 200, rc.StatusCode)
@@ -840,7 +840,7 @@ func TestDirectHTTP1ExactDeadlines(t *testing.T) {
 		now := time.Now()
 		nc := &scriptedConn{src: strings.NewReader(okFrame)}
 		queuedConn(tr, "host:80", nc)
-		data, handled, err := tr.doDirect(t.Context(), nil, []byte("http://host"), []byte("POST"), nil, nil, 0)
+		data, handled, err := tr.DoDirect(t.Context(), nil, []byte("http://host"), []byte("POST"), nil, nil, 0)
 		require.NoError(t, err)
 		require.True(t, handled)
 		require.Equal(t, "ok", string(data))
@@ -957,7 +957,7 @@ func TestDirectHTTP1FastDecline(t *testing.T) {
 	} {
 		rawURL, method := []byte(tc.url), []byte(tc.method)
 		allocs := testing.AllocsPerRun(100, func() {
-			data, handled, err := tr.doDirect(ctx, headers, rawURL, method, nil, nil, time.Second)
+			data, handled, err := tr.DoDirect(ctx, headers, rawURL, method, nil, nil, time.Second)
 			if data != nil || handled || err != nil {
 				t.Fatalf("unexpected result: %v, %v, %v", data, handled, err)
 			}
@@ -971,7 +971,7 @@ func TestDirectHTTP1HeaderWriteError(t *testing.T) {
 	nc := &scriptedConn{writeErr: io.ErrClosedPipe}
 	queuedConn(tr, "host:80", nc)
 	headers := http.Header{"X-Long": {strings.Repeat("x", 8192)}}
-	data, handled, err := tr.doDirect(t.Context(), headers, []byte("http://host"), []byte("POST"), nil, nil, time.Second)
+	data, handled, err := tr.DoDirect(t.Context(), headers, []byte("http://host"), []byte("POST"), nil, nil, time.Second)
 	require.Nil(t, data)
 	require.True(t, handled)
 	require.ErrorIs(t, err, io.ErrClosedPipe)
@@ -1002,7 +1002,7 @@ func TestDirectHTTP1RequestBytes(t *testing.T) {
 			}
 			body := []byte(tc.body)
 			ctx, rc := InjectResponseContext(t.Context())
-			_, handled, err := tr.doDirect(ctx, headers, []byte("http://[::1]:8080/a%2Fb?raw=1#fragment"), []byte(tc.method), nil, body, time.Second)
+			_, handled, err := tr.DoDirect(ctx, headers, []byte("http://[::1]:8080/a%2Fb?raw=1#fragment"), []byte(tc.method), nil, body, time.Second)
 			require.True(t, handled)
 			require.NoError(t, err)
 			require.Equal(t, tc.body, string(body))

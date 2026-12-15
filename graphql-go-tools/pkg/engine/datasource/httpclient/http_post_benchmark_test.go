@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,22 +16,33 @@ import (
 const postQuery = `{"query":"{value}"}`
 
 func BenchmarkHTTPPost(b *testing.B) {
-	benchmarkHTTPPost(b, postQuery, false, false)
+	benchmarkHTTPPost(b, postQuery, false, false, nil)
+}
+
+func BenchmarkHTTPPostUnsampled(b *testing.B) {
+	attempts := 0
+	benchmarkHTTPPost(b, postQuery, false, false, attemptTracerFunc(func(req *http.Request) (context.Context, DirectAttemptFinishHook, bool) {
+		attempts++
+		return req.Context(), nil, true
+	}))
+	if attempts != b.N+1 { // Include the warm-up request.
+		b.Fatalf("got %d direct attempts, want %d", attempts, b.N+1)
+	}
 }
 
 func BenchmarkHTTPPostParallel(b *testing.B) {
-	benchmarkHTTPPost(b, postQuery, false, true)
+	benchmarkHTTPPost(b, postQuery, false, true, nil)
 }
 
 func BenchmarkHTTPPostLarge(b *testing.B) {
-	benchmarkHTTPPost(b, `{"query":"{value}","variables":{"name":"`+strings.Repeat("x", 64<<10)+`"}}`, false, false)
+	benchmarkHTTPPost(b, `{"query":"{value}","variables":{"name":"`+strings.Repeat("x", 64<<10)+`"}}`, false, false, nil)
 }
 
 func BenchmarkHTTPSFallback(b *testing.B) {
-	benchmarkHTTPPost(b, postQuery, true, false)
+	benchmarkHTTPPost(b, postQuery, true, false, nil)
 }
 
-func benchmarkHTTPPost(b *testing.B, body string, useTLS, parallel bool) {
+func benchmarkHTTPPost(b *testing.B, body string, useTLS, parallel bool, tracer DirectAttemptTracer) {
 	reply := []byte(`{"data":{"value":42}}`)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Base") != "value" {
@@ -55,7 +67,7 @@ func benchmarkHTTPPost(b *testing.B, body string, useTLS, parallel bool) {
 		TLSClientConfig:     srv.Client().Transport.(*http.Transport).TLSClientConfig,
 		MaxIdleConnsPerHost: runtime.GOMAXPROCS(0),
 	}
-	client := &http.Client{Transport: NewDirectHTTP1Transport(base, DirectHTTP1Config{}), Timeout: 5 * time.Second}
+	client := &http.Client{Transport: NewDirectHTTP1Transport(base, DirectHTTP1Config{AttemptTracer: tracer}), Timeout: 5 * time.Second}
 	defer client.CloseIdleConnections()
 	input := []byte(fmt.Sprintf(`{"method":"POST","url":"%s/graphql","body":%s}`, srv.URL, body))
 	worker := func() func() {

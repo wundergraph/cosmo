@@ -23,7 +23,7 @@ type directStub struct {
 	attempt func(ctx context.Context, base http.Header, url, method, headers, body []byte, timeout time.Duration) ([]byte, bool, error)
 }
 
-func (d directStub) doDirect(ctx context.Context, base http.Header, url, method, headers, body []byte, timeout time.Duration) ([]byte, bool, error) {
+func (d directStub) DoDirect(ctx context.Context, base http.Header, url, method, headers, body []byte, timeout time.Duration) ([]byte, bool, error) {
 	return d.attempt(ctx, base, url, method, headers, body, timeout)
 }
 
@@ -41,6 +41,7 @@ func TestDoDirectDispatch(t *testing.T) {
 		{"handled", true, nil, "direct", 0},
 		{"declined", false, nil, "fallback", 1},
 		{"failed", true, io.ErrUnexpectedEOF, "", 0},
+		{"failed before handling", false, io.ErrClosedPipe, "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			attempts, fallbacks := 0, 0
@@ -55,7 +56,7 @@ func TestDoDirectDispatch(t *testing.T) {
 					require.Equal(t, `say "hi"`, string(body))
 					require.Equal(t, 3*time.Second, timeout)
 					if tc.err != nil {
-						return nil, true, tc.err
+						return nil, tc.handled, tc.err
 					}
 					return []byte("direct"), tc.handled, nil
 				},

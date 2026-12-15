@@ -407,13 +407,13 @@ func Do(client *http.Client, ctx context.Context, baseHeaders http.Header, reque
 	if err != nil {
 		return nil, err
 	}
-	if doer, ok := client.Transport.(directHTTP1Doer); ok && directTarget(url, method) {
+	if doer, ok := client.Transport.(DirectHTTP1Doer); ok && directTarget(url, method) {
 		if !enableTrace && queryParams == nil && client.Jar == nil && client.CheckRedirect == nil && httptrace.ContextClientTrace(ctx) == nil {
 			if len(method) == 0 {
 				method = []byte(http.MethodGet)
 			}
-			data, handled, err := doer.doDirect(ctx, baseHeaders, url, method, headers, body, client.Timeout)
-			if handled {
+			data, handled, err := doer.DoDirect(ctx, baseHeaders, url, method, headers, body, client.Timeout)
+			if handled || err != nil {
 				return data, err
 			}
 		}

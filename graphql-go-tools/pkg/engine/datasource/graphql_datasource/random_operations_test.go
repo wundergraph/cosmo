@@ -40,6 +40,8 @@ const officeSupergraph = `
 
 type officeOptions struct {
 	conditional, reuse, multi, schedule bool
+	// intern shares templates and response trees between the plans of a runner and does not compact them.
+	intern bool
 }
 
 func officePlanConfig(t *testing.T, transport http.RoundTripper, opts officeOptions) plan.Configuration {
@@ -397,13 +399,28 @@ type officeRunner struct {
 	definition ast.Document
 	resolver   *resolve.Resolver
 	transport  *officeTransport
+	processors []postprocess.ProcessorOption
 }
 
 func newOfficeRunner(t *testing.T, opts officeOptions) *officeRunner {
 	t.Helper()
 	transport := &officeTransport{}
+	var processors []postprocess.ProcessorOption
+	if opts.conditional {
+		processors = append(processors, postprocess.EnableConditionalPlanning())
+	}
+	if opts.multi {
+		processors = append(processors, postprocess.EnableMultiFetch())
+	}
+	if opts.schedule {
+		processors = append(processors, postprocess.EnableScheduleFetches())
+	}
+	if opts.intern {
+		processors = append(processors, postprocess.InternResponseShapes(), postprocess.InternStaticTemplates())
+	}
 	return &officeRunner{
-		opts: opts, config: officePlanConfig(t, transport, opts), transport: transport,
+		processors: processors,
+		opts:       opts, config: officePlanConfig(t, transport, opts), transport: transport,
 		definition: unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(officeSupergraph),
 		resolver:   resolve.New(t.Context(), resolve.ResolverOptions{MaxConcurrency: 4, EnableEntityReuse: opts.reuse}),
 	}
@@ -496,22 +513,14 @@ func (r *officeRunner) plan(query, variables string) (p officePlan, err error) {
 	if report.HasErrors() {
 		return p, &report
 	}
-	var processors []postprocess.ProcessorOption
-	if r.opts.conditional {
-		processors = append(processors, postprocess.EnableConditionalPlanning())
-	}
-	if r.opts.multi {
-		processors = append(processors, postprocess.EnableMultiFetch())
-	}
-	if r.opts.schedule {
-		processors = append(processors, postprocess.EnableScheduleFetches())
-	}
-	if err := postprocess.NewProcessor(processors...).ProcessWithError(p.planned); err != nil {
+	if err := postprocess.NewProcessor(r.processors...).ProcessWithError(p.planned); err != nil {
 		return p, err
 	}
 	p.variables = string(operation.Input.Variables)
-	response := planResponse(p.planned)
-	return p, response.CompactForCache(resolve.FreezeOptions{})
+	if r.opts.intern {
+		return p, nil
+	}
+	return p, planResponse(p.planned).CompactForCache(resolve.FreezeOptions{})
 }
 
 func planResponse(planned plan.Plan) *resolve.GraphQLResponse {
@@ -581,6 +590,7 @@ func TestRandomOperationsMatchOneServer(t *testing.T) {
 					{reuse: true, multi: true},
 					{reuse: true, schedule: true},
 					{reuse: true, multi: true, schedule: true},
+					{reuse: true, multi: true, schedule: true, intern: true},
 				} {
 					opts.conditional = conditional
 					runners = append(runners, newOfficeRunner(t, opts))
@@ -602,8 +612,14 @@ func TestRandomOperationsMatchOneServer(t *testing.T) {
 								break
 							}
 							for i, runner := range runners {
-								plans[i+1], err = runner.plan(query, variables)
-								require.NoError(t, err, query)
+								repeats := 1
+								if runner.opts.intern {
+									repeats = 3 // The first occurrence of a tree is only recorded, the second is published.
+								}
+								for range repeats {
+									plans[i+1], err = runner.plan(query, variables)
+									require.NoError(t, err, query)
+								}
 							}
 						}
 						one, err := executeOffice(query, variables)
