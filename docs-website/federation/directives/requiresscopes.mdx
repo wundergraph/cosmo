@@ -42,6 +42,15 @@ Each element in the AND scopes array should be an `openfed__Scope` Scalar, which
 defined in your authentication token.
 For example, `"read:field"`.
 
+### Empty scope alternatives
+
+Composition ignores empty inner arrays before it merges scopes.
+It issues one warning per `@requiresScopes` directive that contains one or more empty inner arrays.
+
+- `scopes: [["read:field"], [], []]` still requires `read:field` and produces one warning.
+- `scopes: [[]]` adds no authentication requirement and produces one warning.
+- `scopes: []` adds no authentication requirement and produces no warning.
+
 ## Declaration
 
 ### OR Scopes

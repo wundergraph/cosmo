@@ -30,6 +30,15 @@ export function coercedScopesArgumentWarning({
   });
 }
 
+export function emptyScopeAlternativeWarning(coords: string, subgraphName: SubgraphName): Warning {
+  return new Warning({
+    message:
+      `The "@requiresScopes" directive on "${coords}" in subgraph "${subgraphName}" contains an empty alternative. ` +
+      'Composition ignores empty alternatives.',
+    subgraph: { name: subgraphName },
+  });
+}
+
 export function highScopeCountWarning(fieldCoords: string, count: number): Warning {
   return new Warning({
     message:

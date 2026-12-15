@@ -217,6 +217,7 @@ import {
   coercedScopesArgumentWarning,
   composedOneOfDirectiveWarning,
   consumerInactiveThresholdInvalidValueWarning,
+  emptyScopeAlternativeWarning,
   externalEntityExtensionKeyFieldWarning,
   externalInterfaceFieldsWarning,
   fieldAlreadyProvidedWarning,
@@ -3126,13 +3127,22 @@ export class NormalizationFactory {
   }
 
   extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {
-    const alternatives = orScopes.map((scopes) => {
-      const newANDScopes = new Set<string>();
-      for (const scope of (scopes as ListValueNode).values) {
-        newANDScopes.add((scope as StringValueNode).value);
+    const alternatives: Array<Set<string>> = [];
+    for (const alternative of orScopes) {
+      const { values } = alternative as ListValueNode;
+      // An empty set is a subset of every alternative. Reduction would discard all other alternatives in this directive.
+      if (values.length === 0) {
+        continue;
       }
-      return newANDScopes;
-    });
+      const scopes = new Set<string>();
+      for (const scope of values) {
+        scopes.add((scope as StringValueNode).value);
+      }
+      alternatives.push(scopes);
+    }
+    if (alternatives.length < orScopes.length) {
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
+    }
     if (!mergeRequiredScopesByOR(requiredScopes, alternatives)) {
       this.invalidORScopesCoords.add(directiveCoords);
     }

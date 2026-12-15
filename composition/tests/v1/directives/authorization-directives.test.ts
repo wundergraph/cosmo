@@ -1038,7 +1038,7 @@ describe('Authorization directives tests', () => {
         expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface.enum']));
       });
 
-      test('that an empty alternative satisfies its @requiresScopes when scopes are merged across subgraphs', () => {
+      test('An empty alternative does not cancel the other scopes from the same subgraph', () => {
         const result = federateSubgraphsSuccess([ftaa, ftab], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.fieldConfigurations).toStrictEqual([
           {
@@ -1046,8 +1046,8 @@ describe('Authorization directives tests', () => {
             fieldName: 'secret',
             typeName: QUERY,
             requiresAuthentication: false,
-            requiredScopes: [['a']],
-            requiredScopesByOR: [[]],
+            requiredScopes: [['b', 'a']],
+            requiredScopesByOR: [['a'], ['b']],
           },
         ]);
         expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1056,12 +1056,51 @@ describe('Authorization directives tests', () => {
               REQUIRES_SCOPES_DIRECTIVE +
               `
           type Query {
-            secret: ID @requiresScopes(scopes: [["a"]])
+            secret: ID @requiresScopes(scopes: [["b", "a"]])
           }
         ` +
               OPENFED_SCOPE,
           ),
         );
+      });
+
+      test('Composition warns once when a directive contains several empty alternatives', () => {
+        const subgraph = subgraphWithScopes('[[], ["b"], []]');
+        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+          [subgraph],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations[0].requiredScopes).toEqual([['b']]);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0].subgraph.name).toBe('catalog');
+        expect(warnings[0].message).toContain('The "@requiresScopes" directive on "Query.item" in subgraph "catalog"');
+        expect(warnings[0].message).toContain('Composition ignores empty alternatives.');
+      });
+
+      test('A single empty alternative adds no authentication requirement and produces one warning', () => {
+        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+          [subgraphWithScopes('[[]]')],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations[0]).toMatchObject({
+          requiresAuthentication: false,
+          requiredScopes: [],
+          requiredScopesByOR: [],
+        });
+        expect(warnings).toHaveLength(1);
+      });
+
+      test('An empty outer list adds no authentication requirement and produces no warning', () => {
+        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+          [subgraphWithScopes('[]')],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations[0]).toMatchObject({
+          requiresAuthentication: false,
+          requiredScopes: [],
+          requiredScopesByOR: [],
+        });
+        expect(warnings).toHaveLength(0);
       });
 
       test('that inter-subgraph scopes reduce correctly #1', () => {
