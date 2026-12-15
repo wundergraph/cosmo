@@ -4381,7 +4381,6 @@
         },
         "enable_net_poll": {
           "type": "boolean",
-          "description": "The router uses one goroutine per client WebSocket connection.",
           "deprecated": true,
           "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
@@ -4421,13 +4420,11 @@
         "websocket_server_poll_timeout": {
           "type": "string",
           "format": "go-duration",
-          "description": "The router uses one goroutine per client WebSocket connection.",
           "deprecated": true,
           "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
         "websocket_server_conn_buffer_size": {
           "type": "integer",
-          "description": "The router uses one goroutine per client WebSocket connection.",
           "deprecated": true,
           "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
