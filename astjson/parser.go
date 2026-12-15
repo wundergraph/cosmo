@@ -120,9 +120,13 @@ func (p *Parser) ParseBytesWithArenaNoCopy(a arena.Arena, b []byte) (*Value, err
 }
 
 func (p *Parser) parse(a arena.Arena, s string) (*Value, error) {
+	return parseDocument(a, s, nil)
+}
+
+func parseDocument(a arena.Arena, s string, rows *RowDecoder) (*Value, error) {
 	s = skipWS(s)
 
-	v, tail, err := parseNext(a, s, &scratchPool)
+	v, tail, err := parseNextWithRows(a, s, &scratchPool, rows)
 	if err != nil {
 		return nil, NewParseError(fmt.Errorf("cannot parse JSON: %s; unparsed tail: %q", err, startEndString(tail)))
 	}
@@ -175,6 +179,8 @@ type parseScratch struct {
 	scalars []Value // Unused slots in the current block. Nil disables batching.
 
 	peakFields, peakElems int
+	rows                  *RowDecoder
+	input                 string
 }
 
 var scratchPool = sync.Pool{
@@ -187,7 +193,12 @@ var scratchPool = sync.Pool{
 }
 
 func parseNext(a arena.Arena, s string, pool *sync.Pool) (*Value, string, error) {
+	return parseNextWithRows(a, s, pool, nil)
+}
+
+func parseNextWithRows(a arena.Arena, s string, pool *sync.Pool, rows *RowDecoder) (*Value, string, error) {
 	sc := pool.Get().(*parseScratch)
+	sc.rows, sc.input = rows, s
 	// Small inputs may leave most of a scalar block unused.
 	if a != nil && len(s) >= 64<<10 {
 		sc.scalars = []Value{}
@@ -213,6 +224,7 @@ func (sc *parseScratch) nextScalar(a arena.Arena) *Value {
 // Sibling containers reuse slots. Clear each stack once, including any
 // unfinished entries left above the last completed container on error.
 func (sc *parseScratch) reset() {
+	sc.rows, sc.input = nil, ""
 	sc.scalars = nil
 	clear(sc.fields[:max(sc.peakFields, len(sc.fields))])
 	clear(sc.elems[:max(sc.peakElems, len(sc.elems))])
@@ -310,6 +322,13 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 }
 
 func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, string, error) {
+	// Matching rows add an object and a scalar to the nesting depth.
+	if sc.rows != nil && depth+2 <= MaxDepth {
+		// Restore the '[' consumed by parseValue when saving the range.
+		if v := sc.rows.matchArray(a, sc.input[len(sc.input)-len(s)-1:]); v != nil {
+			return v, s[len(v.s)-1:], nil
+		}
+	}
 	s = skipWS(s)
 	if len(s) == 0 {
 		return nil, s, fmt.Errorf("missing ']'")
@@ -948,6 +967,13 @@ func newParsedObject(a arena.Arena, fields []kv) *Value {
 }
 
 func (v *Value) array() []*Value {
+	if v.s != "" && v.c.a == nil {
+		v.c.a = parseRows(v.rowSource().a, v.s).c.a
+	}
+	return v.storedArray()
+}
+
+func (v *Value) storedArray() []*Value {
 	if v.c == nil {
 		return nil
 	}
@@ -967,8 +993,11 @@ func (v *Value) MarshalTo(dst []byte) []byte {
 	case TypeObject:
 		return v.c.o.MarshalTo(dst)
 	case TypeArray:
+		elems := v.storedArray()
+		if elems == nil && v.s != "" {
+			return append(dst, v.s...)
+		}
 		dst = append(dst, '[')
-		elems := v.array()
 		for i, vv := range elems {
 			dst = vv.MarshalTo(dst)
 			if i != len(elems)-1 {

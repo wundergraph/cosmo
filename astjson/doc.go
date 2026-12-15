@@ -50,6 +50,10 @@ including uses through other objects after a merge. For example, call
 [runtime.KeepAlive] on the owner after the last use. Resetting the arena
 invalidates its values as usual.
 
+[RowDecoder.ParseBytesWithArenaNoCopy] borrows input in the same way.
+Reuse or pool decoders. Call [RowDecoder.Reset] after the last use in each
+request, even on errors. Matched arenas and layouts are retained until then.
+
 When using heap mode (nil arena), all Values live on the heap where the GC can
 see them, so heap string references are safe.
 
@@ -108,5 +112,6 @@ arena when a non-nil arena is provided.
 
 [Parser], [Value], [Object], and [Scanner] cannot be used from concurrent
 goroutines. Use per-goroutine instances.
+[RowLayout] is safe for concurrent use. Use one [RowDecoder] per goroutine.
 */
 package astjson

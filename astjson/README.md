@@ -264,7 +264,7 @@ stored in arena memory is invisible to the GC**. This includes:
   * `valueContainer.a` (`[]*Value`) — backing slice and array element pointers
   * `Object.kvs` (`[]kv`) — object entry slice backing pointer
   * `kv.v` (`*Value`) — value pointers inside object entries
-  * `Value.s` / `kv.k` (`string`) — string data pointers
+  * `Value.s` / `kv.k` (`string`) — string data pointers, including deferred row bytes
 
 By default, parsing and inserting new keys copy string data onto a non-nil
 arena. The package function and parser method `ParseBytesWithArenaNoCopy`
@@ -273,6 +273,13 @@ value preserves the original key. Keep each owner reachable outside the arena
 and its data unchanged through the last use, including after a merge. Use
 `runtime.KeepAlive(owner)` after that use if needed. You remain responsible
 for value pointers when inserting values across allocation boundaries.
+
+`RowDecoder.ParseBytesWithArenaNoCopy` also borrows its input. A `RowLayout`
+matches non-empty compact arrays with unique, non-empty field names and
+unescaped, valid UTF-8 strings. Layouts are safe for concurrent use. Decoders
+are not. Reuse or pool decoders and call `Reset` after the last use in every
+request, including on errors. Arena values store numeric handles. A global
+table retains the matched arenas and layouts until the decoder is reset.
 
 ### The golden rule
 

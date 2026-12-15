@@ -115,6 +115,10 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 	if v == nil || a == nil {
 		return v
 	}
+	if v.t == TypeArray && v.s != "" && v.c.a == nil {
+		// The copy must outlive the source decoder. Leave the source deferred.
+		return parseRows(a, arenaString(a, v.s))
+	}
 	var cp *Value
 	if v.c != nil {
 		cp = newContainer(a, v.t)
@@ -174,10 +178,11 @@ func ValueIsNull(v *Value) bool {
 // This modifies v in place and does not require an arena.
 func DeduplicateObjectKeysRecursively(v *Value) {
 	if v.Type() == TypeArray {
-		a := v.GetArray()
-		for _, e := range a {
+		// Undecoded rows have unique keys and only scalar fields.
+		for _, e := range v.storedArray() {
 			DeduplicateObjectKeysRecursively(e)
 		}
+		return
 	}
 	if v.Type() != TypeObject {
 		return
