@@ -124,7 +124,7 @@ func (r *Resolvable) ResolveFrozenNode(frozen *FrozenResponse, data *astjson.Val
 	switch out.(type) {
 	case *bytes.Buffer, *arena.Buffer:
 		if r.depth == 1 && r.fastEligible(frozen) {
-			if rendered := r.appendFastNode(r.marshalBuf[:0], frozen.Root, data); rendered != nil {
+			if rendered := r.appendFastNode(r.marshalBuf[:0], &frozen.Nodes[frozen.Root-1], data); rendered != nil {
 				if cap(rendered) <= maxRetainedResponseSize {
 					r.marshalBuf = rendered
 				}

@@ -15,18 +15,23 @@ import (
 
 func BenchmarkSinglePass(b *testing.B) {
 	const row = `{"stock":8,"name":"Desk","id":"23","available":true}`
+	const federated = `{"__typename":"Product","sku":"A23","stock":8,"name":"Desk","id":"23","available":true}`
 	const result = `{"id":"23","label":"Desk","available":true,"stock":8}`
-	products := func(count int) (input, want string) {
+	products := func(row string, count int) (input, want string) {
 		input = `{"products":[` + strings.Repeat(row+",", count-1) + row + `]}`
 		want = `{"data":{"products":[` + strings.Repeat(result+",", count-1) + result + `]}}`
 		return input, want
 	}
-	item := &Object{Fields: []*Field{
-		{Name: []byte("id"), Value: &String{Path: []string{"id"}}},
-		{Name: []byte("label"), Value: &String{Path: []string{"name"}}},
-		{Name: []byte("available"), Value: &Boolean{Path: []string{"available"}}},
-		{Name: []byte("stock"), Value: &Integer{Path: []string{"stock"}}},
-	}}
+	item := &Object{
+		TypeName:      "Product",
+		PossibleTypes: map[string]struct{}{"Product": {}},
+		Fields: []*Field{
+			{Name: []byte("id"), Value: &String{Path: []string{"id"}}},
+			{Name: []byte("label"), Value: &String{Path: []string{"name"}}},
+			{Name: []byte("available"), Value: &Boolean{Path: []string{"available"}}},
+			{Name: []byte("stock"), Value: &Integer{Path: []string{"stock"}}},
+		},
+	}
 	root := &Object{Fields: []*Field{
 		{Name: []byte("products"), Value: &Array{Path: []string{"products"}, Item: item}},
 	}}
@@ -53,7 +58,13 @@ func BenchmarkSinglePass(b *testing.B) {
 	}
 
 	b.Run("Response", func(b *testing.B) {
-		input, want := products(128)
+		input, want := products(row, 128)
+		benchmarkResponse(b, root, input, want)
+	})
+
+	// Federation adds the type and entity key even when neither is selected.
+	b.Run("FederatedResponse", func(b *testing.B) {
+		input, want := products(federated, 128)
 		benchmarkResponse(b, root, input, want)
 	})
 
@@ -67,22 +78,23 @@ func BenchmarkSinglePass(b *testing.B) {
 			root.Fields[0],
 			{Name: []byte("count"), Value: &CustomNode{Path: []string{"count"}, CustomResolve: custom}},
 		}}
-		input, want := products(128)
+		input, want := products(row, 128)
 		input = strings.TrimSuffix(input, `}`) + `,"count":128}`
 		want = strings.TrimSuffix(want, `}}`) + `,"count":128}}`
 		benchmarkResponse(b, plan, input, want)
 	})
 
 	for _, tc := range []struct {
-		name  string
-		count int
+		name, row string
+		count     int
 	}{
-		{"ArenaResponse", 128},
-		{"ArenaResponse400KB", 7407},
-		{"ArenaResponse2.2MB", 40741},
+		{"ArenaResponse", row, 128},
+		{"ArenaResponse400KB", row, 7407},
+		{"ArenaResponse2.2MB", row, 40741},
+		{"ArenaFederatedResponse400KB", federated, 400000 / (len(federated) + 1)},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			input, want := products(tc.count)
+			input, want := products(tc.row, tc.count)
 			ctx := NewContext(b.Context())
 			r := New(b.Context(), ResolverOptions{})
 			response := &GraphQLResponse{
@@ -92,8 +104,13 @@ func BenchmarkSinglePass(b *testing.B) {
 			}
 			require.NoError(b, response.FreezeForExecution(FreezeOptions{}))
 			var out bytes.Buffer
-			_, err := r.ArenaResolveGraphQLResponse(ctx, response, &out)
-			require.NoError(b, err)
+			// A collection during setup can clear the weakly held arena
+			// and response buffer. Let the pools refill before timing.
+			for range 10 {
+				out.Reset()
+				_, err := r.ArenaResolveGraphQLResponse(ctx, response, &out)
+				require.NoError(b, err)
+			}
 			require.Equal(b, want, out.String())
 
 			b.ReportAllocs()
@@ -110,11 +127,17 @@ func BenchmarkSinglePass(b *testing.B) {
 
 	b.Run("Variable", func(b *testing.B) {
 		ctx := b.Context()
-		renderer := NewGraphQLVariableResolveRenderer(item)
-		data := astjson.MustParse(row)
+		onProduct := [][]byte{[]byte("Product")}
+		representation := &Object{Nullable: true, Fields: []*Field{
+			{Name: []byte("__typename"), Value: &String{Path: []string{"__typename"}}, OnTypeNames: onProduct},
+			{Name: []byte("sku"), Value: &Scalar{Path: []string{"sku"}}, OnTypeNames: onProduct},
+		}}
+		renderer := NewGraphQLVariableResolveRenderer(representation)
+		data := astjson.MustParse(federated)
+		const want = `{"__typename":"Product","sku":"A23"}`
 		out := arena.NewArenaBuffer(nil)
 		require.NoError(b, renderer.RenderVariable(ctx, data, out))
-		require.Equal(b, result, out.String())
+		require.Equal(b, want, out.String())
 
 		b.ReportAllocs()
 		b.ResetTimer()
@@ -124,6 +147,6 @@ func BenchmarkSinglePass(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		require.Equal(b, result, out.String())
+		require.Equal(b, want, out.String())
 	})
 }
