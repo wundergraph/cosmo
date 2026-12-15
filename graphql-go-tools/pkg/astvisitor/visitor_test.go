@@ -24,6 +24,59 @@ var must = func(err error) {
 	}
 }
 
+func TestWalkerPathCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		ancestors, path int
+	}{
+		{0, 8}, {4, 8}, {8, 8}, {9, 9}, {48, 48}, {63, 63}, {64, 64}, {128, 64},
+	} {
+		t.Run(fmt.Sprint(tc.ancestors), func(t *testing.T) {
+			for _, walker := range []astvisitor.Walker{
+				astvisitor.NewWalker(tc.ancestors),
+				astvisitor.NewWalkerWithID(tc.ancestors, "test"),
+			} {
+				require.Empty(t, walker.Path)
+				require.Equal(t, tc.path, cap(walker.Path))
+				require.Equal(t, tc.ancestors, cap(walker.Ancestors))
+				require.Equal(t, tc.ancestors, cap(walker.TypeDefinitions))
+			}
+		})
+	}
+}
+
+func TestWalkerPathGrowth(t *testing.T) {
+	definition := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema("type Query { child: Query name: String }")
+	operation := unsafeparser.ParseGraphqlDocumentString(`{
+		a: child { b: child { c: child { d: child { e: child { f: child { g: child { h: child { name } name } } } } } } }
+		name
+	}`)
+	walker := astvisitor.NewDefaultWalker()
+	visitor := &pathVisitor{Walker: &walker, out: &bytes.Buffer{}}
+	walker.RegisterEnterDocumentVisitor(visitor)
+	walker.RegisterEnterFieldVisitor(visitor)
+	const want = `EnterField: child, path: [query]
+EnterField: child, path: [query,a]
+EnterField: child, path: [query,a,b]
+EnterField: child, path: [query,a,b,c]
+EnterField: child, path: [query,a,b,c,d]
+EnterField: child, path: [query,a,b,c,d,e]
+EnterField: child, path: [query,a,b,c,d,e,f]
+EnterField: child, path: [query,a,b,c,d,e,f,g]
+EnterField: name, path: [query,a,b,c,d,e,f,g,h]
+EnterField: name, path: [query,a,b,c,d,e,f,g]
+EnterField: name, path: [query]
+`
+	require.Equal(t, 8, cap(walker.Path))
+	for range 2 {
+		var report operationreport.Report
+		visitor.out.Reset()
+		walker.Walk(&operation, &definition, &report)
+		require.False(t, report.HasErrors(), report.Error())
+		require.Equal(t, want, visitor.out.String())
+		require.Empty(t, walker.Path)
+	}
+}
+
 func TestWalkerErrorPath(t *testing.T) {
 	for _, stop := range []struct {
 		name string

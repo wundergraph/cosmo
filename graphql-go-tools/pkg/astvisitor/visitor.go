@@ -98,9 +98,11 @@ type Walker struct {
 }
 
 func NewWalkerWithID(ancestorSize int, id string) Walker {
+	// Only some ancestors contribute to the path. Deeper paths grow on demand.
+	pathSize := min(64, max(8, ancestorSize))
 	return Walker{
 		Ancestors:       make([]ast.Node, 0, ancestorSize),
-		Path:            make([]ast.PathItem, 0, 64),
+		Path:            make([]ast.PathItem, 0, pathSize),
 		TypeDefinitions: make([]ast.Node, 0, ancestorSize),
 		deferred:        make([]func(), 0, 8),
 		walkerID:        id,
@@ -109,12 +111,7 @@ func NewWalkerWithID(ancestorSize int, id string) Walker {
 
 // NewWalker returns a fully initialized Walker
 func NewWalker(ancestorSize int) Walker {
-	return Walker{
-		Ancestors:       make([]ast.Node, 0, ancestorSize),
-		Path:            make([]ast.PathItem, 0, 64),
-		TypeDefinitions: make([]ast.Node, 0, ancestorSize),
-		deferred:        make([]func(), 0, 8),
-	}
+	return NewWalkerWithID(ancestorSize, "")
 }
 
 // NewDefaultWalker returns a fully initialized Walker with the default ancestor size of 8
