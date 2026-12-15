@@ -20,7 +20,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/go-arena"
@@ -407,51 +406,82 @@ func (l *Loader) ensureErrorsInitialized() {
 }
 
 func (l *Loader) ResolveFetchNode(node *FetchTreeNode) error {
-	return l.resolveFetchNodeWithCtx(l.ctx.ctx, node)
-}
-
-func (l *Loader) resolveFetchNodeWithCtx(ctx context.Context, node *FetchTreeNode) error {
 	if node == nil {
 		return nil
 	}
 	switch node.Kind {
 	case FetchTreeNodeKindSingle:
-		return l.resolveSingle(ctx, node.Item)
+		return l.resolveSingle(l.ctx.ctx, node.Item)
 	case FetchTreeNodeKindSequence:
-		return l.resolveSerial(ctx, node.ChildNodes)
+		return l.resolveSerial(node.ChildNodes)
 	case FetchTreeNodeKindParallel:
-		return l.resolveParallel(ctx, node.ChildNodes)
+		return l.resolveParallel(node.ChildNodes)
 	default:
 		return nil
 	}
 }
 
-func (l *Loader) resolveParallel(ctx context.Context, nodes []*FetchTreeNode) error {
-	// Plain errgroup.Group (NOT errgroup.WithContext)
-	// as parallel fetches runs independently
-	var g errgroup.Group
-	for i := range nodes {
-		node := nodes[i]
-		g.Go(func() error {
-			// Propagate genuine processing errors (e.g. result merge failures,
-			// pre-fetch validation errors) so they surface as a top-level error,
-			// matching the serial execution path. Recoverable subgraph fetch
-			// errors are recorded into the response during the merge phase and
-			// return nil, so they never reach here. A plain errgroup.Group (no
-			// context) does not cancel siblings on error, so returning here does
-			// not interrupt the rest of the parallel group; they run to completion.
-			return l.resolveFetchNodeWithCtx(ctx, node)
-		})
+func (l *Loader) resolveParallel(nodes []*FetchTreeNode) error {
+	done := make(chan error, len(nodes))
+	l.startParallel(nodes, done)
+
+	// A processing error must not cancel siblings or let them outlive the loader.
+	var firstErr error
+	for range nodes {
+		if err := <-done; err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
-	if err := g.Wait(); err != nil {
-		return errors.WithStack(err)
-	}
-	return nil
+	return errors.WithStack(firstErr)
 }
 
-func (l *Loader) resolveSerial(ctx context.Context, nodes []*FetchTreeNode) error {
+func (l *Loader) startParallel(nodes []*FetchTreeNode, done chan error) {
+	// Prepare sibling inputs under one lock. Each load can start immediately,
+	// but merges wait until all sibling inputs here are ready.
+	started, completed := 0, false
+	l.dataBuffer.Lock()
+	defer func() {
+		// Workers need the lock to merge. If preparation panics or calls
+		// runtime.Goexit, resolveParallel won't get to wait for them.
+		l.dataBuffer.Unlock()
+		if !completed {
+			for range started {
+				<-done
+			}
+		}
+	}()
+
+	// Each completed iteration has either queued a result or started a worker.
+	for ; started < len(nodes); started++ {
+		node := nodes[started]
+		var prepared *preparedFetch
+		if node != nil && node.Kind == FetchTreeNodeKindSingle {
+			var err error
+			prepared, err = l.preparePhaseLocked(node.Item)
+			if prepared == nil {
+				done <- err
+				continue
+			}
+		}
+		go l.resolveParallelBranch(node, prepared, done)
+	}
+	completed = true
+}
+
+func (l *Loader) resolveParallelBranch(node *FetchTreeNode, prepared *preparedFetch, done chan<- error) {
+	// Report completion even if a source exits the goroutine with runtime.Goexit.
+	var err error
+	defer func() { done <- err }()
+	if prepared != nil {
+		err = l.resolvePrepared(l.ctx.ctx, prepared)
+	} else {
+		err = l.ResolveFetchNode(node)
+	}
+}
+
+func (l *Loader) resolveSerial(nodes []*FetchTreeNode) error {
 	for i := range nodes {
-		err := l.resolveFetchNodeWithCtx(ctx, nodes[i])
+		err := l.ResolveFetchNode(nodes[i])
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -480,7 +510,11 @@ func (l *Loader) preparePhase(item *FetchItem) (*preparedFetch, error) {
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
 
-	if l.shouldSkipErroredDependencyLocked(item) {
+	return l.preparePhaseLocked(item)
+}
+
+func (l *Loader) preparePhaseLocked(item *FetchItem) (*preparedFetch, error) {
+	if item == nil || l.shouldSkipErroredDependencyLocked(item) {
 		return nil, nil
 	}
 
@@ -519,23 +553,25 @@ func (l *Loader) preparePhase(item *FetchItem) (*preparedFetch, error) {
 		items: items,
 		res:   res,
 	}
+	var err error
 	switch fetch := item.Fetch.(type) {
 	case *SingleFetch:
-		err := l.prepareSingleFetch(item, fetch, items, res, prepared)
-		return prepared, err
+		err = l.prepareSingleFetch(item, fetch, items, res, prepared)
 	case *EntityFetch:
-		err := l.prepareEntityFetch(item, fetch, items, res, prepared)
-		return prepared, err
+		err = l.prepareEntityFetch(item, fetch, items, res, prepared)
 	case *BatchEntityFetch:
 		prepared.batchFetch = true
-		err := l.prepareBatchEntityFetch(item, fetch, items, res, prepared)
-		return prepared, err
+		err = l.prepareBatchEntityFetch(item, fetch, items, res, prepared)
 	case *MultiEntityFetch:
-		err := l.prepareMultiEntityFetch(item, fetch, res, prepared)
-		return prepared, err
+		err = l.prepareMultiEntityFetch(item, fetch, res, prepared)
 	default:
 		return nil, nil
 	}
+	if err != nil {
+		batchEntityToolPool.Put(res.tools)
+		return nil, errors.WithStack(err)
+	}
+	return prepared, nil
 }
 
 func (l *Loader) loadPhase(ctx context.Context, prepared *preparedFetch) error {
@@ -606,25 +642,19 @@ func (l *Loader) mergePhase(prepared *preparedFetch) error {
 }
 
 func (l *Loader) resolveSingle(ctx context.Context, item *FetchItem) error {
-	if item == nil {
-		return nil
-	}
 	prepared, err := l.preparePhase(item)
-	if prepared != nil {
-		defer func() {
-			batchEntityToolPool.Put(prepared.res.tools)
-		}()
-	}
-	if err != nil {
-		return errors.WithStack(err)
-	}
 	if prepared == nil {
-		return nil
+		return err
 	}
+	return l.resolvePrepared(ctx, prepared)
+}
+
+func (l *Loader) resolvePrepared(ctx context.Context, prepared *preparedFetch) error {
+	defer batchEntityToolPool.Put(prepared.res.tools)
 	if err := l.loadPhase(ctx, prepared); err != nil {
 		return errors.WithStack(err)
 	}
-	err = l.mergePhase(prepared)
+	err := l.mergePhase(prepared)
 	// After mergePhase released the data lock: the cache round trip must not
 	// hold up the fetches waiting on it. Runs regardless of the merge outcome,
 	// matching the store that used to sit in the load phase.
@@ -2558,7 +2588,8 @@ func (l *Loader) singleFlightAllowed(fetchItem *FetchItem) bool {
 
 func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem *FetchItem, input []byte, res *result) error {
 
-	if l.info != nil {
+	// A query is already the default unless an enclosing operation set a different type.
+	if l.info != nil && GetOperationTypeFromContext(ctx) != l.info.OperationType {
 		ctx = context.WithValue(ctx, operationTypeContextKey, l.info.OperationType)
 	}
 
@@ -2981,6 +3012,9 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 			}
 		}
 	}
+	// Reassigning ctx would make the trace callbacks capture it by reference,
+	// allocating even when tracing is off.
+	requestCtx := ctx
 	if l.ctx.TracingOptions.Enable {
 		res.singleFlightStats = &singleFlightStats{}
 		trace.Path = fetchItem.ResponsePath
@@ -3083,27 +3117,19 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 					}
 				},
 			}
-			ctx = httptrace.WithClientTrace(ctx, clientTrace)
+			requestCtx = httptrace.WithClientTrace(ctx, clientTrace)
 		}
 	}
-	var responseContext *httpclient.ResponseContext
-	ctx, responseContext = httpclient.InjectResponseContext(ctx)
+	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
 
 	if l.ctx.LoaderHooks != nil {
-		res.loaderHookContext = l.ctx.LoaderHooks.OnLoad(ctx, res.ds)
-
-		// Prevent that the context is destroyed when the loader hook return an empty context
-		if res.loaderHookContext != nil {
-			res.err = l.loadByContext(res.loaderHookContext, source, fetchItem, input, res)
-		} else {
-			res.err = l.loadByContext(ctx, source, fetchItem, input, res)
-			res.loaderHookContext = ctx // Set the context to the original context to ensure that OnFinished hook gets valid context
+		res.loaderHookContext = l.ctx.LoaderHooks.OnLoad(requestCtx, res.ds)
+		if res.loaderHookContext == nil {
+			res.loaderHookContext = requestCtx
 		}
-
-	} else {
-		res.err = l.loadByContext(ctx, source, fetchItem, input, res)
+		requestCtx = res.loaderHookContext
 	}
-
+	res.err = l.loadByContext(requestCtx, source, fetchItem, input, res)
 	res.statusCode = responseContext.StatusCode
 	res.httpResponseContext = responseContext
 
