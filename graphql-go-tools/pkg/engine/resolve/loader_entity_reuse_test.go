@@ -90,7 +90,7 @@ func TestEntityReuseSnapshot(t *testing.T) {
 			unused := new(recordingDataSource)
 			require.NoError(t, l.ResolveFetchNode(reuseBatch(source, "seed", producer)))
 			require.Equal(t, 1, source.calls)
-			for _, fields := range l.entities {
+			for _, fields := range l.entities.entries {
 				for _, field := range fields {
 					if field.response != nil {
 						require.Nil(t, field.response.data)
@@ -150,7 +150,14 @@ func TestEntityReuseRepresentations(t *testing.T) {
 	require.Equal(t, `{"representations":[{"__typename":"Employee","id":1,"price":51},{"__typename":"Employee","id":2,"price":52}]}`, string(others.lastInput))
 	require.Equal(t, `[{"__typename":"Employee","id":1,"price":51,"fee":6},{"__typename":"Employee","id":1,"price":50,"fee":5},{"__typename":"Employee","id":1,"price":51,"fee":6},{"__typename":"Employee","id":2,"price":52,"fee":7}]`, reuseData(l, "rest"))
 	require.Equal(t, "6", reuseData(l, "last", "total"))
-	require.Len(t, l.entities, 3)
+	require.Nil(t, l.entities.others)
+	cost := &EntityField{ResponseKey: "cost", Selection: "cost"}
+	fee := &EntityField{ResponseKey: "fee", Selection: "cost"}
+	require.Equal(t, map[string]entityFields{
+		`{"__typename":"Employee","id":1,"price":50}`: {{plan: cost, value: astjson.MustParse("5")}},
+		`{"__typename":"Employee","id":1,"price":51}`: {{plan: fee, value: astjson.MustParse("6")}},
+		`{"__typename":"Employee","id":2,"price":52}`: {{plan: fee, value: astjson.MustParse("7")}},
+	}, l.entities.entries)
 }
 
 func TestEntityReuseAccumulateFields(t *testing.T) {
@@ -199,7 +206,7 @@ func TestEntityReuseNoProjection(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, prepared.res.reuse)
 	require.NoError(t, l.resolvePrepared(l.ctx.ctx, prepared))
-	require.Empty(t, l.entities)
+	require.Nil(t, l.entities)
 	// Returned keys can differ from the input. Only the rendered representation identifies a producer.
 	source := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"__typename":"Employee","id":3,"title":"global title","secret":"unused"}]}}`)}
 	l.ctx.Variables = astjson.MustParse(`{"lang":"en","limit":null}`)
@@ -207,13 +214,29 @@ func TestEntityReuseNoProjection(t *testing.T) {
 	require.NoError(t, l.ResolveFetchNode(reuseSingle(source, "member", spec)))
 	require.Equal(t, 1, source.calls)
 	require.Equal(t, `"global title"`, reuseData(l, "member", "title"))
-	require.Len(t, l.entities, 1)
-	identity := entityKey{source: DataSourceInfo{ID: "products-id", Name: "products"}, typeName: "Employee",
-		representation: `{"__typename":"Employee","id":1}`}
-	require.Len(t, l.entities[identity], 1)
-	field := l.entities[identity].find("title", "lang=\"en\"\x00limit=null\x00offset=\x00")
+	require.Nil(t, l.entities.others)
+	scope := entityScope{source: DataSourceInfo{ID: "products-id", Name: "products"}, typeName: "Employee"}
+	identity := `{"__typename":"Employee","id":1}`
+	require.Equal(t, scope, l.entities.scope)
+	require.Equal(t, map[string]entityFields{
+		identity: {{
+			plan:      &EntityField{ResponseKey: "title", Selection: "title", Variables: []string{"lang", "limit", "offset"}},
+			value:     astjson.MustParse(`"global title"`),
+			variables: "lang=\"en\"\x00limit=null\x00offset=\x00",
+		}},
+	}, l.entities.entries)
+	field := l.entities.group(scope)[identity].find("title", "lang=\"en\"\x00limit=null\x00offset=\x00")
 	require.NotNil(t, field)
 	require.Same(t, l.dataBuffer.data.Get("member", "title"), field.value)
+}
+
+func nameEntries(representation, name string) map[string]entityFields {
+	return map[string]entityFields{
+		representation: {{
+			plan:  &EntityField{ResponseKey: "name", Selection: "name"},
+			value: astjson.MustParse(`"` + name + `"`),
+		}},
+	}
 }
 
 func TestEntityReuseRequestScope(t *testing.T) {
@@ -224,13 +247,15 @@ func TestEntityReuseRequestScope(t *testing.T) {
 		second := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"name":"B"}]}}`)}
 		ctx := l.ctx
 		require.NoError(t, l.LoadGraphQLResponseData(ctx, &GraphQLResponse{Info: l.info, Fetches: reuseSingle(first, "employee", spec)}))
-		require.Len(t, l.entities, 1)
+		require.Nil(t, l.entities.others)
+		require.Equal(t, nameEntries(`{"__typename":"Employee","id":1}`, "A"), l.entities.entries)
 		if !sameContext {
 			ctx = NewContext(t.Context())
 		}
 		require.NoError(t, l.LoadGraphQLResponseData(ctx, &GraphQLResponse{Info: &GraphQLResponseInfo{OperationType: ast.OperationTypeQuery}, Fetches: reuseSingle(second, "employee", spec)}))
 		require.Equal(t, 1, second.calls)
 		require.Equal(t, `"B"`, reuseData(l, "employee", "name"))
+		require.Equal(t, nameEntries(`{"__typename":"Employee","id":1}`, "B"), l.entities.entries)
 	}
 }
 
@@ -268,6 +293,7 @@ func TestEntityReuseEligibility(t *testing.T) {
 			res.init(f.PostProcessing, f.Info)
 			l.prepareEntityReuse(res, res, f.Info)
 			require.Nil(t, res.reuse)
+			require.Nil(t, l.entities)
 		})
 	}
 }
@@ -551,7 +577,8 @@ func TestEntityReusePartialFailure(t *testing.T) {
 				if failure == "errors" || failure == "status" {
 					want := run(false)
 					require.JSONEq(t, reuseData(want), reuseData(got))
-					require.Len(t, got.entities, 1, "only the seed can be a producer")
+					require.Nil(t, got.entities.others)
+					require.Equal(t, nameEntries(`{"__typename":"Employee","id":1}`, "one"), got.entities.entries)
 					require.Equal(t, `"one"`, reuseData(got, "employees", "0", "name"))
 					if kind == "multi" {
 						require.Equal(t, `"one"`, reuseData(got, "employee", "name"))
@@ -620,7 +647,8 @@ func TestEntityReuseMultiStagedHits(t *testing.T) {
 			}
 			want, got := run(false), run(true)
 			require.JSONEq(t, reuseData(want), reuseData(got))
-			require.Len(t, got.entities, 1, "only the seed can supply fields")
+			require.Nil(t, got.entities.others)
+			require.Equal(t, nameEntries(`{"__typename":"Employee","id":1}`, "one"), got.entities.entries)
 			if tc.second == "" {
 				require.Equal(t, `{"__typename":"Employee","id":1}`, reuseData(got, "employees", "0"))
 			} else {
@@ -665,7 +693,8 @@ func TestEntityReuseMultiParent(t *testing.T) {
 			require.JSONEq(t, reuseData(want), reuseData(got))
 			require.JSONEq(t, string(wantInput), string(gotInput))
 			require.Equal(t, `"actual"`, reuseData(got, "employees", "0", "name"))
-			require.Len(t, got.entities, 1, "the merged request must not produce reusable fields")
+			require.Nil(t, got.entities.others)
+			require.Equal(t, nameEntries(`{"__typename":"Employee","id":1}`, "seed"), got.entities.entries)
 		})
 	}
 }
@@ -698,13 +727,16 @@ func TestEntityReuseFieldVariables(t *testing.T) {
 	producer := reuseFields(name, peers)
 	first := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"name":"Sam","peers":[{"id":2}]}]}}`)}
 	require.NoError(t, l.ResolveFetchNode(reuseSingle(first, "a", producer)))
-	require.Len(t, l.entities, 1)
-	for _, fields := range l.entities {
-		require.Len(t, fields, 2)
-		for _, field := range fields {
-			require.Equal(t, map[string]string{name.Selection: "lang=\"en\"\x00", peers.Selection: "limit=5\x00"}[field.plan.Selection], field.variables)
-		}
-	}
+	require.Nil(t, l.entities.others)
+	require.Equal(t, map[string]entityFields{
+		`{"__typename":"Employee","id":1}`: {
+			{plan: &name, variables: "lang=\"en\"\x00", value: astjson.MustParse(`"Sam"`)},
+			{
+				plan: &peers, variables: "limit=5\x00", value: astjson.MustParse(`[{"id":2}]`),
+				response: &entityResponse{body: first.response, path: []string{"data", "_entities", "0"}},
+			},
+		},
+	}, l.entities.entries)
 	l.ctx.Variables = astjson.MustParse(`{"limit":8,"lang":"en"}`)
 	name.ResponseKey = "label"
 	unused := new(recordingDataSource)
@@ -727,7 +759,7 @@ func TestEntityReuseIncompleteSelectionDoesNotCopy(t *testing.T) {
 	res.init(PostProcessingConfiguration{}, reuseInfo(spec))
 	l.prepareEntityReuse(res, res, reuseInfo(spec))
 	miss := entityMiss{branch: &spec.Selections[0], representation: `{"__typename":"Employee","id":1}`}
-	stored := l.entities[res.entityKey(miss)].find(field.Selection, "")
+	stored := l.entities.lookup(res.entityKey(miss)).find(field.Selection, "")
 	require.NotNil(t, stored)
 	require.NotNil(t, stored.response)
 	l.dataBuffer.Lock()
@@ -737,4 +769,68 @@ func TestEntityReuseIncompleteSelectionDoesNotCopy(t *testing.T) {
 	require.Zero(t, testing.AllocsPerRun(10, func() { l.matchEntity(res, miss, target) }))
 	require.Nil(t, stored.response.data)
 	require.Nil(t, res.reuse.hits)
+}
+
+func TestEntityReuseScopes(t *testing.T) {
+	const input = `{"id":1}`
+	// Hold the rendered bytes constant to exercise every other part of the key.
+	type scope struct {
+		id, name, language, typ, value string
+	}
+	scopes := []scope{
+		{"one", "people", "en", "Employee", "Ada"},
+		{"two", "people", "en", "Employee", "Ben"},
+		{"one", "staff", "en", "Employee", "Cal"},
+		{"one", "people", "de", "Employee", "Dan"},
+		{"one", "people", "en", "Manager", "Eve"},
+	}
+	run := func(enabled bool) []string {
+		l := reuseLoader(t, `{}`)
+		l.enableEntityReuse = enabled
+		var results []string
+		for pass := range 2 {
+			for _, s := range scopes {
+				l.ctx.SubgraphHeadersBuilder = sentHeaders{"Accept-Language": {s.language}}
+				l.dataBuffer.data = astjson.MustParse(`{"person":{"__typename":"` + s.typ + `","id":1}}`)
+				spec := reuseFields(EntityField{ResponseKey: "name", Selection: "name"})
+				spec.Selections[0].TypeName = s.typ
+				source := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"name":"` + s.value + `"}]}}`)}
+				node := reuseSingle(source, "person", spec)
+				fetch := node.Item.Fetch.(*EntityFetch)
+				fetch.Info.DataSourceID, fetch.Info.DataSourceName = s.id, s.name
+				fetch.Input.Item = multiStaticTemplate(input)
+				require.NoError(t, l.ResolveFetchNode(node))
+				require.NoError(t, l.ctx.SubgraphErrors())
+				if enabled && pass == 1 {
+					require.Zero(t, source.calls)
+				} else {
+					require.Equal(t, 1, source.calls)
+					require.Equal(t, `{"representations":[{"id":1}]}`, string(source.lastInput))
+				}
+				output := reuseData(l)
+				require.Equal(t, `{"person":{"__typename":"`+s.typ+`","id":1,"name":"`+s.value+`"}}`, output)
+				results = append(results, output)
+			}
+		}
+		if enabled {
+			var want entityIndex
+			want.others = make(map[entityScope]map[string]entityFields)
+			for i, s := range scopes {
+				key := entityScope{
+					source: DataSourceInfo{ID: s.id, Name: s.name}, typeName: s.typ,
+					headerHash: sentHeaders{"Accept-Language": {s.language}}.HashAll(),
+				}
+				if i == 0 {
+					want.scope, want.entries = key, nameEntries(input, s.value)
+				} else {
+					want.others[key] = nameEntries(input, s.value)
+				}
+			}
+			require.Equal(t, &want, l.entities)
+		}
+		l.Init(l.ctx, l.info)
+		require.Nil(t, l.entities)
+		return results
+	}
+	require.Equal(t, run(false), run(true))
 }

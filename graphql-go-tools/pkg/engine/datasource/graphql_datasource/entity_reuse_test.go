@@ -57,3 +57,34 @@ func TestEntityReusePartialSelection(t *testing.T) {
 	require.Equal(t, `{"data":{"staff":[{"id":"0","name":"Sam","manager":{"__typename":"Employee","id":"500","peers":[{"id":"1","label":"Sam","boss":null}]}},{"id":"1","name":"Sam","manager":null}]}}`, want)
 	require.Equal(t, want, run(true))
 }
+
+func TestEntityReuseBatchIndex(t *testing.T) {
+	const query = "{staff{id name manager{__typename id peers{id label:name boss:manager{__typename id}}}}}"
+	for _, tc := range []struct {
+		peer, label string
+		calls       int
+	}{
+		{"499", "Sam", 3},
+		{"501", "Kim", 4},
+	} {
+		t.Run(tc.peer, func(t *testing.T) {
+			transport := new(staffTransport)
+			response := staffBatchPlan(t, transport, query, 500, tc.peer, tc.label)
+			run := func(enabled bool, calls int) string {
+				transport.calls = 0
+				ctx := resolve.NewContext(t.Context())
+				resolver := resolve.New(t.Context(), resolve.ResolverOptions{EnableEntityReuse: enabled})
+				var out bytes.Buffer
+				_, err := resolver.ArenaResolveGraphQLResponse(ctx, response, &out)
+				require.NoError(t, err)
+				require.NoError(t, ctx.SubgraphErrors())
+				require.Equal(t, calls, transport.calls)
+				data := astjson.MustParseBytes(out.Bytes()).Get("data", "staff")
+				require.Len(t, data.GetArray(), 500)
+				require.Equal(t, `{"id":"`+tc.peer+`","label":"`+tc.label+`","boss":null}`, data.Get("0", "manager", "peers", "0").String())
+				return out.String()
+			}
+			require.Equal(t, run(false, 4), run(true, tc.calls))
+		})
+	}
+}

@@ -171,7 +171,7 @@ func (l *Loader) retryEntityReuse(p *preparedFetch) {
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
 	for _, key := range p.res.reuse.dependency.keys {
-		if l.entities[key.entityKey].find(key.selection, key.variables) == nil {
+		if l.entities.lookup(key.entityKey).find(key.selection, key.variables) == nil {
 			return
 		}
 	}

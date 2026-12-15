@@ -32,10 +32,50 @@ type EntityField struct {
 	Variables []string // Sorted, unique variables referenced by this selection.
 }
 
+type entityScope struct {
+	source     DataSourceInfo
+	headerHash uint64
+	typeName   string
+}
+
 type entityKey struct {
-	source                   DataSourceInfo
-	headerHash               uint64
-	typeName, representation string
+	entityScope
+
+	representation string
+}
+
+// Group representations that share a source, headers and concrete type.
+// A single group only needs a string map, even for a large batch.
+type entityIndex struct {
+	scope   entityScope
+	entries map[string]entityFields
+	others  map[entityScope]map[string]entityFields
+}
+
+func (idx *entityIndex) group(scope entityScope) map[string]entityFields {
+	if scope == idx.scope {
+		return idx.entries
+	}
+	return idx.others[scope]
+}
+
+func (idx *entityIndex) lookup(key entityKey) entityFields {
+	return idx.group(key.entityScope)[key.representation]
+}
+
+func (idx *entityIndex) addGroup(scope entityScope, size int) map[string]entityFields {
+	if idx.entries == nil {
+		idx.scope = scope
+		idx.entries = make(map[string]entityFields, size)
+		return idx.entries
+	}
+	if idx.others == nil {
+		idx.others = make(map[entityScope]map[string]entityFields)
+	}
+	// A batch can include many types. Only reserve its full size once.
+	group := make(map[string]entityFields)
+	idx.others[scope] = group
+	return group
 }
 
 type entityFetchState struct {
@@ -66,7 +106,17 @@ func (l *Loader) prepareEntityReuse(res, request *result, info *FetchInfo) {
 	}
 	// Use the same headers for lookup and load, including merged requests.
 	if request.reuse == nil {
-		request.reuse = &entityFetchState{}
+		if l.entities == nil {
+			// Allocate the request index with its first eligible fetch.
+			// Loaders without reuse metadata never need either allocation.
+			first := new(struct {
+				index entityIndex
+				fetch entityFetchState
+			})
+			l.entities, request.reuse = &first.index, &first.fetch
+		} else {
+			request.reuse = &entityFetchState{}
+		}
 		request.sentHeaders, request.reuse.headerHash = l.ctx.HeadersForSubgraphRequest(request.ds.Name)
 	}
 	if request != res {
@@ -116,7 +166,10 @@ func (l *Loader) reuseEntity(res *result, target *astjson.Value, rendered []byte
 }
 
 func (res *result) entityKey(miss entityMiss) entityKey {
-	return entityKey{source: res.ds, headerHash: res.reuse.headerHash, typeName: miss.branch.TypeName, representation: miss.representation}
+	return entityKey{
+		entityScope:    entityScope{source: res.ds, headerHash: res.reuse.headerHash, typeName: miss.branch.TypeName},
+		representation: miss.representation,
+	}
 }
 
 type entityFields []storedEntityField
@@ -131,7 +184,7 @@ func (fields entityFields) find(selection, variables string) *storedEntityField 
 }
 
 func (l *Loader) matchEntity(res *result, miss entityMiss, target *astjson.Value) bool {
-	fields := l.entities[res.entityKey(miss)]
+	fields := l.entities.lookup(res.entityKey(miss))
 	for _, field := range miss.branch.Fields {
 		if fields.find(field.Selection, res.reuse.variables[field.Selection]) == nil {
 			return false
@@ -224,15 +277,16 @@ func (l *Loader) recordEntities(res *result, response, data *astjson.Value) {
 			continue
 		}
 		key := res.entityKey(miss)
-		fields := l.entities[key]
+		group := l.entities.group(key.entityScope)
+		fields := group[key.representation]
 		for j := range miss.branch.Produces {
 			field := &miss.branch.Produces[j]
 			v := value.Get(field.ResponseKey)
 			if v == nil {
 				continue
 			}
-			if l.entities == nil {
-				l.entities = make(map[entityKey]entityFields, len(res.reuse.misses))
+			if group == nil {
+				group = l.entities.addGroup(key.entityScope, len(res.reuse.misses))
 			}
 			if n := len(miss.branch.Produces); fields == nil {
 				if len(storage) < n {
@@ -250,7 +304,7 @@ func (l *Loader) recordEntities(res *result, response, data *astjson.Value) {
 			fields = append(fields, entry)
 		}
 		if len(fields) > 0 {
-			l.entities[key] = fields
+			group[key.representation] = fields
 		}
 	}
 }

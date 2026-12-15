@@ -376,7 +376,7 @@ type Loader struct {
 	singleFlight *SubgraphRequestSingleFlight
 
 	enableEntityReuse bool
-	entities          map[entityKey]entityFields // Protected by dataBuffer.Lock.
+	entities          *entityIndex // Protected by dataBuffer.Lock.
 }
 
 func (l *Loader) Free() {
