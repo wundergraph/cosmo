@@ -164,6 +164,10 @@ type FrozenResponse struct {
 	// Tiny runtime residue slices (nil for 99.9% of plans).
 	CustomResolvers []CustomResolve
 	SkipItems       []SkipArrayItem
+
+	// Set while freezing, so that a render does not have to look for them.
+	needsFieldWalk bool // a node that the single pass of appendFastResponse can't render
+	hasFloats      bool
 }
 
 // FreezeOptions controls how a resolve tree is compiled into a FrozenResponse.
@@ -595,6 +599,9 @@ func (fr *freezer) emitFieldCondition(f *Field) uint32 {
 	guards := ListRef{Off: uint32(len(fr.out.SelectionGuards)), Len: uint32(len(f.SelectionGuards))}
 	for i := range f.SelectionGuards {
 		g := &f.SelectionGuards[i]
+		if len(g.ParentTypeConditions) > 0 {
+			fr.out.needsFieldWalk = true
+		}
 		fr.out.SelectionGuards = append(fr.out.SelectionGuards, FrozenSelectionGuard{
 			ConditionID:  g.ConditionID,
 			DeferID:      int32(g.DeferID),
@@ -621,6 +628,9 @@ func (fr *freezer) emitFieldOrder(obj *Object) ListRef {
 			HasTypeCondition: occ.OnTypeNames != nil,
 		})
 	}
+	if uint32(len(fr.out.FieldOccurrences)) != off {
+		fr.out.needsFieldWalk = true
+	}
 	return ListRef{Off: off, Len: uint32(len(fr.out.FieldOccurrences)) - off}
 }
 
@@ -645,6 +655,7 @@ func (fr *freezer) emitNode(n Node) (NodeRef, error) {
 	case *Object:
 		if x.Unresolvable {
 			flags |= frozenFlagUnresolvable
+			fr.out.needsFieldWalk = true
 		}
 		if x.isAbstract() {
 			flags |= frozenFlagIsAbstract
@@ -689,6 +700,9 @@ func (fr *freezer) emitNode(n Node) (NodeRef, error) {
 
 		// Populate fields and recursively emit child value nodes.
 		for i, f := range x.Fields {
+			if len(f.ParentOnTypeNames) > 0 {
+				fr.out.needsFieldWalk = true
+			}
 			valRef, err := fr.emitNode(f.Value)
 			if err != nil {
 				return 0, err
@@ -747,6 +761,9 @@ func (fr *freezer) emitNode(n Node) (NodeRef, error) {
 			return 0, err
 		}
 		var b uint32
+		if x.skipDeprecated || x.SkipItem != nil {
+			fr.out.needsFieldWalk = true
+		}
 		if x.skipDeprecated {
 			flags |= frozenFlagSkipDeprecated
 			if x.skipDeprecatedVarName != "" {
@@ -765,6 +782,7 @@ func (fr *freezer) emitNode(n Node) (NodeRef, error) {
 	case *String:
 		if x.UnescapeResponseJson {
 			flags |= frozenFlagUnescapeResponseJSON
+			fr.out.needsFieldWalk = true
 		}
 		if x.IsTypeName {
 			flags |= frozenFlagIsTypeName
@@ -777,7 +795,11 @@ func (fr *freezer) emitNode(n Node) (NodeRef, error) {
 		fr.out.Nodes[idx].A = valRef.Off
 		fr.out.Nodes[idx].B = valRef.Len
 
-	case *Boolean, *Integer, *Float, *BigInt, *Scalar, *Null, *EmptyObject, *EmptyArray:
+	case *Float:
+		fr.out.hasFloats = true
+		fr.out.Nodes[idx].Flags = flags
+
+	case *Boolean, *Integer, *BigInt, *Scalar, *Null, *EmptyObject, *EmptyArray:
 		fr.out.Nodes[idx].Flags = flags
 
 	case *Enum:
@@ -796,6 +818,7 @@ func (fr *freezer) emitNode(n Node) (NodeRef, error) {
 		fr.out.Nodes[idx].Ext = uint32(len(fr.out.Enums))
 
 	case *CustomNode:
+		fr.out.needsFieldWalk = true
 		fr.out.CustomResolvers = append(fr.out.CustomResolvers, x.CustomResolve)
 		fr.out.Nodes[idx].Flags = flags
 		fr.out.Nodes[idx].A = uint32(len(fr.out.CustomResolvers)) // 1-based

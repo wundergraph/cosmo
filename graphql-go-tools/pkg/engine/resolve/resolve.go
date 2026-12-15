@@ -93,14 +93,8 @@ type Resolver struct {
 	// maxSubscriptionFetchTimeout defines the maximum time a subscription fetch can take before it is considered timed out
 	maxSubscriptionFetchTimeout time.Duration
 
-	// resolveArenaPool is the arena pool dedicated for Loader & Resolvable.
-	// ArenaPool automatically adjusts arena buffer sizes per workload.
-	// Resolving & response buffering are very different tasks;
-	// as such, it was best to have two arena pools in terms of memory usage.
-	// A single pool for both was much less efficient.
-	resolveArenaPool *arena.Pool
-	// responseBufferPool is the arena pool dedicated for response buffering before sending to the client
-	responseBufferPool *arena.Pool
+	resolveArenaPool   *arena.Pool
+	responseBufferPool responseBufferPool
 
 	// subgraphRequestSingleFlight is used to de-duplicate subgraph requests
 	subgraphRequestSingleFlight *SubgraphRequestSingleFlight
@@ -303,7 +297,7 @@ func New(ctx context.Context, options ResolverOptions) *Resolver {
 		heartbeatInterval:            options.SubscriptionHeartbeatInterval,
 		maxSubscriptionFetchTimeout:  options.MaxSubscriptionFetchTimeout,
 		resolveArenaPool:             arena.NewArenaPool(),
-		responseBufferPool:           arena.NewArenaPool(),
+		responseBufferPool:           make(responseBufferPool, min(options.MaxConcurrency, 64)),
 		subgraphRequestSingleFlight:  NewSingleFlight(options.SubgraphRequestDeduplicationShardCount),
 		inboundRequestSingleFlight:   NewRequestSingleFlight(options.InboundRequestDeduplicationShardCount),
 	}
@@ -567,9 +561,8 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		lead.abort(errDeduplicatedLeaderCancelled)
 	}
 
-	// only when loading is done, acquire an arena for the response buffer
-	responseArena := r.responseBufferPool.Acquire(ctx.Request.ID)
-	buf := arena.NewArenaBuffer(responseArena.Arena)
+	buf := r.responseBufferPool.acquire()
+	defer r.responseBufferPool.release(buf)
 
 	responseResolveStart := time.Now()
 	err = resolvable.ResolveResponse(ctx.ctx, response, buf)
@@ -577,18 +570,13 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 	resp.ResponseResolveDuration = time.Since(responseResolveStart)
 	if err != nil {
 		r.resolveArenaPool.Release(resolveArena)
-		r.responseBufferPool.Release(responseArena)
 		return nil, err
 	}
 	ctx.TypeNameStats = resolvable.typeNameStats
 
-	// first release resolverArena
-	// all data is resolved and written into the response arena
+	// The output buffer now owns the response. Release the data arena
+	// before a potentially slow client write.
 	r.resolveArenaPool.Release(resolveArena)
-	// next we write back to the client
-	// this includes flushing and syscalls
-	// as such, it can take some time
-	// which is why we split the arenas and released the first one
 	responseWriteStart := time.Now()
 	_, err = writer.Write(buf.Bytes())
 	resp.ResponseWriteStartTime = responseWriteStart
@@ -612,9 +600,6 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		}
 		lead.publish(sfResult)
 	}
-	// all data is written to the client
-	// we're safe to release our buffer
-	r.responseBufferPool.Release(responseArena)
 	return resp, err
 }
 
@@ -673,8 +658,8 @@ func (r *Resolver) ResolveGraphQLDeferResponseSynchronous(ctx *Context, response
 	resolvable.currentDefer = nil
 	resolvable.deferDescriptors = response.DeferDescriptors
 
-	responseArena := r.responseBufferPool.Acquire(ctx.Request.ID)
-	buf := arena.NewArenaBuffer(responseArena.Arena)
+	buf := r.responseBufferPool.acquire()
+	defer r.responseBufferPool.release(buf)
 
 	responseResolveStart := time.Now()
 	frozen, err := response.Response.resolvedFrozen()
@@ -684,7 +669,6 @@ func (r *Resolver) ResolveGraphQLDeferResponseSynchronous(ctx *Context, response
 	resp.ResponseResolveStartTime = responseResolveStart
 	resp.ResponseResolveDuration = time.Since(responseResolveStart)
 	if err != nil {
-		r.responseBufferPool.Release(responseArena)
 		return nil, err
 	}
 	ctx.TypeNameStats = resolvable.typeNameStats
@@ -693,7 +677,6 @@ func (r *Resolver) ResolveGraphQLDeferResponseSynchronous(ctx *Context, response
 	_, err = writer.Write(buf.Bytes())
 	resp.ResponseWriteStartTime = responseWriteStart
 	resp.ResponseWriteDuration = time.Since(responseWriteStart)
-	r.responseBufferPool.Release(responseArena)
 	return resp, err
 }
 
