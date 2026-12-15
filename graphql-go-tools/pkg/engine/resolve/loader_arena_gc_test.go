@@ -157,7 +157,7 @@ func Benchmark_ArenaGCSafety(b *testing.B) {
 			},
 		},
 		{
-			// Codepath 3: Subgraph returns errors with wrap mode (default) → mergeErrors wrap path → astjson.ParseWithArena
+			// Codepath 3: Subgraph returns errors with wrap mode (default) → mergeErrors wrap path
 			name:         "subgraphErrorsWrapMode",
 			resolverOpts: baseResolverOpts,
 			setupCtx: func() *Context {

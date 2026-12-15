@@ -1085,7 +1085,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		if goerrors.Is(res.err, ErrResponseCacheOnlyIfCached) {
 			reason = ErrResponseCacheOnlyIfCached.Error()
 		}
-		return l.renderErrorsFailedToFetch(fetchItem, res, reason)
+		l.renderErrorsFailedToFetch(fetchItem, res, reason)
+		return nil
 	}
 	if res.authorizationRejected {
 		l.renderAuthorizationRejectedErrors(fetchItem, res)
@@ -1103,7 +1104,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	// A multi entry served from the response cache has no bytes of its own: its
 	// entities are already in the document the parent handed it.
 	if len(res.out) == 0 && (res.multi == nil || res.multi.response == nil) {
-		return l.renderErrorsFailedToFetch(fetchItem, res, emptyGraphQLResponse)
+		l.renderErrorsFailedToFetch(fetchItem, res, emptyGraphQLResponse)
+		return nil
 	}
 	// astjson.ParseBytesWithArena copies bytes onto the arena internally,
 	// tying the byte lifecycle to the arena and preventing GC-related segfaults.
@@ -1112,9 +1114,11 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	if err != nil {
 		// Fall back to status code if parsing fails and non-2XX
 		if (res.statusCode > 0 && res.statusCode < 200) || res.statusCode >= 300 {
-			return l.renderErrorsStatusFallback(fetchItem, res, res.statusCode)
+			l.renderErrorsStatusFallback(fetchItem, res)
+			return nil
 		}
-		return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponse)
+		l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponse)
+		return nil
 	}
 
 	// Multi entries skip this: their parent multi fetch collects the extensions
@@ -1150,10 +1154,7 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 				}
 				if len(taintedIndices) > 0 {
 					// Override errors with generic error about missing deps.
-					err = l.renderErrorsFailedDeps(fetchItem, res)
-					if err != nil {
-						return errors.WithStack(err)
-					}
+					l.renderErrorsFailedDeps(fetchItem, res)
 				}
 				// Look for errors in the response and merge them into the "errors" array.
 				err = l.mergeErrors(res, fetchItem, responseErrors)
@@ -1179,13 +1180,15 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		// - Status code is not within the 2XX range
 		// We can fall back to a status code based error
 		if !hasErrors && ((res.statusCode > 0 && res.statusCode < 200) || res.statusCode >= 300) {
-			return l.renderErrorsStatusFallback(fetchItem, res, res.statusCode)
+			l.renderErrorsStatusFallback(fetchItem, res)
+			return nil
 		}
 
 		// If we didn't get any data nor errors, we return an error because the response is invalid
 		// Returning an error here also avoids the need to walk over it later.
 		if !hasErrors && !l.apolloCompatibilitySuppressFetchErrors {
-			return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			return nil
 		}
 
 		// we have no data but only errors
@@ -1201,7 +1204,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	if len(items) == 0 {
 		// If the data is set, it must be an object according to GraphQL over HTTP spec
 		if responseData.Type() != astjson.TypeObject {
-			return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			return nil
 		}
 		// TODO: unclear why we doing this
 		l.dataBuffer.Set(responseData)
@@ -1230,12 +1234,14 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	}
 	batch := responseData.GetArray()
 	if batch == nil {
-		return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+		l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+		return nil
 	}
 
 	if res.batchStats != nil {
 		if len(res.batchStats) != len(batch) {
-			return l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, len(res.batchStats), len(batch)))
+			l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, len(res.batchStats), len(batch)))
+			return nil
 		}
 
 		for batchIndex, targets := range res.batchStats {
@@ -1260,7 +1266,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	}
 
 	if batchCount, itemCount := len(batch), len(items); batchCount != itemCount {
-		return l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, itemCount, batchCount))
+		l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, itemCount, batchCount))
+		return nil
 	}
 
 	for i := range items {
@@ -1377,10 +1384,7 @@ func (l *Loader) mergeErrors(res *result, fetchItem *FetchItem, value *astjson.V
 
 		l.optionallyOmitErrorFields(values)
 
-		// If enabled, add the extra http status error for Apollo Router compat
-		if err := l.addApolloRouterCompatibilityError(res); err != nil {
-			return err
-		}
+		l.appendSubrequestHTTPError(res)
 
 		if len(values) > 0 {
 			// Append the subgraph errors to the response payload
@@ -1405,10 +1409,7 @@ func (l *Loader) mergeErrors(res *result, fetchItem *FetchItem, value *astjson.V
 	}
 
 	// Wrap mode (default)
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, l.renderSubgraphBaseError(res.ds, fetchItem.ResponsePath, failedToFetchNoReason))
-	if err != nil {
-		return err
-	}
+	errorObject := l.subgraphFetchError(res.ds, fetchItem.ResponsePath, failedToFetchNoReason)
 
 	if l.propagateSubgraphErrors {
 		// Attach all errors to the root array in the "errors" extension field
@@ -1424,16 +1425,8 @@ func (l *Loader) mergeErrors(res *result, fetchItem *FetchItem, value *astjson.V
 	// Allow to delete extensions entirely
 	l.optionallyOmitErrorExtensions(v)
 
-	// If enabled, add the extra http status error for Apollo Router compat
-	if err := l.addApolloRouterCompatibilityError(res); err != nil {
-		return err
-	}
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-
+	l.appendSubrequestHTTPError(res)
+	l.appendError(errorObject)
 	return nil
 }
 
@@ -1666,31 +1659,21 @@ func hideAliasInErrorPaths(a arena.Arena, alias string, values []*astjson.Value)
 }
 
 func (l *Loader) setSubgraphStatusCode(values []*astjson.Value, statusCode int) {
-	if !l.propagateSubgraphStatusCodes {
+	if !l.propagateSubgraphStatusCodes || statusCode == 0 {
 		return
 	}
-
-	if statusCode == 0 {
-		return
-	}
-
 	for _, value := range values {
-		if value.Exists("extensions") {
-			extensions := value.Get("extensions")
-			if extensions.Type() != astjson.TypeObject {
-				continue
-			}
-			v, err := astjson.ParseWithArena(l.jsonArena, strconv.Itoa(statusCode))
-			if err != nil {
-				continue
-			}
-			extensions.Set(l.jsonArena, "statusCode", v)
-		} else {
-			v, err := astjson.ParseWithArena(l.jsonArena, `{"statusCode":`+strconv.Itoa(statusCode)+`}`)
-			if err != nil {
-				continue
-			}
-			value.Set(l.jsonArena, "extensions", v)
+		obj := value.GetObject()
+		if obj == nil {
+			continue
+		}
+		ext := obj.Get("extensions")
+		if ext == nil {
+			ext = astjson.ObjectValue(l.jsonArena)
+			obj.SetStableKey(l.jsonArena, "extensions", ext)
+		}
+		if extObj := ext.GetObject(); extObj != nil {
+			extObj.SetStableKey(l.jsonArena, "statusCode", astjson.IntValue(l.jsonArena, statusCode))
 		}
 	}
 }
@@ -1710,101 +1693,59 @@ func (l *Loader) renderAtPathErrorPart(path string) string {
 	return " at Path '" + path + "'"
 }
 
-func (l *Loader) addApolloRouterCompatibilityError(res *result) error {
+func (l *Loader) appendSubrequestHTTPError(res *result) {
 	if !l.apolloRouterCompatibilitySubrequestHTTPError || (res.statusCode < 400) {
-		return nil
+		return
 	}
-
-	apolloRouterStatusErrorJSON := fmt.Sprintf(`{
-			"message": "HTTP fetch failed from '%[1]s': %[3]d: %[2]s",
-			"path": [],
-			"extensions": {
-				"code": "SUBREQUEST_HTTP_ERROR",
-				"service": "%[1]s",
-				"reason": "%[3]d: %[2]s",
-				"http": {
-					"status": %[3]d
-				}
-			}
-		}`, res.ds.Name, http.StatusText(res.statusCode), res.statusCode)
-	apolloRouterStatusError, err := astjson.ParseWithArena(l.jsonArena, apolloRouterStatusErrorJSON)
-	if err != nil {
-		return err
-	}
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, apolloRouterStatusError)
-
-	return nil
+	a := l.jsonArena
+	reason := strconv.Itoa(res.statusCode) + ": " + http.StatusText(res.statusCode)
+	obj := l.newErrorObject("HTTP fetch failed from '" + res.ds.Name + "': " + reason)
+	obj.GetObject().SetStableKey(a, "path", astjson.ArrayValue(a))
+	l.addErrorCode(obj, "SUBREQUEST_HTTP_ERROR")
+	ext := obj.GetObject("extensions")
+	ext.SetStableKey(a, "service", l.errorString(res.ds.Name))
+	ext.SetStableKey(a, "reason", l.errorString(reason))
+	status := astjson.ObjectValue(a)
+	status.GetObject().SetStableKey(a, "status", astjson.IntValue(a, res.statusCode))
+	ext.SetStableKey(a, "http", status)
+	l.appendError(obj)
 }
 
-func (l *Loader) renderErrorsFailedDeps(fetchItem *FetchItem, res *result) error {
-	path := l.renderAtPathErrorPart(fetchItem.ResponsePath)
-	msg := fmt.Sprintf(`{"message":"Failed to obtain field dependencies from Subgraph '%s'%s."}`, res.ds.Name, path)
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, msg)
-	if err != nil {
-		return err
-	}
-	l.setSubgraphStatusCode([]*astjson.Value{errorObject}, res.statusCode)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
+func (l *Loader) appendError(obj *astjson.Value) {
 	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	astjson.AppendToArray(l.jsonArena, l.errors, obj)
 }
 
-func (l *Loader) renderErrorsFailedToFetch(fetchItem *FetchItem, res *result, reason string) error {
+func (l *Loader) appendFetchError(obj *astjson.Value, statusCode int) {
+	l.setSubgraphStatusCode([]*astjson.Value{obj}, statusCode)
+	l.appendError(obj)
+}
+
+func (l *Loader) renderErrorsFailedDeps(fetchItem *FetchItem, res *result) {
+	msg := "Failed to obtain field dependencies from Subgraph '" + res.ds.Name + "'" + l.renderAtPathErrorPart(fetchItem.ResponsePath) + "."
+	l.appendFetchError(l.newErrorObject(msg), res.statusCode)
+}
+
+func (l *Loader) renderErrorsFailedToFetch(fetchItem *FetchItem, res *result, reason string) {
 	l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, reason, res.statusCode))
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, l.renderSubgraphBaseError(res.ds, fetchItem.ResponsePath, reason))
-	if err != nil {
-		return err
-	}
-	l.setSubgraphStatusCode([]*astjson.Value{errorObject}, res.statusCode)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	l.appendFetchError(l.subgraphFetchError(res.ds, fetchItem.ResponsePath, reason), res.statusCode)
 }
 
-func (l *Loader) renderErrorsStatusFallback(fetchItem *FetchItem, res *result, statusCode int) error {
-	reason := strconv.Itoa(statusCode)
-	if statusText := http.StatusText(statusCode); statusText != "" {
+func (l *Loader) renderErrorsStatusFallback(fetchItem *FetchItem, res *result) {
+	reason := strconv.Itoa(res.statusCode)
+	if statusText := http.StatusText(res.statusCode); statusText != "" {
 		reason += ": " + statusText
 	}
-
 	l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, reason, res.statusCode))
-
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"%s"}`, reason))
-	if err != nil {
-		return err
-	}
-
-	l.setSubgraphStatusCode([]*astjson.Value{errorObject}, res.statusCode)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	l.appendFetchError(l.newErrorObject(reason), res.statusCode)
 }
 
-func (l *Loader) renderSubgraphBaseError(ds DataSourceInfo, path, reason string) string {
-	pathPart := l.renderAtPathErrorPart(path)
-	if ds.Name == "" {
-		if reason == "" {
-			return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph%s."}`, pathPart)
-		}
-		return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph%s, Reason: %s."}`, pathPart, reason)
+func (l *Loader) subgraphFetchError(ds DataSourceInfo, path, reason string) *astjson.Value {
+	prefix := "Failed to fetch from Subgraph"
+	if ds.Name != "" {
+		prefix += " '" + ds.Name + "'"
 	}
-	if reason == "" {
-		return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph '%s'%s."}`, ds.Name, pathPart)
-	}
-	return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph '%s'%s, Reason: %s."}`, ds.Name, pathPart, reason)
+	return l.newErrorObject(prefix + l.renderAtPathErrorPart(path) + errorReasonSuffix(reason))
 }
 
 // Generated messages and codes are arbitrary text. Let the JSON writer
@@ -1860,8 +1801,7 @@ func (l *Loader) renderRateLimitRejectedErrors(fetchItem *FetchItem, res *result
 	if code := l.ctx.RateLimitOptions.ErrorExtensionCode; code.Enabled {
 		l.addErrorCode(obj, code.Code)
 	}
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, obj)
+	l.appendError(obj)
 }
 
 func (l *Loader) isFetchAuthorized(input []byte, info *FetchInfo, res *result) (authorized bool, err error) {

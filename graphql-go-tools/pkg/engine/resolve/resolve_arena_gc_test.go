@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wundergraph/astjson"
+
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 )
 
@@ -777,7 +779,7 @@ func TestArenaGCSafety_StatusCodeFallback(t *testing.T) {
 }
 
 func TestArenaGCSafety_ApolloRouterCompatError(t *testing.T) {
-	// Covers: addApolloRouterCompatibilityError
+	// Covers: appendSubrequestHTTPError
 	opts := baseResolverOpts()
 	opts.SubgraphErrorPropagationMode = SubgraphErrorPropagationModePassThrough
 	opts.ApolloRouterCompatibilitySubrequestHTTPError = true
@@ -793,6 +795,19 @@ func TestArenaGCSafety_ApolloRouterCompatError(t *testing.T) {
 		},
 	)
 	assert.Equal(t, `{"errors":[{"message":"HTTP fetch failed from 'testService': 500: Internal Server Error","path":[],"extensions":{"code":"SUBREQUEST_HTTP_ERROR","service":"testService","reason":"500: Internal Server Error","http":{"status":500}}},{"message":"bad","extensions":{"statusCode":500}}],"data":{"field":null}}`, output)
+
+	t.Run("wrapped errors with a quoted service name", func(t *testing.T) {
+		opts.SubgraphErrorPropagationMode = SubgraphErrorPropagationModeWrapped
+		l := NewLoader(opts, nil, nil, nil, nil, nil, nil)
+		res := &result{ds: DataSourceInfo{Name: `store "A"`}, statusCode: 400}
+		values := astjson.MustParse(`[{"message":"bad"}]`)
+		require.NoError(t, l.mergeErrors(res, &FetchItem{}, values))
+		require.Equal(t, `[{"message":"HTTP fetch failed from 'store \"A\"': 400: Bad Request","path":[],"extensions":{"code":"SUBREQUEST_HTTP_ERROR","service":"store \"A\"","reason":"400: Bad Request","http":{"status":400}}},{"message":"Failed to fetch from Subgraph 'store \"A\"'.","extensions":{"errors":[{"message":"bad"}],"statusCode":400}}]`, string(l.errors.MarshalTo(nil)))
+		l.errors = nil
+		res.statusCode = 399
+		l.appendSubrequestHTTPError(res)
+		require.Nil(t, l.errors)
+	})
 }
 
 func TestArenaGCSafety_SubgraphStatusCodeInExtensions(t *testing.T) {
