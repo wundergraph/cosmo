@@ -137,49 +137,70 @@ func NewWebsocketMiddleware(ctx context.Context, opts WebsocketMiddlewareOptions
 	}
 }
 
-// wsConnectionWrapper has one reader per connection. All data and control
-// frames share the write lock so concurrent writes cannot interleave.
+// wsConnectionWrapper is a wrapper around websocket.Conn that allows
+// writing from multiple goroutines
 type wsConnectionWrapper struct {
-	conn                       net.Conn
-	ctx                        context.Context
-	reader                     *bufio.Reader
-	controlHandler             wsutil.FrameHandlerFunc
-	readTimeout                time.Duration
-	unregisterReadCancellation func() bool
-	initialized                bool
-
+	conn         net.Conn
 	mu           sync.Mutex
 	writeTimeout time.Duration
+	reader       *wsGoroutineReader
+}
+
+// wsGoroutineReader owns read-ahead, deadlines and cancellation for blocking reads.
+type wsGoroutineReader struct {
+	conn                       net.Conn
+	readTimeout                time.Duration
+	handleControlFrame         func(ws.Header, io.Reader) error
+	reader                     *bufio.Reader
+	ctx                        context.Context
+	unregisterReadCancellation func() bool
+	initialized                bool
 }
 
 func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, writeTimeout time.Duration) *wsConnectionWrapper {
 	c := &wsConnectionWrapper{
 		conn:         conn,
-		ctx:          ctx,
-		reader:       bufio.NewReaderSize(conn, ws.MaxHeaderSize),
-		readTimeout:  readTimeout,
 		writeTimeout: writeTimeout,
+	}
+	c.reader = &wsGoroutineReader{
+		conn:               conn,
+		readTimeout:        readTimeout,
+		handleControlFrame: c.handleControlFrame,
+		reader:             bufio.NewReaderSize(conn, ws.MaxHeaderSize),
+		ctx:                ctx,
 		unregisterReadCancellation: context.AfterFunc(ctx, func() {
 			_ = conn.SetReadDeadline(time.Now())
 		}),
 	}
-	// Bind once per connection so each wsutil.Reader can reuse the callback.
-	c.controlHandler = c.handleControlFrame
 	return c
 }
 
 func (c *wsConnectionWrapper) ReadJSON(v any) error {
+	return c.reader.ReadJSON(v)
+}
+
+func (c *wsGoroutineReader) MarkInitialized() {
+	c.initialized = true
+}
+
+func (c *wsGoroutineReader) Close() error {
+	c.unregisterReadCancellation()
+	return c.conn.Close()
+}
+
+func (c *wsGoroutineReader) ReadJSON(v any) error {
 	// Initialization has one deadline for receiving connection_init, including
 	// any preceding control or binary frames and the entire initial message.
 	var initDeadline time.Time
 	if !c.initialized && c.readTimeout > 0 {
 		initDeadline = time.Now().Add(c.readTimeout)
 	}
+	controlHandler := c.handleControlFrame
 	reader := wsutil.Reader{
 		Source:         c.reader,
 		State:          ws.StateServerSide,
 		CheckUTF8:      true,
-		OnIntermediate: c.controlHandler,
+		OnIntermediate: controlHandler,
 	}
 	for {
 		if err := c.setReadDeadline(true, initDeadline); err != nil {
@@ -197,7 +218,7 @@ func (c *wsConnectionWrapper) ReadJSON(v any) error {
 			return err
 		}
 		if header.OpCode.IsControl() {
-			if err := c.handleControlFrame(header, &reader); err != nil {
+			if err := controlHandler(header, &reader); err != nil {
 				return err
 			}
 			continue
@@ -217,7 +238,7 @@ func (c *wsConnectionWrapper) ReadJSON(v any) error {
 }
 
 // Before initialization, all reads share the initial message's deadline.
-func (c *wsConnectionWrapper) setReadDeadline(idle bool, initDeadline time.Time) error {
+func (c *wsGoroutineReader) setReadDeadline(idle bool, initDeadline time.Time) error {
 	if c.readTimeout > 0 {
 		var deadline time.Time
 		if !c.initialized {
@@ -304,8 +325,7 @@ func (c *wsConnectionWrapper) WriteCloseFrame(code ws.StatusCode, reason string)
 func (c *wsConnectionWrapper) Close() error {
 	// Do not wait for the write lock: closing the transport must interrupt
 	// blocked writes even when write timeouts are disabled.
-	c.unregisterReadCancellation()
-	return c.conn.Close()
+	return c.reader.Close()
 }
 
 type WebsocketHandler struct {
@@ -508,8 +528,8 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 		requestContext.expressionContext.Request.Auth = expr.LoadAuth(handler.request.Context())
 	}
 
-	conn.initialized = true
-	go h.handleConnection(handler)
+	conn.reader.MarkInitialized()
+	go h.handleConnectionSync(handler)
 }
 
 func (h *WebsocketHandler) closeKind(err error) wsproto.CloseKind {
@@ -519,7 +539,7 @@ func (h *WebsocketHandler) closeKind(err error) wsproto.CloseKind {
 	return wsproto.CloseKindOf(err)
 }
 
-func (h *WebsocketHandler) handleConnection(handler *WebSocketConnectionHandler) (terminalErr error) {
+func (h *WebsocketHandler) handleConnectionSync(handler *WebSocketConnectionHandler) (terminalErr error) {
 	h.stats.ConnectionsInc()
 	defer func() {
 		// Close unsubscribes; count the connection as gone first, so it never

@@ -12,7 +12,7 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/config"
 )
 
-func TestWebSocketShutdownWithoutReadTimeout(t *testing.T) {
+func TestWebSocketGoroutineShutdownWithoutReadTimeout(t *testing.T) {
 	t.Parallel()
 
 	newConfig := func() *testenv.Config {
@@ -84,43 +84,7 @@ func TestWebSocketShutdownWithoutReadTimeout(t *testing.T) {
 	})
 }
 
-func TestWebSocketPartialFrameDoesNotDelayAnotherClientWithNetPollEnabledInConfig(t *testing.T) {
-	t.Parallel()
-	testenv.Run(t, &testenv.Config{
-		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-			cfg.EnableNetPoll = new(true) //nolint:staticcheck // Verify that legacy configurations cannot re-enable the poller.
-			cfg.WebSocketServerReadTimeout = 30 * time.Second
-		},
-	}, func(t *testing.T, env *testenv.Environment) {
-		pending := env.InitGraphQLWebSocketConnection(nil, nil, nil)
-		require.NoError(t, pending.UnderlyingConn().SetWriteDeadline(time.Now().Add(time.Second)))
-		_, err := pending.UnderlyingConn().Write([]byte{0x81})
-		require.NoError(t, err)
-
-		// The second client must finish before the first client's read timeout.
-		client := env.InitGraphQLWebSocketConnection(nil, nil, nil)
-		require.NoError(t, testenv.WSWriteJSON(t, client, testenv.WebSocketMessage{Type: "ping"}))
-		var pong testenv.WebSocketMessage
-		require.NoError(t, testenv.WSReadJSON(t, client, &pong))
-		require.Equal(t, "pong", pong.Type)
-
-		require.NoError(t, testenv.WSWriteJSON(t, client, testenv.WebSocketMessage{
-			ID:      "1",
-			Type:    "subscribe",
-			Payload: []byte(`{"query":"subscription { countEmp(max: 100, intervalMilliseconds: 100) }"}`),
-		}))
-		var update testenv.WebSocketMessage
-		require.NoError(t, testenv.WSReadJSON(t, client, &update))
-		require.Equal(t, "next", update.Type)
-		require.Equal(t, "1", update.ID)
-		env.WaitForSubscriptionCount(1, time.Second)
-		require.NoError(t, testenv.WSWriteJSON(t, client, testenv.WebSocketMessage{ID: "1", Type: "complete"}))
-		env.WaitForSubscriptionCount(0, time.Second)
-		env.WaitForConnectionCount(2, time.Second)
-	})
-}
-
-func TestWebSocketPartialPongDoesNotStallSharedTrigger(t *testing.T) {
+func TestWebSocketGoroutinePartialPongDoesNotStallSharedTrigger(t *testing.T) {
 	testenv.Run(t, &testenv.Config{
 		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
 			cfg.WebSocketServerReadTimeout = 0

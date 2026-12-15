@@ -105,8 +105,8 @@ The router uses one goroutine per client WebSocket connection. The following tim
 
 | Option | Env var | Default | Purpose |
 |-|-|-|-|
-| `websocket_server_read_timeout` | `ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT` | `5s` | Time to receive the initial message. After initialization, the timeout starts when the first byte of a message arrives. Idle connections can stay open. |
-| `websocket_server_write_timeout` | `ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT` | `10s` | Time to write a message to the client. |
+| `websocket_server_read_timeout` | `ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT` | `5s` | Read timeout for the server-side WebSocket handler. |
+| `websocket_server_write_timeout` | `ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT` | `10s` | Write timeout for the server-side WebSocket handler. |
 
 The router still accepts `enable_net_poll`, `websocket_server_poll_timeout`, and `websocket_server_conn_buffer_size` for compatibility. It ignores these options and logs a warning for each one you set. Remove them and their [environment variables](/router/configuration#router-engine-configuration) from your deployment.
 

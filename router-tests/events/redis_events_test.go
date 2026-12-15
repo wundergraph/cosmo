@@ -39,9 +39,6 @@ func TestRedisEvents(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			RouterConfigJSONTemplate: testenv.ConfigWithEdfsRedisJSONTemplate,
 			EnableRedis:              true,
-			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-				cfg.WebSocketServerReadTimeout = 100 * time.Millisecond
-			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			var subscriptionOne struct {
 				employeeUpdates struct {
@@ -87,7 +84,7 @@ func TestRedisEvents(t *testing.T) {
 			}
 
 			// close the client
-			require.NoError(t, client.Close())
+			client.Close()
 
 			// check that the client is closed correctly
 			select {

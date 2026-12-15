@@ -85,9 +85,6 @@ func TestKafkaEvents(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			RouterConfigJSONTemplate: testenv.ConfigWithEdfsKafkaJSONTemplate,
 			EnableKafka:              true,
-			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-				cfg.WebSocketServerReadTimeout = 100 * time.Millisecond
-			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			events.KafkaEnsureTopicExists(t, xEnv, EventWaitTimeout, topics...)
 

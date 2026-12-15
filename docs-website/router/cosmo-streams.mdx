@@ -517,8 +517,6 @@ With Cosmo Streams, the Router connects directly to the Event Source but doesn't
 
 The router uses one goroutine to read messages from each client WebSocket connection. An idle connection waits for data without waking up periodically. A client that sends a partial message can take up to the [server read timeout](/router/subscriptions/router-configuration-for-subscriptions#tuning-the-server-side-websocket-handler) to finish it. Other connections continue processing messages independently.
 
-When planning capacity, account for the memory used by each open connection. Measure CPU and memory use with the connection count and event rate you expect in production.
-
 ### Publish Events from any System, not just Subgraphs
 
 It's worth noting that publishing Entity update Events is not limited to just Subgraphs. Cosmo Streams is designed to fully decouple the API Consumer from the implementation of the Event-Driven Architecture.
