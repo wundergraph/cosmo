@@ -105,6 +105,9 @@ func (p *NodeSelectionBuilder) ResetSkipFieldRefs() {
 // SelectNodes implements Steps 1-2 of the planner pipeline.
 // It assigns all the fields and their requirements (via @key and @requires) to DataSources.
 func (p *NodeSelectionBuilder) SelectNodes(operation, definition *ast.Document, report *operationreport.Report) (out *NodeSelectionResult) {
+	// Keep the last parsed fragment only for the walks of this operation.
+	defer func() { p.nodeSelectionsVisitor.lastRequiredFields = requiredFieldsFragment{} }()
+
 	dsFilter := NewDataSourceFilter(operation, definition, report, p.config.DataSources).
 		WithUnfetchableFieldRefs(p.nodeSelectionsVisitor.unfetchableFieldRefs)
 

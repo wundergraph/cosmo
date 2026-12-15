@@ -86,8 +86,30 @@ type AddRequiredFieldsResult struct {
 	remappedPaths          map[string]string // path in a requirements to field name
 }
 
-func addRequiredFields(config *addRequiredFieldsConfiguration) (out AddRequiredFieldsResult, report *operationreport.Report) {
-	parsedSelectionSet, report := RequiredFieldsFragment(config.typeName, config.fieldSet, config.allowTypename)
+type requiredFieldsFragment struct {
+	typeName, fieldSet string
+	allowTypename      bool
+	document           *ast.Document
+}
+
+// Consecutive entity jumps can use the same key. The visitor only reads
+// the fragment. Each walk has its own report and writes to the operation.
+func (c *nodeSelectionVisitor) requiredFieldsFragment(config *addRequiredFieldsConfiguration) (*ast.Document, *operationreport.Report) {
+	last := &c.lastRequiredFields
+	if last.document != nil && last.typeName == config.typeName &&
+		last.fieldSet == config.fieldSet && last.allowTypename == config.allowTypename {
+		return last.document, operationreport.NewReport()
+	}
+
+	doc, report := RequiredFieldsFragment(config.typeName, config.fieldSet, config.allowTypename)
+	if !report.HasErrors() {
+		*last = requiredFieldsFragment{config.typeName, config.fieldSet, config.allowTypename, doc}
+	}
+	return doc, report
+}
+
+func (c *nodeSelectionVisitor) addRequiredFields(config *addRequiredFieldsConfiguration) (out AddRequiredFieldsResult, report *operationreport.Report) {
+	parsedSelectionSet, report := c.requiredFieldsFragment(config)
 	if report.HasErrors() {
 		return out, report
 	}

@@ -1180,7 +1180,8 @@ func TestAddRequiredFields(t *testing.T) {
 				addTypenameInNestedSelections: tt.enforceTypenameForRequired,
 			}
 
-			result, report := addRequiredFields(config)
+			var visitor nodeSelectionVisitor
+			result, report := visitor.addRequiredFields(config)
 
 			require.False(t, report.HasErrors(), "addRequiredFields should not produce errors")
 
