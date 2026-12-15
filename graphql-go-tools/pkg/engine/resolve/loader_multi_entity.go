@@ -811,7 +811,11 @@ func (l *Loader) applyParsedResponseToEntries(prepared *preparedFetch, response 
 
 	for i := range prepared.multiEntries {
 		entry := &prepared.multiEntries[i]
-		entry.setMergeConfig(res, response, entryErrors[i])
+		var errs *astjson.Value
+		if entryErrors != nil {
+			errs = entryErrors[i]
+		}
+		entry.setMergeConfig(res, response, errs)
 		entry.res.httpResponseContext = res.httpResponseContext
 		entry.res.statusCode = res.statusCode
 	}
@@ -916,29 +920,40 @@ func (l *Loader) mergeEntryResults(prepared *preparedFetch) error {
 	return firstErr
 }
 
-// partitionResponseErrors splits the shared response's top-level errors by
-// their leading path element: errors keyed by an entry alias are returned
-// aligned with prepared.multiEntries; the rest are merged once against the
-// parent multi fetch (empty response path) and reported as unmatched, since an
-// error belonging to no alias is a problem with the merged request as a whole.
+// partitionResponseErrors groups errors by the alias at the start of each path.
+// The result is aligned with prepared.multiEntries, or nil if no alias matches.
+// Unmatched errors are merged once into the parent and affect the whole request.
 func (l *Loader) partitionResponseErrors(prepared *preparedFetch, response *astjson.Value) ([]*astjson.Value, bool, error) {
-	entryErrors := make([]*astjson.Value, len(prepared.multiEntries))
-	responseErrors := response.Get("errors")
-	if !astjson.ValueIsNonNull(responseErrors) || responseErrors.Type() != astjson.TypeArray {
-		return entryErrors, false, nil
+	items := response.GetArray("errors")
+	if len(items) == 0 {
+		return nil, false, nil
 	}
-	aliasIndex := make(map[string]int, len(prepared.multiEntries))
-	for i := range prepared.multiEntries {
-		aliasIndex[prepared.multiEntries[i].entry.Alias] = i
+
+	// A single lookup never needs more comparisons than building the index.
+	var aliasIndex map[string]int
+	if len(items) > 1 && len(prepared.multiEntries) > 8 {
+		aliasIndex = make(map[string]int, len(prepared.multiEntries))
+		for i := range prepared.multiEntries {
+			aliasIndex[prepared.multiEntries[i].entry.Alias] = i
+		}
 	}
+
+	var entryErrors []*astjson.Value
 	var unmatched *astjson.Value
-	for _, errValue := range responseErrors.GetArray() {
+	for _, errValue := range items {
 		idx := -1
-		if path := errValue.Get("path"); astjson.ValueIsNonNull(path) && path.Type() == astjson.TypeArray {
-			if items := path.GetArray(); len(items) > 0 && items[0].Type() == astjson.TypeString {
-				if i, ok := aliasIndex[string(items[0].GetStringBytes())]; ok {
-					idx = i
+		if path := errValue.GetArray("path"); len(path) > 0 && path[0].Type() == astjson.TypeString {
+			alias := path[0].GetStringBytes()
+			if aliasIndex == nil {
+				// Search backwards to match the map's last assignment for duplicate aliases.
+				for i := range slices.Backward(prepared.multiEntries) {
+					if prepared.multiEntries[i].entry.Alias == string(alias) {
+						idx = i
+						break
+					}
 				}
+			} else if i, ok := aliasIndex[string(alias)]; ok {
+				idx = i
 			}
 		}
 		if idx == -1 {
@@ -947,6 +962,9 @@ func (l *Loader) partitionResponseErrors(prepared *preparedFetch, response *astj
 			}
 			astjson.AppendToArray(l.jsonArena, unmatched, errValue)
 			continue
+		}
+		if entryErrors == nil {
+			entryErrors = make([]*astjson.Value, len(prepared.multiEntries))
 		}
 		if entryErrors[idx] == nil {
 			entryErrors[idx] = astjson.ArrayValue(l.jsonArena)
