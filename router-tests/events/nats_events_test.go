@@ -144,15 +144,15 @@ func TestNatsEvents(t *testing.T) {
 		})
 	})
 
-	t.Run("subscribe async netPoll disabled", func(t *testing.T) {
+	t.Run("a subscription receives a NATS update after the WebSocket read timeout", func(t *testing.T) {
 		t.Parallel()
 
+		const readTimeout = 100 * time.Millisecond
 		testenv.Run(t, &testenv.Config{
 			RouterConfigJSONTemplate: testenv.ConfigWithEdfsNatsJSONTemplate,
 			EnableNats:               true,
-			ModifyEngineExecutionConfiguration: func(engineExecutionConfiguration *config.EngineExecutionConfiguration) {
-				engineExecutionConfiguration.EnableNetPoll = false
-				engineExecutionConfiguration.WebSocketServerReadTimeout = time.Second
+			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
+				cfg.WebSocketServerReadTimeout = readTimeout
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			var subscription struct {
@@ -188,14 +188,13 @@ func TestNatsEvents(t *testing.T) {
 			xEnv.WaitForTriggerCount(1, EventWaitTimeout)
 
 			// Send a mutation to trigger the subscription
-
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
 				Query: `mutation { updateAvailability(employeeID: 3, isAvailable: true) { id } }`,
 			})
 			require.JSONEq(t, `{"data":{"updateAvailability":{"id":3}}}`, res.Body)
 
 			// Wait longer than the read timeout to ensure that read timeouts are handled correctly
-			time.Sleep(time.Millisecond * 200)
+			time.Sleep(2 * readTimeout)
 
 			// Trigger the subscription via NATS
 			err = xEnv.NatsConnectionDefault.Publish(xEnv.GetPubSubName("employeeUpdated.3"), []byte(`{"id":3,"__typename": "Employee"}`))

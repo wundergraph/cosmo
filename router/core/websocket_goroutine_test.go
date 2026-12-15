@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 )
 
 // The tests below run in synctest bubbles: net.Pipe deadlines follow the bubble's
@@ -21,7 +23,7 @@ func websocketTestConnection(t *testing.T, ctx context.Context, timeout time.Dur
 	t.Helper()
 	server, client := net.Pipe()
 	t.Cleanup(func() { _ = client.Close() })
-	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second, false)
+	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second)
 	t.Cleanup(func() { _ = conn.Close() })
 	// A read that never returns would deadlock the bubble and abort the whole
 	// test binary. Close both ends after an hour of fake time so it fails this test instead.
@@ -42,7 +44,7 @@ func TestWebsocketReadTimeoutStartsAtFirstByte(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const timeout = 5 * time.Second
 		conn, client := websocketTestConnection(t, t.Context(), timeout)
-		conn.reader.MarkInitialized()
+		conn.initialized = true
 		frame := clientFrame(ws.OpText, true, `{"type":"ping"}`)
 		var msg map[string]string
 		result := make(chan error, 1)
@@ -129,7 +131,7 @@ func TestWebsocketPartialMessageTimeout(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				const timeout = 5 * time.Second
 				conn, client := websocketTestConnection(t, t.Context(), timeout)
-				conn.reader.MarkInitialized()
+				conn.initialized = true
 				written := make(chan error, 1)
 				go func() {
 					_, err := client.Write(tc.data)
@@ -150,7 +152,7 @@ func TestWebsocketFragmentedMessageWithSlowPing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		conn, client := websocketTestConnection(t, t.Context(), 5*time.Second)
-		conn.reader.MarkInitialized()
+		conn.initialized = true
 		var msg map[string]string
 		result := make(chan error, 1)
 		go func() {
@@ -163,6 +165,16 @@ func TestWebsocketFragmentedMessageWithSlowPing(t *testing.T) {
 		ping := clientFrame(ws.OpPing, true, "heartbeat")
 		_, err = client.Write(ping[:len(ping)-1])
 		require.NoError(t, err)
+
+		// A subscription update must be writable while the ping payload is incomplete.
+		synctest.Wait()
+		written := make(chan error, 1)
+		go func() { written <- conn.WriteText("update") }()
+		update, err := ws.ReadFrame(client)
+		require.NoError(t, err)
+		require.NoError(t, <-written)
+		require.Equal(t, ws.OpText, update.Header.OpCode)
+		require.Equal(t, "update", string(update.Payload))
 
 		// The write timeout must start after the control payload arrives,
 		// even when the ping interrupts a fragmented message.
@@ -182,49 +194,87 @@ func TestWebsocketFragmentedMessageWithSlowPing(t *testing.T) {
 	})
 }
 
-func TestWebsocketCloseInterruptsWriter(t *testing.T) {
-	cases := []struct {
-		name       string
-		useNetPoll bool
-	}{
-		{name: "goroutine", useNetPoll: false},
-		{name: "netpoll", useNetPoll: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			server, client := net.Pipe()
-			conn := newWSConnectionWrapper(t.Context(), server, 0, 0, tc.useNetPoll)
-			t.Cleanup(func() {
-				_ = client.Close()
-				_ = conn.Close()
-			})
+func TestWebsocketConcurrentPongsAndSubscriptionUpdatesDoNotInterleave(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn, client := websocketTestConnection(t, t.Context(), 5*time.Second)
+		conn.initialized = true
 
-			result := make(chan error, 1)
-			go func() {
-				result <- conn.WriteText("blocked")
-			}()
-
-			// Consume only the header so the writer stays blocked on its payload.
-			require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Second)))
-			_, err := ws.ReadHeader(client)
-			require.NoError(t, err)
-
-			closed := make(chan error, 1)
-			go func() {
-				closed <- conn.Close()
-			}()
-			select {
-			case err := <-closed:
-				require.NoError(t, err)
-			case <-time.After(time.Second):
-				_ = conn.conn.Close()
-				<-closed
-				t.Fatal("Close blocked behind a writer without a timeout")
-			}
-
-			assert.Error(t, <-result)
+		// ReadJSON answers each ping before returning the final text message.
+		const count = 16
+		pings := bytes.Repeat(clientFrame(ws.OpPing, true, "heartbeat"), count)
+		frames := append(pings, clientFrame(ws.OpText, true, "{}")...)
+		var group errgroup.Group
+		group.Go(func() error {
+			_, err := client.Write(frames)
+			return err
 		})
+		group.Go(func() error {
+			var msg json.RawMessage
+			return conn.ReadJSON(&msg)
+		})
+		group.Go(func() error {
+			for range count {
+				if err := conn.WriteText("update"); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+
+		var pongs, updates int
+		for range 2 * count {
+			frame, err := ws.ReadFrame(client)
+			require.NoError(t, err)
+			switch frame.Header.OpCode {
+			case ws.OpPong:
+				require.Equal(t, "heartbeat", string(frame.Payload))
+				pongs++
+			case ws.OpText:
+				require.Equal(t, "update", string(frame.Payload))
+				updates++
+			default:
+				t.Fatalf("unexpected frame opcode %v", frame.Header.OpCode)
+			}
+		}
+		require.Equal(t, count, pongs)
+		require.Equal(t, count, updates)
+		require.NoError(t, group.Wait())
+	})
+}
+
+func TestWebsocketCloseInterruptsWriter(t *testing.T) {
+	server, client := net.Pipe()
+	conn := newWSConnectionWrapper(t.Context(), server, 0, 0)
+	t.Cleanup(func() {
+		_ = client.Close()
+		_ = conn.Close()
+	})
+
+	result := make(chan error, 1)
+	go func() {
+		result <- conn.WriteText("blocked")
+	}()
+
+	// Consume only the header so the writer stays blocked on its payload.
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Second)))
+	_, err := ws.ReadHeader(client)
+	require.NoError(t, err)
+
+	closed := make(chan error, 1)
+	go func() {
+		closed <- conn.Close()
+	}()
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		_ = conn.conn.Close()
+		<-closed
+		t.Fatal("Close blocked behind a writer without a timeout")
 	}
+
+	assert.Error(t, <-result)
 }
 
 func TestWebsocketIdleAfterTraffic(t *testing.T) {
@@ -247,7 +297,7 @@ func TestWebsocketIdleAfterTraffic(t *testing.T) {
 				const timeout = 5 * time.Second
 				conn, client := websocketTestConnection(t, t.Context(), timeout)
 				if !tc.initializing {
-					conn.reader.MarkInitialized()
+					conn.initialized = true
 				}
 				result := make(chan error, 1)
 				go func() {
@@ -266,7 +316,7 @@ func TestWebsocketIdleAfterTraffic(t *testing.T) {
 				if tc.op == ws.OpText {
 					require.NoError(t, <-result)
 
-					conn.reader.MarkInitialized()
+					conn.initialized = true
 					go func() {
 						var msg json.RawMessage
 						result <- conn.ReadJSON(&msg)
@@ -304,7 +354,7 @@ func TestWebsocketReadAfterCancellation(t *testing.T) {
 				defer cancel()
 				conn, _ := websocketTestConnection(t, ctx, 5*time.Second)
 				if tc.initialized {
-					conn.reader.MarkInitialized()
+					conn.initialized = true
 				}
 				cancel()
 				synctest.Wait() // Let cancellation set its interrupting deadline first.
