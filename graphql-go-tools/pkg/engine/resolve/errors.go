@@ -1,7 +1,6 @@
 package resolve
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -226,23 +225,18 @@ func (e *SubgraphError) Codes() []string {
 	return codes
 }
 
-// Error returns the high-level error without downstream errors. For more details, call Summary().
+// Error returns the high-level error without downstream errors.
 func (e *SubgraphError) Error() string {
-	var bf bytes.Buffer
-
-	if e.DataSourceInfo.Name != "" && e.Path != "" {
-		fmt.Fprintf(&bf, "Failed to fetch from Subgraph '%s' at Path: '%s'", e.DataSourceInfo.Name, e.Path)
-	} else {
-		fmt.Fprintf(&bf, "Failed to fetch from Subgraph '%s'", e.DataSourceInfo.Name)
-	}
-
+	const prefix = "Failed to fetch from Subgraph '"
+	name := e.DataSourceInfo.Name
+	var reasonPrefix string
 	if e.Reason != "" {
-		fmt.Fprintf(&bf, ", Reason: %s.", e.Reason)
-	} else {
-		fmt.Fprintf(&bf, ".")
+		reasonPrefix = ", Reason: "
 	}
-
-	return bf.String()
+	if name != "" && e.Path != "" {
+		return prefix + name + "' at Path: '" + e.Path + "'" + reasonPrefix + e.Reason + "."
+	}
+	return prefix + name + "'" + reasonPrefix + e.Reason + "."
 }
 
 func NewRateLimitError(subgraphName, path, reason string) *RateLimitError {
