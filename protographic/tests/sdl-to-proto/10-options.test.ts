@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileGraphQLToProto } from '../../src/index.js';
-import { expectValidProto, getFieldNumbersFromMessage, loadProtoFromText } from '../util.js';
+import { expectValidProto, getFieldNumbersFromMessage, getReservedNumbers, loadProtoFromText } from '../util.js';
 
 describe('SDL to Proto Options', () => {
   const simpleSDL = `
@@ -274,13 +274,13 @@ describe('Input field masks', () => {
     expect(lockData).toMatchObject(original.lockData!);
   });
 
-  it('Adding fields before existing fields preserves mask numbers on inputs and resolver arguments', () => {
+  it('Adding input fields and appending resolver arguments preserves mask numbers', () => {
     const initial = compileGraphQLToProto(schema, { inputFieldMask: true });
     const updated = schema
       .replace('update(patch:', 'update(id: ID!, patch:')
       .replace('displayName: String', 'lastName: String displayName: String')
-      .replace('posts(limit:', 'posts(offset: Int, limit:')
-      .replace('greeting(prefix:', 'greeting(suffix: String, prefix:');
+      .replace('posts(limit: Int)', 'posts(limit: Int, offset: Int)')
+      .replace('greeting(prefix: String)', 'greeting(prefix: String, suffix: String)');
     const { proto, lockData } = compileGraphQLToProto(updated, {
       inputFieldMask: true,
       lockData: structuredClone(initial.lockData!),
@@ -309,6 +309,22 @@ describe('Input field masks', () => {
       expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
     }
     expect(lockData).toMatchObject(initial.lockData!);
+  });
+
+  it('Resolver arguments skip the locked mask number even when masks are disabled', () => {
+    const initial = compileGraphQLToProto(schema, { inputFieldMask: true });
+    const updated = schema
+      .replace('posts(limit: Int)', 'posts(offset: Int, limit: Int)')
+      .replace('greeting(prefix: String)', 'greeting(suffix: String, prefix: String)');
+    const { proto, lockData } = compileGraphQLToProto(updated, { lockData: initial.lockData! });
+    expectValidProto(proto);
+    const root = loadProtoFromText(proto);
+    expect(getFieldNumbersFromMessage(root, 'ResolveUserPostsArgs')).toEqual({ offset: 1, limit: 3 });
+    expect(getFieldNumbersFromMessage(root, 'RequireUserGreetingByIdArgs')).toEqual({ suffix: 1, prefix: 3 });
+    for (const name of ['ResolveUserPostsArgs', 'RequireUserGreetingByIdArgs']) {
+      expect(getReservedNumbers(root, name)).toEqual([2]);
+      expect(lockData!.messages[name].fields).toEqual({ input_field_mask: 2 });
+    }
   });
 
   it('A removed field number stays reserved when masks are enabled and a removed mask number stays reserved', () => {

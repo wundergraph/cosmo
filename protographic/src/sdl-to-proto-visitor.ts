@@ -939,43 +939,59 @@ Example:
     return messageLines;
   }
 
-  private reconcileInputFields(messageName: string, fieldNames: string[]) {
-    const maskName = 'input_field_mask';
-    const includeMask = this.inputFieldMask && fieldNames.length > 0;
-    if (includeMask) {
-      if (fieldNames.some((name) => graphqlFieldToProtoField(name) === maskName)) {
-        throw new Error(`${messageName} already has a field named ${maskName}`);
-      }
-      this.addImport('google/protobuf/field_mask.proto');
-      fieldNames = [...fieldNames, maskName];
+  private inputMaskField(messageName: string, fieldNames: string[]): ProtoMessageField | undefined {
+    if (!this.inputFieldMask || fieldNames.length === 0) {
+      return undefined;
     }
+    const fieldName = 'input_field_mask';
+    if (fieldNames.some((name) => graphqlFieldToProtoField(name) === fieldName)) {
+      throw new Error(`${messageName} already has a field named ${fieldName}`);
+    }
+    this.addImport('google/protobuf/field_mask.proto');
+    return { fieldName, typeName: 'google.protobuf.FieldMask', fieldNumber: fieldNames.length + 1 };
+  }
 
-    const orderedFieldNames = this.lockManager.reconcileMessageFieldOrder(messageName, fieldNames);
+  private reconcileInputFields(messageName: string, fieldNames: string[]) {
+    const mask = this.inputMaskField(messageName, fieldNames);
+    const orderedFieldNames = this.lockManager.reconcileMessageFieldOrder(
+      messageName,
+      mask ? [...fieldNames, mask.fieldName] : fieldNames,
+    );
     const lock = this.lockManager.getLockData().messages[messageName];
-    const mask = includeMask
-      ? { fieldName: maskName, typeName: 'google.protobuf.FieldMask', fieldNumber: lock.fields[maskName] }
-      : undefined;
+    if (mask) {
+      mask.fieldNumber = lock.fields[mask.fieldName];
+    }
     return { orderedFieldNames, lock, mask };
   }
 
-  private lockResolverArguments(message: ProtoMessage): void {
-    // Keep positional numbering for resolvers that have never used a lock.
-    if (!this.inputFieldMask && !this.lockManager.getLockData().messages[message.messageName]) {
+  private applyResolverMask(message: ProtoMessage): void {
+    const messages = this.lockManager.getLockData().messages;
+    const mask = this.inputMaskField(
+      message.messageName,
+      message.fields.map((field) => field.fieldName),
+    );
+    const maskNumber = messages[message.messageName]?.fields.input_field_mask ?? mask?.fieldNumber;
+    if (maskNumber === undefined) {
       return;
     }
-    const fields = new Map(message.fields.map((field) => [field.fieldName, field]));
-    const { orderedFieldNames, lock, mask } = this.reconcileInputFields(message.messageName, [...fields.keys()]);
-    if (mask) {
-      fields.set(mask.fieldName, mask);
+
+    // Only the mask is locked. Positional arguments skip its number even when masks are disabled.
+    for (const field of message.fields) {
+      if (field.fieldNumber >= maskNumber) {
+        field.fieldNumber++;
+      }
     }
-    message.fields = orderedFieldNames.map((name) => ({ ...fields.get(name)!, fieldNumber: lock.fields[name] }));
-    if (lock.reservedNumbers?.length) {
-      message.reservedNumbers = this.formatReservedNumbers(lock.reservedNumbers);
+    if (mask) {
+      messages[message.messageName] = { fields: { input_field_mask: maskNumber } };
+      mask.fieldNumber = maskNumber;
+      message.fields.splice(maskNumber - 1, 0, mask);
+    } else {
+      message.reservedNumbers = String(maskNumber);
     }
   }
 
   private buildResolverArguments(message: ProtoMessage): string[] {
-    this.lockResolverArguments(message);
+    this.applyResolverMask(message);
     return this.buildMessage(message);
   }
 
@@ -1218,7 +1234,7 @@ Example:
         const fieldSet = this.getRequiredFieldSet(requiredField);
         const visitor = new RequiredFieldsVisitor(this.schema, entity, requiredField, fieldSet, {
           useWrapperTypes: this.useWrapperTypes,
-          lockArguments: (message) => this.lockResolverArguments(message),
+          applyResolverMask: (message) => this.applyResolverMask(message),
         });
         visitor.visit();
 

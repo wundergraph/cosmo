@@ -72,6 +72,8 @@ The generator adds a `google.protobuf.FieldMask` named `input_field_mask` to eac
 
 Each message uses its next available field number for the mask. The generator records that number in `service.proto.lock.json` so it stays stable when fields are added or reordered. Keep the lock file between generations. Removing the mask reserves its number like any other removed field.
 
+For field resolvers, including `@requires` fields, only the mask number is locked. Arguments follow their schema order and skip that number even when masks are disabled. Append new arguments to preserve existing argument numbers.
+
 <CodeGroup>
 ```graphql schema.graphql
 input ProductInput {
