@@ -126,6 +126,7 @@ type ResponseTreeProcessors struct {
 }
 
 type processorOptions struct {
+	staticTemplates                        *staticTemplates
 	shapes                                 *responseShapes
 	disableDeduplicateSingleFetches        bool
 	disableCreateConcreteSingleFetchTypes  bool
@@ -254,6 +255,7 @@ func NewProcessor(options ...ProcessorOption) *Processor {
 				disable: opts.disableCollectAuthorizationCoordinates,
 			},
 			resolveInputTemplates: &resolveInputTemplates{
+				static:  opts.staticTemplates,
 				disable: opts.disableResolveInputTemplates,
 			},
 			appendFetchID: &fetchIDAppender{

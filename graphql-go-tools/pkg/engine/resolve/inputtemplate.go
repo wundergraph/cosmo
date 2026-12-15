@@ -36,6 +36,14 @@ type InputTemplate struct {
 	// This is the case, e.g. when using batching and one sibling is null, resulting in a null value for one batch item
 	// Returning null in this case tells the batch implementation to skip this item
 	SetTemplateOutputToNullOnVariableNull bool
+
+	sharedSegments bool
+}
+
+// ShareSegments sets segments that other plans use too, so that compacting this plan leaves them alone.
+func (i *InputTemplate) ShareSegments(segments []TemplateSegment) {
+	i.Segments = segments
+	i.sharedSegments = true
 }
 
 func SetInputUndefinedVariables(preparedInput InputTemplateWriter, undefinedVariables []string) error {
