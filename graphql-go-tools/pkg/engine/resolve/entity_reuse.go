@@ -39,6 +39,7 @@ type entityKey struct {
 }
 
 type entityFetchState struct {
+	dependency *entityDependency
 	plan       *EntityReusePlan
 	headerHash uint64
 	variables  map[string]string

@@ -458,6 +458,7 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, done chan error) {
 		}
 	}()
 
+	var producers parallelEntityProducers
 	// Each completed iteration has either queued a result or started a worker.
 	for ; started < len(nodes); started++ {
 		node := nodes[started]
@@ -468,6 +469,9 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, done chan error) {
 			if prepared == nil {
 				done <- err
 				continue
+			}
+			if prepared.res.reuse != nil {
+				producers.connect(prepared, nodes[started+1:])
 			}
 		}
 		go l.resolveParallelBranch(node, prepared, done)
@@ -677,6 +681,21 @@ func (l *Loader) resolveSingle(ctx context.Context, item *FetchItem) error {
 
 func (l *Loader) resolvePrepared(ctx context.Context, prepared *preparedFetch) error {
 	defer batchEntityToolPool.Put(prepared.res.tools)
+	if state := prepared.res.reuse; state != nil && state.dependency != nil {
+		link := state.dependency
+		if link.producer {
+			defer close(link.done)
+		} else {
+			select {
+			case <-link.done:
+				l.retryEntityReuse(prepared)
+			case <-ctx.Done():
+				prepared.res.err = ctx.Err()
+				prepared.skipLoad = true
+				l.recordErroredFetchID(prepared.item)
+			}
+		}
+	}
 	if err := l.loadPhase(ctx, prepared); err != nil {
 		return errors.WithStack(err)
 	}
