@@ -6,7 +6,8 @@ import (
 )
 
 type FetchTreeNode struct {
-	Kind FetchTreeNodeKind `json:"kind"`
+	overlap *fetchOverlap
+	Kind    FetchTreeNodeKind `json:"kind"`
 	// Trigger is only set for subscription
 	Trigger         *FetchTreeNode   `json:"trigger"`
 	Item            *FetchItem       `json:"item"`

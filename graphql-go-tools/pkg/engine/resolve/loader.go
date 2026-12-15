@@ -493,9 +493,12 @@ func acquireParallelTask() *parallelTask {
 		task.run = func() {
 			// Report completion even if a source exits the goroutine with runtime.Goexit.
 			defer task.complete()
-			if task.prepared.item != nil {
+			switch {
+			case task.prepared.barrier != nil:
+				task.err = task.resolveEarly()
+			case task.prepared.item != nil:
 				task.err = task.loader.resolvePrepared(task.scope.ctx, &task.prepared)
-			} else {
+			default:
 				task.err = task.loader.resolveFetchNode(task.node, task.scope)
 			}
 		}
@@ -603,8 +606,17 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 }
 
 func (l *Loader) resolveSerial(nodes []*FetchTreeNode, scope *parallelScope) error {
-	for i := range nodes {
-		err := l.resolveFetchNode(nodes[i], scope)
+	for i := 0; i < len(nodes); i++ {
+		node := nodes[i]
+		if scope == nil && node != nil && node.overlap != nil &&
+			i+1 < len(nodes) && node.overlap.next == nodes[i+1] && l.canOverlap() {
+			if err := l.resolveOverlapping(node); err != nil {
+				return errors.WithStack(err)
+			}
+			i++
+			continue
+		}
+		err := l.resolveFetchNode(node, scope)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -746,6 +758,9 @@ func (l *Loader) loadPhase(ctx context.Context, prepared *preparedFetch) error {
 }
 
 func (l *Loader) mergePhase(prepared *preparedFetch) error {
+	if prepared.barrier != nil && !prepared.barrier.canMerge() {
+		return nil
+	}
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
 
@@ -820,6 +835,7 @@ func (l *Loader) resolvePrepared(ctx context.Context, prepared *preparedFetch) e
 }
 
 type preparedFetch struct {
+	barrier    *mergeBarrier
 	item       *FetchItem
 	items      []*astjson.Value
 	res        *result

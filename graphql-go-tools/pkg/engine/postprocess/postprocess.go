@@ -54,7 +54,7 @@ func (p *FetchTreeProcessors) processFlatFetchTree(response *resolve.GraphQLResp
 // organizeFetchTree merges same-subgraph entity fetches and organizes the tree into
 // a nested Parallel/Sequence structure, either via the scheduler or
 // as a Sequence of waves (Parallel groups) when the scheduler is disabled
-func (p *FetchTreeProcessors) organizeFetchTree(fetches *resolve.FetchTreeNode) {
+func (p *FetchTreeProcessors) organizeFetchTree(fetches *resolve.FetchTreeNode) bool {
 	merged := false
 	if !p.scheduleFetches.disable && fetches != nil && fetches.Kind == resolve.FetchTreeNodeKindSequence {
 		if !p.createMultiFetch.disable {
@@ -67,13 +67,14 @@ func (p *FetchTreeProcessors) organizeFetchTree(fetches *resolve.FetchTreeNode) 
 			merged = true
 		}
 		if err := p.scheduleFetches.ProcessFetchTree(fetches); err == nil {
-			return
+			return true
 		}
 	}
 	p.organizeFetchTreeInWaves(fetches)
 	if !merged {
 		p.createMultiFetch.ProcessFetchTree(fetches)
 	}
+	return false
 }
 
 func (p *FetchTreeProcessors) organizeFetchTreeInWaves(fetches *resolve.FetchTreeNode) {
@@ -330,8 +331,11 @@ func (p *Processor) Process(pre plan.Plan) {
 		// initialize the fetch tree
 		p.createFetchTree(t.Response)
 		p.fetchTreeProcessors.processFlatFetchTree(t.Response)
-		p.fetchTreeProcessors.organizeFetchTree(t.Response.Fetches)
+		scheduled := p.fetchTreeProcessors.organizeFetchTree(t.Response.Fetches)
 		p.fetchTreeProcessors.processOrganizedFetchTree(t.Response.Fetches)
+		if scheduled {
+			t.Response.Fetches.PlanFetchOverlap()
+		}
 
 	case *plan.DeferResponsePlan:
 		p.responseTreeProcessors.mergeFields.processResponse(t.Response.Response)

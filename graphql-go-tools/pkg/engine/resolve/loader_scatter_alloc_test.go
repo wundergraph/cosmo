@@ -45,3 +45,24 @@ func TestScatterRecyclesPreparation(t *testing.T) {
 		}
 	}))
 }
+
+func TestFetchOverlapReadyParents(t *testing.T) {
+	// Skipped parents report completion synchronously. With both results
+	// already queued, the second group needs no extra channel or barrier.
+	l := parallelLoader(context.Background())
+	l.erroredFetchIDs = map[int]struct{}{0: {}}
+	first := Parallel(overlapNode(1, nil, 0), overlapNode(2, nil, 0))
+	next := Parallel(overlapNode(3, nil, 1), overlapNode(4, nil, 1, 2))
+	tree := Sequence(first, next)
+	tree.PlanFetchOverlap()
+	require.NotNil(t, first.overlap)
+	allocs := func(node *FetchTreeNode) float64 {
+		return testing.AllocsPerRun(100, func() {
+			if err := l.ResolveFetchNode(node); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	require.Equal(t, allocs(first), allocs(tree))
+	require.Equal(t, map[int]struct{}{0: {}, 1: {}, 2: {}, 3: {}, 4: {}}, l.erroredFetchIDs)
+}
