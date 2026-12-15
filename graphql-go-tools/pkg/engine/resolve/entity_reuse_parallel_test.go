@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"runtime"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -322,21 +324,25 @@ func TestEntityReuseParallelPlanOrder(t *testing.T) {
 	key := p.res.parallelKey(miss, miss.branch.Fields[0])
 	age := EntityField{ResponseKey: "age", Selection: "age"}
 	other := p.res.parallelKey(miss, age)
-	partial, first, second := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	partial, first, second := &entityDependency{}, &entityDependency{}, &entityDependency{}
 	producers := parallelEntityProducers{key: {partial, first, second}, other: {first, second}}
 	miss.branch.Fields = append(miss.branch.Fields, age)
-	link := producers.match(p)
+	link := producers.match(p, l.entities)
 	require.NotNil(t, link)
-	require.Equal(t, first, link.done)
+	require.NotNil(t, first.done)
+	require.Equal(t, first.done, link.done)
+	require.False(t, first.shared)
+	require.Nil(t, partial.done)
+	require.Nil(t, second.done)
 	require.Equal(t, []entityFieldKey{key, other}, link.keys)
-	producers[other] = []chan struct{}{make(chan struct{})}
-	require.Nil(t, producers.match(p))
+	producers[other] = []*entityDependency{{}}
+	require.Nil(t, producers.match(p, l.entities))
 	p.res.reuse.misses[0].branch = nil
-	require.Nil(t, producers.match(p))
+	require.Nil(t, producers.match(p, l.entities))
 	p.res.reuse.misses = nil
-	require.Nil(t, producers.match(p))
+	require.Nil(t, producers.match(p, l.entities))
 	p.multiEntries = []preparedMultiEntry{{res: &result{fetchSkipped: true}}}
-	require.Nil(t, producers.match(p))
+	require.Nil(t, producers.match(p, l.entities))
 }
 
 func TestEntityReuseParallelNoConsumer(t *testing.T) {
@@ -352,7 +358,7 @@ func TestEntityReuseParallelNoConsumer(t *testing.T) {
 	partial := reuseSingle(new(recordingDataSource), "b", reuseFields(EntityField{ResponseKey: "name", Selection: "name"}, EntityField{ResponseKey: "age", Selection: "age"}))
 	for _, later := range [][]*FetchTreeNode{nil, {nil, Sequence(node), {}, other, unplanned, partial, Single(twoEntryMultiFetch(nil))}} {
 		var producers parallelEntityProducers
-		require.Zero(t, testing.AllocsPerRun(10, func() { producers.connect(p, later) }))
+		require.Zero(t, testing.AllocsPerRun(10, func() { producers.connect(p, later, l.entities) }))
 		require.Nil(t, producers)
 		require.Nil(t, p.res.reuse.dependency)
 	}
@@ -360,12 +366,13 @@ func TestEntityReuseParallelNoConsumer(t *testing.T) {
 	branch := p.res.reuse.misses[0].branch
 	branch.Fields = append(branch.Fields, EntityField{ResponseKey: "unused", Selection: "unused"})
 	var producers parallelEntityProducers
-	producers.connect(p, []*FetchTreeNode{siblingFetch(new(recordingDataSource), "b", "second")})
+	producers.connect(p, []*FetchTreeNode{siblingFetch(new(recordingDataSource), "b", "second")}, l.entities)
 	require.Len(t, producers, 1)
 	require.True(t, p.res.reuse.dependency.producer)
 	key := p.res.parallelKey(p.res.reuse.misses[0], branch.Fields[0])
-	require.Equal(t, []chan struct{}{p.res.reuse.dependency.done}, producers[key])
-
+	require.Len(t, producers[key], 1)
+	require.Same(t, p.res.reuse.dependency, producers[key][0])
+	require.Nil(t, p.res.reuse.dependency.done)
 }
 
 func TestEntityReuseParallelMultiProducer(t *testing.T) {
@@ -437,4 +444,136 @@ func TestEntityReuseParallelIncompleteKey(t *testing.T) {
 	require.NoError(t, l.ResolveFetchNode(Parallel(first, siblingFetch(second, "b", "label"))))
 	require.Equal(t, 1, second.calls)
 	require.Equal(t, `"second"`, reuseData(l, "b", "label"))
+}
+
+func TestEntityReuseParallelSignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := reuseLoader(t, `{"a":{"__typename":"Employee","id":1},"b":{"__typename":"Employee","id":1}}`)
+		p, err := l.preparePhase(siblingFetch(nil, "a", "name").Item)
+		require.NoError(t, err)
+		defer batchEntityToolPool.Put(p.res.tools)
+		miss := p.res.reuse.misses[0]
+		key := p.res.parallelKey(miss, miss.branch.Fields[0])
+		producer := &entityDependency{producer: true}
+		producers := parallelEntityProducers{key: {producer}}
+		signal := make(chan struct{}, 1)
+		l.entities.signal = signal
+		waiter := producers.match(p, l.entities)
+		require.Equal(t, signal, waiter.done)
+		require.Nil(t, l.entities.signal)
+		require.False(t, producer.shared)
+		require.Empty(t, waiter.done)
+
+		second := producers.match(p, l.entities)
+		require.True(t, producer.shared)
+		require.Equal(t, waiter.done, second.done)
+		l.finishEntityProducer(producer)
+		for _, link := range []*entityDependency{waiter, second} {
+			_, ok := <-link.done
+			require.False(t, ok)
+			p.res.reuse.dependency = link
+			l.retryEntityReuse(p, ok)
+			require.Nil(t, l.entities.signal)
+		}
+	})
+}
+
+func TestEntityReuseParallelSignalAfterRetry(t *testing.T) {
+	l := reuseLoader(t, `{"a":{"__typename":"Employee","id":1},"b":{"__typename":"Employee","id":1},"c":{"__typename":"Employee","id":2},"d":{"__typename":"Employee","id":2}}`)
+	pair := func(a, b string) *FetchTreeNode {
+		return Parallel(
+			siblingFetch(FakeDataSource(`{"data":{"_entities":[{"name":"Lin"}]}}`), a, "name"),
+			siblingFetch(nil, b, "nick"),
+		)
+	}
+	require.NoError(t, l.ResolveFetchNode(pair("a", "b")))
+	ch := l.entities.signal
+	require.NotNil(t, ch)
+	require.Equal(t, 1, cap(ch))
+	require.Empty(t, ch)
+	require.NoError(t, l.ResolveFetchNode(pair("c", "d")))
+	require.Equal(t, ch, l.entities.signal)
+	require.Empty(t, ch)
+	require.Equal(t, `"Lin"`, reuseData(l, "b", "nick"))
+	require.Equal(t, `"Lin"`, reuseData(l, "d", "nick"))
+}
+
+func TestEntityReuseParallelCancelledSignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := reuseLoader(t, `{"a":{"__typename":"Employee","id":1}}`)
+		p, err := l.preparePhase(siblingFetch(nil, "a", "name").Item)
+		require.NoError(t, err)
+		miss := p.res.reuse.misses[0]
+		key := p.res.parallelKey(miss, miss.branch.Fields[0])
+		producer := &entityDependency{producer: true}
+		producers := parallelEntityProducers{key: {producer}}
+		p.res.reuse.dependency = producers.match(p, l.entities)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.NoError(t, l.resolvePrepared(ctx, p))
+		require.ErrorIs(t, p.res.err, context.Canceled)
+		require.Nil(t, l.entities.signal)
+		l.finishEntityProducer(producer)
+		require.Len(t, producer.done, 1)
+		require.Nil(t, l.entities.signal)
+	})
+}
+
+// Pause the last consumer inside startParallel, before it joins the first waiter.
+type registrationRenderer struct {
+	VariableRenderer
+
+	registering chan struct{}
+	returned    chan struct{}
+}
+
+func (r registrationRenderer) RenderVariable(ctx context.Context, data *astjson.Value, out io.Writer) error {
+	close(r.registering)
+	<-r.returned
+	return r.VariableRenderer.RenderVariable(ctx, data, out)
+}
+
+func TestEntityReuseParallelProducerDuringRegistration(t *testing.T) {
+	for _, mode := range []string{"return", "exit"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := reuseLoader(t, `{"a":{"__typename":"Employee","id":1},"b":{"__typename":"Employee","id":1},"c":{"__typename":"Employee","id":1}}`)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				l.ctx = NewContext(ctx)
+				registering, returned := make(chan struct{}), make(chan struct{})
+				producer := siblingFetch(parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+					defer close(returned)
+					if mode == "exit" {
+						// Skip the normal merge, which also takes the data lock.
+						<-registering
+						runtime.Goexit()
+					}
+					return []byte(`{"data":{"_entities":[{"name":"Ada"}]}}`), nil
+				}), "a", "name")
+				second := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"second":"B"}]}}`)}
+				third := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"third":"C"}]}}`)}
+				b, c := siblingFetch(second, "b", "second"), siblingFetch(third, "c", "third")
+				b.Item.Fetch.FetchInfo().EntityReuse.Selections[0].Produces = nil
+				c.Item.Fetch.FetchInfo().EntityReuse.Selections[0].Produces = nil
+				item := &c.Item.Fetch.(*EntityFetch).Input.Item.Segments[0]
+				item.Renderer = registrationRenderer{item.Renderer, registering, returned}
+
+				require.NoError(t, l.ResolveFetchNode(Parallel(producer, b, c)))
+				require.NoError(t, ctx.Err())
+				require.Nil(t, l.entities.signal)
+				if mode == "exit" {
+					require.Equal(t, 1, second.calls)
+					require.Equal(t, 1, third.calls)
+					require.Equal(t, `"B"`, reuseData(l, "b", "second"))
+					require.Equal(t, `"C"`, reuseData(l, "c", "third"))
+				} else {
+					require.Zero(t, second.calls)
+					require.Zero(t, third.calls)
+					require.Equal(t, `"Ada"`, reuseData(l, "b", "second"))
+					require.Equal(t, `"Ada"`, reuseData(l, "c", "third"))
+				}
+			})
+		})
+	}
 }

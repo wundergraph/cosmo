@@ -8,7 +8,7 @@ import (
 
 // A parallel group is prepared in plan order. Only an earlier sibling
 // can be a producer, so a consumer never waits on itself or a cycle.
-type parallelEntityProducers map[entityFieldKey][]chan struct{}
+type parallelEntityProducers map[entityFieldKey][]*entityDependency
 
 type entityFieldKey struct {
 	entityKey
@@ -22,6 +22,7 @@ func (res *result) parallelKey(miss entityMiss, field EntityField) entityFieldKe
 
 type entityDependency struct {
 	producer bool
+	shared   bool
 	done     chan struct{}
 	keys     []entityFieldKey
 }
@@ -80,7 +81,7 @@ func (p *preparedFetch) hasParallelConsumer(later []*FetchTreeNode) bool {
 
 // Only wait for a single request that can satisfy every outstanding key.
 // A partial overlap must not serialize two loads or hide an earlier producer.
-func (producers parallelEntityProducers) match(p *preparedFetch) *entityDependency {
+func (producers parallelEntityProducers) match(p *preparedFetch, index *entityIndex) *entityDependency {
 	var keys []entityFieldKey
 	for res := range p.entityResults {
 		if res.reuse == nil || len(res.reuse.misses) == 0 {
@@ -106,18 +107,26 @@ func (producers parallelEntityProducers) match(p *preparedFetch) *entityDependen
 		if !slices.ContainsFunc(keys[1:], func(key entityFieldKey) bool {
 			return !slices.Contains(producers[key], candidate)
 		}) {
-			return &entityDependency{done: candidate, keys: keys}
+			// Allocate only after matching the actual representations.
+			if candidate.done != nil {
+				candidate.shared = true
+			} else if index.signal != nil {
+				candidate.done, index.signal = index.signal, nil
+			} else {
+				candidate.done = make(chan struct{}, 1)
+			}
+			return &entityDependency{done: candidate.done, keys: keys}
 		}
 	}
 	return nil
 }
 
-func (producers *parallelEntityProducers) connect(p *preparedFetch, later []*FetchTreeNode) {
+func (producers *parallelEntityProducers) connect(p *preparedFetch, later []*FetchTreeNode, index *entityIndex) {
 	if p.skipLoad {
 		return
 	}
 	if *producers != nil {
-		if link := producers.match(p); link != nil {
+		if link := producers.match(p, index); link != nil {
 			p.res.reuse.dependency = link
 			return
 		}
@@ -145,9 +154,9 @@ func (producers *parallelEntityProducers) add(state *entityFetchState, key entit
 		*producers = make(parallelEntityProducers)
 	}
 	if state.dependency == nil {
-		state.dependency = &entityDependency{producer: true, done: make(chan struct{})}
+		state.dependency = &entityDependency{producer: true}
 	}
-	(*producers)[key] = append((*producers)[key], state.dependency.done)
+	(*producers)[key] = append((*producers)[key], state.dependency)
 }
 
 // entityResults yields the entries that would go out on the wire, together
@@ -165,12 +174,29 @@ func (p *preparedFetch) entityResults(yield func(*result, []*astjson.Value) bool
 	}
 }
 
-// A completed producer may have failed or omitted a field. In that case
-// send the original, already prepared input, with its original target order.
-func (l *Loader) retryEntityReuse(p *preparedFetch) {
+// Even a producer exiting before merge must wait for sibling registration
+// under the data lock. A buffered send cannot block on a cancelled consumer.
+func (l *Loader) finishEntityProducer(link *entityDependency) {
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
-	for _, key := range p.res.reuse.dependency.keys {
+	if link.shared {
+		close(link.done)
+	} else if link.done != nil {
+		link.done <- struct{}{}
+	}
+}
+
+// A completed producer may have failed or omitted a field. In that case
+// send the original, already prepared input, with its original target order.
+func (l *Loader) retryEntityReuse(p *preparedFetch, received bool) {
+	l.dataBuffer.Lock()
+	defer l.dataBuffer.Unlock()
+	link := p.res.reuse.dependency
+	// Closed broadcasts and outstanding sends after cancellation are never reused.
+	if received {
+		l.entities.signal = link.done
+	}
+	for _, key := range link.keys {
 		if l.entities.lookup(key.entityKey).find(key.selection, key.variables) == nil {
 			return
 		}

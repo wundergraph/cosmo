@@ -594,7 +594,7 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 				continue
 			}
 			if prepared.res.reuse != nil {
-				producers.connect(prepared, nodes[started+1:])
+				producers.connect(prepared, nodes[started+1:], l.entities)
 			}
 		}
 		go task.run()
@@ -795,11 +795,11 @@ func (l *Loader) resolvePrepared(ctx context.Context, prepared *preparedFetch) e
 	if state := prepared.res.reuse; state != nil && state.dependency != nil {
 		link := state.dependency
 		if link.producer {
-			defer close(link.done)
+			defer l.finishEntityProducer(link)
 		} else {
 			select {
-			case <-link.done:
-				l.retryEntityReuse(prepared)
+			case _, received := <-link.done:
+				l.retryEntityReuse(prepared, received)
 			case <-ctx.Done():
 				prepared.res.err = ctx.Err()
 				prepared.skipLoad = true
