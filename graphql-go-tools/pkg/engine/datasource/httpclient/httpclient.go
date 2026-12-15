@@ -230,7 +230,7 @@ func SetInputPath(input, path []byte) []byte {
 	return out
 }
 
-func requestInputParams(input []byte) (url, method string, body, headers, queryParams []byte, trace bool, err error) {
+func requestInputParams(input []byte) (url, method, body, headers, queryParams []byte, trace bool, err error) {
 	jsonparser.EachKey(input, func(i int, value []byte, valueType jsonparser.ValueType, fieldErr error) {
 		if err != nil {
 			return
@@ -240,10 +240,18 @@ func requestInputParams(input []byte) (url, method string, body, headers, queryP
 			return
 		}
 		switch i {
-		case 0:
-			url, err = escape.JSONValueString(value, valueType)
-		case 1:
-			method, err = escape.JSONValueString(value, valueType)
+		case 0, 1:
+			decoded, decodeErr := escape.JSONValueBytes(value, valueType)
+			if decodeErr != nil {
+				// Preserve the error returned by JSONValueString for these fields.
+				err = jsonparser.MalformedValueError
+				return
+			}
+			if i == 0 {
+				url = decoded
+			} else {
+				method = decoded
+			}
 		case 2:
 			body, err = escape.JSONValueBytes(value, valueType)
 		case 3:

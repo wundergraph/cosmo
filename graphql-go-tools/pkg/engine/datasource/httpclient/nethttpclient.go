@@ -13,6 +13,7 @@ import (
 	"math"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"slices"
@@ -91,13 +92,8 @@ func GetResponseContext(ctx context.Context) *ResponseContext {
 	return value
 }
 
-func setRequest(ctx context.Context, request *http.Request) {
-	if value, ok := ctx.Value(responseContextKey{}).(*ResponseContext); ok {
-		value.Request = request
-	}
-}
-
-func setResponseStatus(ctx context.Context, request *http.Request, response *http.Response) {
+// SetResponseStatus records an HTTP attempt in the response context, if present.
+func SetResponseStatus(ctx context.Context, request *http.Request, response *http.Response) {
 	if value, ok := ctx.Value(responseContextKey{}).(*ResponseContext); ok {
 		if response != nil {
 			value.StatusCode = response.StatusCode
@@ -295,7 +291,7 @@ func addQueryParam(query url.Values, input []byte) error {
 	return addValue(value, valueType)
 }
 
-func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.Header, url, method string, headers, queryParams []byte, body io.Reader, enableTrace bool, contentType string, contentLength int) ([]byte, error) {
+func buildRequest(ctx context.Context, baseHeaders http.Header, url, method string, headers, queryParams []byte, body io.Reader, contentType string, contentLength int) (*http.Request, error) {
 	request, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return nil, err
@@ -337,21 +333,31 @@ func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.
 
 	request.Header.Add(AcceptHeader, ContentTypeJSON)
 	request.Header.Add(ContentTypeHeader, contentType)
-	request.Header.Set(AcceptEncodingHeader, EncodingGzip)
-	request.Header.Add(AcceptEncodingHeader, EncodingDeflate)
+	request.Header[AcceptEncodingHeader] = []string{EncodingGzip, EncodingDeflate}
 	if contentLength > 0 {
 		// always set the ContentLength field so that chunking can be avoided
 		// and other parties can more efficiently parse
 		request.ContentLength = int64(contentLength)
 	}
 
-	setRequest(ctx, request)
+	return request, nil
+}
 
+func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.Header, url, method string, headers, queryParams []byte, body io.Reader, enableTrace bool, contentType string, contentLength int) ([]byte, error) {
+	request, err := buildRequest(ctx, baseHeaders, url, method, headers, queryParams, body, contentType, contentLength)
+	if err != nil {
+		return nil, err
+	}
+	return doRequest(client, ctx, request, enableTrace)
+}
+
+func doRequest(client *http.Client, ctx context.Context, request *http.Request, enableTrace bool) ([]byte, error) {
+	SetResponseStatus(ctx, request, nil)
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
-	setResponseStatus(ctx, request, response)
+	SetResponseStatus(ctx, request, response)
 
 	data, err := ReadResponseBody(ctx, response)
 	if err != nil {
@@ -386,16 +392,31 @@ func makeHTTPRequest(client *http.Client, ctx context.Context, baseHeaders http.
 }
 
 func Do(client *http.Client, ctx context.Context, baseHeaders http.Header, requestInput []byte) (data []byte, err error) {
+	SetResponseStatus(ctx, nil, nil)
 	url, method, body, headers, queryParams, enableTrace, err := requestInputParams(requestInput)
 	if err != nil {
 		return nil, err
 	}
-	return makeHTTPRequest(client, ctx, baseHeaders, url, method, headers, queryParams, bytes.NewReader(body), enableTrace, ContentTypeJSON, len(body))
+	if doer, ok := client.Transport.(directHTTP1Doer); ok && directTarget(url, method) {
+		if !enableTrace && queryParams == nil && client.Jar == nil && client.CheckRedirect == nil && httptrace.ContextClientTrace(ctx) == nil {
+			if len(method) == 0 {
+				method = []byte(http.MethodGet)
+			}
+			data, handled, err := doer.doDirect(ctx, baseHeaders, url, method, headers, body, client.Timeout)
+			if handled {
+				return data, err
+			}
+		}
+		// Isolate fallback headers just as the direct request builder does.
+		baseHeaders = baseHeaders.Clone()
+	}
+	return makeHTTPRequest(client, ctx, baseHeaders, string(url), string(method), headers, queryParams, bytes.NewReader(body), enableTrace, ContentTypeJSON, len(body))
 }
 
 func DoMultipartForm(
 	client *http.Client, ctx context.Context, baseHeaders http.Header, requestInput []byte, files []*FileUpload,
 ) (data []byte, err error) {
+	SetResponseStatus(ctx, nil, nil)
 	if len(files) == 0 {
 		return nil, errors.New("no files provided")
 	}
@@ -448,7 +469,7 @@ func DoMultipartForm(
 		_ = multipartBody.Close()
 	}()
 
-	return makeHTTPRequest(client, ctx, baseHeaders, url, method, headers, queryParams, multipartBody, enableTrace, contentType, 0)
+	return makeHTTPRequest(client, ctx, baseHeaders, string(url), string(method), headers, queryParams, multipartBody, enableTrace, contentType, 0)
 }
 
 func multipartBytes(values map[string]io.Reader, files []*FileUpload) (*io.PipeReader, string, error) {
