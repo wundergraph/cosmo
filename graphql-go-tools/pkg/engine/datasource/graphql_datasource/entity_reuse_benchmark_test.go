@@ -1,6 +1,7 @@
 package graphql_datasource
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -143,12 +144,53 @@ func BenchmarkEntityReuseNoHit(b *testing.B) {
 	benchmarkStaff(b, transport, response, []string{"staff", "499", "id"}, "499")
 }
 
+// Use prebuilt subgraph replies so reading a large HTTP body doesn't mask
+// the cost of indexing a batch that turns out to have no matching IDs.
+type staffBatchSource struct {
+	resolve.DataSource
+
+	transport *staffTransport
+	response  []byte
+}
+
+func (s staffBatchSource) Load(context.Context, http.Header, []byte) ([]byte, error) {
+	s.transport.calls++
+	return s.response, nil
+}
+
+func BenchmarkEntityReuseNoHitBatch(b *testing.B) {
+	const query = "{staff{id name manager{__typename id peers{id label:name boss:manager{__typename id}}}}}"
+	transport := new(staffTransport)
+	response := staffPlanner(b, transport, true, query)()
+	nodes := response.Fetches.ChildNodes
+	require.Len(b, nodes, 4)
+	producer := nodes[1].Item.Fetch.(*resolve.BatchEntityFetch)
+	consumer := nodes[3].Item.Fetch.(*resolve.BatchEntityFetch)
+	require.Len(b, producer.Info.EntityReuse.Selections[0].Produces, 2)
+	require.Len(b, consumer.Info.EntityReuse.Selections[0].Fields, 2)
+
+	staff, people := make([]string, 500), make([]string, 500)
+	for i := range staff {
+		staff[i] = fmt.Sprintf(`{"__typename":"Employee","id":"%d"}`, i)
+		people[i] = `{"name":"Sam","manager":null}`
+	}
+	people[0] = `{"name":"Sam","manager":{"__typename":"Employee","id":"500"}}`
+	source := func(body string) staffBatchSource {
+		return staffBatchSource{transport: transport, response: []byte(`{"data":{` + body + `}}`)}
+	}
+	nodes[0].Item.Fetch.(*resolve.SingleFetch).DataSource = source(`"staff":[` + strings.Join(staff, ",") + `]`)
+	producer.DataSource = source(`"_entities":[` + strings.Join(people, ",") + `]`)
+	nodes[2].Item.Fetch.(*resolve.BatchEntityFetch).DataSource = source(`"_entities":[{"peers":[{"__typename":"Employee","id":"501"}]}]`)
+	consumer.DataSource = source(`"_entities":[{"label":"Kim","boss":null}]`)
+	benchmarkStaff(b, transport, response, []string{"staff", "0", "manager", "peers", "0", "label"}, "Kim")
+}
+
 func benchmarkStaff(b *testing.B, transport *staffTransport, response *resolve.GraphQLResponse, path []string, want string) {
 	a := arena.NewMonotonicArena()
 	defer a.Release()
 	db := new(resolve.DataBuffer)
 	ctx := resolve.NewContext(b.Context())
-	opts := resolve.ResolverOptions{}
+	opts := resolve.ResolverOptions{EnableEntityReuse: true}
 	loader := resolve.NewLoader(opts, nil, nil, resolve.NewSingleFlight(0), a, db, nil)
 	run := func() {
 		db.Lock()

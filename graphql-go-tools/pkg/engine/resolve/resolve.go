@@ -218,6 +218,17 @@ type ResolverOptions struct {
 	// and will override any values set for those options
 	// using runtime.GOMAXPROCS(0) allows the deduplication to scale with the CPU resources available to the process
 	SetDeduplicationShardCountToGOMAXPROCS bool
+
+	// EnableEntityReuse uses planned _entities results from this query only.
+	// Enable it with the planner option when matching representations, arguments
+	// and headers yield the same fields regardless of alias or batch position.
+	// Both operation and fetch must be queries with metadata, a planned selection,
+	// a source ID and no merge path. DisableSubgraphRequestDeduplication, files,
+	// rate limiting, a pre-fetch field authorizer, tracing, type renames, request
+	// extensions, PropagateFetchReasons, AllowCustomExtensionProperties and a
+	// response cache disable reuse. Hooks run only for requests sent. Header
+	// builders must hash all propagated headers that can affect the response.
+	EnableEntityReuse bool
 }
 
 // New returns a new Resolver. ctx.Done() is used to cancel all active subscriptions and streams.
@@ -335,6 +346,7 @@ func NewLoader(options ResolverOptions, allowedExtensionFields map[string]struct
 		apolloRouterCompatibilitySubrequestHTTPError:   options.ApolloRouterCompatibilitySubrequestHTTPError,
 		propagateFetchReasons:                          options.PropagateFetchReasons,
 		validateRequiredExternalFields:                 options.ValidateRequiredExternalFields,
+		enableEntityReuse:                              options.EnableEntityReuse,
 		singleFlight:                                   sf,
 		jsonArena:                                      a,
 	}

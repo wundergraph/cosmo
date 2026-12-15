@@ -1,10 +1,15 @@
 package postprocess
 
 import (
+	"context"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/wundergraph/astjson"
+
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
@@ -86,4 +91,64 @@ func TestEntityReuseKeySignature(t *testing.T) {
 	var key string
 	require.Zero(t, testing.AllocsPerRun(100, func() { key = entityKeySignature(id) }))
 	require.Equal(t, "id", key)
+}
+
+type employeeKeySource struct {
+	resolve.DataSource
+
+	inputs []string
+}
+
+func (s *employeeKeySource) Load(_ context.Context, _ http.Header, input []byte) ([]byte, error) {
+	s.inputs = append(s.inputs, string(input))
+	return []byte(`{"data":{"_entities":[{"name":"Sam"}]}}`), nil
+}
+
+func TestEntityReusePrunedKeyExecution(t *testing.T) {
+	const scalar = `{"__typename":"Employee","id":1}`
+	const compound = `{"__typename":"Employee","office":{"id":2},"id":1}`
+	run := func(enabled bool) (string, []string) {
+		source := new(employeeKeySource)
+		fetch := func(path, representation string, key ...resolve.EntityKeyField) *resolve.FetchTreeNode {
+			info := &resolve.FetchInfo{OperationType: ast.OperationTypeQuery, DataSourceID: "people", DataSourceName: "people"}
+			if enabled {
+				info.EntityReuse = &resolve.EntityReusePlan{Selections: []resolve.EntitySelection{{
+					TypeName: "Employee", Key: key, Fields: []resolve.EntityField{{Selection: "name", ResponseKey: "name"}},
+				}}}
+			}
+			return resolve.SingleWithPath(&resolve.EntityFetch{
+				Info: info, DataSource: source,
+				Input: resolve.EntityInput{Item: resolve.InputTemplate{Segments: []resolve.TemplateSegment{
+					{SegmentType: resolve.StaticSegmentType, Data: []byte(representation)},
+				}}},
+				PostProcessing: resolve.PostProcessingConfiguration{SelectResponseDataPath: []string{"data", "_entities", "0"}},
+			}, path, resolve.ObjectPath(path))
+		}
+		id := resolve.EntityKeyField{Name: "id"}
+		office := resolve.EntityKeyField{Name: "office", Children: []resolve.EntityKeyField{id}}
+		middle := fetch("b", compound, office, id)
+		tree := resolve.Sequence(fetch("a", scalar, id), middle, fetch("c", scalar, id))
+		pruneEntityReuse(tree)
+		require.Nil(t, middle.Item.Fetch.FetchInfo().EntityReuse)
+
+		db := new(resolve.DataBuffer)
+		db.Lock()
+		db.Set(astjson.MustParse(`{"a":` + scalar + `,"b":` + compound + `,"c":` + scalar + `}`))
+		db.Unlock()
+		loader := resolve.NewLoader(resolve.ResolverOptions{EnableEntityReuse: enabled}, nil, nil, resolve.NewSingleFlight(1), nil, db, nil)
+		ctx := resolve.NewContext(t.Context())
+		require.NoError(t, loader.LoadGraphQLResponseData(ctx, &resolve.GraphQLResponse{Info: &resolve.GraphQLResponseInfo{OperationType: ast.OperationTypeQuery}, Fetches: tree}))
+		require.NoError(t, ctx.SubgraphErrors())
+		db.Lock()
+		defer db.Unlock()
+		for _, path := range []string{"a", "b", "c"} {
+			require.Equal(t, "Sam", string(db.Get().GetStringBytes(path, "name")))
+		}
+		return string(db.Get().MarshalTo(nil)), source.inputs
+	}
+	want, all := run(false)
+	got, sent := run(true)
+	require.JSONEq(t, want, got)
+	require.Equal(t, []string{scalar, compound, scalar}, all)
+	require.Equal(t, []string{scalar, compound}, sent)
 }

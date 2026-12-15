@@ -118,6 +118,9 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 			}
 		}
 
+		if l.enableEntityReuse && l.singleFlightAllowed(fetchItem) && entryRes.ds == res.ds {
+			l.prepareEntityReuse(entryRes, res, entry.Info)
+		}
 		items := l.selectEntryTargets(entry)
 		entries[k] = preparedMultiEntry{entry: entry, items: items, res: entryRes, prunedPart: part}
 
@@ -284,6 +287,9 @@ func (l *Loader) renderEntryRepresentations(
 		if ref, ok := tools.batchHashToIndex[itemHash]; ok &&
 			bytes.Equal(repsBuf.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
 			batchStats[ref.index] = arena.SliceAppend(tools.a, batchStats[ref.index], items[i])
+			continue
+		}
+		if entryRes.reuse != nil && l.reuseEntity(entryRes, item, itemInput.Bytes()) {
 			continue
 		}
 		if addSeparator {

@@ -164,6 +164,7 @@ type result struct {
 	// ]
 	batchStats   [][]*astjson.Value
 	fetchSkipped bool
+	batchMerged  bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
 
 	statusCode int
 	err        error
@@ -207,6 +208,7 @@ type result struct {
 	// responseCache is what the hooks are told the cache did for the fetch.
 	responseCache ResponseCacheInfo
 	rootFields    []GraphCoordinate
+	reuse         *entityFetchState
 	// out is the subgraph response body
 	out               []byte
 	singleFlightStats *singleFlightStats
@@ -372,9 +374,13 @@ type Loader struct {
 	// singleFlight is the SubgraphRequestSingleFlight object shared across all client requests.
 	// It's thread safe and can be used to de-duplicate subgraph requests.
 	singleFlight *SubgraphRequestSingleFlight
+
+	enableEntityReuse bool
+	entities          map[entityKey]entityFields // Protected by dataBuffer.Lock.
 }
 
 func (l *Loader) Free() {
+	l.entities = nil
 	l.info = nil
 	l.ctx = nil
 	l.taintedObjs = nil
@@ -390,6 +396,7 @@ func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse
 }
 
 func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
+	l.entities = nil
 	l.errors = nil
 	l.skipValueCompletion = false
 	l.subgraphErrors = nil
@@ -628,7 +635,23 @@ func (l *Loader) mergePhase(prepared *preparedFetch) error {
 	defer l.dataBuffer.Unlock()
 
 	if prepared.multiEntries != nil {
-		return l.mergeMultiEntityResult(prepared)
+		if err := l.mergeMultiEntityResult(prepared); err != nil || prepared.res.reuse == nil {
+			return err
+		}
+		// If a sent entry failed validation, discard hits for the whole request.
+		for i := range prepared.multiEntries {
+			entry := prepared.multiEntries[i].res
+			if !prepared.res.fetchSkipped && !entry.fetchSkipped && !entry.batchMerged {
+				return nil
+			}
+		}
+		for i := range prepared.multiEntries {
+			entry := &prepared.multiEntries[i]
+			if err := l.mergeEntityHits(entry.res, entry.entry.Item); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
 	if err := l.responseCacheCollect(prepared); err != nil {
@@ -638,6 +661,9 @@ func (l *Loader) mergePhase(prepared *preparedFetch) error {
 
 	err := l.mergeResult(prepared.item, prepared.res, prepared.items)
 	l.callOnFinished(prepared.res)
+	if err == nil && prepared.res.reuse != nil && (prepared.res.fetchSkipped || prepared.res.batchMerged) {
+		return l.mergeEntityHits(prepared.res, prepared.item)
+	}
 	return err
 }
 
@@ -1103,6 +1129,7 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 				Path:     fetchItem.ResponsePath,
 			})
 		}
+		l.recordEntities(res, response, responseData)
 		if slices.Contains(taintedIndices, 0) {
 			l.taintedObjs.add(items[0])
 		}
@@ -1111,6 +1138,7 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	// A single-origin multi entry over an empty _entities array is a benign no-op,
 	// matching the unmerged EntityFetch whose ["data","_entities","0"] selects null.
 	if res.emptyAliasIsBenign(responseData) {
+		res.batchMerged = true
 		return nil
 	}
 	batch := responseData.GetArray()
@@ -1139,6 +1167,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 				}
 			}
 		}
+		res.batchMerged = true
+		l.recordEntities(res, response, responseData)
 		return nil
 	}
 
@@ -1994,6 +2024,7 @@ func (l *Loader) prepareSingleFetch(fetchItem *FetchItem, fetch *SingleFetch, it
 
 func (l *Loader) prepareEntityFetch(fetchItem *FetchItem, fetch *EntityFetch, items []*astjson.Value, res *result, prepared *preparedFetch) error {
 	res.init(fetch.PostProcessing, fetch.Info)
+	l.prepareEntityReuse(res, res, fetch.Info)
 	input := l.itemsData(items)
 	if l.ctx.TracingOptions.Enable {
 		fetch.Trace = &DataSourceLoadTrace{}
@@ -2110,6 +2141,11 @@ func (l *Loader) prepareEntityFetch(fetchItem *FetchItem, fetch *EntityFetch, it
 		}
 	}
 
+	if res.reuse != nil && l.reuseEntity(res, input, renderedItem) {
+		res.fetchSkipped = true
+		prepared.skipLoad = true
+		return nil
+	}
 	_, _ = item.WriteTo(preparedInput)
 
 	responseCacheFooterStart := preparedInput.Len()
@@ -2216,6 +2252,7 @@ var (
 
 func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntityFetch, items []*astjson.Value, res *result, prepared *preparedFetch) error {
 	res.init(fetch.PostProcessing, fetch.Info)
+	l.prepareEntityReuse(res, res, fetch.Info)
 
 	if l.ctx.TracingOptions.Enable {
 		fetch.Trace = &DataSourceLoadTrace{}
@@ -2386,6 +2423,9 @@ WithNextItem:
 			if ref, ok := res.tools.batchHashToIndex[itemHash]; ok &&
 				bytes.Equal(preparedInput.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
 				batchStats[ref.index] = arena.SliceAppend(res.tools.a, batchStats[ref.index], items[i])
+				continue WithNextItem
+			}
+			if res.reuse != nil && l.reuseEntity(res, item, itemInput.Bytes()) {
 				continue WithNextItem
 			}
 			if addSeparator {
@@ -2593,8 +2633,13 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 		ctx = context.WithValue(ctx, operationTypeContextKey, l.info.OperationType)
 	}
 
-	headers, extraKey := l.headersForSubgraphRequest(fetchItem)
-	res.sentHeaders = headers
+	var extraKey uint64
+	if res.reuse != nil {
+		extraKey = res.reuse.headerHash
+	} else {
+		res.sentHeaders, extraKey = l.headersForSubgraphRequest(fetchItem)
+	}
+	headers := res.sentHeaders
 
 	// For conditional gRPC/ConnectRPC datasources, include RenderedGRPCRequestIdentity
 	// in SubgraphRequestSingleFlight identity so concurrent requests with different
