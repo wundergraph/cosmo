@@ -9,6 +9,7 @@ type EntitySelection struct {
 	TypeName string
 	Key      []EntityKeyField
 	Fields   []EntityField // All must match to skip a representation.
+	Produces []EntityField // Only fields requested by a later fetch.
 }
 
 type EntityKeyField struct {

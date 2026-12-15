@@ -1191,7 +1191,34 @@ func estimateFetchInfoBytes(info *FetchInfo) int64 {
 		int64(cap(info.CoordinateDependencies))*int64(unsafe.Sizeof(FetchDependency{})) +
 		int64(cap(info.FetchReasons))*int64(unsafe.Sizeof(FetchReason{})) +
 		int64(cap(info.PropagatedFetchReasons))*int64(unsafe.Sizeof(FetchReason{})) +
-		int64(cap(info.nullableRequiresCoords))*int64(unsafe.Sizeof(GraphCoordinate{}))
+		int64(cap(info.nullableRequiresCoords))*int64(unsafe.Sizeof(GraphCoordinate{})) +
+		estimateEntityReuseBytes(info.EntityReuse)
+}
+
+func estimateEntityReuseBytes(p *EntityReusePlan) int64 {
+	if p == nil {
+		return 0
+	}
+	size := int64(unsafe.Sizeof(*p)) + int64(cap(p.Selections))*int64(unsafe.Sizeof(EntitySelection{}))
+	for i := range p.Selections {
+		selection := &p.Selections[i]
+		size += int64(len(selection.TypeName)) + estimateEntityKeyBytes(selection.Key)
+		for _, fields := range [...][]EntityField{selection.Fields, selection.Produces} {
+			size += int64(cap(fields)) * int64(unsafe.Sizeof(EntityField{}))
+			for _, field := range fields {
+				size += int64(len(field.ResponseKey)+len(field.Selection)) + int64(cap(field.Variables))*int64(unsafe.Sizeof(""))
+			}
+		}
+	}
+	return size
+}
+
+func estimateEntityKeyBytes(fields []EntityKeyField) int64 {
+	size := int64(cap(fields)) * int64(unsafe.Sizeof(EntityKeyField{}))
+	for _, field := range fields {
+		size += int64(len(field.Name)) + estimateEntityKeyBytes(field.Children)
+	}
+	return size
 }
 
 func estimateTemplateSegmentsBytes(segs []TemplateSegment) int64 {

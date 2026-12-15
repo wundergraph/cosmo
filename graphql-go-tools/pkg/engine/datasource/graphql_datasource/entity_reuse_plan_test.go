@@ -11,6 +11,7 @@ import (
 	grpcdatasource "github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/grpc_datasource"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasourcetesting"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/postprocess"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
@@ -304,5 +305,57 @@ func TestEntityReuseConfigureFetch(t *testing.T) {
 			}
 			datasourcetesting.RunTest(multiFetchArgDefinition(), operation, "Staff", nil, cfg, datasourcetesting.WithFieldInfo(), datasourcetesting.WithPlanCheck(check))(t)
 		})
+	}
+}
+
+func TestEntityReusePostprocess(t *testing.T) {
+	for _, multi := range []bool{false, true} {
+		config := multiFetchPlanConfig(t, multi)
+		config.EnableEntityReuse = true
+		var opts []postprocess.ProcessorOption
+		if multi {
+			opts = append(opts, postprocess.EnableMultiFetch())
+		}
+		check := func(t *testing.T, actual plan.Plan) {
+			tree := actual.(*plan.SynchronousResponsePlan).Response.Fetches
+			root := tree.ChildNodes[0].Item.Fetch.(*resolve.SingleFetch)
+			require.Nil(t, root.Info.EntityReuse)
+			if multi {
+				entries := tree.ChildNodes[1].Item.Fetch.(*resolve.MultiEntityFetch).Input.Entries
+				require.Nil(t, entries[0].Info.EntityReuse)
+				require.Nil(t, entries[1].Info.EntityReuse)
+			} else {
+				siblings := tree.ChildNodes[1].ChildNodes
+				require.Nil(t, siblings[0].Item.Fetch.FetchInfo().EntityReuse)
+				require.Nil(t, siblings[1].Item.Fetch.FetchInfo().EntityReuse)
+			}
+		}
+		datasourcetesting.RunTest(multiFetchDefinition(), "{employees{id products} employee{id notes}}", "", nil, config,
+			datasourcetesting.WithFieldInfo(), datasourcetesting.WithPostProcessor(opts...), datasourcetesting.WithPlanCheck(check))(t)
+	}
+}
+
+func TestEntityReusePlannedFetches(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		response := staffPlanner(t, new(staffTransport), enabled, staffOperation)()
+		nodes := response.Fetches.ChildNodes
+		require.Len(t, nodes, 4)
+		require.Nil(t, nodes[0].Item.Fetch.FetchInfo().EntityReuse)
+		producer := nodes[1].Item.Fetch.FetchInfo()
+		require.Nil(t, nodes[2].Item.Fetch.FetchInfo().EntityReuse)
+		consumer := nodes[3].Item.Fetch.FetchInfo()
+		require.Equal(t, "people", producer.DataSourceID)
+		require.Equal(t, producer.DataSourceID, consumer.DataSourceID)
+		if !enabled {
+			require.Nil(t, producer.EntityReuse)
+			require.Nil(t, consumer.EntityReuse)
+			continue
+		}
+		require.Len(t, producer.EntityReuse.Selections, 1)
+		require.Equal(t, []resolve.EntityField{{ResponseKey: "name", Selection: "name"}}, producer.EntityReuse.Selections[0].Produces)
+		require.Len(t, producer.EntityReuse.Selections[0].Fields, 2)
+		require.Equal(t, &resolve.EntityReusePlan{Selections: []resolve.EntitySelection{{
+			TypeName: "Employee", Key: []resolve.EntityKeyField{{Name: "id"}}, Fields: []resolve.EntityField{{ResponseKey: "label", Selection: "name"}},
+		}}}, consumer.EntityReuse)
 	}
 }
