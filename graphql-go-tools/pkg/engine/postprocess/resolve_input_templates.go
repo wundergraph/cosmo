@@ -73,10 +73,18 @@ func resolveInputTemplate(variables resolve.Variables, input string, template *r
 		return
 	}
 
-	segments := strings.Split(input, "$$")
+	count, staticBytes := inputTemplateSize(input)
+	if count > cap(template.Segments)-len(template.Segments) {
+		segments := make([]resolve.TemplateSegment, len(template.Segments), len(template.Segments)+count)
+		copy(segments, template.Segments)
+		template.Segments = segments
+	}
 
+	// Pack the literals together, limiting each slice so an append cannot
+	// overwrite the next literal.
+	data := make([]byte, staticBytes)
 	isVariable := false
-	for _, seg := range segments {
+	for seg := range strings.SplitSeq(input, "$$") {
 		switch {
 		case isVariable:
 			i, _ := strconv.Atoi(seg)
@@ -84,11 +92,24 @@ func resolveInputTemplate(variables resolve.Variables, input string, template *r
 			template.Segments = append(template.Segments, variableTemplateSegment)
 			isVariable = false
 		default:
+			n := len(seg)
+			copy(data, seg)
 			template.Segments = append(template.Segments, resolve.TemplateSegment{
 				SegmentType: resolve.StaticSegmentType,
-				Data:        []byte(seg),
+				Data:        data[:n:n],
 			})
+			data = data[n:]
 			isVariable = true
 		}
 	}
+}
+
+func inputTemplateSize(input string) (segments, staticBytes int) {
+	for seg := range strings.SplitSeq(input, "$$") {
+		if segments%2 == 0 {
+			staticBytes += len(seg)
+		}
+		segments++
+	}
+	return segments, staticBytes
 }
