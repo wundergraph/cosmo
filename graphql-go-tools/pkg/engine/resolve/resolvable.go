@@ -128,6 +128,9 @@ type Resolvable struct {
 	// deferDescriptors holds every defer descriptor for the operation, keyed by defer id.
 	deferDescriptors map[int]DeferDescriptor
 
+	// pendingDefers tracks the IDs announced to the client and still awaiting completion.
+	pendingDefers map[int]DeferDescriptor
+
 	// typeNames is a stack of the runtime `__typename` at each object layer; it is
 	// indexed by depth to evaluate `... on Type` fragment type conditions.
 	typeNames [][]byte
@@ -270,6 +273,7 @@ func (r *Resolvable) Reset() {
 	r.deferMode = false
 	r.currentDefer = nil
 	r.deferDescriptors = nil
+	r.pendingDefers = nil
 	r.enableDeferRender = false
 	r.deferIncrementalItemWritten = false
 	r.deferItemDataNull = false
@@ -395,16 +399,24 @@ func (r *Resolvable) ResolveDeferBatch(rootData *Object, out io.Writer, outstand
 	return r.ResolveFrozenDeferBatch(frozen, out, outstanding)
 }
 
-// renderCompleted writes `"completed":[{"id":"<n>"[,"errors":[...]]}]` for the
-// current defer. When withErrors is true the accumulated r.errors are attached
-// to the completed entry (used when the fragment had no deliverable incremental
-// data, e.g. it null-bubbled or failed before/around its render).
-func (r *Resolvable) renderCompleted(withErrors bool) {
+// renderCompleted attaches errors when a fragment has no deliverable data.
+// On request expiry the same error applies to every pending ID.
+func (r *Resolvable) renderCompleted(withErrors bool, ids ...int) {
 	r.printBytes(quote)
 	r.printBytes(literalCompleted)
 	r.printBytes(quote)
 	r.printBytes(colon)
 	r.printBytes(lBrack)
+	for i, id := range ids {
+		if i > 0 {
+			r.printBytes(comma)
+		}
+		r.renderCompletedEntry(id, withErrors)
+	}
+	r.printBytes(rBrack)
+}
+
+func (r *Resolvable) renderCompletedEntry(id int, withErrors bool) {
 	r.printBytes(lBrace)
 	// "id":"<n>"
 	r.printBytes(quote)
@@ -412,7 +424,7 @@ func (r *Resolvable) renderCompleted(withErrors bool) {
 	r.printBytes(quote)
 	r.printBytes(colon)
 	r.printBytes(quote)
-	r.printBytes([]byte(strconv.Itoa(r.currentDefer.ID)))
+	r.printBytes([]byte(strconv.Itoa(id)))
 	r.printBytes(quote)
 	if withErrors {
 		r.printBytes(comma)
@@ -423,31 +435,24 @@ func (r *Resolvable) renderCompleted(withErrors bool) {
 		r.printNode(r.errors)
 	}
 	r.printBytes(rBrace)
-	r.printBytes(rBrack)
 }
 
-// ResolveDeferError writes a terminal defer envelope that reports a
-// fragment-scoped error on the completed entry (no incremental data) and
-// terminates with hasNext. It is used when a deferred group fails in its fetch
-// phase (e.g. a hard pre-fetch authorizer/rate-limiter error): the announced
-// pending is completed with the error and the multipart stream terminates.
+// ResolveDeferError completes a single failed fetch without incremental data.
 func (r *Resolvable) ResolveDeferError(out io.Writer, message string, outstanding *int64) error {
+	*outstanding--
+	return r.resolveDeferErrors(out, message, *outstanding != 0, r.currentDefer.ID)
+}
+
+func (r *Resolvable) resolveDeferErrors(out io.Writer, message string, hasNext bool, ids ...int) error {
 	r.out = out
 	r.printErr = nil
 	r.path = r.path[:0]
 	r.errors = nil
 	r.addError(message, nil)
 
-	// The failing defer completes; drive the outstanding count down by one. The
-	// frame that reaches zero writes the terminal hasNext:false. Serialised by
-	// dc.db.Lock() (held by the caller), so a plain mutation is safe.
-	*outstanding--
-	isLast := *outstanding == 0
-
-	// {"completed":[{"id":"<n>","errors":[...]}],"hasNext":<bool>}
 	r.printBytes(lBrace)
-	r.renderCompleted(true)
-	r.printHasNext(!isLast)
+	r.renderCompleted(true, ids...)
+	r.printHasNext(hasNext)
 	r.printBytes(rBrace)
 
 	return r.printErr

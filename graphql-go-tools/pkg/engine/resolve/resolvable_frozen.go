@@ -92,9 +92,9 @@ func (r *Resolvable) ResolveFrozen(ctx context.Context, frozen *FrozenResponse, 
 		if hasErrors {
 			r.data = astjson.NullValue
 		}
-		live := r.liveChildDescriptors(0)
-		if len(live) > 0 {
-			r.printPendingEntries(live)
+		r.pendingDefers = r.liveChildDescriptors(0)
+		if len(r.pendingDefers) > 0 {
+			r.printPendingEntries(r.pendingDefers)
 			r.printHasNext(true)
 		}
 	}
@@ -197,6 +197,12 @@ func (r *Resolvable) ResolveFrozenDeferBatch(frozen *FrozenResponse, out io.Writ
 		}
 	}
 
+	// Rendering into scratch can outlive the request. Check before writing
+	// any part of the frame to the response writer.
+	if err := deferRequestErr(r.ctx.ctx); err != nil {
+		return nil, err
+	}
+
 	liveChildren = r.liveChildDescriptors(r.currentDefer.ID)
 
 	*outstanding += int64(len(liveChildren)) - 1
@@ -215,7 +221,7 @@ func (r *Resolvable) ResolveFrozenDeferBatch(frozen *FrozenResponse, out io.Writ
 		r.printBytes(comma)
 	}
 
-	r.renderCompleted(shouldSkipIncremental && r.hasErrors())
+	r.renderCompleted(shouldSkipIncremental && r.hasErrors(), r.currentDefer.ID)
 	r.printPendingEntries(liveChildren)
 	r.printHasNext(!isLast)
 	r.printBytes(rBrace)
