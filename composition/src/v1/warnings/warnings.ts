@@ -12,6 +12,16 @@ import type {
   UnsupportedDirectiveWarningParams,
 } from './params';
 import { type SubgraphName } from '../../types/types';
+import { MAX_OR_SCOPES } from '../constants/constants';
+
+export function highScopeCountWarning(fieldCoords: string, count: number): Warning {
+  return new Warning({
+    message:
+      `Field "${fieldCoords}" has ${count} alternatives for @requiresScopes. ` +
+      `Consider reducing the number of alternatives. Composition allows up to ${MAX_OR_SCOPES} per field.`,
+    subgraph: { name: '' },
+  });
+}
 
 export function invalidOverrideTargetSubgraphNameWarning(
   targetSubgraphName: string,

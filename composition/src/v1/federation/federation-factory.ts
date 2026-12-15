@@ -2641,20 +2641,21 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            if (
-              fieldAuthData.inheritedData.requiredScopes.length * namedTypeAuthData.requiredScopes.length >
-              MAX_OR_SCOPES
-            ) {
+            const scopes = mergeRequiredScopesByAND(
+              fieldAuthData.inheritedData.requiredScopes,
+              namedTypeAuthData.requiredScopes,
+              MAX_OR_SCOPES,
+            );
+            const scopesByOR = mergeRequiredScopesByAND(
+              fieldAuthData.inheritedData.requiredScopesByOR,
+              namedTypeAuthData.requiredScopesByOR,
+              MAX_OR_SCOPES,
+            );
+            if (!scopes || !scopesByOR) {
               this.invalidORScopesCoords.add(coords);
             } else {
-              fieldAuthData.inheritedData.requiredScopesByOR = mergeRequiredScopesByAND(
-                fieldAuthData.inheritedData.requiredScopesByOR,
-                namedTypeAuthData.requiredScopesByOR,
-              );
-              fieldAuthData.inheritedData.requiredScopes = mergeRequiredScopesByAND(
-                fieldAuthData.inheritedData.requiredScopes,
-                namedTypeAuthData.requiredScopes,
-              );
+              fieldAuthData.inheritedData.requiredScopes = scopes;
+              fieldAuthData.inheritedData.requiredScopesByOR = scopesByOR;
             }
             break;
           }
@@ -3398,7 +3399,7 @@ export class FederationFactory {
       });
     }
     for (const authorizationData of this.authorizationDataByParentTypeName.values()) {
-      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData);
+      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData, this.warnings);
     }
     return {
       directiveDefinitionByName: this.directiveDefinitionByName,
@@ -3726,7 +3727,7 @@ export class FederationFactory {
       });
     }
     for (const authorizationData of this.authorizationDataByParentTypeName.values()) {
-      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData);
+      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData, this.warnings);
     }
     return {
       directiveDefinitionByName: this.directiveDefinitionByName,

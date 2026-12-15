@@ -59,7 +59,6 @@ import {
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
 import {
-  addScopes,
   fieldDatasToSimpleFieldDatas,
   isCompositeOutputNodeKind,
   isObjectDefinitionData,
@@ -67,6 +66,7 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
+  mergeRequiredScopesByOR,
   newAuthorizationData,
   newFieldAuthorizationData,
 } from '../utils/utils';
@@ -3122,17 +3122,15 @@ export class NormalizationFactory {
   }
 
   extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {
-    if (orScopes.length > MAX_OR_SCOPES) {
-      this.invalidORScopesCoords.add(directiveCoords);
-      return;
-    }
-    for (const scopes of orScopes) {
+    const alternatives = orScopes.map((scopes) => {
       const newANDScopes = new Set<string>();
       for (const scope of (scopes as ListValueNode).values) {
         newANDScopes.add((scope as StringValueNode).value);
       }
-      // An empty alternative is always satisfied, so addScopes removes every other alternative of the directive.
-      addScopes(requiredScopes, newANDScopes);
+      return newANDScopes;
+    });
+    if (!mergeRequiredScopesByOR(requiredScopes, alternatives)) {
+      this.invalidORScopesCoords.add(directiveCoords);
     }
   }
 

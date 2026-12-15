@@ -28,9 +28,12 @@ import {
   STRING_SCALAR,
   UNION,
 } from '../../utils/string-constants';
-import { addIterableToSet, addSets } from '../../utils/utils';
+import { addIterableToSet } from '../../utils/utils';
+import { mergeRequiredScopesByAND, reduceScopes } from './scopes';
+import { type Warning } from '../../warnings/types';
+import { highScopeCountWarning } from '../warnings/warnings';
 import type { KeyFieldSetData } from '../normalization/types/types';
-import { MAX_OR_SCOPES } from '../constants/constants';
+import { MAX_OR_SCOPES, OR_SCOPES_WARNING_THRESHOLD } from '../constants/constants';
 import 'core-js/modules/esnext.set.is-subset-of.v2';
 import 'core-js/modules/esnext.set.is-superset-of.v2';
 import type { CompositeOutputNodeKind } from '../../ast/utils';
@@ -296,31 +299,16 @@ export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: S
   targetORScopes.push(sourceANDScopes);
 }
 
-export function mergeRequiredScopesByAND(
-  targetScopes: Array<Set<string>>,
-  sourceScopes: Array<Set<string>>,
-): Array<Set<string>> {
-  if (targetScopes.length < 1 || sourceScopes.length < 1) {
-    for (const sourceANDScopes of sourceScopes) {
-      targetScopes.push(new Set<string>(sourceANDScopes));
-    }
-    return targetScopes;
-  }
-  const mergedANDScopes: Array<Set<string>> = [];
-  for (const sourceANDScopes of sourceScopes) {
-    for (const targetANDScopes of targetScopes) {
-      const mergedScopes = addSets(sourceANDScopes, targetANDScopes);
-      addScopes(mergedANDScopes, mergedScopes);
-    }
-  }
-  return mergedANDScopes;
-}
+export { mergeRequiredScopesByAND };
 
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
-  for (const sourceANDScopes of sourceScopes) {
-    addScopes(targetScopes, sourceANDScopes);
+  const alternatives = reduceScopes([...targetScopes, ...sourceScopes], MAX_OR_SCOPES);
+  if (!alternatives) {
+    return false;
   }
-  return targetScopes.length <= MAX_OR_SCOPES;
+  targetScopes.length = 0;
+  targetScopes.push(...alternatives);
+  return true;
 }
 
 export function upsertFieldAuthorizationData(
@@ -335,25 +323,25 @@ export function upsertFieldAuthorizationData(
   }
   existingData.inheritedData.requiresAuthentication ||= incomingData.inheritedData.requiresAuthentication;
   existingData.originalData.requiresAuthentication ||= incomingData.originalData.requiresAuthentication;
+  const inherited = mergeRequiredScopesByAND(
+    existingData.inheritedData.requiredScopes,
+    incomingData.inheritedData.requiredScopes,
+    MAX_OR_SCOPES,
+  );
+  const original = mergeRequiredScopesByAND(
+    existingData.originalData.requiredScopes,
+    incomingData.originalData.requiredScopes,
+    MAX_OR_SCOPES,
+  );
   if (
-    !mergeRequiredScopesByOR(
-      existingData.inheritedData.requiredScopesByOR,
-      incomingData.inheritedData.requiredScopes,
-    ) ||
-    existingData.inheritedData.requiredScopes.length * incomingData.inheritedData.requiredScopes.length >
-      MAX_OR_SCOPES ||
-    existingData.originalData.requiredScopes.length * incomingData.originalData.requiredScopes.length > MAX_OR_SCOPES
+    !inherited ||
+    !original ||
+    !mergeRequiredScopesByOR(existingData.inheritedData.requiredScopesByOR, incomingData.inheritedData.requiredScopes)
   ) {
     return false;
   }
-  existingData.inheritedData.requiredScopes = mergeRequiredScopesByAND(
-    existingData.inheritedData.requiredScopes,
-    incomingData.inheritedData.requiredScopes,
-  );
-  existingData.originalData.requiredScopes = mergeRequiredScopesByAND(
-    existingData.originalData.requiredScopes,
-    incomingData.originalData.requiredScopes,
-  );
+  existingData.inheritedData.requiredScopes = inherited;
+  existingData.originalData.requiredScopes = original;
   return true;
 }
 
@@ -403,13 +391,11 @@ export function upsertAuthorizationData(
     return;
   }
   existingData.requiresAuthentication ||= incomingData.requiresAuthentication;
-  if (
-    !mergeRequiredScopesByOR(existingData.requiredScopesByOR, incomingData.requiredScopes) ||
-    existingData.requiredScopes.length * incomingData.requiredScopes.length > MAX_OR_SCOPES
-  ) {
+  const scopes = mergeRequiredScopesByAND(existingData.requiredScopes, incomingData.requiredScopes, MAX_OR_SCOPES);
+  if (!scopes || !mergeRequiredScopesByOR(existingData.requiredScopesByOR, incomingData.requiredScopes)) {
     invalidORScopesCoords.add(incomingData.typeName);
   } else {
-    existingData.requiredScopes = mergeRequiredScopesByAND(existingData.requiredScopes, incomingData.requiredScopes);
+    existingData.requiredScopes = scopes;
   }
   for (const [fieldName, fieldAuthData] of incomingData.fieldAuthDataByFieldName) {
     if (!upsertFieldAuthorizationData(existingData.fieldAuthDataByFieldName, fieldAuthData)) {
@@ -421,10 +407,15 @@ export function upsertAuthorizationData(
 export function upsertAuthorizationConfiguration(
   fieldConfigurationByFieldCoords: Map<string, FieldConfiguration>,
   authorizationData: AuthorizationData,
+  warnings?: Warning[],
 ) {
   const typeName = authorizationData.typeName;
   for (const [fieldName, fieldAuthData] of authorizationData.fieldAuthDataByFieldName) {
     const fieldCoords = `${typeName}.${fieldName}`;
+    const count = fieldAuthData.inheritedData.requiredScopes.length;
+    if (count >= OR_SCOPES_WARNING_THRESHOLD) {
+      warnings?.push(highScopeCountWarning(fieldCoords, count));
+    }
     const existingConfig = fieldConfigurationByFieldCoords.get(fieldCoords);
     if (existingConfig) {
       existingConfig.requiresAuthentication = fieldAuthData.inheritedData.requiresAuthentication;

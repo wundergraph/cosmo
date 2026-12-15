@@ -23,7 +23,9 @@ import {
   SCHEMA_QUERY_DEFINITION,
 } from '../utils/utils';
 import {
+  createSubgraph,
   federateSubgraphsContractFailure,
+  federateSubgraphsContractSuccess,
   federateSubgraphsFailure,
   federateSubgraphsSuccess,
   normalizeString,
@@ -326,12 +328,28 @@ describe('Authorization directives tests', () => {
       );
     });
 
-    test('that an error is returned if the limit of @requiresScopes scopes is exceeded #1', () => {
-      const result = normalizeSubgraphFailure(nf, ROUTER_COMPATIBILITY_VERSION_ONE);
+    test('Normalization rejects 8193 distinct alternatives on each type', () => {
+      const result = normalizeSubgraphFailure(subgraphOverScopeLimit(), ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]).toStrictEqual(
         orScopesLimitError(MAX_OR_SCOPES, ['Query', 'Interface', 'Enum', 'Scalar']),
       );
+    });
+
+    test('A final subset can reduce an oversized list to a single alternative', () => {
+      const alternatives = Array.from({ length: 8193 }, (_, i) => ['read', String(i)]);
+      alternatives.push(['read']);
+      const subgraph = createSubgraph(
+        'catalog',
+        `
+          type Query {
+            item: ID @requiresScopes(scopes: ${JSON.stringify(alternatives)})
+          }
+        `,
+      );
+      const result = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(result.fieldConfigurations[0].requiredScopes).toEqual([['read']]);
+      expect(result.warnings).toHaveLength(0);
     });
 
     test('that an error is returned if @requiresScopes scopes are not a list of lists', () => {
@@ -1167,20 +1185,76 @@ describe('Authorization directives tests', () => {
       );
     });
 
-    test('that an error is returned if the limit of @requiresScopes scopes is exceeded by named type auth data', () => {
-      const result = federateSubgraphsFailure([fda], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.enum', 'Query.scalar']));
+    const excludeTagged = { tagNamesToExclude: new Set(['excluded']), tagNamesToInclude: new Set<string>() };
+
+    test.each([
+      { fields: 8, types: 9, count: 72, warns: false },
+      { fields: 31, types: 33, count: 1023, warns: false },
+      { fields: 32, types: 32, count: 1024, warns: true },
+      { fields: 64, types: 128, count: 8192, warns: true },
+    ])('Base graphs and contracts retain $count alternatives per field', ({ fields, types, count, warns }) => {
+      const subgraphs = [scopeSubgraph(fields, types)];
+      const base = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+      const contract = federateSubgraphsContractSuccess(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(Object.keys(contract.federatedGraphClientSchema.getQueryType()!.getFields())).toEqual(['ping']);
+      for (const graph of [base, contract]) {
+        expect(graph.warnings).toHaveLength(warns ? 2 : 0);
+        for (const field of ['enum', 'scalar']) {
+          const config = graph.fieldConfigurations.find((f) => f.typeName === 'Query' && f.fieldName === field);
+          expect(config?.requiredScopes).toHaveLength(count);
+          expect(config?.requiredScopesByOR).toEqual(config?.requiredScopes);
+          expect(config?.requiredScopes?.[0]).toEqual(['type0', 'field0']);
+          expect(config?.requiredScopes?.at(-1)).toEqual([`type${types - 1}`, `field${fields - 1}`]);
+          if (warns) {
+            expect(graph.warnings.map((warning) => warning.message)).toContainEqual(
+              expect.stringContaining(`"Query.${field}" has ${count} alternatives`),
+            );
+          }
+        }
+      }
     });
 
-    test('that a contract graph returns the OR limit error if a type @requiresScopes merges into a field @requiresScopes', () => {
-      const result = federateSubgraphsContractFailure(
-        [fda],
-        { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
-        ROUTER_COMPATIBILITY_VERSION_ONE,
+    test('Base graphs and contracts reject 8193 alternatives even on excluded fields', () => {
+      const subgraphs = [scopeSubgraph(3, 2731)];
+      const base = federateSubgraphsFailure(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+      const contract = federateSubgraphsContractFailure(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
+      for (const graph of [base, contract]) {
+        expect(graph.errors).toStrictEqual([orScopesLimitError(8192, ['Query.enum', 'Query.scalar'])]);
+      }
+    });
+
+    test.each([10, 13])('A shared field across %i subgraphs produces one warning', (count) => {
+      const subgraphs = Array.from({ length: count }, (_, i) =>
+        createSubgraph(
+          `subgraph${i}`,
+          `
+            type Query {
+              shared: ID @shareable @requiresScopes(scopes: [["a${i}"], ["b${i}"]])
+            }
+          `,
+        ),
       );
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.enum', 'Query.scalar']));
+      const result = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(result.fieldConfigurations[0].requiredScopes).toHaveLength(2 ** count);
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0].message).toContain('Query.shared');
+    });
+
+    test('Overlapping scope lists retain only the nonredundant alternatives in order', () => {
+      const shared = Array.from({ length: 99 }, (_, i) => [`shared${i}`]);
+      const subgraphs = ['a', 'b'].map((scope) =>
+        createSubgraph(
+          scope,
+          `
+            type Query {
+              shared: ID @shareable @requiresScopes(scopes: ${JSON.stringify([[scope], ...shared])})
+            }
+          `,
+        ),
+      );
+      const result = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(result.fieldConfigurations[0].requiredScopes).toEqual([['b', 'a'], ...shared]);
+      expect(result.warnings).toHaveLength(0);
     });
 
     test('that the federated graph and its router configuration are generated correctly for interfaces #1.1', () => {
@@ -1952,30 +2026,32 @@ const ne: Subgraph = {
   `),
 };
 
-const nf: Subgraph = {
-  name: 'nf',
-  url: '',
-  definitions: parse(`
-    type Query @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      enum: Enum!
-      scalar: Scalar!
-    }
-    
-    interface Interface @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      name: String!
-    }
-    
-    type Object implements Interface {
-      name: String!
-    }
-    
-    enum Enum @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      VALUE
-    }
-    
-    scalar Scalar @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]])
-  `),
-};
+function subgraphOverScopeLimit(): Subgraph {
+  const scopesOverLimit = scopeAlternatives('scope', 8193);
+  return createSubgraph(
+    'catalog',
+    `
+      type Query @requiresScopes(scopes: ${scopesOverLimit}) {
+        enum: Enum!
+        scalar: Scalar!
+      }
+
+      interface Interface @requiresScopes(scopes: ${scopesOverLimit}) {
+        name: String!
+      }
+
+      type Object implements Interface {
+        name: String!
+      }
+
+      enum Enum @requiresScopes(scopes: ${scopesOverLimit}) {
+        VALUE
+      }
+
+      scalar Scalar @requiresScopes(scopes: ${scopesOverLimit})
+    `,
+  );
+}
 
 const nh: Subgraph = {
   name: 'nh',
@@ -2117,30 +2193,30 @@ const fcb: Subgraph = {
   `),
 };
 
-const fda: Subgraph = {
-  name: 'fda',
-  url: '',
-  definitions: parse(`
-    type Query {
-      enum: Enum! @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]])
-      scalar: Scalar! @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]])
-    }
-    
-    interface Interface @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]]) {
-      name: String!
-    }
+function scopeAlternatives(prefix: string, count: number): string {
+  return JSON.stringify(Array.from({ length: count }, (_, i) => [`${prefix}${i}`]));
+}
 
-    type Object implements Interface @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]]) {
-      name: String!
-    }
+function scopeSubgraph(fieldCount: number, typeCount: number): Subgraph {
+  const fields = scopeAlternatives('field', fieldCount);
+  const types = scopeAlternatives('type', typeCount);
+  return createSubgraph(
+    'catalog',
+    `
+      type Query {
+        ping: String
+        enum: Enum! @tag(name: "excluded") @requiresScopes(scopes: ${fields})
+        scalar: Scalar! @tag(name: "excluded") @requiresScopes(scopes: ${fields})
+      }
 
-    enum Enum @requiresScopes(scopes: [["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      VALUE
-    }
-    
-    scalar Scalar @requiresScopes(scopes: [["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]])
-  `),
-};
+      enum Enum @requiresScopes(scopes: ${types}) {
+        VALUE
+      }
+
+      scalar Scalar @requiresScopes(scopes: ${types})
+    `,
+  );
+}
 
 const fea: Subgraph = {
   name: 'fea',
@@ -2234,10 +2310,10 @@ const fba: Subgraph = {
   url: '',
   definitions: parse(`
     type Query {
-      entity: Entity! @shareable @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"]])
+      entity: Entity! @shareable @requiresScopes(scopes: ${scopeAlternatives('a', 91)})
     }
     
-    interface Interface @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"]]) {
+    interface Interface @requiresScopes(scopes: ${scopeAlternatives('a', 91)}) {
       id: ID! 
     }
     
@@ -2246,7 +2322,7 @@ const fba: Subgraph = {
       enum: Enum! @shareable
     }
     
-    enum Enum @requiresScopes(scopes: [["a"], ["b"], ["c"], ["d"], ["e"]]) {
+    enum Enum @requiresScopes(scopes: ${scopeAlternatives('a', 91)}) {
       VALUE
     }
   `),
@@ -2256,15 +2332,15 @@ const fbb: Subgraph = {
   name: 'fbb',
   url: '',
   definitions: parse(`
-    type Query @requiresScopes(scopes: [["f"], ["g"], ["h"], ["i"], ["j"]]) {
+    type Query @requiresScopes(scopes: ${scopeAlternatives('b', 91)}) {
       entity: Entity! @shareable
     }
 
     interface Interface {
-      enum: Enum! @requiresScopes(scopes: [["f"], ["g"], ["h"], ["i"], ["j"]])
+      enum: Enum! @requiresScopes(scopes: ${scopeAlternatives('b', 91)})
     }
     
-    type Entity implements Interface @key(fields: "id")  @requiresScopes(scopes: [["f"], ["g"], ["h"], ["i"], ["j"]]) {
+    type Entity implements Interface @key(fields: "id")  @requiresScopes(scopes: ${scopeAlternatives('b', 91)}) {
       id: ID!
       enum: Enum! @shareable
     }
