@@ -1198,6 +1198,11 @@ func (r *Resolvable) walkFrozenString(s *FrozenNode, value *astjson.Value) bool 
 			} else {
 				r.renderScalarFieldBytes(content, nullable)
 			}
+		} else if buf, ok := r.out.(*bytes.Buffer); ok && r.printErr == nil &&
+			r.ctx != nil && r.ctx.fieldRenderer == nil && buf.Available() >= len(value.GetStringBytes())+2 {
+			// Use spare output capacity instead of copying through marshalBuf.
+			// MarshalTo can still grow the slice if escaping needs more space.
+			_, r.printErr = buf.Write(value.MarshalTo(buf.AvailableBuffer()))
 		} else {
 			r.renderScalarFieldValue(value, nullable)
 		}

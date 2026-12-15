@@ -111,6 +111,7 @@ type Resolvable struct {
 	// skipValueCompletion suppresses value-completion extension output for this
 	// render (set from the loader when a fetch had errors but no data).
 	skipValueCompletion bool
+	responseBytes       int
 
 	// representationConditions carries request-local conditions when Resolvable
 	// renders an entity representation object via GraphQLVariableResolveRenderer.
@@ -245,6 +246,7 @@ func (r *Resolvable) Reset() {
 	r.wroteErrors = false
 	r.wroteData = false
 	r.skipValueCompletion = false
+	r.responseBytes = 0
 	r.data = nil
 	r.errors = nil
 	r.valueCompletion = nil
@@ -294,6 +296,7 @@ func (r *Resolvable) initCostControl() {
 
 func (r *Resolvable) Init(ctx *Context, initialData []byte, operationType ast.OperationType) (err error) {
 	r.ctx = ctx
+	r.responseBytes = 0
 	ctx.setResponseCacheSurrogateKeys(nil)
 	if r.authorization == nil {
 		r.authorization = NewFieldAuthorization(ctx)

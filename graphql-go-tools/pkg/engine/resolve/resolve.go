@@ -311,7 +311,7 @@ func New(ctx context.Context, options ResolverOptions) *Resolver {
 		heartbeatInterval:            options.SubscriptionHeartbeatInterval,
 		maxSubscriptionFetchTimeout:  options.MaxSubscriptionFetchTimeout,
 		resolveArenaPool:             arena.NewArenaPool(),
-		responseBufferPool:           make(responseBufferPool, min(options.MaxConcurrency, 64)),
+		responseBufferPool:           responseBufferPool{small: make(chan *bytes.Buffer, min(options.MaxConcurrency, 64))},
 		loaderPool:                   make(chan *Loader, min(options.MaxConcurrency, 64)),
 		subgraphRequestSingleFlight:  NewSingleFlight(options.SubgraphRequestDeduplicationShardCount),
 		inboundRequestSingleFlight:   NewRequestSingleFlight(options.InboundRequestDeduplicationShardCount),
@@ -360,6 +360,13 @@ func NewLoader(options ResolverOptions, allowedExtensionFields map[string]struct
 // tree belongs to the resolvable. Deferred groups share a DataBuffer across
 // renders and manage their loaders separately.
 func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLResponse) error {
+	_, err := r.loadResponseData(resolvable, response, false)
+	return err
+}
+
+// When retainBody is set the caller must keep the returned snapshot reachable
+// until the last read of the resolved tree.
+func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLResponse, retainBody bool) ([]byte, error) {
 	var loader *Loader
 	select {
 	case loader = <-r.loaderPool:
@@ -368,15 +375,17 @@ func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLRespons
 	}
 	loader.dataBuffer.Set(resolvable.data)
 	loader.jsonArena = resolvable.astjsonArena
+	loader.retainBody = retainBody
 	loader.authorization = resolvable.authorization
 	defer r.releaseLoader(loader)
 
 	if err := loader.LoadGraphQLResponseData(resolvable.ctx, response); err != nil {
-		return err
+		return nil, err
 	}
 	resolvable.data = loader.dataBuffer.Get()
 	resolvable.subgraphExtensions = loader.subgraphExtensions
 	resolvable.skipValueCompletion = loader.skipValueCompletion
+	resolvable.responseBytes = loader.responseBytes
 	// Preserve trigger errors before fetch errors. A selected JSON null
 	// produces a non-nil value that cannot accept array items.
 	if resolvable.errors == nil || resolvable.errors.Type() != astjson.TypeArray {
@@ -384,7 +393,7 @@ func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLRespons
 	} else if loader.errors != nil {
 		resolvable.errors.AppendArrayItems(resolvable.astjsonArena, loader.errors)
 	}
-	return nil
+	return loader.responseBody, nil
 }
 
 func (r *Resolver) releaseLoader(loader *Loader) {
@@ -578,6 +587,7 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		return nil, err
 	}
 
+	var body []byte
 	loadedWhileCancelled := false
 	if !ctx.ExecutionOptions.SkipLoader {
 		// Pre-fetch field authorization only matters when fetches actually run. When the loader is
@@ -587,7 +597,7 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 			r.resolveArenaPool.Release(resolveArena)
 			return nil, err
 		}
-		err = r.loadResponse(resolvable, response)
+		body, err = r.loadResponseData(resolvable, response, true)
 		// A data source may report a cancel as an error body and no error (gRPC),
 		// so only the leader's ctx tells whether the loaded data is the followers' too.
 		loadedWhileCancelled = ctx.ctx.Err() != nil
@@ -601,11 +611,14 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		lead.abort(errDeduplicatedLeaderCancelled)
 	}
 
-	buf := r.responseBufferPool.acquire()
+	expanded := response.expandedSize.Load()
+	buf := r.responseBufferPool.acquire(max(resolvable.responseBytes, int(expanded)))
 	defer r.responseBufferPool.release(buf)
 
 	responseResolveStart := time.Now()
 	err = resolvable.ResolveResponse(ctx.ctx, response, buf)
+	// The GC cannot see byte references stored inside the JSON arena.
+	runtime.KeepAlive(body)
 	resp.ResponseResolveStartTime = responseResolveStart
 	resp.ResponseResolveDuration = time.Since(responseResolveStart)
 	if err != nil {
@@ -617,6 +630,13 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 	// The output buffer now owns the response. Release the data arena
 	// before a potentially slow client write.
 	r.resolveArenaPool.Release(resolveArena)
+	var hint uint32
+	if buf.Len() > smallResponseLimit && buf.Len() > resolvable.responseBytes {
+		hint = uint32(min(buf.Len(), maxResponseEstimate))
+	}
+	if hint != expanded {
+		response.expandedSize.Store(hint)
+	}
 	responseWriteStart := time.Now()
 	_, err = writer.Write(buf.Bytes())
 	resp.ResponseWriteStartTime = responseWriteStart
@@ -698,7 +718,7 @@ func (r *Resolver) ResolveGraphQLDeferResponseSynchronous(ctx *Context, response
 	resolvable.currentDefer = nil
 	resolvable.deferDescriptors = response.DeferDescriptors
 
-	buf := r.responseBufferPool.acquire()
+	buf := r.responseBufferPool.acquire(loader.responseBytes)
 	defer r.responseBufferPool.release(buf)
 
 	responseResolveStart := time.Now()

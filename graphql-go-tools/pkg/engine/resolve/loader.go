@@ -177,6 +177,7 @@ type result struct {
 	batchStats [][]*astjson.Value
 
 	// Group the outcome flags so the hook state fits in the same allocation.
+	privateBody           bool
 	fetchSkipped          bool
 	batchMerged           bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
 	authorizationRejected bool
@@ -258,10 +259,22 @@ func (r *result) parsedResponse(l *Loader) (*astjson.Value, error) {
 		return r.multi.response, nil
 	}
 	if r.parsed == nil {
-		parsed, err := astjson.ParseBytesWithArena(l.jsonArena, r.out)
+		// Skip a second full-size copy for a large private snapshot. The
+		// loader hands the GC root to the renderer before returning to the pool.
+		var parsed *astjson.Value
+		var err error
+		if l.retainBody && r.privateBody && l.responseBody == nil && len(r.out) > 32<<10 {
+			parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
+			if err == nil {
+				l.responseBody = r.out
+			}
+		} else {
+			parsed, err = astjson.ParseBytesWithArena(l.jsonArena, r.out)
+		}
 		if err != nil {
 			return nil, err
 		}
+		l.countResponseBytes(len(r.out))
 		r.parsed = parsed
 	}
 	return r.parsed, nil
@@ -339,6 +352,12 @@ type Loader struct {
 	// and apolloCompatibilityValueCompletionInExtensions is enabled.
 	// Read back by the caller after ResolveFetchNode.
 	skipValueCompletion bool
+	responseBytes       int
+
+	// Single-pass renders can keep one private body alive until the tree
+	// has been serialized. Other users need self-contained arena values.
+	retainBody   bool
+	responseBody []byte
 
 	// Apollo compatibility flags — copied from ResolvableOptions in NewLoader.
 	// Replaces reading l.resolvable.options at fetch time.
@@ -402,11 +421,14 @@ func (l *Loader) Free() {
 	l.taintedObjs = nil
 	l.erroredFetchIDs = nil
 	l.subgraphErrors = nil
+	l.retainBody = false
 	// Init also resets these results. Clear them here so idle loaders
 	// don't retain request or arena memory in the pool.
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
+	l.responseBytes = 0
+	l.responseBody = nil
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -421,6 +443,8 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
+	l.responseBytes = 0
+	l.responseBody = nil
 	l.subgraphErrors = nil
 	l.ctx = ctx
 	l.info = responseInfo
@@ -1110,8 +1134,6 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		l.renderErrorsFailedToFetch(fetchItem, res, emptyGraphQLResponse)
 		return nil
 	}
-	// astjson.ParseBytesWithArena copies bytes onto the arena internally,
-	// tying the byte lifecycle to the arena and preventing GC-related segfaults.
 	// Multi entries share a response parsed once by the parent.
 	response, err := res.parsedResponse(l)
 	if err != nil {
@@ -2642,7 +2664,9 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 	}
 
 	if !l.singleFlightAllowed(fetchItem) {
-		// Disable single flight for mutations
+		// The source transfers ownership or loadByContextDirect takes a
+		// snapshot. No other request can observe this copy.
+		res.privateBody = true
 		return l.loadByContextDirect(ctx, source, headers, input, res)
 	}
 
@@ -2698,7 +2722,12 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 
 	// A panic or runtime.Goexit must wake followers without publishing an empty success.
 	item.leaderAborted = true
-	defer l.singleFlight.Finish(item)
+	defer func() {
+		l.singleFlight.Finish(item)
+		// Finish removes the flight under the bucket lock. No more followers
+		// can join, and only the first follower creates the loaded channel.
+		res.privateBody = item.loaded == nil
+	}()
 
 	// helps the http client to create buffers at the right size
 	ctx = httpclient.WithHTTPClientSizeHint(ctx, item.sizeHint)
