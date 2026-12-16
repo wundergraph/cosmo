@@ -521,20 +521,12 @@ func (p *StaticUsagePlan) EvaluateInputUsage(definition *ast.Document, variables
 		return []*graphqlmetrics.InputUsageInfo{}
 	}
 
-	varSubgraphs := make(map[string][]string, len(p.Vars))
-	for i := range p.Vars {
-		varSubgraphs[p.str(p.Vars[i].NormalizedName)] = p.strSlice(p.Vars[i].Subgraphs)
-	}
-	mapper := &subgraphMapper{
-		variableToSubgraphs: varSubgraphs,
-	}
-	traverser := newInputTraverser(definition, mapper)
+	traverser := newInputTraverser(definition)
 
 	for i := range p.Vars {
 		v := &p.Vars[i]
-		normName := p.str(v.NormalizedName)
 		typeName := p.str(v.TypeName)
-		originalVarName := normName
+		originalVarName := p.str(v.NormalizedName)
 		if remapVariables != nil {
 			if remapped, exists := remapVariables[originalVarName]; exists {
 				originalVarName = remapped
@@ -548,18 +540,17 @@ func (p *StaticUsagePlan) EvaluateInputUsage(definition *ast.Document, variables
 		if jsonField == nil {
 			defNode, ok := definition.NodeByNameStr(typeName)
 			if ok && defNode.Kind == ast.NodeKindInputObjectTypeDefinition {
-				traverser.currentVariableName = normName
 				traverser.appendUniqueUsage(&graphqlmetrics.InputUsageInfo{
 					NamedType:   typeName,
 					Path:        []string{typeName},
-					SubgraphIDs: varSubgraphs[normName],
+					SubgraphIDs: p.strSlice(v.Subgraphs),
 					IsNull:      true,
 				})
 			}
 			continue
 		}
 
-		traverser.currentVariableName = normName
+		traverser.subgraphIDs = p.strSlice(v.Subgraphs)
 		isNull := jsonField.Type() == astjson.TypeNull
 		traverser.traverse(jsonField, originalVarName, typeName, "", isNull)
 	}

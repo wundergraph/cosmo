@@ -409,18 +409,8 @@ func (p *pathBuilder) key() string {
 }
 
 // ============================================
-// Subgraph Mapper (Shared Infrastructure)
+// Subgraph IDs of Fields (Shared Infrastructure)
 // ============================================
-
-// subgraphMapper maps variable names to their subgraph IDs.
-type subgraphMapper struct {
-	variableToSubgraphs map[string][]string
-}
-
-// getVariableSubgraphs returns subgraph IDs for a variable
-func (s *subgraphMapper) getVariableSubgraphs(varName string) []string {
-	return s.variableToSubgraphs[varName]
-}
 
 // buildFieldSubgraphIDMap extracts field → subgraph mappings from the execution plan.
 func buildFieldSubgraphIDMap(operationPlan plan.Plan) map[string][]string {
@@ -705,19 +695,17 @@ type inputFieldInfo struct {
 // inputTraverser traverses JSON variable values to extract input usage metrics.
 // Tracks explicit nulls, implicit nulls (missing fields), and enum values.
 type inputTraverser struct {
-	definition          *ast.Document
-	typeResolver        *inputTypeResolver
-	subgraphMapper      *subgraphMapper
-	currentVariableName string
-	usage               []*graphqlmetrics.InputUsageInfo
+	definition   *ast.Document
+	typeResolver *inputTypeResolver
+	subgraphIDs  []string // of the current variable
+	usage        []*graphqlmetrics.InputUsageInfo
 }
 
-func newInputTraverser(definition *ast.Document, subgraphMapper *subgraphMapper) *inputTraverser {
+func newInputTraverser(definition *ast.Document) *inputTraverser {
 	return &inputTraverser{
-		definition:     definition,
-		typeResolver:   newInputTypeResolver(definition),
-		subgraphMapper: subgraphMapper,
-		usage:          make([]*graphqlmetrics.InputUsageInfo, 0, 16),
+		definition:   definition,
+		typeResolver: newInputTypeResolver(definition),
+		usage:        make([]*graphqlmetrics.InputUsageInfo, 0, 16),
 	}
 }
 
@@ -755,8 +743,9 @@ func (t *inputTraverser) traverse(jsonValue *astjson.Value, fieldName, typeName,
 // createUsageInfo builds usage info with path, type names, and subgraph IDs.
 func (t *inputTraverser) createUsageInfo(fieldName, typeName, parentTypeName string, isNull bool) *graphqlmetrics.InputUsageInfo {
 	info := &graphqlmetrics.InputUsageInfo{
-		NamedType: typeName,
-		IsNull:    isNull,
+		NamedType:   typeName,
+		IsNull:      isNull,
+		SubgraphIDs: t.subgraphIDs,
 	}
 
 	if parentTypeName != "" {
@@ -765,11 +754,6 @@ func (t *inputTraverser) createUsageInfo(fieldName, typeName, parentTypeName str
 	} else {
 		// For root input types, set Path to identify the type itself
 		info.Path = []string{typeName}
-	}
-
-	// Get subgraph IDs
-	if t.currentVariableName != "" {
-		info.SubgraphIDs = t.subgraphMapper.getVariableSubgraphs(t.currentVariableName)
 	}
 
 	return info
