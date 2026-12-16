@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -40,8 +41,9 @@ func (f *HttpDeferWriter) Committed() bool {
 	return f.started
 }
 
+// After a deadline the engine still writes and flushes a final completed frame.
 func (f *HttpDeferWriter) Write(p []byte) (n int, err error) {
-	if err = f.ctx.Err(); err != nil {
+	if err = f.ctx.Err(); errors.Is(err, context.Canceled) {
 		return
 	}
 
@@ -49,7 +51,7 @@ func (f *HttpDeferWriter) Write(p []byte) (n int, err error) {
 }
 
 func (f *HttpDeferWriter) Flush(final bool) (err error) {
-	if err = f.ctx.Err(); err != nil {
+	if err = f.ctx.Err(); errors.Is(err, context.Canceled) {
 		return err
 	}
 
