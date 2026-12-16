@@ -50,7 +50,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'object',
                     inheritedData: {
                       requiredScopes: [],
-                      requiredScopesByOR: [],
                       requiresAuthentication: true,
                     },
                     originalData: {
@@ -61,7 +60,6 @@ describe('Authorization directives tests', () => {
                 ],
               ]),
               requiredScopes: [],
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               typeName: 'Query',
             },
@@ -93,7 +91,6 @@ describe('Authorization directives tests', () => {
             'Object',
             {
               fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredScopesByOR: [],
               requiresAuthentication: true,
               requiredScopes: [],
               typeName: 'Object',
@@ -132,7 +129,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'object',
                     inheritedData: {
                       requiredScopes: [new Set<string>(['a']), new Set<string>(['b'])],
-                      requiredScopesByOR: [],
                       requiresAuthentication: false,
                     },
                     originalData: {
@@ -142,7 +138,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [],
               typeName: 'Query',
@@ -152,7 +147,6 @@ describe('Authorization directives tests', () => {
             'Object',
             {
               fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [new Set<string>(['a', 'b']), new Set<string>(['c'])],
               typeName: 'Object',
@@ -192,7 +186,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'object',
                     inheritedData: {
                       requiredScopes: [new Set<string>(['a', 'b'])],
-                      requiredScopesByOR: [],
                       requiresAuthentication: false,
                     },
                     originalData: {
@@ -202,7 +195,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [],
               typeName: 'Query',
@@ -212,7 +204,6 @@ describe('Authorization directives tests', () => {
             'Object',
             {
               fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [new Set<string>(['a']), new Set<string>(['b']), new Set<string>(['c'])],
               typeName: 'Object',
@@ -252,7 +243,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'b',
                     inheritedData: {
                       requiredScopes: [new Set<string>(['f']), new Set<string>(['c'])],
-                      requiredScopesByOR: [],
                       requiresAuthentication: true,
                     },
                     originalData: {
@@ -262,7 +252,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: true,
               requiredScopes: [new Set<string>(['b', 'c']), new Set<string>(['d'])],
               typeName: 'Object',
@@ -278,7 +267,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'object',
                     inheritedData: {
                       requiredScopes: [new Set<string>(['a']), new Set<string>(['b'])],
-                      requiredScopesByOR: [],
                       requiresAuthentication: true,
                     },
                     originalData: {
@@ -288,7 +276,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [],
               typeName: 'Query',
@@ -298,7 +285,6 @@ describe('Authorization directives tests', () => {
             'Scalar',
             {
               fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredScopesByOR: [],
               requiresAuthentication: true,
               requiredScopes: [new Set<string>(['c', 'e']), new Set<string>(['d'])],
               typeName: 'Scalar',
@@ -416,7 +402,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'scalar',
                     inheritedData: {
                       requiredScopes: [new Set<string>(['a']), new Set<string>(['b']), new Set<string>(['c'])],
-                      requiredScopesByOR: [],
                       requiresAuthentication: false,
                     },
                     originalData: {
@@ -426,7 +411,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [],
               typeName: 'Query',
@@ -436,7 +420,6 @@ describe('Authorization directives tests', () => {
             'Scalar',
             {
               fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [new Set<string>(['a']), new Set<string>(['b']), new Set<string>(['c'])],
               typeName: 'Scalar',
@@ -474,7 +457,6 @@ describe('Authorization directives tests', () => {
                     fieldName: 'scalar',
                     inheritedData: {
                       requiredScopes: [new Set<string>(['a']), new Set<string>(['b']), new Set<string>(['c'])],
-                      requiredScopesByOR: [],
                       requiresAuthentication: false,
                     },
                     originalData: {
@@ -484,7 +466,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [],
               typeName: 'Query',
@@ -500,7 +481,6 @@ describe('Authorization directives tests', () => {
                 new Set<string>(['c']),
                 new Set<string>(['d']),
               ],
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               typeName: 'Scalar',
             },
@@ -538,7 +518,6 @@ describe('Authorization directives tests', () => {
                     inheritedData: {
                       requiresAuthentication: false,
                       requiredScopes: [new Set<string>(['a', 'b', 'c'])],
-                      requiredScopesByOR: [],
                     },
                     originalData: {
                       requiresAuthentication: false,
@@ -547,7 +526,6 @@ describe('Authorization directives tests', () => {
                   },
                 ],
               ]),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [],
               typeName: 'Query',
@@ -557,7 +535,6 @@ describe('Authorization directives tests', () => {
             'Scalar',
             {
               fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredScopesByOR: [],
               requiresAuthentication: false,
               requiredScopes: [new Set<string>(['a'])],
               typeName: 'Scalar',
@@ -596,7 +573,6 @@ describe('Authorization directives tests', () => {
             typeName: QUERY,
             requiresAuthentication: true,
             requiredScopes: [],
-            requiredScopesByOR: [],
           },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
@@ -644,7 +620,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'a',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -652,7 +627,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'b',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -660,7 +634,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'c',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -694,7 +667,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'a',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -702,7 +674,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'b',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -710,7 +681,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'd',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -750,7 +720,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'a',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -758,7 +727,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'b',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -766,7 +734,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'c',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -800,7 +767,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'a',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -808,7 +774,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'b',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -816,7 +781,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'c',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -848,7 +812,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'a',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: INTERFACE,
           },
@@ -888,7 +851,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'a',
             requiredScopes: [],
-            requiredScopesByOR: [],
             requiresAuthentication: true,
             typeName: OBJECT,
           },
@@ -926,7 +888,6 @@ describe('Authorization directives tests', () => {
             typeName: QUERY,
             requiresAuthentication: false,
             requiredScopes: [['b']],
-            requiredScopesByOR: [['b']],
           },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
@@ -977,7 +938,6 @@ describe('Authorization directives tests', () => {
             typeName: INTERFACE,
             requiresAuthentication: false,
             requiredScopes: [['read:id']],
-            requiredScopesByOR: [['read:id']],
           },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
@@ -1047,7 +1007,6 @@ describe('Authorization directives tests', () => {
             typeName: QUERY,
             requiresAuthentication: false,
             requiredScopes: [['b', 'a']],
-            requiredScopesByOR: [['a'], ['b']],
           },
         ]);
         expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1085,7 +1044,6 @@ describe('Authorization directives tests', () => {
         expect(fieldConfigurations[0]).toMatchObject({
           requiresAuthentication: false,
           requiredScopes: [],
-          requiredScopesByOR: [],
         });
         expect(warnings).toHaveLength(1);
       });
@@ -1098,7 +1056,6 @@ describe('Authorization directives tests', () => {
         expect(fieldConfigurations[0]).toMatchObject({
           requiresAuthentication: false,
           requiredScopes: [],
-          requiredScopesByOR: [],
         });
         expect(warnings).toHaveLength(0);
       });
@@ -1112,7 +1069,6 @@ describe('Authorization directives tests', () => {
             typeName: QUERY,
             requiresAuthentication: false,
             requiredScopes: [['a'], ['b']],
-            requiredScopesByOR: [['a'], ['b']],
           },
         ]);
         expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1138,7 +1094,6 @@ describe('Authorization directives tests', () => {
             typeName: QUERY,
             requiresAuthentication: false,
             requiredScopes: [['a'], ['b']],
-            requiredScopesByOR: [['a'], ['b'], ['c']],
           },
         ]);
         expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1165,7 +1120,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Object',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1173,7 +1127,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['b']],
-          requiredScopesByOR: [['b']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1206,7 +1159,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [['b']],
-          requiredScopesByOR: [['b']],
         },
         {
           argumentNames: [],
@@ -1214,7 +1166,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [['b']],
-          requiredScopesByOR: [['b']],
         },
         {
           argumentNames: [],
@@ -1222,7 +1173,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1230,7 +1180,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1276,7 +1225,6 @@ describe('Authorization directives tests', () => {
         for (const field of ['enum', 'scalar']) {
           const config = graph.fieldConfigurations.find((f) => f.typeName === 'Query' && f.fieldName === field);
           expect(config?.requiredScopes).toHaveLength(count);
-          expect(config?.requiredScopesByOR).toEqual(config?.requiredScopes);
           expect(config?.requiredScopes?.[0]).toEqual(['type0', 'field0']);
           expect(config?.requiredScopes?.at(-1)).toEqual([`type${types - 1}`, `field${fields - 1}`]);
           if (warns) {
@@ -1295,6 +1243,25 @@ describe('Authorization directives tests', () => {
       for (const graph of [base, contract]) {
         expect(graph.errors).toStrictEqual([orScopesLimitError(8192, ['Query.enum', 'Query.scalar'])]);
       }
+    });
+
+    test('A mandatory scope on a shared field keeps the effective alternatives at the limit', () => {
+      const subgraphs = [scopeAlternatives('scope', MAX_OR_SCOPES), '[["mandatory"]]'].map((scopes, i) =>
+        createSubgraph(
+          `subgraph${i}`,
+          `
+            type Query {
+              shared: ID @shareable @requiresScopes(scopes: ${scopes})
+            }
+          `,
+        ),
+      );
+      const result = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+      const { requiredScopes } = result.fieldConfigurations[0];
+      expect(requiredScopes).toHaveLength(MAX_OR_SCOPES);
+      expect(requiredScopes?.[0]).toEqual(['mandatory', 'scope0']);
+      expect(requiredScopes?.at(-1)).toEqual(['mandatory', `scope${MAX_OR_SCOPES - 1}`]);
+      expect(result.warnings).toHaveLength(1);
     });
 
     test.each([10, 13])('A shared field across %i subgraphs produces one warning', (count) => {
@@ -1340,7 +1307,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: false,
           requiredScopes: [['j', 'e']],
-          requiredScopesByOR: [['e'], ['j']],
         },
         {
           argumentNames: [],
@@ -1348,7 +1314,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: false,
           requiredScopes: [['j', 'e']],
-          requiredScopesByOR: [['e'], ['j']],
         },
         {
           argumentNames: [],
@@ -1356,7 +1321,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: false,
           requiredScopes: [['j', 'e']],
-          requiredScopesByOR: [['e'], ['j']],
         },
         {
           argumentNames: [],
@@ -1364,7 +1328,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: false,
           requiredScopes: [['j', 'e']],
-          requiredScopesByOR: [['e'], ['j']],
         },
         {
           argumentNames: [],
@@ -1376,7 +1339,6 @@ describe('Authorization directives tests', () => {
             ['h', 'c', 'g'],
             ['h', 'c', 'd'],
           ],
-          requiredScopesByOR: [['g', 'h'], ['d'], ['i', 'c'], ['h', 'c']],
         },
         {
           argumentNames: [],
@@ -1384,7 +1346,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['j', 'e']],
-          requiredScopesByOR: [['e'], ['j']],
         },
         {
           argumentNames: [],
@@ -1392,7 +1353,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['b'], ['d']],
-          requiredScopesByOR: [['b'], ['d']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1437,7 +1397,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: false,
           requiredScopes: [['e', 'j']],
-          requiredScopesByOR: [['j'], ['e']],
         },
         {
           argumentNames: [],
@@ -1445,7 +1404,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: false,
           requiredScopes: [['e', 'j']],
-          requiredScopesByOR: [['j'], ['e']],
         },
         {
           argumentNames: [],
@@ -1453,7 +1411,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: false,
           requiredScopes: [['e', 'j']],
-          requiredScopesByOR: [['j'], ['e']],
         },
         {
           argumentNames: [],
@@ -1461,7 +1418,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: false,
           requiredScopes: [['e', 'j']],
-          requiredScopesByOR: [['j'], ['e']],
         },
         {
           argumentNames: [],
@@ -1473,7 +1429,6 @@ describe('Authorization directives tests', () => {
             ['d', 'i', 'c'],
             ['d', 'h', 'c'],
           ],
-          requiredScopesByOR: [['i', 'c'], ['h', 'c'], ['g', 'h'], ['d']],
         },
         {
           argumentNames: [],
@@ -1481,7 +1436,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['b'], ['d']],
-          requiredScopesByOR: [['b'], ['d']],
         },
         {
           argumentNames: [],
@@ -1489,7 +1443,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['e', 'j']],
-          requiredScopesByOR: [['j'], ['e']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1539,12 +1492,6 @@ describe('Authorization directives tests', () => {
             ['e', 'c'],
             ['e', 'd'],
           ],
-          requiredScopesByOR: [
-            ['f', 'c'],
-            ['f', 'd'],
-            ['e', 'c'],
-            ['e', 'd'],
-          ],
         },
         {
           argumentNames: [],
@@ -1552,7 +1499,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: false,
           requiredScopes: [['e']],
-          requiredScopesByOR: [['e']],
         },
         {
           argumentNames: [],
@@ -1560,7 +1506,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [['b', 'a']],
-          requiredScopesByOR: [['a'], ['b']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1602,12 +1547,6 @@ describe('Authorization directives tests', () => {
             ['e', 'c'],
             ['e', 'd'],
           ],
-          requiredScopesByOR: [
-            ['f', 'c'],
-            ['f', 'd'],
-            ['e', 'c'],
-            ['e', 'd'],
-          ],
         },
         {
           argumentNames: [],
@@ -1615,7 +1554,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: false,
           requiredScopes: [['e']],
-          requiredScopesByOR: [['e']],
         },
         {
           argumentNames: [],
@@ -1623,7 +1561,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [['a', 'b']],
-          requiredScopesByOR: [['b'], ['a']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1660,7 +1597,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1668,7 +1604,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1676,7 +1611,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityOne',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1684,7 +1618,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityOne',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1692,7 +1625,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityTwo',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1700,7 +1632,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityTwo',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1708,7 +1639,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1716,7 +1646,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: false,
           requiredScopes: [['b']],
-          requiredScopesByOR: [['b']],
         },
         {
           argumentNames: [],
@@ -1724,7 +1653,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1732,7 +1660,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1740,7 +1667,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['c', 'a']],
-          requiredScopesByOR: [['a'], ['c']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1796,7 +1722,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1804,7 +1729,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Interface',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1812,7 +1736,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityOne',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1820,7 +1743,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityOne',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1828,7 +1750,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityTwo',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1836,7 +1757,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityTwo',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1844,7 +1764,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1852,7 +1771,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: false,
           requiredScopes: [['b']],
-          requiredScopesByOR: [['b']],
         },
         {
           argumentNames: [],
@@ -1860,7 +1778,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: true,
           requiredScopes: [],
-          requiredScopesByOR: [],
         },
         {
           argumentNames: [],
@@ -1868,7 +1785,6 @@ describe('Authorization directives tests', () => {
           typeName: 'EntityThree',
           requiresAuthentication: true,
           requiredScopes: [['d'], ['e']],
-          requiredScopesByOR: [['d'], ['e']],
         },
         {
           argumentNames: [],
@@ -1876,7 +1792,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: false,
           requiredScopes: [['a', 'c']],
-          requiredScopesByOR: [['c'], ['a']],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -1932,10 +1847,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [['e', 'd', 'a']],
-          requiredScopesByOR: [
-            ['d', 'a'],
-            ['e', 'a'],
-          ],
         },
         {
           argumentNames: [],
@@ -1943,10 +1854,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [
-            ['b', 'a'],
-            ['c', 'a'],
-          ],
-          requiredScopesByOR: [
             ['b', 'a'],
             ['c', 'a'],
           ],
@@ -1983,10 +1890,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [['d', 'e', 'a']],
-          requiredScopesByOR: [
-            ['e', 'a'],
-            ['d', 'a'],
-          ],
         },
         {
           argumentNames: [],
@@ -1994,10 +1897,6 @@ describe('Authorization directives tests', () => {
           typeName: 'Query',
           requiresAuthentication: true,
           requiredScopes: [
-            ['b', 'a'],
-            ['c', 'a'],
-          ],
-          requiredScopesByOR: [
             ['b', 'a'],
             ['c', 'a'],
           ],

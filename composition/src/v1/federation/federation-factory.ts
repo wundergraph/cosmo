@@ -2646,16 +2646,10 @@ export class FederationFactory {
               namedTypeAuthData.requiredScopes,
               MAX_OR_SCOPES,
             );
-            const scopesByOR = mergeRequiredScopesByAND(
-              fieldAuthData.inheritedData.requiredScopesByOR,
-              namedTypeAuthData.requiredScopesByOR,
-              MAX_OR_SCOPES,
-            );
-            if (!scopes || !scopesByOR) {
+            if (!scopes) {
               this.invalidORScopesCoords.add(coords);
             } else {
               fieldAuthData.inheritedData.requiredScopes = scopes;
-              fieldAuthData.inheritedData.requiredScopesByOR = scopesByOR;
             }
             break;
           }
