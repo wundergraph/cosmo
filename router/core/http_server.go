@@ -134,10 +134,17 @@ func newServer(opts *httpServerOptions) (*server, error) {
 		graphServer: nil,
 	})
 
-	httpServer.ConnState = func(_ net.Conn, state http.ConnState) {
+	if canPeek && opts.tlsServerConfig == nil {
+		n.listener = newHTTP1Listener(n)
+	}
+
+	httpServer.ConnState = func(c net.Conn, state http.ConnState) {
 		switch state {
 		case http.StateNew:
-			n.openConns.Add(1)
+			// A handed-off connection is already counted by the listener.
+			if _, replay := c.(*replayConn); !replay {
+				n.openConns.Add(1)
+			}
 		case http.StateClosed, http.StateHijacked:
 			remaining := n.openConns.Add(-1)
 			// Only relevant while draining. drain stores draining before reading openConns, and we
@@ -244,6 +251,7 @@ func (s *server) listenAndServe() error {
 }
 
 func (s *server) Shutdown(ctx context.Context) error {
+	s.draining.Store(true)
 	var err error
 
 	// httpServer is not on the hot path, so we keep using the mutex for it
@@ -257,6 +265,9 @@ func (s *server) Shutdown(ctx context.Context) error {
 
 	if httpServer != nil {
 		err = errors.Join(err, httpServer.Shutdown(ctx))
+		if l, ok := s.listener.(*http1Listener); ok {
+			err = errors.Join(err, l.wait(ctx))
+		}
 	}
 
 	if oldState != nil && oldState.graphServer != nil {
