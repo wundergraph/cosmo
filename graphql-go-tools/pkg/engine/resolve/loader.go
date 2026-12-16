@@ -59,6 +59,18 @@ type DirectLoaderHooks interface {
 	OnDirectFinished(ctx context.Context, ds DataSourceInfo, statusCode int, latency time.Duration, err error)
 }
 
+// StatusLoaderHooks lets a hook receive just the status and fetch error after merge.
+// Direct metrics take precedence when enabled.
+type StatusLoaderHooks interface {
+	LoaderHooks
+	// RequiresResponseInfo selects only the completion callback. True selects
+	// OnFinished. False selects OnFinishedStatus unless tracing, uploads or
+	// response caching require OnFinished. OnLoad, InjectResponseContext and
+	// the HTTP transport are unchanged.
+	RequiresResponseInfo() bool
+	OnFinishedStatus(ctx context.Context, ds DataSourceInfo, statusCode int, err error)
+}
+
 type DataSourceInfo struct {
 	ID   string
 	Name string
@@ -920,10 +932,18 @@ func (l *Loader) recordErroredFetchIDLocked(item *FetchItem) {
 	l.erroredFetchIDs[dependencies.FetchID] = struct{}{}
 }
 
+func (l *Loader) canSkipResponseInfo() bool {
+	return !l.ctx.TracingOptions.Enable && l.ctx.Files == nil && !l.responseCacheEnabled()
+}
+
 func (l *Loader) callOnFinished(res *result) {
 	if res.directHooks != nil {
 		res.directHooks.OnDirectFinished(res.loaderHookContext, res.ds, res.statusCode, time.Since(res.directStart), res.subgraphError)
 	} else if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
+		if h, ok := l.ctx.LoaderHooks.(StatusLoaderHooks); ok && !h.RequiresResponseInfo() && l.canSkipResponseInfo() {
+			h.OnFinishedStatus(res.loaderHookContext, res.ds, res.statusCode, res.subgraphError)
+			return
+		}
 		l.ctx.LoaderHooks.OnFinished(res.loaderHookContext, res.ds, newResponseInfo(res))
 	}
 }
@@ -3279,8 +3299,7 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
 
 	if hooks := l.ctx.LoaderHooks; hooks != nil {
-		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() &&
-			!l.ctx.TracingOptions.Enable && l.ctx.Files == nil && !l.responseCacheEnabled() {
+		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() && l.canSkipResponseInfo() {
 			res.directHooks = direct
 			res.directStart = time.Now()
 		} else if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {
