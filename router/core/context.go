@@ -335,7 +335,7 @@ func (c *requestContext) responseCacheStatus() (resolve.ResponseCacheStatus, boo
 }
 
 type headerBuilder struct {
-	headers map[string]*HeaderWithHash
+	headers map[string]HeaderWithHash
 	allHash uint64
 }
 
@@ -351,67 +351,86 @@ func (c *headerBuilder) HeadersForSubgraph(subgraphName string) (http.Header, ui
 }
 
 func SubgraphHeadersBuilder(ctx *requestContext, headerPropagation *HeaderPropagation, executionPlan plan.Plan) resolve.SubgraphHeadersBuilder {
-	keyGen := xxhash.New()
-
-	makeHeaders := func(headers map[string]*HeaderWithHash, dataSources []resolve.DataSourceInfo) {
-		for i := range dataSources {
-			h, hh := headerPropagation.BuildRequestHeaderForSubgraph(dataSources[i].Name, ctx)
-			headers[dataSources[i].Name] = &HeaderWithHash{
-				Header: h,
-				Hash:   hh,
-			}
-			var b [8]byte
-			binary.LittleEndian.PutUint64(b[:], hh)
-			_, _ = keyGen.Write(b[:])
-		}
-	}
-
+	var sources []resolve.DataSourceInfo
+	var trigger *string
 	switch p := executionPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		headers := make(map[string]*HeaderWithHash, len(p.Response.DataSources))
-		makeHeaders(headers, p.Response.DataSources)
-
-		return &headerBuilder{
-			headers: headers,
-			allHash: keyGen.Sum64(),
-		}
+		sources = p.Response.DataSources
 	case *plan.DeferResponsePlan:
-		headers := make(map[string]*HeaderWithHash, len(p.Response.Response.DataSources))
-		makeHeaders(headers, p.Response.Response.DataSources)
-
-		return &headerBuilder{
-			headers: headers,
-			allHash: keyGen.Sum64(),
-		}
+		sources = p.Response.Response.DataSources
 	case *plan.SubscriptionResponsePlan:
-		headers := make(map[string]*HeaderWithHash, len(p.Response.Response.DataSources)+1)
-		makeHeaders(headers, p.Response.Response.DataSources)
+		sources = p.Response.Response.DataSources
+		// Pub/sub triggers never send HTTP headers.
+		if _, ok := p.Response.Trigger.Source.(pubsub.SubscriptionDataSource); !ok {
+			trigger = &p.Response.Trigger.SourceName
+		}
+	default:
+		return &headerBuilder{}
+	}
 
-		// avoid adding header rules for pubsub triggers sources, as no headers are passed to them.
-		_, isPubSub := p.Response.Trigger.Source.(pubsub.SubscriptionDataSource)
-		if isPubSub {
-			return &headerBuilder{
-				headers: headers,
-				allHash: keyGen.Sum64(),
+	count := len(sources)
+	if trigger != nil {
+		count++
+	}
+	builder := &headerBuilder{}
+	if count > 0 && headerPropagation != nil && headerPropagation.uniformRequestRules {
+		h, hash := headerPropagation.BuildRequestHeaderForSubgraph("", ctx)
+		builder.allHash = uniformHeadersHash(hash, count)
+		if h != nil {
+			// HeadersForSubgraph clones before giving a caller a writable map.
+			entry := HeaderWithHash{Header: h, Hash: hash}
+			builder.headers = make(map[string]HeaderWithHash, count)
+			for i := range sources {
+				builder.headers[sources[i].Name] = entry
+			}
+			if trigger != nil {
+				builder.headers[*trigger] = entry
 			}
 		}
+		return builder
+	}
 
-		h, hh := headerPropagation.BuildRequestHeaderForSubgraph(p.Response.Trigger.SourceName, ctx)
-		headers[p.Response.Trigger.SourceName] = &HeaderWithHash{
-			Header: h,
-			Hash:   hh,
-		}
-		var b [8]byte
-		binary.LittleEndian.PutUint64(b[:], hh)
-		_, _ = keyGen.Write(b[:])
-		return &headerBuilder{
-			headers: headers,
-			allHash: keyGen.Sum64(),
+	digest := xxhash.New()
+	add := func(name string) {
+		h, hash := headerPropagation.BuildRequestHeaderForSubgraph(name, ctx)
+		// Preserve every position in plan order, including absent headers.
+		var buf [8]byte
+		binary.LittleEndian.PutUint64(buf[:], hash)
+		_, _ = digest.Write(buf[:])
+		if h != nil {
+			if builder.headers == nil {
+				builder.headers = make(map[string]HeaderWithHash, count)
+			}
+			builder.headers[name] = HeaderWithHash{Header: h, Hash: hash}
 		}
 	}
-	return &headerBuilder{
-		headers: make(map[string]*HeaderWithHash),
+	for i := range sources {
+		add(sources[i].Name)
 	}
+	if trigger != nil {
+		add(*trigger)
+	}
+	builder.allHash = digest.Sum64()
+	return builder
+}
+
+// uniformHeadersHash repeats one little-endian hash per source using bounded scratch space.
+func uniformHeadersHash(hash uint64, count int) uint64 {
+	const blockSize = 32
+	var block [8 * blockSize]byte
+	for i := range min(count, blockSize) {
+		binary.LittleEndian.PutUint64(block[i*8:], hash)
+	}
+	if count <= blockSize {
+		return xxhash.Sum64(block[:count*8])
+	}
+	digest := xxhash.New()
+	for count >= blockSize {
+		_, _ = digest.Write(block[:])
+		count -= blockSize
+	}
+	_, _ = digest.Write(block[:count*8])
+	return digest.Sum64()
 }
 
 func (c *requestContext) SetCustomFieldValueRenderer(renderer resolve.FieldValueRenderer) {
