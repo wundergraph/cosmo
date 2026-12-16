@@ -136,7 +136,6 @@ type (
 		processStartTime   time.Time
 		otlpRequestMetrics Provider
 		promRequestMetrics Provider
-		baseAttributes     []attribute.KeyValue
 		baseAttributesOpt  otelmetric.MeasurementOption
 		requestCache       requestOptionCache
 
@@ -212,7 +211,9 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 		opt(h)
 	}
 
-	h.baseAttributesOpt = otelmetric.WithAttributes(h.baseAttributes...)
+	if h.baseAttributesOpt == nil {
+		h.baseAttributesOpt = otelmetric.WithAttributes()
+	}
 	h.resolverStats = otlpOpts.ResolverStats || promOpts.ResolverStats
 
 	// Create OTLP metrics exported to OTEL
@@ -435,9 +436,8 @@ func (h *Metrics) MeasureSchemaFieldUsage(ctx context.Context, schemaUsage int64
 }
 
 func (h *Metrics) MeasureOperationCostEstimated(ctx context.Context, cost int64, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
-	opts := []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+	opts := h.requestRecordOptions(opt)
 
-	// Explode for prometheus metrics
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureOperationCostEstimated(ctx, cost, opts...)
 	} else {
@@ -445,17 +445,15 @@ func (h *Metrics) MeasureOperationCostEstimated(ctx context.Context, cost int64,
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureOperationCostEstimated(ctx, cost, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
 
-	// OTEL metrics
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	h.otlpRequestMetrics.MeasureOperationCostEstimated(ctx, cost, opts...)
 }
 
 func (h *Metrics) MeasureOperationCostActual(ctx context.Context, cost int64, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
-	opts := []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+	opts := h.requestRecordOptions(opt)
 
-	// Explode for prometheus metrics
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureOperationCostActual(ctx, cost, opts...)
 	} else {
@@ -463,10 +461,9 @@ func (h *Metrics) MeasureOperationCostActual(ctx context.Context, cost int64, sl
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureOperationCostActual(ctx, cost, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
 
-	// OTEL metrics
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	h.otlpRequestMetrics.MeasureOperationCostActual(ctx, cost, opts...)
 }
 
@@ -513,8 +510,9 @@ func WithOtlpMeterProvider(otelMeterProvider *metric.MeterProvider) Option {
 }
 
 func WithBaseAttributes(baseAttributes []attribute.KeyValue) Option {
+	opt := otelmetric.WithAttributes(baseAttributes...)
 	return func(h *Metrics) {
-		h.baseAttributes = baseAttributes
+		h.baseAttributesOpt = opt
 	}
 }
 
