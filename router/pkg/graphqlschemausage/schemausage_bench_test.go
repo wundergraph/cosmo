@@ -18,7 +18,7 @@ import (
 
 // setupBenchmark creates a realistic schema usage scenario for benchmarking
 // Returns: plan, operation doc, definition doc, variables
-func setupBenchmark(b *testing.B) (plan.Plan, *ast.Document, *ast.Document, *astjson.Value) {
+func setupBenchmark(b testing.TB) (plan.Plan, *ast.Document, *ast.Document, *astjson.Value) {
 	b.Helper()
 
 	operation := `

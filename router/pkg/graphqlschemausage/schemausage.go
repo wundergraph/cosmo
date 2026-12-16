@@ -117,38 +117,73 @@ func GetArgumentUsageInfo(operation, definition *ast.Document, variables *astjso
 // The variables parameter can be nil, which is treated as "no variables provided". When nil,
 // input object types are still tracked with IsNull=true for breaking change detection.
 func GetInputUsageInfo(operation, definition *ast.Document, variables *astjson.Value, operationPlan plan.Plan, remapVariables map[string]string) ([]*graphqlmetrics.InputUsageInfo, error) {
-	fieldSubgraphMap := buildFieldSubgraphIDMap(operationPlan)
-	nullDetector := newNullValueDetector(operation, variables, remapVariables)
-
-	// Create collectors
-	varCollector := newVariableSubgraphCollector(operation, fieldSubgraphMap)
-	inputCollector := newImplicitInputCollector(definition)
-
-	// Run unified walk
-	ctx := newWalkContext(operation, definition)
-	err := runUnifiedWalk(ctx, varCollector, inputCollector)
+	prepared, err := prepareInputs(operation, definition, operationPlan, nil)
 	if err != nil {
 		return nil, err
 	}
+	return prepared.Collect(variables, remapVariables), nil
+}
 
-	// Build subgraph mapper from collected variable mappings
-	subgraphMapper := &subgraphMapper{
-		fieldToSubgraphs:    fieldSubgraphMap,
-		variableToSubgraphs: varCollector.variableMap,
+// PreparedInputs holds only immutable plan metadata. The operation and schema
+// must remain unchanged for its lifetime, just like the plan itself.
+type PreparedInputs struct {
+	operation, definition *ast.Document
+	mapper                subgraphMapper
+	implicit              []implicitInputUsage
+}
+
+// PrepareUsage extracts argument metrics and input mappings in one AST walk.
+// Only argument metrics depend on the planning request's variables.
+func PrepareUsage(operation, definition *ast.Document, variables *astjson.Value, operationPlan plan.Plan, remapVariables map[string]string) ([]*graphqlmetrics.ArgumentUsageInfo, *PreparedInputs, error) {
+	args := newArgumentUsageCollector(operation, definition, newNullValueDetector(operation, variables, remapVariables))
+	inputs, err := prepareInputs(operation, definition, operationPlan, args)
+	if err != nil {
+		return nil, nil, err
 	}
+	return args.usage, inputs, nil
+}
 
-	// Create input traverser and process variable definitions
-	traverser := newInputTraverser(definition, subgraphMapper)
-
-	// Track input usage from variable definitions
-	for i := range operation.VariableDefinitions {
-		processVariableDefinition(traverser, operation, definition, variables, nullDetector, subgraphMapper, i)
+func prepareInputs(operation, definition *ast.Document, operationPlan plan.Plan, args *argumentUsageCollector) (*PreparedInputs, error) {
+	fields := buildFieldSubgraphIDMap(operationPlan)
+	vars := newVariableSubgraphCollector(operation, fields)
+	implicit := &implicitInputCollector{definition: definition, fieldSubgraphs: fields}
+	collectors := []collector{vars, implicit}
+	if args != nil {
+		collectors = append(collectors, args)
 	}
+	if err := runUnifiedWalk(newWalkContext(operation, definition), collectors...); err != nil {
+		return nil, err
+	}
+	if args != nil {
+		args.finalizeSubgraphIDs(fields)
+	}
+	// The full field-path map can be discarded after resolving both sets of IDs.
+	return &PreparedInputs{
+		operation:  operation,
+		definition: definition,
+		mapper:     subgraphMapper{variableToSubgraphs: vars.variableMap},
+		implicit:   implicit.implicitInputs,
+	}, nil
+}
 
-	// Finalize implicit input usage with subgraph IDs
-	inputCollector.finalizeUsage(traverser, fieldSubgraphMap)
-
-	return traverser.usage, nil
+// Collect builds fresh input records in traversal order for each request.
+// It is safe to call concurrently. As with other plan data, subgraph IDs
+// are shared and must be treated as read-only.
+func (p *PreparedInputs) Collect(variables *astjson.Value, remapVariables map[string]string) []*graphqlmetrics.InputUsageInfo {
+	nullDetector := newNullValueDetector(p.operation, variables, remapVariables)
+	traverser := newInputTraverser(p.definition, &p.mapper)
+	for i := range p.operation.VariableDefinitions {
+		processVariableDefinition(traverser, p.operation, p.definition, variables, nullDetector, &p.mapper, i)
+	}
+	for _, input := range p.implicit {
+		traverser.appendUniqueUsage(&graphqlmetrics.InputUsageInfo{
+			NamedType:   input.typeName,
+			Path:        []string{input.typeName},
+			SubgraphIDs: input.subgraphIDs,
+			IsNull:      true,
+		})
+	}
+	return traverser.usage
 }
 
 // ============================================
@@ -475,9 +510,8 @@ func (n *nullValueDetector) getOriginalVariableName(varName string) string {
 // Subgraph Mapper (Shared Infrastructure)
 // ============================================
 
-// subgraphMapper maps field paths and variable names to their subgraph IDs.
+// subgraphMapper maps variable names to their subgraph IDs.
 type subgraphMapper struct {
-	fieldToSubgraphs    map[string][]string
 	variableToSubgraphs map[string][]string
 }
 
@@ -732,8 +766,8 @@ func (a *argumentUsageCollector) finalizeSubgraphIDs(fieldSubgraphMap map[string
 
 // implicitInputUsage stores data needed to finalize implicit input usage after the walk.
 type implicitInputUsage struct {
-	typeName string
-	pathKey  string
+	typeName    string
+	subgraphIDs []string
 }
 
 // implicitInputCollector tracks implicit null input type arguments during AST traversal.
@@ -741,13 +775,7 @@ type implicitInputUsage struct {
 type implicitInputCollector struct {
 	definition     *ast.Document
 	implicitInputs []implicitInputUsage
-}
-
-func newImplicitInputCollector(definition *ast.Document) *implicitInputCollector {
-	return &implicitInputCollector{
-		definition:     definition,
-		implicitInputs: make([]implicitInputUsage, 0, 8),
-	}
+	fieldSubgraphs map[string][]string
 }
 
 func (c *implicitInputCollector) EnterField(_ *walkContext, _ int) {
@@ -778,7 +806,6 @@ func (c *implicitInputCollector) trackImplicitInputTypeArguments(ctx *walkContex
 	argumentRefs := getFieldArgumentRefs(c.definition, enclosingNode, fieldName)
 
 	providedArgs := ctx.CurrentProvidedArguments()
-	pathKey := ctx.PathKey()
 
 	// Track input types for implicitly null arguments
 	for _, argRef := range argumentRefs {
@@ -800,8 +827,8 @@ func (c *implicitInputCollector) trackImplicitInputTypeArguments(ctx *walkContex
 		}
 
 		c.implicitInputs = append(c.implicitInputs, implicitInputUsage{
-			typeName: typeName,
-			pathKey:  pathKey,
+			typeName:    typeName,
+			subgraphIDs: c.fieldSubgraphs[ctx.PathKey()],
 		})
 	}
 }
@@ -835,19 +862,6 @@ func getFieldArgumentRefs(definition *ast.Document, enclosingNode ast.Node, fiel
 		}
 	}
 	return argumentRefs
-}
-
-// finalizeUsage adds implicit input usage to the traverser with resolved subgraph IDs.
-func (c *implicitInputCollector) finalizeUsage(traverser *inputTraverser, fieldSubgraphMap map[string][]string) {
-	for _, input := range c.implicitInputs {
-		subgraphIDs := fieldSubgraphMap[input.pathKey]
-		traverser.appendUniqueUsage(&graphqlmetrics.InputUsageInfo{
-			NamedType:   input.typeName,
-			Path:        []string{input.typeName},
-			SubgraphIDs: subgraphIDs,
-			IsNull:      true,
-		})
-	}
 }
 
 // ============================================
