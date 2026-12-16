@@ -107,6 +107,9 @@ func NewZapLogger(syncer zapcore.WriteSyncer, pretty, development bool, stacktra
 }
 
 func NewZapAccessLogger(syncer zapcore.WriteSyncer, level zapcore.Level, development, pretty, stacktrace bool) *zap.Logger {
+	if _, buffered := syncer.(*zapcore.BufferedWriteSyncer); !buffered {
+		syncer = &coalescingWriteSyncer{sink: syncer}
+	}
 	var encoder zapcore.Encoder
 
 	if pretty {
