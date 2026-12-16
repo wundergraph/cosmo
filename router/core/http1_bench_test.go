@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ func BenchmarkHTTP1Listener(b *testing.B) {
 	}{
 		{"Serial", fixed, 1},
 		{"Concurrent32", fixed, 32},
+		{"AccessLog32", fixed, 32},
 		{"ChunkedFallback", chunked, 1},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
@@ -39,6 +41,12 @@ func BenchmarkHTTP1Listener(b *testing.B) {
 			})
 			require.NoError(b, err)
 			mux := chi.NewRouter()
+			var sink *accessLogFile
+			if tc.name == "AccessLog32" {
+				file, middleware := benchmarkAccessLogger(b)
+				sink = file
+				mux.Use(middleware)
+			}
 			reply := []byte(`{"data":{"a":1}}`)
 			mux.Post("/graphql", func(w http.ResponseWriter, r *http.Request) {
 				if n, err := io.Copy(io.Discard, r.Body); err != nil || n != int64(len(body)) {
@@ -95,24 +103,42 @@ func BenchmarkHTTP1Listener(b *testing.B) {
 
 			// Each worker has its own warmed socket. One iteration dispatches one
 			// request, with at most one outstanding request per client.
-			jobs := make(chan struct{})
+			var latency []time.Duration
+			if sink != nil {
+				sink.writes.Store(0)
+				latency = make([]time.Duration, b.N)
+			}
+			jobs := make(chan int)
 			var workers sync.WaitGroup
 			for _, call := range clients {
 				workers.Go(func() {
-					for range jobs {
+					for i := range jobs {
+						var start time.Time
+						if sink != nil {
+							start = time.Now()
+						}
 						if err := call(); err != nil {
 							b.Error(err)
+						}
+						if sink != nil {
+							latency[i] = time.Since(start)
 						}
 					}
 				})
 			}
 			b.ResetTimer()
-			for range b.N {
-				jobs <- struct{}{}
+			for i := range b.N {
+				jobs <- i
 			}
 			close(jobs)
 			workers.Wait()
 			b.StopTimer()
+			if sink != nil {
+				slices.Sort(latency)
+				b.ReportMetric(float64(latency[(b.N-1)*99/100].Nanoseconds()), "p99-ns/op")
+				b.ReportMetric(float64(latency[(b.N-1)*999/1000].Nanoseconds()), "p99.9-ns/op")
+				b.ReportMetric(float64(sink.writes.Load())/float64(b.N), "writes/op")
+			}
 		})
 	}
 }
