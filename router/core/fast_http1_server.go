@@ -22,6 +22,7 @@ type http1Listener struct {
 	ready    chan acceptResult
 	start    sync.Once
 	workers  sync.WaitGroup
+	busy     atomic.Int64 // connections between reading a request and finishing its response
 	stopping context.Context
 	stop     context.CancelFunc
 	abort    context.Context
@@ -89,9 +90,15 @@ func (l *http1Listener) wait(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		l.cancel()
-		return ctx.Err()
 	}
+	// Like net/http, an expired context is only an error while a request is still in flight;
+	// idle connections are already closing.
+	if l.busy.Load() == 0 {
+		<-done
+		return nil
+	}
+	l.cancel()
+	return ctx.Err()
 }
 
 type tcpSocket interface {
@@ -169,6 +176,9 @@ func (l *http1Listener) serve(c tcpSocket) {
 		l.workers.Done()
 	}
 	defer func() {
+		if active.Load() {
+			l.busy.Add(-1)
+		}
 		stop()
 		stopAbort()
 		if v := recover(); v != nil && v != http.ErrAbortHandler {
@@ -191,7 +201,9 @@ func (l *http1Listener) serve(c tcpSocket) {
 	first := true
 	br := bufio.NewReader(c)
 	for {
-		active.Store(false)
+		if active.Swap(false) {
+			l.busy.Add(-1)
+		}
 		started := time.Now()
 		if l.stopping.Err() != nil || c.SetReadDeadline(deadlineAfter(started, timeout)) != nil {
 			return
@@ -199,6 +211,7 @@ func (l *http1Listener) serve(c tcpSocket) {
 		if _, err := br.Peek(1); err != nil {
 			return
 		}
+		l.busy.Add(1)
 		active.Store(true)
 		// Never allocate or wait for the declared body before the request size middleware runs.
 		data, _ := br.Peek(br.Buffered())

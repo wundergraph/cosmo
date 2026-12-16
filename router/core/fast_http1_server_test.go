@@ -377,6 +377,26 @@ func TestHTTP1AcceptFailure(t *testing.T) {
 	require.NoError(t, l.wait(t.Context()))
 }
 
+func TestHTTP1ShutdownWithExpiredContext(t *testing.T) {
+	// A reload shuts down with an already expired context; idle keep-alive connections are not an error.
+	for range 100 {
+		s := http1TestServer(t, httpServerOptions{}, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(204)
+		})
+		c, br := startHTTP1(t, s)
+		sendHTTP1(t, c, http1Get)
+		readHTTP1(t, br, 204)
+		l := s.listener.(*http1Listener)
+		require.Eventually(t, func() bool { return l.busy.Load() == 0 }, time.Second, time.Millisecond)
+		require.Equal(t, int64(1), s.openConns.Load())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.NoError(t, s.Shutdown(ctx))
+		_, err := br.ReadByte()
+		require.ErrorIs(t, err, io.EOF)
+	}
+}
+
 func TestHTTP1Shutdown(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

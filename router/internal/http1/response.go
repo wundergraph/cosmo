@@ -243,6 +243,14 @@ func (w *Response) send(p []byte, final bool) error {
 		}
 		w.wire.WriteString("\r\n")
 	}
+	// Like the standard server's connection buffer, hold small output until the handler returns or flushes.
+	if !final && len(p) > 0 && w.wire.Len()+len(p)+len(crlf) <= 4096 {
+		w.wire.Write(p)
+		if chunk {
+			w.wire.Write(crlf)
+		}
+		return nil
+	}
 	if len(p) > 0 && w.wire.Len() == 0 {
 		_, w.err = w.conn.Write(p)
 	} else if len(p) > 0 {
