@@ -1060,7 +1060,7 @@ func (s *handlerScope) identifyOperation(operationKit *OperationKit) error {
 	// Set the operation name and type to the operation metrics and the router span as early as possible
 	s.routerSpan.SetAttributes(attributesAfterParse...)
 
-	if err := s.h.operationBlocker.OperationIsBlocked(requestContext.logger, requestContext.expressionContext, operationKit.parsedOperation); err != nil {
+	if err := s.h.operationBlocker.OperationIsBlocked(requestContext.logger, &requestContext.expressionContext, operationKit.parsedOperation); err != nil {
 		return &httpGraphqlError{
 			message:    err.Error(),
 			statusCode: http.StatusOK,
