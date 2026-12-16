@@ -313,8 +313,7 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 	// Request traffic shaping related middlewares, happens after decompression to prevent unbounded decompression attacks
 	httpRouter.Use(rmiddleware.RequestSize(int64(s.routerTrafficConfig.MaxRequestBodyBytes)))
 
-	httpRouter.Use(middleware.RequestID)
-	httpRouter.Use(middleware.RealIP)
+	httpRouter.Use(rmiddleware.RequestIdentity)
 	if s.corsOptions.Enabled {
 		httpRouter.Use(cors.New(*s.corsOptions))
 	}
