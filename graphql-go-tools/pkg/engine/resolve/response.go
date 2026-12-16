@@ -56,6 +56,7 @@ type GraphQLResponse struct {
 
 	// The last expanded output is a capacity hint for repeated fields and aliases.
 	expandedSize atomic.Uint32
+	rows         rowLayouts
 }
 
 // FrozenResponse returns the pointer-free frozen representation of Data, if compiled.

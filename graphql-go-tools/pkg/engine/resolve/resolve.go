@@ -98,6 +98,7 @@ type Resolver struct {
 	resolveArenaPool   *arena.Pool
 	responseBufferPool responseBufferPool
 	loaderPool         chan *Loader
+	rowDecoders        chan *astjson.RowDecoder
 
 	// subgraphRequestSingleFlight is used to de-duplicate subgraph requests
 	subgraphRequestSingleFlight *SubgraphRequestSingleFlight
@@ -313,6 +314,7 @@ func New(ctx context.Context, options ResolverOptions) *Resolver {
 		resolveArenaPool:             arena.NewArenaPool(),
 		responseBufferPool:           responseBufferPool{small: make(chan *bytes.Buffer, min(options.MaxConcurrency, 64))},
 		loaderPool:                   make(chan *Loader, min(options.MaxConcurrency, 64)),
+		rowDecoders:                  make(chan *astjson.RowDecoder, min(options.MaxConcurrency, 64)),
 		subgraphRequestSingleFlight:  NewSingleFlight(options.SubgraphRequestDeduplicationShardCount),
 		inboundRequestSingleFlight:   NewRequestSingleFlight(options.InboundRequestDeduplicationShardCount),
 	}
@@ -365,8 +367,15 @@ func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLRespons
 }
 
 // When retainBody is set the caller must keep the returned snapshot reachable
-// until the last read of the resolved tree.
+// through Resolve, which also releases any decoder borrowed for the render.
 func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLResponse, retainBody bool) ([]byte, error) {
+	if resolvable.rows.plan != nil {
+		// A reload can merge into the old tree. Detach any pending
+		// arrays before dropping their decoder and private snapshot.
+		resolvable.data = astjson.DeepCopy(resolvable.astjsonArena, resolvable.data)
+		resolvable.errors = astjson.DeepCopy(resolvable.astjsonArena, resolvable.errors)
+		resolvable.rows.release()
+	}
 	var loader *Loader
 	select {
 	case loader = <-r.loaderPool:
@@ -376,6 +385,9 @@ func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLRes
 	loader.dataBuffer.Set(resolvable.data)
 	loader.jsonArena = resolvable.astjsonArena
 	loader.retainBody = retainBody
+	if retainBody && response.hasRowLayouts() && !resolvable.requiresFieldWalk() {
+		loader.rows = rowProjection{plan: response, pool: r.rowDecoders}
+	}
 	loader.authorization = resolvable.authorization
 	defer r.releaseLoader(loader)
 
@@ -386,6 +398,10 @@ func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLRes
 	resolvable.subgraphExtensions = loader.subgraphExtensions
 	resolvable.skipValueCompletion = loader.skipValueCompletion
 	resolvable.responseBytes = loader.responseBytes
+	if loader.rows.plan != nil && len(loader.responseBody) >= 64<<10 {
+		resolvable.rows = loader.rows
+		loader.rows = rowProjection{}
+	}
 	// Preserve trigger errors before fetch errors. A selected JSON null
 	// produces a non-nil value that cannot accept array items.
 	if resolvable.errors == nil || resolvable.errors.Type() != astjson.TypeArray {

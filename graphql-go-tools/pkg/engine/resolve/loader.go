@@ -264,7 +264,11 @@ func (r *result) parsedResponse(l *Loader) (*astjson.Value, error) {
 		var parsed *astjson.Value
 		var err error
 		if l.retainBody && r.privateBody && l.responseBody == nil && len(r.out) > 32<<10 {
-			parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
+			if l.rows.plan != nil && len(r.out) >= 64<<10 {
+				parsed, err = l.rows.parse(l.jsonArena, r.out)
+			} else {
+				parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
+			}
 			if err == nil {
 				l.responseBody = r.out
 			}
@@ -353,6 +357,7 @@ type Loader struct {
 	// Read back by the caller after ResolveFetchNode.
 	skipValueCompletion bool
 	responseBytes       int
+	rows                rowProjection
 
 	// Single-pass renders can keep one private body alive until the tree
 	// has been serialized. Other users need self-contained arena values.
@@ -422,6 +427,9 @@ func (l *Loader) Free() {
 	l.erroredFetchIDs = nil
 	l.subgraphErrors = nil
 	l.retainBody = false
+	if l.rows.plan != nil {
+		l.rows.release()
+	}
 	// Init also resets these results. Clear them here so idle loaders
 	// don't retain request or arena memory in the pool.
 	l.errors = nil

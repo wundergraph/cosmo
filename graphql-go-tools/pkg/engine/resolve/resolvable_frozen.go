@@ -21,6 +21,9 @@ import (
 
 // ResolveFrozen resolves a GraphQL response directly from a pointer-free FrozenResponse.
 func (r *Resolvable) ResolveFrozen(ctx context.Context, frozen *FrozenResponse, fetchTree *FetchTreeNode, out io.Writer) error {
+	if r.rows.plan != nil {
+		defer r.rows.release()
+	}
 	r.frozen = frozen
 	r.currentFrozenFieldInfo = nil
 	defer func() {

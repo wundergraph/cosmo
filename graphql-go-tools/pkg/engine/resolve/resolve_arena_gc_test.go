@@ -973,6 +973,16 @@ func TestArenaGCSafety_FloatTruncation(t *testing.T) {
 	)
 	// Whole-number float should be truncated to int representation
 	assert.Equal(t, `{"data":{"price":10}}`, output)
+
+	// A verified list must still go through float rendering.
+	raw := projectionBody("price", 64<<10)
+	plan := projectionPlan(FakeDataSource(raw), projectionItem())
+	res, _ := loadProjection(t, resolver, plan, true)
+	require.NotNil(t, res.rows.decoder)
+	forceGC()
+	var out bytes.Buffer
+	require.NoError(t, res.Resolve(t.Context(), plan.Data, plan.Fetches, &out))
+	require.Equal(t, strings.Replace(raw, "3.0", "3", 1), out.String())
 }
 
 func TestArenaGCSafety_BigIntField(t *testing.T) {
