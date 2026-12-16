@@ -3326,7 +3326,8 @@ export class FederationFactory {
     return { condition: firstCondition, success: true };
   }
 
-  pushORLimitErrors() {
+  // Lodash clones the factory for each contract. The clones cannot call native private methods.
+  private reportORScopesLimitErrorIfDetected() {
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
     }
@@ -3336,7 +3337,7 @@ export class FederationFactory {
     if (this.subscriptionFilterDataByFieldPath.size > 0) {
       this.validateSubscriptionFiltersAndGenerateConfiguration();
     }
-    this.pushORLimitErrors();
+    this.reportORScopesLimitErrorIfDetected();
     this.handleCustomDirectiveDefinitionNodes();
     const definitionsWithInterfaces: Array<InterfaceImplementationData> = [];
     this.pushParentDefinitionDataToDocumentDefinitions(definitionsWithInterfaces);
@@ -3685,7 +3686,7 @@ export class FederationFactory {
     if (this.subscriptionFilterDataByFieldPath.size > 0) {
       this.validateSubscriptionFiltersAndGenerateConfiguration();
     }
-    this.pushORLimitErrors();
+    this.reportORScopesLimitErrorIfDetected();
     this.handleCustomDirectiveDefinitionNodes();
     const interfaceImplementations: InterfaceImplementationData[] = [];
     this.pushParentDefinitionDataToDocumentDefinitions(interfaceImplementations);
