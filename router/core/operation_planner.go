@@ -20,13 +20,13 @@ import (
 )
 
 type planWithMetaData struct {
-	preparedPlan                      plan.Plan
-	operationDocument, schemaDocument *ast.Document
-	typeFieldUsageInfo                []*graphqlschemausage.TypeFieldUsageInfo
-	argumentUsageInfo                 []*graphqlmetricsv1.ArgumentUsageInfo
-	content                           string
-	operationName                     string
-	planningDuration                  time.Duration
+	preparedPlan       plan.Plan
+	operationDocument  *ast.Document
+	typeFieldUsageInfo []*graphqlschemausage.TypeFieldUsageInfo
+	argumentUsageInfo  []*graphqlmetricsv1.ArgumentUsageInfo
+	content            string
+	operationName      string
+	planningDuration   time.Duration
 }
 
 type OperationPlanner struct {
@@ -43,6 +43,7 @@ type OperationPlanner struct {
 
 type operationPlannerOpts struct {
 	operationContent bool
+	trackUsageInfo   bool
 }
 
 type ExecutionPlanCache[K any, V any] interface {
@@ -108,7 +109,6 @@ func (p *OperationPlanner) planOperation(content string, name string, includeQue
 	return &planWithMetaData{
 		preparedPlan:      preparedPlan,
 		operationDocument: &doc,
-		schemaDocument:    p.executor.RouterSchema,
 	}, nil
 }
 
@@ -124,12 +124,16 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 		out.content = ctx.Content()
 	}
 
-	if p.trackUsageInfo {
+	if p.trackUsageInfo || opts.trackUsageInfo {
 		out.typeFieldUsageInfo = graphqlschemausage.GetTypeFieldUsageInfo(out.preparedPlan)
 		out.argumentUsageInfo, err = graphqlschemausage.GetArgumentUsageInfo(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
 		if err != nil {
 			return nil, err
 		}
+	} else {
+		// Plan fields may still refer to the private input bytes. Release the
+		// document without resetting or reusing its backing storage.
+		out.operationDocument = nil
 	}
 
 	return out, nil
@@ -152,8 +156,9 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 	// Store plan config regardless of cache to enable costs calculation.
 	opContext.planConfig = p.executor.PlanConfig
 
-	if skipCache {
-		prepared, err := p.preparePlan(opContext, operationPlannerOpts{operationContent: false})
+	// Production sets both usage flags from the same config. Defensively bypass document-free plans if they differ.
+	if skipCache || (options.TrackSchemaUsageInfo && !p.trackUsageInfo) {
+		prepared, err := p.preparePlan(opContext, operationPlannerOpts{trackUsageInfo: options.TrackSchemaUsageInfo})
 		if err != nil {
 			return err
 		}
