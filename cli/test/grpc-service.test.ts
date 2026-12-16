@@ -49,7 +49,8 @@ describe('gRPC Generate Command', () => {
     const updatedLock = JSON.parse(readOutput('service.proto.lock.json'));
     expect(updatedLock).toMatchObject(lock);
     expect(updatedLock.messages.MutationAddProjectRequest.fields.input_field_mask).toBe(2);
-    expect(updatedLock.messages.ProjectInput.fields.input_field_mask).toBe(6);
+    // The lock file stores input object fields by GraphQL name.
+    expect(updatedLock.messages.ProjectInput.fields.inputFieldMask).toBe(6);
   });
 
   test('should create output directory if it does not exist', async () => {

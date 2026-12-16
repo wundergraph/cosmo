@@ -38,7 +38,6 @@ func TestGRPCInputFieldMask(t *testing.T) {
 		`package service;`, `package service; import \"google/protobuf/field_mask.proto\";`,
 		"message MutationAddProjectRequest {", "message MutationAddProjectRequest { "+mask+"2;",
 		"message ProjectInput {", "message ProjectInput { "+mask+"6;",
-		"message ResolveProjectSubProjectsArgs {", "message ResolveProjectSubProjectsArgs { "+mask+"2;",
 	).Replace(testenv.ConfigWithGRPCJSONTemplate)
 
 	for _, test := range []struct {
@@ -52,14 +51,10 @@ func TestGRPCInputFieldMask(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var requests atomic.Pointer[projects.MutationAddProjectRequest]
-			var resolverArgs atomic.Pointer[projects.ResolveProjectSubProjectsArgs]
 			intercept := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-				switch r := req.(type) {
-				case *projects.MutationAddProjectRequest:
+				if r, ok := req.(*projects.MutationAddProjectRequest); ok {
 					requests.Store(r)
 					return &projects.MutationAddProjectResponse{AddProject: &projects.Project{Name: r.Project.Name}}, nil
-				case *projects.ResolveProjectSubProjectsRequest:
-					resolverArgs.Store(r.FieldArgs)
 				}
 				return handler(ctx, req)
 			}
@@ -103,24 +98,6 @@ func TestGRPCInputFieldMask(t *testing.T) {
 				require.ElementsMatch(t, []string{"name", "status", "end_date"}, inputFieldMaskPaths(t, request.Project, 6))
 				request = addProject(inline, `{"date":null}`)
 				require.ElementsMatch(t, []string{"name", "status", "start_date", "end_date"}, inputFieldMaskPaths(t, request.Project, 6))
-
-				const query = `query ($flag: Boolean) { project(id: "1") { subProjects(includeArchived: $flag) { id } } }`
-				for _, input := range []struct {
-					name      string
-					variables string
-					paths     []string
-				}{
-					{"A null resolver variable appears in the mask", `{"flag":null}`, []string{"include_archived"}},
-					{"An omitted resolver variable leaves the mask empty", `{}`, nil},
-				} {
-					t.Run(input.name, func(t *testing.T) {
-						response := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query, Variables: []byte(input.variables)})
-						require.NotContains(t, response.Body, "errors")
-						args := resolverArgs.Swap(nil)
-						require.NotNil(t, args)
-						require.Equal(t, input.paths, inputFieldMaskPaths(t, args, 2))
-					})
-				}
 			})
 		})
 	}

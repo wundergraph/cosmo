@@ -81,7 +81,7 @@ export default (opts: BaseCommandOptions) => {
   );
   command.option(
     '--input-field-mask',
-    'Include a google.protobuf.FieldMask of supplied fields in argument and input object messages.',
+    'Include a google.protobuf.FieldMask of supplied fields in query and mutation request messages and input object messages.',
     false,
   );
   command.option(

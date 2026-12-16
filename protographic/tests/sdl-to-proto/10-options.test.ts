@@ -245,7 +245,7 @@ describe('Input field masks', () => {
   it.each([
     { scalarType: 'optional scalars', useWrapperTypes: false },
     { scalarType: 'wrapper types', useWrapperTypes: true },
-  ])('Only input objects and argument messages gain masks when using $scalarType', ({ useWrapperTypes }) => {
+  ])('Only query and mutation requests and input objects gain masks when using $scalarType', ({ useWrapperTypes }) => {
     const original = compileGraphQLToProto(schema, { useWrapperTypes });
     expect(original.proto).not.toContain('field_mask');
     const { proto, lockData } = compileGraphQLToProto(schema, {
@@ -256,31 +256,29 @@ describe('Input field masks', () => {
     expectValidProto(proto);
     expect(proto).toContain('import "google/protobuf/field_mask.proto";');
     const root = loadProtoFromText(proto);
-    const maskNumbers = {
-      QueryUserRequest: 2,
-      MutationUpdateRequest: 2,
-      Patch: 3,
-      ResolveUserPostsArgs: 2,
-      RequireUserGreetingByIdArgs: 2,
-    };
-    for (const [name, id] of Object.entries(maskNumbers)) {
-      const message = root.lookupType(name);
-      expect(message.fields.input_field_mask).toMatchObject({ type: 'google.protobuf.FieldMask', id });
-      expect(lockData!.messages[name].fields.input_field_mask).toBe(id);
+    // The lock file stores request fields by protobuf name and input object fields by GraphQL name.
+    const masks = [
+      { message: 'QueryUserRequest', id: 2, lockedName: 'input_field_mask' },
+      { message: 'MutationUpdateRequest', id: 2, lockedName: 'input_field_mask' },
+      { message: 'Patch', id: 3, lockedName: 'inputFieldMask' },
+    ];
+    for (const { message, id, lockedName } of masks) {
+      expect(root.lookupType(message).fields.input_field_mask).toMatchObject({ type: 'google.protobuf.FieldMask', id });
+      expect(lockData!.messages[message].fields[lockedName]).toBe(id);
     }
-    expect(proto.match(/google.protobuf.FieldMask input_field_mask/g)).toHaveLength(Object.keys(maskNumbers).length);
+    expect(proto.match(/google.protobuf.FieldMask input_field_mask/g)).toHaveLength(masks.length);
+    expect(getFieldNumbersFromMessage(root, 'ResolveUserPostsArgs')).toEqual({ limit: 1 });
+    expect(getFieldNumbersFromMessage(root, 'RequireUserGreetingByIdArgs')).toEqual({ prefix: 1 });
     expect(root.lookupType('Patch').fields.display_name.id).toBe(1);
     expect(root.lookupType('Patch').fields.children.id).toBe(2);
     expect(lockData).toMatchObject(original.lockData!);
   });
 
-  it('Adding input fields and appending resolver arguments preserves mask numbers', () => {
+  it('Adding a mutation argument and an input field preserves mask numbers', () => {
     const initial = compileGraphQLToProto(schema, { inputFieldMask: true });
     const updated = schema
       .replace('update(patch:', 'update(id: ID!, patch:')
-      .replace('displayName: String', 'lastName: String displayName: String')
-      .replace('posts(limit: Int)', 'posts(limit: Int, offset: Int)')
-      .replace('greeting(prefix: String)', 'greeting(prefix: String, suffix: String)');
+      .replace('displayName: String', 'lastName: String displayName: String');
     const { proto, lockData } = compileGraphQLToProto(updated, {
       inputFieldMask: true,
       lockData: structuredClone(initial.lockData!),
@@ -294,37 +292,11 @@ describe('Input field masks', () => {
       input_field_mask: 3,
       last_name: 4,
     });
-    expect(getFieldNumbersFromMessage(root, 'ResolveUserPostsArgs')).toEqual({
-      limit: 1,
-      input_field_mask: 2,
-      offset: 3,
-    });
-    expect(getFieldNumbersFromMessage(root, 'RequireUserGreetingByIdArgs')).toEqual({
-      prefix: 1,
-      input_field_mask: 2,
-      suffix: 3,
-    });
-    for (const name of ['MutationUpdateRequest', 'Patch', 'ResolveUserPostsArgs', 'RequireUserGreetingByIdArgs']) {
+    for (const name of ['MutationUpdateRequest', 'Patch']) {
       const numbers = root.lookupType(name).fieldsArray.map((field) => field.id);
       expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
     }
     expect(lockData).toMatchObject(initial.lockData!);
-  });
-
-  it('Resolver arguments skip the locked mask number even when masks are disabled', () => {
-    const initial = compileGraphQLToProto(schema, { inputFieldMask: true });
-    const updated = schema
-      .replace('posts(limit: Int)', 'posts(offset: Int, limit: Int)')
-      .replace('greeting(prefix: String)', 'greeting(suffix: String, prefix: String)');
-    const { proto, lockData } = compileGraphQLToProto(updated, { lockData: initial.lockData! });
-    expectValidProto(proto);
-    const root = loadProtoFromText(proto);
-    expect(getFieldNumbersFromMessage(root, 'ResolveUserPostsArgs')).toEqual({ offset: 1, limit: 3 });
-    expect(getFieldNumbersFromMessage(root, 'RequireUserGreetingByIdArgs')).toEqual({ suffix: 1, prefix: 3 });
-    for (const name of ['ResolveUserPostsArgs', 'RequireUserGreetingByIdArgs']) {
-      expect(getReservedNumbers(root, name)).toEqual([2]);
-      expect(lockData!.messages[name].fields).toEqual({ input_field_mask: 2 });
-    }
   });
 
   it('A removed field number stays reserved when masks are enabled and a removed mask number stays reserved', () => {
@@ -338,6 +310,7 @@ describe('Input field masks', () => {
     const disabled = compileGraphQLToProto(schema, { lockData: masked.lockData! });
     expect(disabled.proto).not.toContain('field_mask');
     expect(disabled.lockData!.messages.QueryUserRequest).toEqual({ fields: { id: 1 }, reservedNumbers: [2, 3] });
+    expect(getReservedNumbers(loadProtoFromText(disabled.proto), 'QueryUserRequest')).toEqual([2, 3]);
   });
 
   it('A new input field named displayName skips the reserved mask number after masks are disabled', () => {

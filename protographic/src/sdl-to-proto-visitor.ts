@@ -3,15 +3,18 @@ import {
   ConstValueNode,
   DirectiveNode,
   getNamedType,
+  GraphQLArgument,
   GraphQLEnumType,
   GraphQLEnumValue,
   GraphQLField,
   GraphQLID,
   GraphQLInputField,
+  GraphQLInputFieldMap,
   GraphQLInputObjectType,
   GraphQLInterfaceType,
   GraphQLNamedType,
   GraphQLObjectType,
+  GraphQLScalarType,
   GraphQLSchema,
   GraphQLType,
   GraphQLUnionType,
@@ -63,6 +66,21 @@ import {
 import { RequiredFieldsVisitor } from './required-fields-visitor.js';
 
 /**
+ * The mask of supplied fields. It joins an operation's arguments or an input
+ * type's fields as if the SDL declared it, so it is numbered, locked and
+ * printed like them.
+ */
+const INPUT_FIELD_MASK: GraphQLArgument & GraphQLInputField = {
+  name: 'inputFieldMask',
+  description: undefined,
+  type: new GraphQLScalarType({ name: 'FieldMask' }),
+  defaultValue: undefined,
+  deprecationReason: undefined,
+  extensions: {},
+  astNode: undefined,
+};
+
+/**
  * Generic structure for returning RPC and message definitions
  */
 interface CollectionResult {
@@ -82,7 +100,7 @@ export interface GraphQLToProtoTextVisitorOptions extends ProtoOptions {
   includeComments?: boolean;
   /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */
   useWrapperTypes?: boolean;
-  /** Add a google.protobuf.FieldMask to argument and input object messages. */
+  /** Add a google.protobuf.FieldMask to query and mutation request messages and input object messages. */
   inputFieldMask?: boolean;
   /** Custom options printed as proto options */
   protoOptions?: ProtoOption[];
@@ -734,7 +752,9 @@ export class GraphQLToProtoTextVisitor {
       result.rpcMethods.push(this.createRpcMethod(mappedName, requestName, responseName, field.description));
 
       // Create request and response messages
-      result.messageDefinitions.push(...this.createFieldRequestMessage(requestName, field));
+      result.messageDefinitions.push(
+        ...this.createFieldRequestMessage(requestName, this.withInputMask(requestName, field)),
+      );
       result.messageDefinitions.push(...this.createFieldResponseMessage(responseName, fieldName, field));
 
       // Queue the return type for message generation
@@ -939,60 +959,32 @@ Example:
     return messageLines;
   }
 
-  private inputMaskField(messageName: string, fieldNames: string[]): ProtoMessageField | undefined {
-    if (!this.inputFieldMask || fieldNames.length === 0) {
-      return undefined;
+  /**
+   * Whether a message built from these GraphQL arguments or input fields carries the mask
+   */
+  private hasInputMask(messageName: string, graphqlNames: string[]): boolean {
+    if (!this.inputFieldMask || graphqlNames.length === 0) {
+      return false;
     }
-    const fieldName = 'input_field_mask';
-    if (fieldNames.some((name) => graphqlFieldToProtoField(name) === fieldName)) {
-      throw new Error(`${messageName} already has a field named ${fieldName}`);
+    const maskName = graphqlFieldToProtoField(INPUT_FIELD_MASK.name);
+    if (graphqlNames.some((name) => graphqlFieldToProtoField(name) === maskName)) {
+      throw new Error(`${messageName} already has a field named ${maskName}`);
     }
-    this.addImport('google/protobuf/field_mask.proto');
-    return { fieldName, typeName: 'google.protobuf.FieldMask', fieldNumber: fieldNames.length + 1 };
+    return true;
   }
 
-  private reconcileInputFields(messageName: string, fieldNames: string[]) {
-    const mask = this.inputMaskField(messageName, fieldNames);
-    const orderedFieldNames = this.lockManager.reconcileMessageFieldOrder(
-      messageName,
-      mask ? [...fieldNames, mask.fieldName] : fieldNames,
-    );
-    const lock = this.lockManager.getLockData().messages[messageName];
-    if (mask) {
-      mask.fieldNumber = lock.fields[mask.fieldName];
-    }
-    return { orderedFieldNames, lock, mask };
+  private withInputMask(requestName: string, field: GraphQLField<any, any>): GraphQLField<any, any> {
+    const argumentNames = field.args.map((arg) => arg.name);
+    return this.hasInputMask(requestName, argumentNames)
+      ? { ...field, args: [...field.args, INPUT_FIELD_MASK] }
+      : field;
   }
 
-  private applyResolverMask(message: ProtoMessage): void {
-    const messages = this.lockManager.getLockData().messages;
-    const mask = this.inputMaskField(
-      message.messageName,
-      message.fields.map((field) => field.fieldName),
-    );
-    const maskNumber = messages[message.messageName]?.fields.input_field_mask ?? mask?.fieldNumber;
-    if (maskNumber === undefined) {
-      return;
-    }
-
-    // Only the mask is locked. Positional arguments skip its number even when masks are disabled.
-    for (const field of message.fields) {
-      if (field.fieldNumber >= maskNumber) {
-        field.fieldNumber++;
-      }
-    }
-    if (mask) {
-      messages[message.messageName] = { fields: { input_field_mask: maskNumber } };
-      mask.fieldNumber = maskNumber;
-      message.fields.splice(maskNumber - 1, 0, mask);
-    } else {
-      message.reservedNumbers = String(maskNumber);
-    }
-  }
-
-  private buildResolverArguments(message: ProtoMessage): string[] {
-    this.applyResolverMask(message);
-    return this.buildMessage(message);
+  private inputFields(type: GraphQLInputObjectType): GraphQLInputFieldMap {
+    const fields = type.getFields();
+    return this.hasInputMask(type.name, Object.keys(fields))
+      ? { ...fields, [INPUT_FIELD_MASK.name]: INPUT_FIELD_MASK }
+      : fields;
   }
 
   /**
@@ -1005,7 +997,7 @@ Example:
     const lockData = this.lockManager.getLockData();
     const argNames = field.args.map((arg) => graphqlFieldToProtoField(arg.name));
 
-    const { orderedFieldNames, mask } = this.reconcileInputFields(requestName, argNames);
+    this.lockManager.reconcileMessageFieldOrder(requestName, argNames);
 
     // Add a description comment for the request message
     if (this.includeComments) {
@@ -1032,17 +1024,8 @@ Example:
       // Use the specific argument ordering for this operation
       const orderedArgNames = this.lockManager.reconcileArgumentOrder(operationName, argNames);
 
-      // Insert the mask at its locked position only in the protobuf request.
-      if (mask) {
-        orderedArgNames.splice(orderedFieldNames.indexOf(mask.fieldName), 0, mask.fieldName);
-      }
-
       // Process arguments in the order specified by the lock manager
       for (const argName of orderedArgNames) {
-        if (mask && argName === mask.fieldName) {
-          messageLines.push(`  ${mask.typeName} ${mask.fieldName} = ${mask.fieldNumber};`);
-          continue;
-        }
         const arg = field.args.find((a) => a.name === argName);
         if (!arg) {
           continue;
@@ -1074,6 +1057,12 @@ Example:
     }
 
     messageLines.push('}');
+
+    // Ensure this message is registered in the lock manager data
+    if (field.args.length > 0) {
+      const fieldNames = field.args.map((arg) => graphqlFieldToProtoField(arg.name));
+      this.lockManager.reconcileMessageFieldOrder(requestName, fieldNames);
+    }
 
     return messageLines;
   }
@@ -1234,7 +1223,6 @@ Example:
         const fieldSet = this.getRequiredFieldSet(requiredField);
         const visitor = new RequiredFieldsVisitor(this.schema, entity, requiredField, fieldSet, {
           useWrapperTypes: this.useWrapperTypes,
-          applyResolverMask: (message) => this.applyResolverMask(message),
         });
         visitor.visit();
 
@@ -1334,7 +1322,7 @@ Example:
   /**
    * Creates a request message for a resolver field. This message is used to
    * pass the arguments to the resolver method.
-   *
+   * 
    * @example
    * ```protobuf
       message ResolveUserPostArgs {
@@ -1350,11 +1338,11 @@ Example:
         ResolveUserPostArgs field_args = 2;
       }
 
-   *
+   * 
    * ```
    * @param requestName - The name of the request message
-   * @param field
-   * @returns
+   * @param field 
+   * @returns 
    */
   private createResolverRequestMessage(
     methodName: string,
@@ -1377,7 +1365,7 @@ Example:
     let fieldNumber = 0;
     if (hasArgs) {
       messageLines.push(
-        ...this.buildResolverArguments({
+        ...this.buildMessage({
           messageName: argsMessageName,
           fields: field.args.map((arg) => {
             const protoType = this.getProtoTypeFromGraphQL(arg.type);
@@ -1454,7 +1442,7 @@ Example:
   /**
    * Creates a response message for a resolver field. This message is used to
    * pass the response from the resolver method.
-   *
+   * 
    * @example
    * ```protobuf
       message ResolveUserPostsResult {
@@ -1464,7 +1452,7 @@ Example:
 
       message ResolveUserPostsResponse {
         repeated ResolveUserPostsResult result = 1;
-      }
+      }      
 
    * ```
    * @param responseName
@@ -1757,15 +1745,23 @@ Example:
    * @param type - The GraphQL input object type
    */
   private processInputObjectType(type: GraphQLInputObjectType): void {
-    const fields = type.getFields();
-    const { orderedFieldNames, lock: messageLock, mask } = this.reconcileInputFields(type.name, Object.keys(fields));
+    // Check for field removals if lock data exists for this type
+    const lockData = this.lockManager.getLockData();
+    if (lockData.messages[type.name]) {
+      const originalFieldNames = Object.keys(lockData.messages[type.name].fields);
+      const currentFieldNames = Object.keys(this.inputFields(type));
+      this.trackRemovedFields(type.name, originalFieldNames, currentFieldNames);
+    }
+
+    const messageLock = lockData.messages[type.name];
+    const fields = this.inputFields(type);
+
+    // Get field names and order them using the lock manager
+    const fieldNames = Object.keys(fields);
+    const orderedFieldNames = this.lockManager.reconcileMessageFieldOrder(type.name, fieldNames);
 
     const messageFields: ProtoMessageField[] = [];
     for (const fieldName of orderedFieldNames) {
-      if (mask && fieldName === mask.fieldName) {
-        messageFields.push(mask);
-        continue;
-      }
       if (!fields[fieldName]) {
         continue;
       }
@@ -1778,8 +1774,8 @@ Example:
       messageFields.push({
         fieldName: protoFieldName,
         typeName: fieldType.typeName,
-        // Get the appropriate field number, respecting the lock
-        fieldNumber: messageLock.fields[fieldName],
+        // Use the reconciled number, so a number reserved by a removed field is never reused
+        fieldNumber: lockData.messages[type.name].fields[fieldName],
         isRepeated: fieldType.isRepeated,
         isOptional: fieldType.isOptional,
         description: field.description ?? undefined,
@@ -2029,6 +2025,11 @@ Example:
    * @returns The corresponding Protocol Buffer type name
    */
   private getProtoTypeFromGraphQL(graphqlType: GraphQLType): ProtoFieldType {
+    if (graphqlType === INPUT_FIELD_MASK.type) {
+      this.addImport('google/protobuf/field_mask.proto');
+      return { typeName: 'google.protobuf.FieldMask', isWrapper: false, isRepeated: false };
+    }
+
     const protoFieldType = getProtoTypeFromGraphQL(this.includeComments, graphqlType, {
       useWrapperTypes: this.useWrapperTypes,
     });

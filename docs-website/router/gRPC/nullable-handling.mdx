@@ -68,11 +68,9 @@ Pass the flag each time you generate or build. It works with `--legacy-wrapper-t
 
 ### Reading a mask
 
-The generator adds a `google.protobuf.FieldMask` named `input_field_mask` to each input object and each message that carries GraphQL arguments. This includes field resolver arguments. The GraphQL schema stays the same.
+The generator adds a `google.protobuf.FieldMask` named `input_field_mask` to each input object and to each query or mutation request message that carries arguments. Field resolver arguments, including those of `@requires` fields, carry no mask. The GraphQL schema stays the same.
 
 Each message uses its next available field number for the mask. The generator records that number in `service.proto.lock.json` so it stays stable when fields are added or reordered. Keep the lock file between generations. Removing the mask reserves its number like any other removed field.
-
-For field resolvers, including `@requires` fields, only the mask number is locked. Arguments follow their schema order and skip that number even when masks are disabled. Append new arguments to preserve existing argument numbers.
 
 <CodeGroup>
 ```graphql schema.graphql
