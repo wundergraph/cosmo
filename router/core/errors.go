@@ -11,7 +11,6 @@ import (
 	"github.com/wundergraph/astjson"
 	rErrors "github.com/wundergraph/cosmo/router/internal/errors"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
-	"github.com/wundergraph/cosmo/router/internal/unique"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
@@ -170,31 +169,36 @@ func trackFinalResponseError(ctx context.Context, err error) {
 		return
 	}
 
-	requestContext.graphQLErrorServices = getAggregatedSubgraphServiceNames(requestContext.error)
-	requestContext.graphQLErrorCodes = getAggregatedSubgraphErrorCodes(requestContext.error)
+	requestContext.graphQLErrorServices, requestContext.graphQLErrorCodes = aggregateSubgraphErrors(err)
 
 	span := trace.SpanFromContext(ctx)
 	rtrace.AttachErrToSpan(span, err)
 }
 
-func getAggregatedSubgraphErrorCodes(err error) []string {
-	if unwrapped, ok := err.(multiError); ok {
-
-		errs := unwrapped.Unwrap()
-
-		errorCodes := make([]string, 0, len(errs))
-
-		for _, e := range errs {
-			var subgraphError *resolve.SubgraphError
-			if errors.As(e, &subgraphError) {
-				errorCodes = append(errorCodes, subgraphError.Codes()...)
-			}
-		}
-
-		return errorCodes
+// Each child of the outer join represents one subgraph. If it contains
+// multiple fetch errors, report the first matching error.
+func aggregateSubgraphErrors(err error) (services, codes []string) {
+	joined, ok := err.(multiError)
+	if !ok {
+		return nil, nil
 	}
-
-	return nil
+	errs := joined.Unwrap()
+	services = make([]string, 0, len(errs))
+	codes = make([]string, 0, len(errs))
+	seen := make(map[string]bool, len(errs))
+	for _, e := range errs {
+		subgraph, ok := errors.AsType[*resolve.SubgraphError](e)
+		if !ok {
+			continue
+		}
+		name := subgraph.DataSourceInfo.Name
+		if !seen[name] {
+			seen[name] = true
+			services = append(services, name)
+		}
+		codes = append(codes, subgraph.Codes()...)
+	}
+	return services, codes
 }
 
 func getSubgraphNames(ds []resolve.DataSourceInfo) []string {
@@ -203,26 +207,6 @@ func getSubgraphNames(ds []resolve.DataSourceInfo) []string {
 		operationServiceNames = append(operationServiceNames, ds.Name)
 	}
 	return operationServiceNames
-}
-
-func getAggregatedSubgraphServiceNames(err error) []string {
-	if unwrapped, ok := err.(multiError); ok {
-
-		errs := unwrapped.Unwrap()
-
-		serviceNames := make([]string, 0, len(errs))
-
-		for _, e := range errs {
-			var subgraphError *resolve.SubgraphError
-			if errors.As(e, &subgraphError) {
-				serviceNames = append(serviceNames, subgraphError.DataSourceInfo.Name)
-			}
-		}
-
-		return unique.SliceElements(serviceNames)
-	}
-
-	return nil
 }
 
 // propagateSubgraphErrors propagates the subgraph errors to the request context
