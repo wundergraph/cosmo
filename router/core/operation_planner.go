@@ -35,6 +35,7 @@ type OperationPlanner struct {
 	slowPlanCache  *slowplancache.Cache[*planWithMetaData]
 	executor       *Executor
 	trackUsageInfo bool
+	logQueryPlans  bool
 
 	// planningDurationOverride, when set, replaces the measured planning duration.
 	// This is used in tests to simulate slow queries.
@@ -43,6 +44,7 @@ type OperationPlanner struct {
 
 type operationPlannerOpts struct {
 	operationContent bool
+	includeQueryPlan bool
 }
 
 type ExecutionPlanCache[K any, V any] interface {
@@ -113,7 +115,7 @@ func (p *OperationPlanner) planOperation(content string, name string, includeQue
 }
 
 func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlannerOpts) (*planWithMetaData, error) {
-	out, err := p.planOperation(ctx.content, ctx.name, ctx.executionOptions.IncludeQueryPlanInResponse)
+	out, err := p.planOperation(ctx.content, ctx.name, opts.includeQueryPlan)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +155,9 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 	opContext.planConfig = p.executor.PlanConfig
 
 	if skipCache {
-		prepared, err := p.preparePlan(opContext, operationPlannerOpts{operationContent: false})
+		prepared, err := p.preparePlan(opContext, operationPlannerOpts{
+			includeQueryPlan: options.ExecutionOptions.IncludeQueryPlanInResponse || p.logQueryPlans,
+		})
 		if err != nil {
 			return err
 		}
@@ -191,7 +195,10 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 		operationIDStr := strconv.FormatUint(operationID, 10)
 		sharedPreparedPlan, err, _ := p.sf.Do(operationIDStr, func() (any, error) {
 			start := time.Now()
-			prepared, err := p.preparePlan(opContext, operationPlannerOpts{operationContent: p.slowPlanCache != nil})
+			prepared, err := p.preparePlan(opContext, operationPlannerOpts{
+				operationContent: p.slowPlanCache != nil,
+				includeQueryPlan: p.logQueryPlans,
+			})
 			if err != nil {
 				return nil, err
 			}

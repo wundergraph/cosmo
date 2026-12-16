@@ -1442,6 +1442,9 @@ func (s *graphServer) buildGraphMux(
 	}
 
 	operationPlanner := NewOperationPlanner(executor, gm.caches.Plan, gm.caches.PlanFallback, s.planningDurationOverride)
+	// Plan logging can still need the fetch queries when response plans are disabled.
+	operationPlanner.logQueryPlans = s.engineExecutionConfiguration.Debug.AlwaysIncludeQueryPlan &&
+		s.engineExecutionConfiguration.Debug.PrintQueryPlans
 
 	// We support the MCP only on the base graph. Feature flags are not supported yet.
 	if opts.IsBaseGraph() && s.mcpHost != nil {
