@@ -172,8 +172,7 @@ jobs:
       - uses: ./.github/actions/cli-build
         id: cli-build
         with:
-          github-sha: ${{ github.sha }}
-          target: bun-linux-x64
+          platform: linux-x64
   cli-release-url:
     needs: [filter-changes, check-labels-and-engine-changes]
     runs-on: ubuntu-latest
@@ -181,9 +180,11 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      # Releases published before the binary was renamed to wgc-linux-x64.gz
+      # name it wgc-experimental-<version>-bun-linux-x64.gz.
       - id: release-url
         run: |
-          url=`gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" /repos/wundergraph/cosmo/releases --jq '.[] | select(.name | startswith("wgc@")) | .assets[] | select(.name | endswith("-bun-linux-x64.gz")) | .browser_download_url' | head -n 1`
+          url=`gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" /repos/wundergraph/cosmo/releases --jq '.[] | select(.name | startswith("wgc@")) | .assets[] | select(.name == "wgc-linux-x64.gz" or (.name | endswith("-bun-linux-x64.gz"))) | .browser_download_url' | head -n 1`
           echo "wgc=$url" >> $GITHUB_OUTPUT
     outputs:
       wgc: ${{ steps.release-url.outputs.wgc }}
@@ -379,7 +380,7 @@ jobs:
             ## Query Planner CI has passed
             :white_check_mark: The Internal Query Planner CI has passed in the celestial repository, 
             and this does not prevent the merge of this PR.
-            
+
             If you are part of the WunderGraph organization, you can [see the PR with more details](${{ needs.get_pr_url.outputs.pullrequest_url }}).
       # Celestial opens no PR when no query plan changed.
       # Only replace an earlier failure comment then, instead of commenting on every PR.
