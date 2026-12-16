@@ -105,69 +105,93 @@ func TestDeferAcceptHeader(t *testing.T) {
 	})
 }
 
-// TestDeferErrorAfterStreamStarted verifies that an error after the initial
-// payload leaves the multipart stream unterminated instead of appending an
-// error response, which would add an empty part and an untagged error part.
+const initialDeferPart = `--graphql
+Content-Type: application/json
+
+{"data":{"employee":{"id":1}},"pending":[{"id":"1","path":["employee"]}],"hasNext":true}
+--graphql
+`
+
+func deferredAvailability(t *testing.T, env *testenv.Environment) string {
+	t.Helper()
+	const payload = `{"query":"{ employee(id: 1) { id ... @defer { isAvailable } } }"}`
+	req := env.MakeGraphQLDeferRequest(http.MethodPost, strings.NewReader(payload))
+	res, err := env.RouterClient.Do(req)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, res.Body.Close()) }()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	return strings.ReplaceAll(string(body), "\r\n", "\n")
+}
+
 func TestDeferErrorAfterStreamStarted(t *testing.T) {
 	t.Parallel()
 
+	failWrite := deferRequestModule(func(ctx core.RequestContext, next http.Handler) {
+		next.ServeHTTP(&failAfterFlushWriter{ResponseWriter: ctx.ResponseWriter()}, ctx.Request())
+	})
 	testenv.Run(t, &testenv.Config{
 		NoRetryClient: true,
-		Subgraphs: testenv.SubgraphsConfig{
-			Availability: testenv.SubgraphConfig{Delay: 2 * time.Second},
-		},
-		RouterOptions: []core.Option{
-			core.WithCustomModules(&requestDeadlineModule{timeout: 500 * time.Millisecond}),
-		},
-	}, func(t *testing.T, xEnv *testenv.Environment) {
-		payload, err := json.Marshal(map[string]any{"query": `query { employees { id ... @defer { isAvailable } } }`})
-		require.NoError(t, err)
-
-		req, err := http.NewRequest(http.MethodPost, xEnv.GraphQLRequestURL(), bytes.NewReader(payload))
-		require.NoError(t, err)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "multipart/mixed;incrementalSpec=v0.2,application/json;q=0.9")
-
-		res, err := xEnv.RouterClient.Do(req)
-		require.NoError(t, err)
-		defer func() { require.NoError(t, res.Body.Close()) }()
-
-		body, err := io.ReadAll(res.Body)
-		require.NoError(t, err)
-
-		require.Equal(t, http.StatusOK, res.StatusCode)
-		assert.True(t, strings.HasPrefix(string(body), "--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), string(body))
-		assert.True(t, strings.HasSuffix(string(body), "\"hasNext\":true}\r\n--graphql\r\n"), string(body))
-		assert.NotContains(t, string(body), "--graphql--")
-		assert.NotContains(t, string(body), "\"errors\"")
+		RouterOptions: []core.Option{core.WithCustomModules(failWrite)},
+	}, func(t *testing.T, env *testenv.Environment) {
+		require.Equal(t, initialDeferPart, deferredAvailability(t, env))
 	})
 }
 
-var (
-	_ core.Module                 = (*requestDeadlineModule)(nil)
-	_ core.RouterOnRequestHandler = (*requestDeadlineModule)(nil)
-)
-
-// requestDeadlineModule bounds every request with a deadline, so execution
-// fails with context.DeadlineExceeded rather than context.Canceled.
-type requestDeadlineModule struct {
-	timeout time.Duration
+// Fail only the next write so an accidental error response would reach the client.
+type failAfterFlushWriter struct {
+	http.ResponseWriter
+	failNext bool
 }
 
-func (m *requestDeadlineModule) Module() core.ModuleInfo {
-	return core.ModuleInfo{
-		ID:       "requestDeadlineModule",
-		Priority: 1,
-		New: func() core.Module {
-			return &requestDeadlineModule{timeout: m.timeout}
-		},
+func (w *failAfterFlushWriter) Flush() {
+	w.ResponseWriter.(http.Flusher).Flush()
+	w.failNext = true
+}
+
+func (w *failAfterFlushWriter) Write(p []byte) (int, error) {
+	if w.failNext {
+		w.failNext = false
+		return 0, io.ErrClosedPipe
 	}
+	return w.ResponseWriter.Write(p)
 }
 
-func (m *requestDeadlineModule) RouterOnRequest(ctx core.RequestContext, next http.Handler) {
-	reqCtx, cancel := context.WithTimeout(ctx.Request().Context(), m.timeout)
-	defer cancel()
-	next.ServeHTTP(ctx.ResponseWriter(), ctx.Request().WithContext(reqCtx))
+func TestDeferRequestDeadlineCompletesPendingResponse(t *testing.T) {
+	t.Parallel()
+
+	deadline := deferRequestModule(func(ctx core.RequestContext, next http.Handler) {
+		reqCtx, cancel := context.WithTimeout(ctx.Request().Context(), 500*time.Millisecond)
+		defer cancel()
+		next.ServeHTTP(ctx.ResponseWriter(), ctx.Request().WithContext(reqCtx))
+	})
+	cfg := &testenv.Config{
+		NoRetryClient: true,
+		RouterOptions: []core.Option{core.WithCustomModules(deadline)},
+	}
+	cfg.Subgraphs.Availability.Middleware = func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		})
+	}
+	testenv.Run(t, cfg, func(t *testing.T, env *testenv.Environment) {
+		require.Equal(t, initialDeferPart+`Content-Type: application/json
+
+{"completed":[{"id":"1","errors":[{"message":"context deadline exceeded"}]}],"hasNext":false}
+--graphql--`, deferredAvailability(t, env))
+	})
+}
+
+type deferRequestModule func(core.RequestContext, http.Handler)
+
+func (m deferRequestModule) Module() core.ModuleInfo {
+	return core.ModuleInfo{ID: "deferRequestModule", Priority: 1, New: func() core.Module { return m }}
+}
+
+func (m deferRequestModule) RouterOnRequest(ctx core.RequestContext, next http.Handler) {
+	m(ctx, next)
 }
 
 // TestDeferWithoutFetchIsNotAnnounced verifies that a defer needing no fetch
