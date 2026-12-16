@@ -19,7 +19,7 @@ func TestScatterRecyclesPreparation(t *testing.T) {
 	nodes := []*FetchTreeNode{{Kind: FetchTreeNodeKindSingle}}
 
 	require.Zero(t, testing.AllocsPerRun(100, func() {
-		l.startParallel(nodes, scope, done)
+		l.startParallel(nodes, scope, done, nil)
 		if err := (<-done).release(); err != nil {
 			t.Fatal(err)
 		}
@@ -39,16 +39,24 @@ func TestScatterRecyclesPreparation(t *testing.T) {
 	// Start a worker with no fetch input or response allocations.
 	nodes[0] = Sequence()
 	require.Zero(t, testing.AllocsPerRun(100, func() {
-		l.startParallel(nodes, scope, done)
+		l.startParallel(nodes, scope, done, nil)
 		if err := (<-done).release(); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	// Without a consumer the worker returns its own scratch to the pool.
+	var join parallelJoin
+	require.Zero(t, testing.AllocsPerRun(100, func() {
+		l.startParallel(nodes, scope, nil, &join)
+		if err := join.wait(); err != nil {
 			t.Fatal(err)
 		}
 	}))
 }
 
 func TestFetchOverlapReadyParents(t *testing.T) {
-	// Skipped parents report completion synchronously. With both results
-	// already queued, the second group needs no extra channel or barrier.
+	// Skipped parents report completion synchronously. The two groups
+	// reuse one channel and its backing array in place of a single join.
 	l := parallelLoader(context.Background())
 	l.erroredFetchIDs = map[int]struct{}{0: {}}
 	first := Parallel(overlapNode(1, nil, 0), overlapNode(2, nil, 0))
@@ -63,6 +71,6 @@ func TestFetchOverlapReadyParents(t *testing.T) {
 			}
 		})
 	}
-	require.Equal(t, allocs(first), allocs(tree))
+	require.Equal(t, allocs(first)+1, allocs(tree))
 	require.Equal(t, map[int]struct{}{0: {}, 1: {}, 2: {}, 3: {}, 4: {}}, l.erroredFetchIDs)
 }

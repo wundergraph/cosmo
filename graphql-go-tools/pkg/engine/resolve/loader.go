@@ -490,6 +490,19 @@ type parallelScope struct {
 	cancel context.CancelFunc
 }
 
+// Groups share cancellation but join their own workers. When the caller
+// needs individual results to start dependent loads, it uses a channel.
+type parallelJoin struct {
+	pending sync.WaitGroup
+	errOnce sync.Once
+	err     error
+}
+
+func (j *parallelJoin) wait() error {
+	j.pending.Wait()
+	return j.err
+}
+
 // Each prepared sibling owns its scratch through merge and cache writes.
 // The request context, response bytes and entity signals can outlive it.
 type parallelTask struct {
@@ -498,6 +511,7 @@ type parallelTask struct {
 	node     *FetchTreeNode
 	scope    *parallelScope
 	done     chan<- *parallelTask
+	join     *parallelJoin
 	err      error
 	prepared preparedFetch
 }
@@ -532,10 +546,19 @@ func (t *parallelTask) complete() {
 	if t.err != nil {
 		t.scope.cancel()
 	}
-	t.done <- t
+	if t.done != nil {
+		t.done <- t
+		return
+	}
+	// Save the join before releasing the task. Another worker can
+	// reuse the task as soon as it returns to the pool.
+	join := t.join
+	if err := t.release(); err != nil {
+		join.errOnce.Do(func() { join.err = err })
+	}
+	join.pending.Done()
 }
 
-// The receiver owns the task after the worker reports completion.
 func (t *parallelTask) release() error {
 	err := t.err
 	*t.prepared.res = result{}
@@ -572,31 +595,33 @@ func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) err
 	}
 }
 
-func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope) error {
-	done := make(chan *parallelTask, len(nodes))
-	l.startParallel(nodes, scope, done)
-
-	// Join every worker before releasing the loader, even after cancellation.
-	var firstErr error
-	for range nodes {
-		if err := (<-done).release(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return errors.WithStack(firstErr)
+func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope) (err error) {
+	var join parallelJoin
+	// Join even if preparation panics or calls runtime.Goexit.
+	defer func() { err = errors.WithStack(join.wait()) }()
+	l.startParallel(nodes, scope, nil, &join)
+	return nil
 }
 
-func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan *parallelTask) {
+// Supply either a channel for individual completions or a join for the group.
+func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan *parallelTask, join *parallelJoin) {
+	if join != nil {
+		join.pending.Add(len(nodes))
+	}
 	// Prepare sibling inputs under one lock. Each load can start immediately,
 	// but merges wait until all sibling inputs here are ready.
 	started, completed := 0, false
 	l.dataBuffer.Lock()
 	defer func() {
-		// Workers need the lock to merge. If preparation panics or calls
-		// runtime.Goexit, resolveParallel won't get to wait for them.
+		// Workers need the lock to merge. On an early exit, cancel them
+		// before the caller waits and account for any unstarted tasks.
 		l.dataBuffer.Unlock()
 		if !completed {
 			scope.cancel()
+			if join != nil {
+				join.pending.Add(started - len(nodes))
+				return
+			}
 			for range started {
 				_ = (<-done).release()
 			}
@@ -608,7 +633,8 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 	for ; started < len(nodes); started++ {
 		node := nodes[started]
 		task := acquireParallelTask()
-		task.loader, task.node, task.scope, task.done = l, node, scope, done
+		task.loader, task.node, task.scope = l, node, scope
+		task.done, task.join = done, join
 		if node != nil && node.Kind == FetchTreeNodeKindSingle {
 			prepared, err := l.preparePhaseLocked(node.Item, &task.prepared)
 			if prepared == nil {

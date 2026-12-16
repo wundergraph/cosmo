@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -456,4 +457,184 @@ func TestFetchOverlapLastParent(t *testing.T) {
 		require.Equal(t, 1, another.calls)
 		require.JSONEq(t, `{"other":true,"parent":true,"leaf":true,"join":true,"another":true}`, string(l.dataBuffer.Get().MarshalTo(nil)))
 	})
+}
+
+func TestFetchOverlapCountsWorkerBeforeLaunch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := parallelLoader(t.Context())
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var barrier mergeBarrier
+		barrier.ready.Add(1)
+		defer barrier.ready.Done()
+		joined := make(chan error, 1)
+		release := make(chan struct{})
+		source := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+			// Start the waiter from the load so the race detector can catch
+			// a first Add that happens after the worker was launched.
+			go func() { joined <- barrier.join.wait() }()
+			<-release
+			runtime.Goexit()
+			return nil, nil
+		})
+		l.startEarly(overlapNode(1, source), &parallelScope{ctx: ctx, cancel: cancel}, &barrier)
+		synctest.Wait()
+		require.Empty(t, joined)
+
+		// The worker must signal completion even with the merge barrier closed.
+		close(release)
+		synctest.Wait()
+		require.Len(t, joined, 1)
+		require.NoError(t, <-joined)
+	})
+}
+
+func TestFetchOverlapJoinAfterPreparationPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := parallelLoader(t.Context())
+		started := make(chan struct{})
+		earlyRelease := make(chan struct{})
+		restRelease := make(chan struct{})
+		loads := make(chan struct{}, 1)
+		stopped := make(chan string, 2)
+		wait := parallelLoad(func(ctx context.Context, _ http.Header, input []byte) ([]byte, error) {
+			if string(input) == "fetch3" {
+				close(started)
+				<-ctx.Done()
+				stopped <- string(input)
+				<-earlyRelease
+			} else {
+				loads <- struct{}{}
+				<-ctx.Done()
+				stopped <- string(input)
+				<-restRelease
+			}
+			return nil, ctx.Err()
+		})
+		other := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+			<-started
+			return []byte(`{"data":{"b":2}}`), nil
+		})
+		first := Parallel(overlapNode(1, FakeDataSource(`{"data":{"a":1}}`)), overlapNode(2, other))
+		bad := overlapNode(5, nil, 1, 2)
+		bad.Item.Fetch.(*SingleFetch).InputTemplate = InputTemplate{Segments: []TemplateSegment{{
+			SegmentType: VariableSegmentType, VariableKind: ResolvableObjectVariableKind, Renderer: panicInputRenderer{loads: loads},
+		}}}
+		tree := Sequence(first, Parallel(overlapNode(3, wait, 1), overlapNode(4, wait, 1, 2), bad))
+		tree.PlanFetchOverlap()
+		unwound := make(chan any, 1)
+		go func() {
+			defer func() { unwound <- recover() }()
+			err := l.ResolveFetchNode(tree)
+			t.Errorf("expected preparation to panic, got %v", err)
+		}()
+
+		synctest.Wait()
+		require.Len(t, stopped, 2)
+		require.ElementsMatch(t, []string{"fetch3", "fetch4"}, []string{<-stopped, <-stopped})
+		require.Empty(t, unwound)
+		close(restRelease)
+		synctest.Wait()
+		require.Empty(t, unwound)
+		close(earlyRelease)
+		require.Equal(t, io.ErrUnexpectedEOF, <-unwound)
+		require.NoError(t, l.ctx.Context().Err())
+		require.NoError(t, l.subgraphErrors["source3"])
+		require.ErrorIs(t, l.subgraphErrors["source4"], context.Canceled)
+		require.JSONEq(t, `{"a":1,"b":2}`, string(l.dataBuffer.Get().MarshalTo(nil)))
+	})
+}
+
+func TestFetchOverlapQueuedChildFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := parallelLoader(t.Context())
+		// With the only parent finished, both children use its drained channel.
+		first := Parallel(overlapNode(1, FakeDataSource(`{"data":{"items":[1]}}`)))
+		started := make(chan struct{})
+		bad := overlapNode(2, parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+			<-started // A canceled fetch never calls its source.
+			return []byte(`{"data":{"items":[2,3]}}`), nil
+		}), 1)
+		release := make(chan struct{})
+		slow := overlapNode(3, parallelLoad(func(ctx context.Context, _ http.Header, _ []byte) ([]byte, error) {
+			close(started)
+			<-ctx.Done()
+			<-release
+			return nil, ctx.Err()
+		}), 1)
+		tree := Sequence(first, Parallel(bad, slow))
+		tree.PlanFetchOverlap()
+		require.NotNil(t, first.overlap)
+		done := make(chan error, 1)
+		go func() { done <- l.ResolveFetchNode(tree) }()
+		synctest.Wait()
+		require.Empty(t, done)
+		close(release)
+		require.EqualError(t, <-done, "unable to merge results from subgraph source2: differing array lengths")
+		require.ErrorIs(t, l.subgraphErrors["source3"], context.Canceled)
+		require.NoError(t, l.ctx.Context().Err())
+		require.Equal(t, `{"items":[1]}`, string(l.dataBuffer.Get().MarshalTo(nil)))
+	})
+}
+
+func TestFetchOverlapDrainsParentsOnPreparationPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := parallelLoader(t.Context())
+		loads := make(chan struct{}, 1)
+		canceled := make(chan error, 1)
+		release := make(chan struct{})
+		slow := parallelLoad(func(ctx context.Context, _ http.Header, _ []byte) ([]byte, error) {
+			loads <- struct{}{}
+			<-ctx.Done()
+			canceled <- ctx.Err()
+			<-release
+			return nil, ctx.Err()
+		})
+		bad := overlapNode(2, nil)
+		bad.Item.Fetch.(*SingleFetch).InputTemplate = InputTemplate{Segments: []TemplateSegment{{
+			SegmentType: VariableSegmentType, VariableKind: ResolvableObjectVariableKind, Renderer: panicInputRenderer{loads: loads},
+		}}}
+		child := new(recordingDataSource)
+		tree := Sequence(Parallel(overlapNode(1, slow), bad), Parallel(overlapNode(3, child, 1)))
+		tree.PlanFetchOverlap()
+		require.NotNil(t, tree.ChildNodes[0].overlap)
+		unwound := make(chan any, 1)
+		go func() {
+			defer func() { unwound <- recover() }()
+			err := l.ResolveFetchNode(tree)
+			t.Errorf("expected preparation to panic, got %v", err)
+		}()
+
+		synctest.Wait()
+		require.Len(t, canceled, 1)
+		require.ErrorIs(t, <-canceled, context.Canceled)
+		require.Empty(t, unwound)
+		close(release)
+		require.Equal(t, io.ErrUnexpectedEOF, <-unwound)
+		require.ErrorIs(t, l.subgraphErrors["source1"], context.Canceled)
+		require.NoError(t, l.ctx.Context().Err())
+		require.Zero(t, child.calls)
+	})
+}
+
+func TestFetchOverlapWithEmptyBranch(t *testing.T) {
+	child := new(recordingDataSource)
+	tree := Sequence(Parallel(overlapNode(1, FakeDataSource(`{"data":{"a":1}}`))), Parallel(Sequence(), overlapNode(2, child, 1)))
+	tree.PlanFetchOverlap()
+	require.Equal(t, []*FetchTreeNode{tree.ChildNodes[1].ChildNodes[0]}, tree.ChildNodes[0].overlap.rest)
+}
+
+// The child is prepared, but its goroutine only runs after another parent failed.
+func TestFetchOverlapSkipsChildOfCanceledGroup(t *testing.T) {
+	l := parallelLoader(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	source := new(recordingDataSource)
+	task := acquireParallelTask()
+	task.loader, task.node, task.scope = l, overlapNode(1, source), &parallelScope{ctx: ctx, cancel: cancel}
+	prepared, err := l.preparePhaseLocked(task.node.Item, &task.prepared)
+	require.NoError(t, err)
+	require.NotNil(t, prepared)
+	cancel()
+	require.Equal(t, context.Canceled, task.resolveEarly())
+	require.Zero(t, source.calls)
 }
