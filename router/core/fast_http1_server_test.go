@@ -377,6 +377,24 @@ func TestHTTP1AcceptFailure(t *testing.T) {
 	require.NoError(t, l.wait(t.Context()))
 }
 
+func TestHTTP1StrayLineEndings(t *testing.T) {
+	var direct []bool
+	s := http1TestServer(t, httpServerOptions{}, func(w http.ResponseWriter, r *http.Request) {
+		_, ok := w.(*http1.Response)
+		direct = append(direct, ok)
+		w.WriteHeader(204)
+	})
+	c, br := startHTTP1(t, s)
+	// Up to four line endings after a POST body are ignored, like net/http does.
+	sendHTTP1(t, c, http1Post+"Content-Length: 0\r\n\r\n\r\n\r\n"+http1Get)
+	readHTTP1(t, br, 204)
+	readHTTP1(t, br, 204)
+	require.Equal(t, []bool{true, true}, direct)
+	// After other methods they still start the next request, which net/http rejects.
+	sendHTTP1(t, c, "\r\n"+http1Get)
+	readHTTP1(t, br, 400)
+}
+
 func TestHTTP1ShutdownWithExpiredContext(t *testing.T) {
 	// A reload shuts down with an already expired context; idle keep-alive connections are not an error.
 	for range 100 {
@@ -385,6 +403,9 @@ func TestHTTP1ShutdownWithExpiredContext(t *testing.T) {
 		})
 		c, br := startHTTP1(t, s)
 		sendHTTP1(t, c, http1Get)
+		readHTTP1(t, br, 204)
+		// A request handed to net/http must not stay counted as in flight.
+		sendHTTP1(t, c, http1Post+"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
 		readHTTP1(t, br, 204)
 		l := s.listener.(*http1Listener)
 		require.Eventually(t, func() bool { return l.busy.Load() == 0 }, time.Second, time.Millisecond)

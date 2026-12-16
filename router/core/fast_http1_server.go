@@ -166,6 +166,9 @@ func (l *http1Listener) serve(c tcpSocket) {
 	var poll sync.Mutex
 	var timer *time.Timer
 	onHijack := func() {
+		if active.Swap(false) {
+			l.busy.Add(-1)
+		}
 		stop()
 		stopAbort()
 		timer.Stop()
@@ -198,7 +201,7 @@ func (l *http1Listener) serve(c tcpSocket) {
 	remote := c.RemoteAddr().String()
 	headerTimeout := cmp.Or(s.ReadHeaderTimeout, s.ReadTimeout)
 	timeout := headerTimeout
-	first := true
+	first, post := true, false
 	br := bufio.NewReader(c)
 	for {
 		if active.Swap(false) {
@@ -208,8 +211,22 @@ func (l *http1Listener) serve(c tcpSocket) {
 		if l.stopping.Err() != nil || c.SetReadDeadline(deadlineAfter(started, timeout)) != nil {
 			return
 		}
-		if _, err := br.Peek(1); err != nil {
+		// Like net/http, wait for four bytes on a reused connection and drop
+		// up to four stray line endings a client may send after a POST body.
+		need := 1
+		if !first {
+			need = 4
+		}
+		next, err := br.Peek(need)
+		if err != nil {
 			return
+		}
+		if post {
+			stray := 0
+			for stray < len(next) && (next[stray] == '\r' || next[stray] == '\n') {
+				stray++
+			}
+			_, _ = br.Discard(stray) // stray is within the bytes just peeked.
 		}
 		l.busy.Add(1)
 		active.Store(true)
@@ -232,7 +249,7 @@ func (l *http1Listener) serve(c tcpSocket) {
 			}
 			return
 		}
-		first = false
+		first, post = false, req.Method == http.MethodPost
 		_, _ = br.Discard(n) // n is within the bytes just peeked.
 		req.RemoteAddr = remote
 		if c.SetWriteDeadline(deadlineAfter(time.Now(), s.WriteTimeout)) != nil {
