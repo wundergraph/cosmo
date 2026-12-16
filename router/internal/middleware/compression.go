@@ -18,13 +18,13 @@ func HandleCompression(logger *zap.Logger) func(http.Handler) http.Handler {
 				return
 			}
 
-			encodings := strings.Split(r.Header.Get("Content-Encoding"), ",")
-			if len(encodings) > 1 {
+			encoding := r.Header.Get("Content-Encoding")
+			if strings.Contains(encoding, ",") {
 				http.Error(w, "multiple chained compressions not supported yet", http.StatusBadRequest)
 				return
 			}
 
-			switch strings.TrimSpace(encodings[0]) {
+			switch strings.TrimSpace(encoding) {
 			case "gzip":
 				gzr, err := gzip.NewReader(r.Body)
 				if err != nil {
