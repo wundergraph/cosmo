@@ -13,7 +13,9 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -727,4 +729,86 @@ func BenchmarkResponseIdleStorage(b *testing.B) {
 		respond()
 	}
 	b.ReportMetric(float64(w.wire.Cap()), "wire-B/conn")
+}
+
+func BenchmarkResponseDate(b *testing.B) {
+	var w Response
+	r := new(http.Request)
+	w.Reset(nil, nil, r, nil, nil)
+	w.WriteHeader(http.StatusOK)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		w.Reset(nil, nil, r, nil, nil)
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
+func BenchmarkResponseDateParallel(b *testing.B) {
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		var w Response
+		r := new(http.Request)
+		for pb.Next() {
+			w.Reset(nil, nil, r, nil, nil)
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+}
+
+func TestResponseDateCache(t *testing.T) {
+	// This test must not run in parallel because it resets the shared date cache.
+	previous := cachedDate.Swap(nil)
+	t.Cleanup(func() { cachedDate.Store(previous) })
+
+	synctest.Test(t, func(t *testing.T) {
+		var w Response
+		c := new(recordingConn)
+		send := func() string {
+			c.wire.Reset()
+			w.Reset(c, nil, &http.Request{}, nil, nil)
+			require.True(t, w.Finish())
+			return c.wire.String()
+		}
+		first := time.Now()
+		want := okLine + "Date: Sat, 01 Jan 2000 00:00:00 GMT\r\nContent-Length: 0\r\n\r\n"
+		require.Equal(t, want, send())
+		entry := cachedDate.Load()
+		require.NotNil(t, entry)
+		require.Equal(t, first.Unix(), entry.second)
+		require.Equal(t, "Sat, 01 Jan 2000 00:00:00 GMT", entry.value)
+
+		time.Sleep(time.Second - time.Nanosecond)
+		require.Equal(t, want, send())
+		require.Same(t, entry, cachedDate.Load())
+		time.Sleep(time.Nanosecond)
+		require.Equal(t, okLine+"Date: Sat, 01 Jan 2000 00:00:01 GMT\r\nContent-Length: 0\r\n\r\n", send())
+		next := cachedDate.Load()
+		require.NotSame(t, entry, next)
+		require.Equal(t, first.Unix()+1, next.second)
+		require.Equal(t, "Sat, 01 Jan 2000 00:00:01 GMT", next.value)
+		require.Equal(t, "Sat, 01 Jan 2000 00:00:00 GMT", entry.value)
+	})
+}
+
+func TestHTTPDateConcurrentSeconds(t *testing.T) {
+	first := time.Unix(1700000000, 0).In(time.FixedZone("east", 3600))
+	times := [2]time.Time{first, first.Add(time.Second)}
+	want := [2]string{"Tue, 14 Nov 2023 22:13:20 GMT", "Tue, 14 Nov 2023 22:13:21 GMT"}
+	start := make(chan struct{})
+	var writers sync.WaitGroup
+	for i := range 8 {
+		writers.Go(func() {
+			<-start
+			for j := range 10000 {
+				k := (i + j) % 2
+				if got := httpDateAt(times[k]); got != want[k] {
+					t.Errorf("Date = %q, want %q", got, want[k])
+					return
+				}
+			}
+		})
+	}
+	close(start)
+	writers.Wait()
 }
