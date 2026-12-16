@@ -445,8 +445,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0
       semver:
-        specifier: 7.7.1
-        version: 7.7.1
+        specifier: 7.8.6
+        version: 7.8.6
       tar:
         specifier: 8.0.2
         version: 8.0.2
@@ -13347,11 +13347,6 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  semver@7.7.1:
-    resolution: {integrity: sha512-hlq8tAfn0m/61p4BVRcPzIGr6LKiMwo4VM6dGi6pt4qcRkmNzTcWq6eCEjEh+qXjkMDvPlOFFSGwQjoEa6gyMA==}
-    engines: {node: '>=10'}
-    hasBin: true
-
   semver@7.7.3:
     resolution: {integrity: sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q==}
     engines: {node: '>=10'}
@@ -13364,6 +13359,11 @@ packages:
 
   semver@7.8.5:
     resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+    engines: {node: '>=10'}
+    hasBin: true
+
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -16516,7 +16516,7 @@ snapshots:
   '@commitlint/is-ignored@19.8.1':
     dependencies:
       '@commitlint/types': 19.8.1
-      semver: 7.7.1
+      semver: 7.8.6
 
   '@commitlint/lint@19.8.1':
     dependencies:
@@ -16646,7 +16646,7 @@ snapshots:
     dependencies:
       '@simple-libs/child-process-utils': 1.0.2
       '@simple-libs/stream-utils': 1.2.0
-      semver: 7.7.1
+      semver: 7.8.6
     optionalDependencies:
       conventional-commits-filter: 5.0.0
       conventional-commits-parser: 6.3.0
@@ -17782,7 +17782,7 @@ snapshots:
       npm-package-arg: 13.0.2
       p-map: 7.0.4
       p-queue: 9.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       slash: 5.1.0
       tinyglobby: 0.2.15
       tinyrainbow: 3.1.0
@@ -17839,7 +17839,7 @@ snapshots:
       p-map: 7.0.4
       p-pipe: 4.0.0
       pacote: 21.5.0(supports-color@10.2.0)
-      semver: 7.7.4
+      semver: 7.8.6
       ssri: 13.0.1
       tar: 7.5.21
       tinyglobby: 0.2.15
@@ -17880,7 +17880,7 @@ snapshots:
       p-pipe: 4.0.0
       p-reduce: 3.0.0
       pify: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       slash: 5.1.0
       tinyrainbow: 3.1.0
       uuid: 13.0.0
@@ -18205,7 +18205,7 @@ snapshots:
       proggy: 4.0.0
       promise-all-reject-late: 1.0.1
       promise-call-limit: 3.0.1
-      semver: 7.7.1
+      semver: 7.8.6
       ssri: 13.0.1
       treeverse: 3.0.0
       walk-up-path: 4.0.0
@@ -18214,7 +18214,7 @@ snapshots:
 
   '@npmcli/fs@5.0.0':
     dependencies:
-      semver: 7.7.1
+      semver: 7.8.6
 
   '@npmcli/git@7.0.2':
     dependencies:
@@ -18224,7 +18224,7 @@ snapshots:
       lru-cache: 11.2.6
       npm-pick-manifest: 11.0.3
       proc-log: 6.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       which: 6.0.1
 
   '@npmcli/installed-package-contents@4.0.0':
@@ -18245,7 +18245,7 @@ snapshots:
       json-parse-even-better-errors: 5.0.0
       pacote: 21.5.0(supports-color@10.2.0)
       proc-log: 6.1.0
-      semver: 7.7.1
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -18260,7 +18260,7 @@ snapshots:
       hosted-git-info: 9.0.2
       json-parse-even-better-errors: 5.0.0
       proc-log: 6.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       spdx-expression-parse: 4.0.0
 
   '@npmcli/promise-spawn@9.0.1':
@@ -18844,7 +18844,7 @@ snapshots:
       '@opentelemetry/core': 1.26.0(@opentelemetry/api@1.9.0)
       '@opentelemetry/instrumentation': 0.53.0(@opentelemetry/api@1.9.0)(supports-color@10.2.0)
       '@opentelemetry/semantic-conventions': 1.27.0
-      semver: 7.7.1
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -19241,7 +19241,7 @@ snapshots:
       '@types/shimmer': 1.2.0
       import-in-the-middle: 1.13.1
       require-in-the-middle: 7.5.2(supports-color@10.2.0)
-      semver: 7.7.1
+      semver: 7.8.6
       shimmer: 1.2.1
     transitivePeerDependencies:
       - supports-color
@@ -19253,7 +19253,7 @@ snapshots:
       '@types/shimmer': 1.2.0
       import-in-the-middle: 1.13.1
       require-in-the-middle: 7.5.2(supports-color@10.2.0)
-      semver: 7.7.1
+      semver: 7.8.6
       shimmer: 1.2.1
     transitivePeerDependencies:
       - supports-color
@@ -19265,7 +19265,7 @@ snapshots:
       '@types/shimmer': 1.2.0
       import-in-the-middle: 1.14.2
       require-in-the-middle: 7.5.2(supports-color@10.2.0)
-      semver: 7.7.1
+      semver: 7.8.5
       shimmer: 1.2.1
     transitivePeerDependencies:
       - supports-color
@@ -21819,7 +21819,7 @@ snapshots:
       launch-editor: 2.13.2
       logfmt: 1.4.0
       mcp-proxy: 5.12.5
-      semver: 7.7.4
+      semver: 7.8.6
       uuidv7: 1.2.1
       yaml: 2.8.3
       zod: 4.6.7
@@ -22520,7 +22520,7 @@ snapshots:
       graphemer: 1.4.0
       ignore: 5.3.1
       natural-compare-lite: 1.4.0
-      semver: 7.7.1
+      semver: 7.8.6
       tsutils: 3.21.0(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
@@ -22565,7 +22565,7 @@ snapshots:
       debug: 4.4.1(supports-color@10.2.0)
       globby: 11.1.0
       is-glob: 4.0.3
-      semver: 7.7.1
+      semver: 7.8.5
       tsutils: 3.21.0(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
@@ -22582,7 +22582,7 @@ snapshots:
       '@typescript-eslint/typescript-estree': 5.62.0(supports-color@10.2.0)(typescript@6.0.3)
       eslint: 8.57.1(supports-color@10.2.0)
       eslint-scope: 5.1.1
-      semver: 7.7.1
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
       - typescript
@@ -23278,7 +23278,7 @@ snapshots:
 
   builtins@5.0.1:
     dependencies:
-      semver: 7.7.1
+      semver: 7.8.6
 
   bullmq@5.66.4(supports-color@10.2.0):
     dependencies:
@@ -23655,7 +23655,7 @@ snapshots:
       conventional-commits-filter: 5.0.0
       handlebars: 4.7.10
       meow: 13.2.0
-      semver: 7.7.1
+      semver: 7.8.6
 
   conventional-changelog@7.2.0(conventional-commits-filter@5.0.0):
     dependencies:
@@ -24546,7 +24546,7 @@ snapshots:
   eslint-compat-utils@0.5.1(eslint@8.57.1(supports-color@10.2.0)):
     dependencies:
       eslint: 8.57.1(supports-color@10.2.0)
-      semver: 7.7.1
+      semver: 7.8.6
 
   eslint-config-next@13.4.7(eslint@8.57.1(supports-color@10.2.0))(supports-color@10.2.0)(typescript@6.0.3):
     dependencies:
@@ -24706,7 +24706,7 @@ snapshots:
       is-core-module: 2.16.1
       minimatch: 3.1.4
       resolve: 1.22.11
-      semver: 7.7.1
+      semver: 7.8.6
 
   eslint-plugin-node@11.1.0(eslint@8.57.1(supports-color@10.2.0)):
     dependencies:
@@ -24766,7 +24766,7 @@ snapshots:
       regexp-tree: 0.1.27
       regjsparser: 0.10.0
       safe-regex: 2.1.1
-      semver: 7.7.1
+      semver: 7.8.6
       strip-indent: 3.0.0
 
   eslint-scope@5.1.1:
@@ -25112,7 +25112,7 @@ snapshots:
       process-warning: 5.1.0
       rfdc: 1.4.1
       secure-json-parse: 4.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       toad-cache: 3.7.0
 
   fastq@1.17.1:
@@ -26377,7 +26377,7 @@ snapshots:
       npm-package-arg: 13.0.2
       npm-registry-fetch: 19.1.1(supports-color@10.2.0)
       proc-log: 6.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       sigstore: 4.1.1(supports-color@10.2.0)
       ssri: 13.0.1
     transitivePeerDependencies:
@@ -27239,7 +27239,7 @@ snapshots:
 
   node-abi@3.77.0:
     dependencies:
-      semver: 7.7.1
+      semver: 7.8.6
 
   node-abort-controller@3.1.1: {}
 
@@ -27266,7 +27266,7 @@ snapshots:
       make-fetch-happen: 15.0.4(supports-color@10.2.0)
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       tar: 7.5.21
       tinyglobby: 0.2.17
       which: 6.0.1
@@ -27301,19 +27301,19 @@ snapshots:
     dependencies:
       hosted-git-info: 4.1.0
       is-core-module: 2.16.1
-      semver: 7.7.1
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-package-data@6.0.2:
     dependencies:
       hosted-git-info: 7.0.2
-      semver: 7.7.1
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-package-data@7.0.0:
     dependencies:
       hosted-git-info: 8.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-path@2.1.1:
@@ -27330,7 +27330,7 @@ snapshots:
 
   npm-install-checks@8.0.0:
     dependencies:
-      semver: 7.7.1
+      semver: 7.8.6
 
   npm-normalize-package-bin@5.0.0: {}
 
@@ -27338,7 +27338,7 @@ snapshots:
     dependencies:
       hosted-git-info: 9.0.2
       proc-log: 6.1.0
-      semver: 7.7.1
+      semver: 7.8.6
       validate-npm-package-name: 7.0.2
 
   npm-packlist@10.0.4:
@@ -27351,7 +27351,7 @@ snapshots:
       npm-install-checks: 8.0.0
       npm-normalize-package-bin: 5.0.0
       npm-package-arg: 13.0.2
-      semver: 7.7.1
+      semver: 7.8.6
 
   npm-registry-fetch@19.1.1(supports-color@10.2.0):
     dependencies:
@@ -28832,13 +28832,14 @@ snapshots:
     dependencies:
       lru-cache: 6.0.0
 
-  semver@7.7.1: {}
-
   semver@7.7.3: {}
 
-  semver@7.7.4: {}
+  semver@7.7.4:
+    optional: true
 
   semver@7.8.5: {}
+
+  semver@7.8.6: {}
 
   send@1.2.0(supports-color@10.2.0):
     dependencies:
@@ -28963,7 +28964,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
