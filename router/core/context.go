@@ -25,7 +25,6 @@ import (
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/pkg/authentication"
 	"github.com/wundergraph/cosmo/router/pkg/config"
-	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
 	pubsub "github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	"github.com/wundergraph/cosmo/router/pkg/routerconfig"
 	ctrace "github.com/wundergraph/cosmo/router/pkg/trace"
@@ -709,10 +708,9 @@ type operationContext struct {
 	costEstimatedSet bool // set to true when costEstimated is populated
 	costActualSet    bool // set to true when costActual is populated
 
-	typeFieldUsageInfo        graphqlschemausage.TypeFieldMetrics
-	typeFieldUsageInfoMetrics []*graphqlmetrics.TypeFieldUsageInfo // Cached conversion result
-	argumentUsageInfo         []*graphqlmetrics.ArgumentUsageInfo
-	inputUsageInfo            []*graphqlmetrics.InputUsageInfo
+	typeFieldUsageInfo []*graphqlmetrics.TypeFieldUsageInfo
+	argumentUsageInfo  []*graphqlmetrics.ArgumentUsageInfo
+	inputUsageInfo     []*graphqlmetrics.InputUsageInfo
 
 	parsingTime       time.Duration
 	validationTime    time.Duration
@@ -777,13 +775,9 @@ func (o *operationContext) Timings() OperationTimings {
 	}
 }
 
-// GetTypeFieldUsageInfoMetrics returns the cached conversion of typeFieldUsageInfo.
-// This avoids repeated allocations when multiple exporters need the same data.
+// GetTypeFieldUsageInfoMetrics returns read-only plan metadata shared by both exporters.
 func (o *operationContext) GetTypeFieldUsageInfoMetrics() []*graphqlmetrics.TypeFieldUsageInfo {
-	if o.typeFieldUsageInfoMetrics == nil && o.typeFieldUsageInfo != nil {
-		o.typeFieldUsageInfoMetrics = o.typeFieldUsageInfo.IntoGraphQLMetrics()
-	}
-	return o.typeFieldUsageInfoMetrics
+	return o.typeFieldUsageInfo
 }
 
 // OperationTimings contains timing information for various stages of operation processing
