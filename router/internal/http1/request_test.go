@@ -104,7 +104,7 @@ func TestParseRequestReturnsAllBytesForFallback(t *testing.T) {
 		"Content-Length: 0, 0", "Content-Length: 0\r\nTransfer-Encoding: chunked",
 		"Transfer-Encoding: chunked\r\nContent-Length: 0",
 		"Content-Length: 0\r\nContent-Length: 0", "Content-Length: -1", "Content-Length: +0",
-		"Content-Length:", "Content-Length: 18446744073709551616", "Content-Length: 0x0",
+		"Content-Length:", "Content-Length: 18446744073709551616", "Content-Length: 2147483648", "Content-Length: 0x0",
 		"Transfer-Encoding: chunked", "Trailer: X-Status", "Expect: 100-continue",
 		"upGRADE: websocket", "Connection: Keep-Alive, UpGrade", "Pragma: no-cache",
 		"Accept: */*, TEXT/EVENT-stream", "Accept: multipart/mixed; deferSpec=20220824",
