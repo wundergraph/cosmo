@@ -67,7 +67,7 @@ func ParseRequest(data []byte, maxHeaderBytes int) (*http.Request, int) {
 			r.Host = value
 			continue
 		case "Content-Length":
-			n, err := strconv.ParseUint(value, 10, 63)
+			n, err := strconv.ParseUint(value, 10, 31)
 			if err != nil || r.Header[key] != nil || n > uint64(len(data)-end-4) {
 				return nil, 0
 			}
