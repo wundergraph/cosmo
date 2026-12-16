@@ -362,6 +362,13 @@ export const initializeCosmoUser = PlatformService.method.initializeCosmoUser;
 export const listOrganizations = PlatformService.method.listOrganizations;
 
 /**
+ * ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.ListAllOrganizations
+ */
+export const listAllOrganizations = PlatformService.method.listAllOrganizations;
+
+/**
  * GetFederatedGraphs returns the list of federated graphs.
  *
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs
@@ -1222,6 +1229,13 @@ export const configureSubgraphCheckExtensions = PlatformService.method.configure
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetBillingPlans
  */
 export const getBillingPlans = PlatformService.method.getBillingPlans;
+
+/**
+ * Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling
+ */
+export const getOrganizationBilling = PlatformService.method.getOrganizationBilling;
 
 /**
  * Create a Stripe checkout session

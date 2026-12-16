@@ -731,7 +731,7 @@ message GetCheckSummaryResponse {
   repeated ProposalSchemaMatch proposalMatches = 14;
   bool isProposalsEnabled = 15;
   repeated FederatedGraphSchemaChange composedSchemaBreakingChanges = 16;
-  bool can_approve_checks = 17;
+  bool can_override_check_changes = 17;
 }
 
 message GetCheckOperationsRequest {
@@ -763,7 +763,7 @@ message GetCheckOperationsResponse {
   int32 totalOperationsCount = 6;
   bool doAllOperationsHaveIgnoreAllOverride = 7;
   bool doAllOperationsHaveAllTheirChangesMarkedSafe = 8;
-  bool can_approve_checks = 9;
+  bool can_override_check_changes = 9;
   bool can_ignore_operations = 10;
 }
 
@@ -1714,6 +1714,56 @@ message GetBillingPlansResponse {
 
   Response response = 1;
   repeated BillingPlan plans = 2;
+}
+
+message GetOrganizationBillingRequest {
+}
+
+message GetOrganizationBillingResponse {
+  message Plan {
+    string id = 1;
+    string name = 2;
+    int32 price = 3;
+  }
+
+  message Subscription {
+    string status = 1;
+    optional string trialEnd = 2;
+    string currentPeriodStart = 3;
+    string currentPeriodEnd = 4;
+    bool cancelAtPeriodEnd = 5;
+    optional string cancelAt = 6;
+    optional string canceledAt = 7;
+  }
+
+  // Where the enforced value of a feature comes from.
+  enum FeatureSource {
+    FEATURE_SOURCE_UNSPECIFIED = 0;
+    // The organization's own value for the feature.
+    FEATURE_SOURCE_OVERRIDE = 1;
+    // The organization's plan's entry for the feature.
+    FEATURE_SOURCE_PLAN = 2;
+    // Neither has a value, so the feature's default applies.
+    FEATURE_SOURCE_DEFAULT = 3;
+  }
+
+  // A feature as enforced for the organization.
+  message Feature {
+    string id = 1;
+    // Whether a flag feature, such as rbac, is on. A limit feature is enforced by its limit alone, so it can be
+    // disabled and still have a limit.
+    bool enabled = 2;
+    // The enforced limit of a limit feature, in that feature's own unit. Unset when the feature is unlimited, and
+    // always unset for a flag feature. Can be negative for a feature whose code reads a stored negative value itself.
+    optional double limit = 3;
+    FeatureSource source = 4;
+  }
+
+  Response response = 1;
+  optional Plan plan = 2;
+  bool isBillDue = 3;
+  optional Subscription subscription = 4;
+  repeated Feature features = 5;
 }
 
 message CreateCheckoutSessionRequest {
@@ -3723,6 +3773,41 @@ message ListOrganizationsResponse {
   repeated OrganizationMembership organizations = 2;
 }
 
+message ListAllOrganizationsRequest {
+  Pagination pagination = 1;
+  // Matches organizations whose name or slug contains it, ignoring case.
+  optional string query = 2;
+}
+
+message ListAllOrganizationsResponse {
+  message Organization {
+    message Deactivation {
+      optional string reason = 1;
+      string initiatedAt = 2;
+    }
+
+    message Deletion {
+      string queuedAt = 1;
+      optional string queuedBy = 2;
+    }
+
+    string id = 1;
+    string slug = 2;
+    string name = 3;
+    string createdAt = 4;
+    // Active members only.
+    int32 memberCount = 5;
+    optional Deactivation deactivation = 6;
+    optional Deletion deletion = 7;
+    // The billing plan ID. Unset when billing is not configured.
+    optional string plan = 8;
+  }
+
+  Response response = 1;
+  repeated Organization organizations = 2;
+  int32 totalCount = 3;
+}
+
 message RecomposeGraphRequest {
   string name = 1;
   string namespace = 2;
@@ -3930,6 +4015,9 @@ service PlatformService {
 
   // ListOrganizations returns all the organization the authenticated user is a member of
   rpc ListOrganizations(ListOrganizationsRequest) returns (ListOrganizationsResponse) {}
+
+  // ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+  rpc ListAllOrganizations(ListAllOrganizationsRequest) returns (ListAllOrganizationsResponse) {}
 
   // For Studio and CLI
 
@@ -4222,6 +4310,8 @@ service PlatformService {
   //-----------------------------------------------------------------------------------------------------------------------------
   // Return the available billing plans
   rpc GetBillingPlans(GetBillingPlansRequest) returns (GetBillingPlansResponse) { }
+  // Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+  rpc GetOrganizationBilling(GetOrganizationBillingRequest) returns (GetOrganizationBillingResponse) { }
   // Create a Stripe checkout session
   rpc CreateCheckoutSession(CreateCheckoutSessionRequest) returns (CreateCheckoutSessionResponse) { }
   // Create a Stripe billing portal session

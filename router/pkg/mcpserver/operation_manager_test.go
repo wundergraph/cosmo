@@ -11,7 +11,7 @@ import (
 func TestOperationsManager(t *testing.T) {
 	t.Parallel()
 
-	t.Run("compute tool scopes returns an error when a manifest operation exceeds the combination limit", func(t *testing.T) {
+	t.Run("compute tool scopes skips a manifest operation that exceeds the combination limit and keeps the other operations", func(t *testing.T) {
 		t.Parallel()
 
 		schemaDoc := testSchemaDoc(t)
@@ -19,10 +19,10 @@ func TestOperationsManager(t *testing.T) {
 
 		// ListEmployees touches two scoped fields (2 x 2 = 4 groups), which
 		// exceeds a limit of 2. Ids touches one scoped field (2 groups).
-		require.NoError(t, om.LoadOperationsFromManifest(map[string]string{
+		om.LoadOperationsFromManifest(map[string]string{
 			"all": listEmployeesOp,
 			"ids": `query Ids { employees { id } }`,
-		}))
+		})
 		require.Len(t, om.GetOperations(), 2)
 
 		twoGroups := &nodev1.AuthorizationConfiguration{
@@ -31,11 +31,12 @@ func TestOperationsManager(t *testing.T) {
 				{RequiredAndScopes: []string{"read:b"}},
 			},
 		}
-		err := om.ComputeToolScopes([]*nodev1.FieldConfiguration{
+		om.ComputeToolScopes([]*nodev1.FieldConfiguration{
 			{TypeName: "Employee", FieldName: "id", AuthorizationConfiguration: twoGroups},
 			{TypeName: "Employee", FieldName: "name", AuthorizationConfiguration: twoGroups},
 		}, 2)
 
-		require.ErrorContains(t, err, `operation "ListEmployees"`)
+		require.Len(t, om.GetOperations(), 1)
+		require.Equal(t, "Ids", om.GetOperations()[0].Name)
 	})
 }

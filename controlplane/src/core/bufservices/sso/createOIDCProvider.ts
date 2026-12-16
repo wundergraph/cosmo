@@ -28,8 +28,8 @@ export function createOIDCProvider(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db);
-    const oidc = await orgRepo.getFeature({ organizationId: authContext.organizationId, featureId: 'oidc' });
-    if (!oidc?.enabled) {
+    const oidc = await orgRepo.getEffectiveFeature({ organizationId: authContext.organizationId, featureId: 'oidc' });
+    if (!oidc.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
