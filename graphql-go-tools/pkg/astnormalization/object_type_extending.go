@@ -6,16 +6,13 @@ import (
 )
 
 func extendObjectTypeDefinition(walker *astvisitor.Walker) {
-	visitor := extendObjectTypeDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor extendObjectTypeDefinitionVisitor
 	walker.RegisterEnterDocumentVisitor(&visitor)
 	walker.RegisterEnterObjectTypeExtensionVisitor(&visitor)
 }
 
 func extendObjectTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 	visitor := extendObjectTypeDefinitionVisitor{
-		Walker:               walker,
 		keepExtensionOrphans: true,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -23,8 +20,6 @@ func extendObjectTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 }
 
 type extendObjectTypeDefinitionVisitor struct {
-	*astvisitor.Walker
-
 	operation            *ast.Document
 	keepExtensionOrphans bool
 }

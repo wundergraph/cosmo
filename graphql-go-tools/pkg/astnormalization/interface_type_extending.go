@@ -6,16 +6,13 @@ import (
 )
 
 func extendInterfaceTypeDefinition(walker *astvisitor.Walker) {
-	visitor := extendInterfaceTypeDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor extendInterfaceTypeDefinitionVisitor
 	walker.RegisterEnterDocumentVisitor(&visitor)
 	walker.RegisterEnterInterfaceTypeExtensionVisitor(&visitor)
 }
 
 func extendInterfaceTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 	visitor := extendInterfaceTypeDefinitionVisitor{
-		Walker:               walker,
 		keepExtensionOrphans: true,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -23,8 +20,6 @@ func extendInterfaceTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 }
 
 type extendInterfaceTypeDefinitionVisitor struct {
-	*astvisitor.Walker
-
 	operation            *ast.Document
 	keepExtensionOrphans bool
 }

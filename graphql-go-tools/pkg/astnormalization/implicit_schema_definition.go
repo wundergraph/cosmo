@@ -12,15 +12,11 @@ const (
 )
 
 func implicitSchemaDefinition(walker *astvisitor.Walker) {
-	visitor := implicitSchemaDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor implicitSchemaDefinitionVisitor
 	walker.RegisterLeaveDocumentVisitor(&visitor)
 }
 
-type implicitSchemaDefinitionVisitor struct {
-	*astvisitor.Walker
-}
+type implicitSchemaDefinitionVisitor struct{}
 
 func (i *implicitSchemaDefinitionVisitor) LeaveDocument(operation, definition *ast.Document) {
 	queryNodeName := implicitRootOperationTypeName(implicitQueryTypeName, operation)

@@ -6,15 +6,11 @@ import (
 )
 
 func removeMergedTypeExtensions(walker *astvisitor.Walker) {
-	visitor := removeMergedTypeExtensionsVisitor{
-		Walker: walker,
-	}
+	var visitor removeMergedTypeExtensionsVisitor
 	walker.RegisterLeaveDocumentVisitor(&visitor)
 }
 
-type removeMergedTypeExtensionsVisitor struct {
-	*astvisitor.Walker
-}
+type removeMergedTypeExtensionsVisitor struct{}
 
 func (r *removeMergedTypeExtensionsVisitor) LeaveDocument(operation, definition *ast.Document) {
 	operation.RemoveMergedTypeExtensions()

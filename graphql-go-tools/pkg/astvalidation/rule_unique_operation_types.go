@@ -18,7 +18,7 @@ func UniqueOperationTypes() Rule {
 }
 
 type uniqueOperationTypesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition            *ast.Document
 	queryIsDefined        bool
@@ -38,17 +38,17 @@ func (u *uniqueOperationTypesVisitor) EnterRootOperationTypeDefinition(ref int) 
 	switch operationType {
 	case ast.OperationTypeQuery:
 		if u.queryIsDefined {
-			u.Report.AddExternalError(operationreport.ErrOnlyOneQueryTypeAllowed())
+			u.Walker.Report.AddExternalError(operationreport.ErrOnlyOneQueryTypeAllowed())
 		}
 		u.queryIsDefined = true
 	case ast.OperationTypeMutation:
 		if u.mutationIsDefined {
-			u.Report.AddExternalError(operationreport.ErrOnlyOneMutationTypeAllowed())
+			u.Walker.Report.AddExternalError(operationreport.ErrOnlyOneMutationTypeAllowed())
 		}
 		u.mutationIsDefined = true
 	case ast.OperationTypeSubscription:
 		if u.subscriptionIsDefined {
-			u.Report.AddExternalError(operationreport.ErrOnlyOneSubscriptionTypeAllowed())
+			u.Walker.Report.AddExternalError(operationreport.ErrOnlyOneSubscriptionTypeAllowed())
 		}
 		u.subscriptionIsDefined = true
 	}

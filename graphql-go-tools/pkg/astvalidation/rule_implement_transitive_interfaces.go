@@ -21,7 +21,7 @@ func ImplementTransitiveInterfaces() Rule {
 }
 
 type implementTransitiveInterfacesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition                  *ast.Document
 	typesImplementingInterfaces map[string][]string
@@ -60,7 +60,7 @@ func (v *implementTransitiveInterfacesVisitor) LeaveDocument(operation, definiti
 			for j := 0; j < len(v.typesImplementingInterfaces[implementedInterfaceName]); j++ {
 				transitiveInterfaceName := v.typesImplementingInterfaces[implementedInterfaceName][j]
 				if _, ok := interfaceNamesLookupList[transitiveInterfaceName]; !ok {
-					v.Report.AddExternalError(operationreport.ErrTransitiveInterfaceNotImplemented([]byte(typeName), []byte(transitiveInterfaceName)))
+					v.Walker.Report.AddExternalError(operationreport.ErrTransitiveInterfaceNotImplemented([]byte(typeName), []byte(transitiveInterfaceName)))
 				}
 			}
 		}
@@ -86,7 +86,7 @@ func (v *implementTransitiveInterfacesVisitor) EnterInterfaceTypeExtension(ref i
 	interfaceName := v.definition.InterfaceTypeExtensionNameString(ref)
 	fieldDefinitionRefs := v.definition.InterfaceTypeExtensions[ref].FieldsDefinition.Refs
 	if len(fieldDefinitionRefs) == 0 {
-		v.Report.AddExternalError(operationreport.ErrTransitiveInterfaceExtensionImplementingWithoutBody([]byte(interfaceName)))
+		v.Walker.Report.AddExternalError(operationreport.ErrTransitiveInterfaceExtensionImplementingWithoutBody([]byte(interfaceName)))
 	}
 	v.collectImplementedInterfaces(interfaceName, v.definition.InterfaceTypeExtensions[ref].ImplementsInterfaces.Refs)
 }

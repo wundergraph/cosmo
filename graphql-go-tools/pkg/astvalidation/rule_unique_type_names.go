@@ -25,7 +25,7 @@ func UniqueTypeNames() Rule {
 }
 
 type uniqueTypeNamesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition          *ast.Document
 	usedTypeNamesAsHash map[uint64]bool
@@ -69,7 +69,7 @@ func (u *uniqueTypeNamesVisitor) EnterInputObjectTypeDefinition(ref int) {
 func (u *uniqueTypeNamesVisitor) checkTypeName(typeName ast.ByteSlice) {
 	hashedTypeName := xxhash.Sum64(typeName)
 	if u.usedTypeNamesAsHash[hashedTypeName] {
-		u.Report.AddExternalError(operationreport.ErrTypeNameMustBeUnique(typeName))
+		u.Walker.Report.AddExternalError(operationreport.ErrTypeNameMustBeUnique(typeName))
 		return
 	}
 	u.usedTypeNamesAsHash[hashedTypeName] = true

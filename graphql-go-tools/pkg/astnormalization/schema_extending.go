@@ -6,9 +6,7 @@ import (
 )
 
 func extendSchemaDefinition(walker *astvisitor.Walker) {
-	visitor := extendSchemaDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor extendSchemaDefinitionVisitor
 	walker.RegisterEnterDocumentVisitor(&visitor)
 	walker.RegisterEnterSchemaExtensionVisitor(&visitor)
 	walker.RegisterLeaveDocumentVisitor(&visitor)
@@ -16,7 +14,6 @@ func extendSchemaDefinition(walker *astvisitor.Walker) {
 
 func extendSchemaDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 	visitor := extendSchemaDefinitionVisitor{
-		Walker:               walker,
 		keepExtensionOrphans: true,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -24,8 +21,6 @@ func extendSchemaDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 }
 
 type extendSchemaDefinitionVisitor struct {
-	*astvisitor.Walker
-
 	operation            *ast.Document
 	keepExtensionOrphans bool
 	// importedSchemaDefinitionRef is the schema definition created from an orphan schema extension

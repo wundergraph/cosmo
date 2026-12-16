@@ -24,7 +24,7 @@ func UniqueEnumValueNames() Rule {
 }
 
 type uniqueEnumValueNamesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition      *ast.Document
 	currentEnumName ast.ByteSlice
@@ -84,7 +84,7 @@ func (u *uniqueEnumValueNamesVisitor) checkEnumValueName(enumValueName ast.ByteS
 	}
 
 	if enumValueNames[enumValueNameHash] {
-		u.Report.AddExternalError(operationreport.ErrEnumValueNameMustBeUnique(u.currentEnumName, enumValueName))
+		u.Walker.Report.AddExternalError(operationreport.ErrEnumValueNameMustBeUnique(u.currentEnumName, enumValueName))
 		return
 	}
 

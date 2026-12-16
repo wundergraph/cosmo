@@ -20,7 +20,7 @@ func DirectivesAreUniquePerLocation() Rule {
 }
 
 type directivesAreUniquePerLocationVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	seenDuplicates        map[int]struct{}
@@ -51,14 +51,14 @@ func (d *directivesAreUniquePerLocationVisitor) EnterDirective(ref int) {
 		return
 	}
 
-	nodeDirectives := d.operation.NodeDirectives(d.Ancestors[len(d.Ancestors)-1])
+	nodeDirectives := d.operation.NodeDirectives(d.Walker.Ancestors[len(d.Walker.Ancestors)-1])
 	for _, j := range nodeDirectives {
 		if j == ref {
 			continue
 		}
 		if bytes.Equal(directiveName, d.operation.DirectiveNameBytes(j)) {
 			d.seenDuplicates[j] = struct{}{}
-			d.Report.AddExternalError(operationreport.ErrDirectiveMustBeUniquePerLocation(
+			d.Walker.Report.AddExternalError(operationreport.ErrDirectiveMustBeUniquePerLocation(
 				directiveName,
 				d.operation.Directives[ref].At,
 				d.operation.Directives[j].At,
