@@ -332,7 +332,7 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 			TypeName:                    configuration.TypeName,
 			FieldName:                   configuration.FieldName,
 			Arguments:                   args,
-			HasAuthorizationRule:        l.fieldHasAuthorizationRule(configuration),
+			HasAuthorizationRule:        fieldHasAuthorizationRule(configuration),
 			SubscriptionFilterCondition: mapProtoFilterToPlanFilter(configuration.SubscriptionFilterCondition, &plan.SubscriptionFilterCondition{}),
 		}
 		outConfig.Fields = append(outConfig.Fields, fieldConfig)
@@ -743,7 +743,7 @@ func (l *Loader) dataSourceMetaData(in *nodev1.DataSourceConfiguration) *plan.Da
 	return out
 }
 
-func (l *Loader) fieldHasAuthorizationRule(fieldConfiguration *nodev1.FieldConfiguration) bool {
+func fieldHasAuthorizationRule(fieldConfiguration *nodev1.FieldConfiguration) bool {
 	if fieldConfiguration == nil {
 		return false
 	}
