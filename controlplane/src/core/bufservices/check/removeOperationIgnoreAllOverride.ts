@@ -41,7 +41,7 @@ export function removeOperationIgnoreAllOverride(
       };
     }
 
-    if (!authContext.rbac.hasFederatedGraphWriteAccess(graph)) {
+    if (!authContext.rbac.canManageOverrides(graph)) {
       throw new UnauthorizedError();
     }
 
