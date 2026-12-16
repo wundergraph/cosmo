@@ -62,7 +62,6 @@ import {
 } from '../util.js';
 import { OrganizationWebhookService } from '../webhooks/OrganizationWebhookService.js';
 import { BlobStorage } from '../blobstorage/index.js';
-import { defaultRetentionLimitInDays } from '../constants.js';
 import { traced } from '../tracing.js';
 import { FederatedGraphConfig, FederatedGraphRepository } from './FederatedGraphRepository.js';
 import { OrganizationRepository } from './OrganizationRepository.js';
@@ -822,19 +821,18 @@ export class SchemaCheckRepository {
     const checkSubgraphs: Map<string, ExtendedCheckSubgraph> = new Map();
     const fedGraphIdToCheckFedGraphId = new Map<string, string>();
 
-    const changeRetention = await orgRepo.getFeature({
+    const changeRetention = await orgRepo.getEffectiveFeature({
       organizationId,
       featureId: 'breaking-change-retention',
     });
-    const ignoreExternalKeys =
-      (
-        await orgRepo.getFeature({
-          organizationId,
-          featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
-        })
-      )?.enabled ?? false;
+    const ignoreExternalKeys = (
+      await orgRepo.getEffectiveFeature({
+        organizationId,
+        featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
+      })
+    ).enabled;
 
-    const limit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+    const limit = changeRetention.limit;
 
     const schemaCheckID = await this.create({
       proposedSubgraphSchemaSDL: '',
@@ -1545,7 +1543,7 @@ export class SchemaCheckRepository {
         continue;
       }
 
-      let targetLimit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+      let targetLimit = changeRetention.limit;
       targetLimit = clamp(targetNamespace?.checksTimeframeInDays ?? targetLimit, 1, targetLimit);
 
       const baseCheckSubgraph = checkSubgraphs.get(linkedSubgraph.baseSubgraphName);

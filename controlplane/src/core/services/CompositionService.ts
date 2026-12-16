@@ -1,8 +1,6 @@
 /* eslint-disable no-labels */
 import { createHash, randomUUID } from 'node:crypto';
 import { JsonObject, fromJson, toJson } from '@bufbuild/protobuf';
-import { Client } from '@connectrpc/connect';
-import { PromptToQueryService as PtQService } from '@wundergraph/cosmo-connect/dist/yoko/v1/prompt_to_query_pb';
 import {
   FeatureFlagRouterExecutionConfig,
   FeatureFlagRouterExecutionConfigSchema,
@@ -58,14 +56,11 @@ import { ContractRepository } from './../repositories/ContractRepository.js';
 import { FeatureFlagRepository, SubgraphsToCompose } from './../repositories/FeatureFlagRepository.js';
 import { GraphCompositionRepository } from './../repositories/GraphCompositionRepository.js';
 import { SubgraphRepository } from './../repositories/SubgraphRepository.js';
-import { PromptToQueryService } from './PromptToQueryService.js';
 
 const COMPOSITION_DEPLOY_CONCURRENCY = 5;
 
 @traced
 export class CompositionService {
-  readonly #ptqService: PromptToQueryService | undefined;
-
   constructor(
     private db: PostgresJsDatabase<typeof schema>,
     private organizationId: string,
@@ -78,20 +73,8 @@ export class CompositionService {
     private chClient: ClickHouseClient | undefined,
     private webhookProxyUrl: string | undefined,
     private disableResolvabilityValidation: boolean | undefined,
-    promptToQueryClient: Client<typeof PtQService> | undefined,
-    private defaultBillingPlanId: string | undefined,
     private mapperUpdater: RouterConfigMapperUpdater,
-  ) {
-    this.#ptqService = promptToQueryClient
-      ? new PromptToQueryService(
-          this.db,
-          this.logger,
-          promptToQueryClient,
-          this.organizationId,
-          this.defaultBillingPlanId,
-        )
-      : undefined;
-  }
+  ) {}
 
   public async composeAndDeployFederatedGraph({
     actorId,
@@ -734,7 +717,6 @@ export class CompositionService {
             routerExecutionConfig: contractRouterExecutionConfig,
             featureFlagId: compositionResult.featureFlagId,
             splitConfigEnabled: true,
-            promptToQueryService: this.#ptqService,
           });
 
           if (!artifact.success || !contractComposition.schemaVersionId) {
@@ -969,26 +951,11 @@ export class CompositionService {
 
   private async getOrganizationFeatures(splitConfigLoading?: boolean): Promise<OrganizationFeatures> {
     const orgRepo = new OrganizationRepository(this.logger, this.db);
-    const ignoreExternalKeysFeature = await orgRepo.getFeature({
-      organizationId: this.organizationId,
-      featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
-    });
-
-    if (splitConfigLoading !== undefined) {
-      return {
-        ignoreExternalKeys: ignoreExternalKeysFeature?.enabled ?? false,
-        splitConfigLoading,
-      };
-    }
-
-    const splitConfigFeature = await orgRepo.getFeature({
-      organizationId: this.organizationId,
-      featureId: SPLIT_CONFIG_LOADING_FEATURE_ID,
-    });
+    const features = await orgRepo.getEffectiveFeatures({ organizationId: this.organizationId });
 
     return {
-      ignoreExternalKeys: ignoreExternalKeysFeature?.enabled ?? false,
-      splitConfigLoading: splitConfigFeature?.enabled ?? false,
+      ignoreExternalKeys: features[COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID].enabled,
+      splitConfigLoading: splitConfigLoading ?? features[SPLIT_CONFIG_LOADING_FEATURE_ID].enabled,
     };
   }
 
@@ -1222,7 +1189,6 @@ export class CompositionService {
       routerExecutionConfig,
       featureFlagId: compositionResult.featureFlagId,
       splitConfigEnabled,
-      promptToQueryService: this.#ptqService,
     });
 
     if (!compositionResult.base.success || !baseComposition.schemaVersionId) {
@@ -1392,7 +1358,6 @@ export class CompositionService {
             routerExecutionConfig: contractRouterExecutionConfig,
             featureFlagId: compositionResult.featureFlagId,
             splitConfigEnabled,
-            promptToQueryService: this.#ptqService,
           });
 
           if (!artifact.success || !contractComposition.schemaVersionId) {
