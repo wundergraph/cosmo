@@ -199,6 +199,7 @@ type HeaderPropagation struct {
 	fileSourceContents          map[string]*FileSourceContent
 	hasRequestRules             bool
 	hasResponseRules            bool
+	uniformRequestRules         bool
 	globalRequestRules          []preparedRequestRule
 	subgraphRequestRules        map[string][]preparedRequestRule
 	postResponseRules           *PostResponseRules
@@ -299,6 +300,12 @@ func NewHeaderPropagation(ctx context.Context, logger *zap.Logger, rules *config
 			hf.subgraphRequestRules[name] = prepareRequestRules(sg.Request)
 		}
 	}
+
+	// Expressions and file contents can change between evaluations. A matching
+	// rule can also rename several input keys to the same output key.
+	hf.uniformRequestRules = len(hf.subgraphRequestRules) == 0 && !slices.ContainsFunc(rules.All.Request, func(r *config.RequestHeaderRule) bool {
+		return r.Expression != "" || r.ValueFrom != nil || r.FromFile != nil || r.Matching != ""
+	})
 
 	if err := hf.collectRuleMatchers(rhrs, rhrrs); err != nil {
 		return nil, err
