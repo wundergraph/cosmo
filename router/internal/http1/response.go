@@ -18,7 +18,7 @@ import (
 // can travel with the headers in one writev without retaining the caller's data.
 type Response struct {
 	stopping                                context.Context
-	onHijack                                func()
+	onHijack                                func() error
 	parts                                   [3][]byte
 	buffers                                 net.Buffers
 	conn                                    net.Conn
@@ -35,7 +35,7 @@ type Response struct {
 }
 
 // Reset starts the next response on the connection.
-func (w *Response) Reset(c net.Conn, reader *bufio.Reader, r *http.Request, stopping context.Context, onHijack func()) {
+func (w *Response) Reset(c net.Conn, reader *bufio.Reader, r *http.Request, stopping context.Context, onHijack func() error) {
 	if w.wire == nil {
 		w.wire = new(bytes.Buffer)
 	}
@@ -296,10 +296,12 @@ func (w *Response) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if w.reader == nil {
 		w.reader = bufio.NewReader(w.conn)
 	}
-	w.hijacked = true
 	if w.onHijack != nil {
-		w.onHijack()
+		if err := w.onHijack(); err != nil {
+			return nil, nil, err
+		}
 	}
+	w.hijacked = true
 	w.err = http.ErrHijacked
 	return w.conn, bufio.NewReadWriter(w.reader, bufio.NewWriter(w.conn)), nil
 }
