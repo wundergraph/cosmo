@@ -28,7 +28,7 @@ func Values(allowStringLiteralsForEnums ...bool) Rule {
 }
 
 type valuesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition       *ast.Document
 	importer                    astimport.Importer
@@ -50,7 +50,7 @@ func (v *valuesVisitor) EnterVariableDefinition(ref int) {
 
 func (v *valuesVisitor) EnterArgument(ref int) {
 
-	definitionRef, exists := v.ArgumentInputValueDefinition(ref)
+	definitionRef, exists := v.Walker.ArgumentInputValueDefinition(ref)
 	if !exists {
 		return
 	}
@@ -75,7 +75,7 @@ func (v *valuesVisitor) handleUndefinedVarError(value ast.Value) {
 	if !ok {
 		printedValue = v.operation.VariableValueNameBytes(value.Ref)
 	}
-	v.Report.AddExternalError(operationreport.ErrVariableNotDefinedOnOperation(printedValue, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrVariableNotDefinedOnOperation(printedValue, value.Position))
 }
 
 func (v *valuesVisitor) valueSatisfiesOperationType(value ast.Value, operationTypeRef int) bool {
@@ -285,10 +285,10 @@ func (v *valuesVisitor) valueSatisfiesEnum(value ast.Value, definitionTypeRef in
 			// value is not double-quoted in the error message.
 			underlyingType := v.definition.ResolveUnderlyingType(definitionTypeRef)
 			printedType, err := v.definition.PrintTypeBytes(underlyingType, nil)
-			if v.HandleInternalErr(err) {
+			if v.Walker.HandleInternalErr(err) {
 				return false
 			}
-			v.Report.AddExternalError(operationreport.ErrValueDoesntExistsInEnum(enumValue, printedType, value.Position))
+			v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntExistsInEnum(enumValue, printedType, value.Position))
 			return false
 		}
 		return true
@@ -343,7 +343,7 @@ func (v *valuesVisitor) valueSatisfiesScalarID(value ast.Value, definitionTypeRe
 		return false
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyID(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyID(printedValue, printedType, value.Position))
 
 	return false
 }
@@ -358,7 +358,7 @@ func (v *valuesVisitor) valueSatisfiesScalarBoolean(value ast.Value, definitionT
 		return false
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyBoolean(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyBoolean(printedValue, printedType, value.Position))
 
 	return false
 }
@@ -381,11 +381,11 @@ func (v *valuesVisitor) valueSatisfiesScalarInt(value ast.Value, definitionTypeR
 	}
 
 	if !isInt {
-		v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyInt(printedValue, printedType, value.Position))
+		v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyInt(printedValue, printedType, value.Position))
 		return false
 	}
 
-	v.Report.AddExternalError(operationreport.ErrBigIntValueDoesntSatisfyInt(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrBigIntValueDoesntSatisfyInt(printedValue, printedType, value.Position))
 	return false
 }
 
@@ -399,7 +399,7 @@ func (v *valuesVisitor) valueSatisfiesScalarFloat(value ast.Value, definitionTyp
 		return false
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyFloat(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyFloat(printedValue, printedType, value.Position))
 
 	return false
 }
@@ -414,7 +414,7 @@ func (v *valuesVisitor) valueSatisfiesScalarString(value ast.Value, definitionTy
 		return false
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyString(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyString(printedValue, printedType, value.Position))
 
 	return false
 }
@@ -447,7 +447,7 @@ func (v *valuesVisitor) valueSatisfiesInputObjectTypeDefinition(value ast.Value,
 			objectFieldName := v.operation.ObjectFieldNameBytes(i)
 			def := v.definition.Input.ByteSlice(v.definition.InputObjectTypeDefinitions[inputObjectTypeDefinition].Name)
 
-			v.Report.AddExternalError(operationreport.ErrUnknownFieldOfInputObject(objectFieldName, def, v.operation.ObjectField(i).Position))
+			v.Walker.Report.AddExternalError(operationreport.ErrUnknownFieldOfInputObject(objectFieldName, def, v.operation.ObjectField(i).Position))
 			valid = false
 		}
 	}
@@ -486,7 +486,7 @@ func (v *valuesVisitor) objectValueHasDuplicateFields(objectValue int) bool {
 			otherFieldName := v.operation.ObjectFieldNameBytes(l)
 
 			if bytes.Equal(fieldName, otherFieldName) {
-				v.Report.AddExternalError(operationreport.ErrDuplicatedFieldInputObject(
+				v.Walker.Report.AddExternalError(operationreport.ErrDuplicatedFieldInputObject(
 					fieldName,
 					v.operation.ObjectField(j).Position,
 					v.operation.ObjectField(l).Position))
@@ -514,7 +514,7 @@ func (v *valuesVisitor) objectValueViolatesOneOf(objectValue ast.Value, defRef i
 	fieldRefs := v.operation.ObjectValues[objectValue.Ref].Refs
 	if len(fieldRefs) != 1 {
 		objName := v.definition.InputObjectTypeDefinitionNameBytes(defRef)
-		v.Report.AddExternalError(operationreport.ErrOneOfInputObjectFieldCount(objName, len(fieldRefs), objectValue.Position))
+		v.Walker.Report.AddExternalError(operationreport.ErrOneOfInputObjectFieldCount(objName, len(fieldRefs), objectValue.Position))
 		return true
 	}
 
@@ -525,7 +525,7 @@ func (v *valuesVisitor) objectValueViolatesOneOf(objectValue ast.Value, defRef i
 		if fieldValue.Kind == ast.ValueKindNull {
 			objName := v.definition.InputObjectTypeDefinitionNameBytes(defRef)
 			fieldName := v.operation.ObjectFieldNameBytes(fieldRef)
-			v.Report.AddExternalError(operationreport.ErrOneOfInputObjectNullValue(objName, fieldName, fieldValue.Position))
+			v.Walker.Report.AddExternalError(operationreport.ErrOneOfInputObjectNullValue(objName, fieldName, fieldValue.Position))
 			valid = false
 			continue
 		}
@@ -545,7 +545,7 @@ func (v *valuesVisitor) objectValueViolatesOneOf(objectValue ast.Value, defRef i
 				objName := v.definition.InputObjectTypeDefinitionNameBytes(defRef)
 				fieldName := v.operation.ObjectFieldNameBytes(fieldRef)
 				variableName := v.operation.VariableValueNameBytes(fieldValue.Ref)
-				v.Report.AddExternalError(operationreport.ErrOneOfInputObjectNullableVariable(
+				v.Walker.Report.AddExternalError(operationreport.ErrOneOfInputObjectNullableVariable(
 					objName, fieldName, variableName, fieldValue.Position,
 					v.operation.VariableDefinitions[variableDefinitionRef].VariableValue.Position))
 				valid = false
@@ -613,7 +613,7 @@ func (v *valuesVisitor) handleTypeError(value ast.Value, definitionTypeRef int) 
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyType(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyType(printedValue, printedType, value.Position))
 }
 
 func (v *valuesVisitor) handleNotObjectTypeError(value ast.Value, definitionTypeRef int) {
@@ -622,16 +622,16 @@ func (v *valuesVisitor) handleNotObjectTypeError(value ast.Value, definitionType
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueIsNotAnInputObjectType(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueIsNotAnInputObjectType(printedValue, printedType, value.Position))
 }
 
 func (v *valuesVisitor) handleUnexpectedNullError(value ast.Value, definitionTypeRef int) {
 	printedType, err := v.definition.PrintTypeBytes(definitionTypeRef, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrNullValueDoesntSatisfyInputValueDefinition(printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrNullValueDoesntSatisfyInputValueDefinition(printedType, value.Position))
 }
 
 func (v *valuesVisitor) handleUnexpectedEnumValueError(value ast.Value, definitionTypeRef int) {
@@ -640,7 +640,7 @@ func (v *valuesVisitor) handleUnexpectedEnumValueError(value ast.Value, definiti
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyEnum(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyEnum(printedValue, printedType, value.Position))
 }
 
 func (v *valuesVisitor) handleNotExistingEnumValueError(value ast.Value, definitionTypeRef int) {
@@ -649,7 +649,7 @@ func (v *valuesVisitor) handleNotExistingEnumValueError(value ast.Value, definit
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntExistsInEnum(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntExistsInEnum(printedValue, printedType, value.Position))
 }
 
 func (v *valuesVisitor) handleVariableHasIncompatibleTypeError(value ast.Value, definitionTypeRef int) {
@@ -659,7 +659,7 @@ func (v *valuesVisitor) handleVariableHasIncompatibleTypeError(value ast.Value, 
 	}
 
 	expectedTypeName, err := v.definition.PrintTypeBytes(definitionTypeRef, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
@@ -668,16 +668,16 @@ func (v *valuesVisitor) handleVariableHasIncompatibleTypeError(value ast.Value, 
 	if !exists {
 		// This branch could not happen because this method is called where
 		// operationVariableType already returned exists == true.
-		v.Report.AddExternalError(operationreport.ErrVariableNotDefinedOnOperation(printedValue, value.Position))
+		v.Walker.Report.AddExternalError(operationreport.ErrVariableNotDefinedOnOperation(printedValue, value.Position))
 		return
 	}
 
 	actualTypeName, err := v.operation.PrintTypeBytes(variableTypeRef, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrVariableTypeDoesntSatisfyInputValueDefinition(
+	v.Walker.Report.AddExternalError(operationreport.ErrVariableTypeDoesntSatisfyInputValueDefinition(
 		printedValue,
 		actualTypeName,
 		expectedTypeName,
@@ -688,11 +688,11 @@ func (v *valuesVisitor) handleVariableHasIncompatibleTypeError(value ast.Value, 
 
 func (v *valuesVisitor) handleMissingRequiredFieldOfInputObjectError(value ast.Value, fieldName ast.ByteSlice, inputObjectDefinition, inputValueDefinition int) {
 	printedType, err := v.definition.PrintTypeBytes(v.definition.InputValueDefinitions[inputValueDefinition].Type, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrMissingRequiredFieldOfInputObject(
+	v.Walker.Report.AddExternalError(operationreport.ErrMissingRequiredFieldOfInputObject(
 		v.definition.InputObjectTypeDefinitionNameBytes(inputObjectDefinition),
 		fieldName,
 		printedType,
@@ -706,16 +706,16 @@ func (v *valuesVisitor) handleOperationTypeError(value ast.Value, operationTypeR
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyType(printedValue, printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrValueDoesntSatisfyType(printedValue, printedType, value.Position))
 }
 
 func (v *valuesVisitor) handleOperationUnexpectedNullError(value ast.Value, operationTypeRef int) {
 	printedType, err := v.operation.PrintTypeBytes(operationTypeRef, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
-	v.Report.AddExternalError(operationreport.ErrNullValueDoesntSatisfyInputValueDefinition(printedType, value.Position))
+	v.Walker.Report.AddExternalError(operationreport.ErrNullValueDoesntSatisfyInputValueDefinition(printedType, value.Position))
 }
 
 func (v *valuesVisitor) printValueAndUnderlyingType(value ast.Value, definitionTypeRef int) (printedValue, printedType []byte, ok bool) {
@@ -728,7 +728,7 @@ func (v *valuesVisitor) printValueAndUnderlyingType(value ast.Value, definitionT
 
 	underlyingType := v.definition.ResolveUnderlyingType(definitionTypeRef)
 	printedType, err = v.definition.PrintTypeBytes(underlyingType, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return nil, nil, false
 	}
 
@@ -754,7 +754,7 @@ func (v *valuesVisitor) printUnderlyingOperationType(operationTypeRef int) (prin
 
 	underlyingType := v.operation.ResolveUnderlyingType(operationTypeRef)
 	printedType, err = v.operation.PrintTypeBytes(underlyingType, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return nil, false
 	}
 
@@ -764,7 +764,7 @@ func (v *valuesVisitor) printUnderlyingOperationType(operationTypeRef int) (prin
 func (v *valuesVisitor) printOperationValue(value ast.Value) (printedValue []byte, ok bool) {
 	var err error
 	printedValue, err = v.operation.PrintValueBytes(value, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return nil, false
 	}
 
@@ -774,8 +774,9 @@ func (v *valuesVisitor) printOperationValue(value ast.Value) (printedValue []byt
 func (v *valuesVisitor) operationVariableDefinition(variableValueRef int) (ref int, exists bool) {
 	variableName := v.operation.VariableValueNameBytes(variableValueRef)
 
-	if v.Ancestors[0].Kind == ast.NodeKindOperationDefinition {
-		return v.operation.VariableDefinitionByNameAndOperation(v.Ancestors[0].Ref, variableName)
+	root := v.Walker.Ancestors[0]
+	if root.Kind == ast.NodeKindOperationDefinition {
+		return v.operation.VariableDefinitionByNameAndOperation(root.Ref, variableName)
 	}
 
 	for opDefRef := 0; opDefRef < len(v.operation.OperationDefinitions); opDefRef++ {

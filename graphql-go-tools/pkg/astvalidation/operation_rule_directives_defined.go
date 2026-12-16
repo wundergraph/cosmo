@@ -18,7 +18,7 @@ func DirectivesAreDefined() Rule {
 }
 
 type directivesAreDefinedVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -34,7 +34,7 @@ func (d *directivesAreDefinedVisitor) EnterDirective(ref int) {
 	definition, exists := d.definition.Index.FirstNodeByNameBytes(directiveName)
 
 	if !exists || definition.Kind != ast.NodeKindDirectiveDefinition {
-		d.StopWithExternalErr(operationreport.ErrDirectiveUndefined(directiveName))
+		d.Walker.StopWithExternalErr(operationreport.ErrDirectiveUndefined(directiveName))
 		return
 	}
 }

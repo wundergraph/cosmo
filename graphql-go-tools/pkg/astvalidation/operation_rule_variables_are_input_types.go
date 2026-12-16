@@ -18,7 +18,7 @@ func VariablesAreInputTypes() Rule {
 }
 
 type variablesAreInputTypesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -33,7 +33,7 @@ func (v *variablesAreInputTypesVisitor) EnterVariableDefinition(ref int) {
 	typeName := v.operation.ResolveTypeNameBytes(v.operation.VariableDefinitions[ref].Type)
 	typeDefinitionNode, ok := v.definition.Index.FirstNodeByNameBytes(typeName)
 	if !ok {
-		v.Report.AddExternalError(operationreport.ErrUnknownType(typeName, v.operation.Types[v.operation.VariableDefinitions[ref].Type].Position))
+		v.Walker.Report.AddExternalError(operationreport.ErrUnknownType(typeName, v.operation.Types[v.operation.VariableDefinitions[ref].Type].Position))
 		return
 	}
 
@@ -45,11 +45,11 @@ func (v *variablesAreInputTypesVisitor) EnterVariableDefinition(ref int) {
 		variableTypePos := v.operation.Types[v.operation.VariableDefinitions[ref].Type].Position
 
 		printedType, err := v.operation.PrintTypeBytes(v.operation.VariableDefinitions[ref].Type, nil)
-		if v.HandleInternalErr(err) {
+		if v.Walker.HandleInternalErr(err) {
 			return
 		}
 
-		v.Report.AddExternalError(operationreport.ErrVariableOfTypeIsNoValidInputValue(variableName, printedType, variableTypePos))
+		v.Walker.Report.AddExternalError(operationreport.ErrVariableOfTypeIsNoValidInputValue(variableName, printedType, variableTypePos))
 		return
 	}
 }

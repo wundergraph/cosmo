@@ -18,7 +18,7 @@ func RequiredArguments() Rule {
 }
 
 type requiredArgumentsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -31,7 +31,7 @@ func (r *requiredArgumentsVisitor) EnterDocument(operation, definition *ast.Docu
 func (r *requiredArgumentsVisitor) EnterField(ref int) {
 
 	fieldName := r.operation.FieldNameBytes(ref)
-	inputValueDefinitions := r.definition.NodeFieldDefinitionArgumentsDefinitions(r.EnclosingTypeDefinition, fieldName)
+	inputValueDefinitions := r.definition.NodeFieldDefinitionArgumentsDefinitions(r.Walker.EnclosingTypeDefinition, fieldName)
 
 	for _, i := range inputValueDefinitions {
 		if r.definition.InputValueDefinitionArgumentIsOptional(i) {
@@ -42,12 +42,12 @@ func (r *requiredArgumentsVisitor) EnterField(ref int) {
 
 		argument, exists := r.operation.FieldArgument(ref, name)
 		if !exists {
-			r.StopWithExternalErr(operationreport.ErrArgumentRequiredOnField(name, fieldName))
+			r.Walker.StopWithExternalErr(operationreport.ErrArgumentRequiredOnField(name, fieldName))
 			return
 		}
 
 		if r.operation.ArgumentValue(argument).Kind == ast.ValueKindNull {
-			r.StopWithExternalErr(operationreport.ErrArgumentOnFieldMustNotBeNull(name, fieldName))
+			r.Walker.StopWithExternalErr(operationreport.ErrArgumentOnFieldMustNotBeNull(name, fieldName))
 			return
 		}
 	}

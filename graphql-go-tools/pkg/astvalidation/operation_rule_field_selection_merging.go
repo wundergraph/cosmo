@@ -36,7 +36,7 @@ func FieldSelectionMerging(relaxNullabilityCheck ...bool) Rule {
 }
 
 type fieldSelectionMergingVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition, operation *ast.Document
 	relaxNullabilityCheck bool
@@ -100,8 +100,8 @@ func (f *fieldSelectionMergingVisitor) resetVisited() {
 func (f *fieldSelectionMergingVisitor) EnterField(ref int) {
 	field := mergingField{
 		key:       f.operation.FieldAliasOrNameBytes(ref),
-		parent:    f.EnclosingFieldRef(),
-		enclosing: f.EnclosingTypeDefinition,
+		parent:    f.Walker.EnclosingFieldRef(),
+		enclosing: f.Walker.EnclosingTypeDefinition,
 		typeRef:   ast.InvalidRef,
 		typeNode:  ast.InvalidNode,
 	}
@@ -114,10 +114,10 @@ func (f *fieldSelectionMergingVisitor) EnterField(ref int) {
 	name := f.operation.FieldNameBytes(ref)
 
 	if !bytes.Equal(name, literal.TYPENAME) {
-		definition, ok := f.definition.NodeFieldDefinitionByName(f.EnclosingTypeDefinition, name)
+		definition, ok := f.definition.NodeFieldDefinitionByName(field.enclosing, name)
 		if !ok {
-			enclosingTypeName := f.definition.NodeNameBytes(f.EnclosingTypeDefinition)
-			f.StopWithExternalErr(operationreport.ErrFieldUndefinedOnType(name, enclosingTypeName))
+			enclosingTypeName := f.definition.NodeNameBytes(field.enclosing)
+			f.Walker.StopWithExternalErr(operationreport.ErrFieldUndefinedOnType(name, enclosingTypeName))
 			return
 		}
 		field.typeRef = f.definition.FieldDefinitionType(definition)
@@ -235,7 +235,7 @@ func (f *fieldSelectionMergingVisitor) canMergeFields(a, b int) bool {
 	case aIsScalar != bIsScalar:
 		// A scalar against a non-scalar named type.
 		if pair.relation == differentFields {
-			f.StopWithExternalErr(operationreport.ErrDifferingFieldsOnPotentiallySameType(f.operation.FieldAliasOrNameBytes(b)))
+			f.Walker.StopWithExternalErr(operationreport.ErrDifferingFieldsOnPotentiallySameType(f.operation.FieldAliasOrNameBytes(b)))
 			return false
 		}
 		f.stopWithTypesConflict(operationreport.ErrTypesForFieldMismatch, a, b)
@@ -250,12 +250,12 @@ func (f *fieldSelectionMergingVisitor) canMergeFields(a, b int) bool {
 // canMergeStrict checks a strict pair per the spec's FieldsInSetCanMerge.
 func (f *fieldSelectionMergingVisitor) canMergeStrict(pair fieldPair, a, b int) bool {
 	if pair.relation == differentFields {
-		f.StopWithExternalErr(operationreport.ErrDifferingFieldsOnPotentiallySameType(f.operation.FieldAliasOrNameBytes(b)))
+		f.Walker.StopWithExternalErr(operationreport.ErrDifferingFieldsOnPotentiallySameType(f.operation.FieldAliasOrNameBytes(b)))
 		return false
 	}
 	if pair.relation == sameField &&
 		!f.operation.DirectiveSetsHasCompatibleStreamDirective(f.operation.FieldDirectives(a), f.operation.FieldDirectives(b)) {
-		f.StopWithExternalErr(operationreport.ErrConflictingStreamDirectivesOnField(f.operation.FieldAliasOrNameBytes(b)))
+		f.Walker.StopWithExternalErr(operationreport.ErrConflictingStreamDirectivesOnField(f.operation.FieldAliasOrNameBytes(b)))
 		return false
 	}
 	if f.sameResponseShape(a, b) || f.relaxedNullability(pair.relation == exclusive, a, b) {
@@ -268,7 +268,7 @@ func (f *fieldSelectionMergingVisitor) canMergeStrict(pair fieldPair, a, b int) 
 func (f *fieldSelectionMergingVisitor) canMergeScalars(pair fieldPair, a, b int) bool {
 	if pair.relation != exclusive && f.potentiallySameObject(f.fields[a].enclosing, f.fields[b].enclosing) &&
 		!f.operation.FieldsAreEqualFlat(a, b, false) {
-		f.StopWithExternalErr(operationreport.ErrDifferingFieldsOnPotentiallySameType(f.operation.FieldAliasOrNameBytes(b)))
+		f.Walker.StopWithExternalErr(operationreport.ErrDifferingFieldsOnPotentiallySameType(f.operation.FieldAliasOrNameBytes(b)))
 		return false
 	}
 	if f.definition.TypesAreCompatibleDeep(f.fields[a].typeRef, f.fields[b].typeRef) || f.relaxedNullability(false, a, b) {
@@ -288,7 +288,7 @@ func (f *fieldSelectionMergingVisitor) canMergeNonScalars(pair fieldPair, a, b i
 	// Exclusive fields never share a response object, so they may stream differently.
 	if pair.relation != exclusive &&
 		!f.operation.DirectiveSetsHasCompatibleStreamDirective(f.operation.FieldDirectives(a), f.operation.FieldDirectives(b)) {
-		f.StopWithExternalErr(operationreport.ErrConflictingStreamDirectivesOnField(f.operation.FieldAliasOrNameBytes(b)))
+		f.Walker.StopWithExternalErr(operationreport.ErrConflictingStreamDirectivesOnField(f.operation.FieldAliasOrNameBytes(b)))
 		return false
 	}
 	if f.definition.TypesAreCompatibleDeep(f.fields[a].typeRef, f.fields[b].typeRef) ||
@@ -331,16 +331,14 @@ func (f *fieldSelectionMergingVisitor) relaxedNullability(inheritedExclusive boo
 
 func (f *fieldSelectionMergingVisitor) stopWithTypesConflict(conflict func(objectName, leftType, rightType ast.ByteSlice) operationreport.ExternalError, a, b int) {
 	left, err := f.printType(f.fields[a].typeRef)
-	if err != nil {
-		f.StopWithInternalErr(err)
+	if f.Walker.HandleInternalErr(err) {
 		return
 	}
 	right, err := f.printType(f.fields[b].typeRef)
-	if err != nil {
-		f.StopWithInternalErr(err)
+	if f.Walker.HandleInternalErr(err) {
 		return
 	}
-	f.StopWithExternalErr(conflict(f.operation.FieldAliasOrNameBytes(b), left, right))
+	f.Walker.StopWithExternalErr(conflict(f.operation.FieldAliasOrNameBytes(b), left, right))
 }
 
 func (f *fieldSelectionMergingVisitor) printType(ref int) ([]byte, error) {

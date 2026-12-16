@@ -2,7 +2,6 @@ package astvalidation
 
 import (
 	"bytes"
-	"fmt"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvisitor"
@@ -21,7 +20,7 @@ func VariableUniqueness() Rule {
 }
 
 type variableUniquenessVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -35,23 +34,20 @@ func (v *variableUniquenessVisitor) EnterVariableDefinition(ref int) {
 
 	name := v.operation.VariableDefinitionNameBytes(ref)
 
-	if v.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
+	root := v.Walker.Ancestors[0]
+	if root.Kind != ast.NodeKindOperationDefinition {
 		return
 	}
 
-	variableDefinitions := v.operation.OperationDefinitions[v.Ancestors[0].Ref].VariableDefinitions.Refs
+	variableDefinitions := v.operation.OperationDefinitions[root.Ref].VariableDefinitions.Refs
 
 	for _, i := range variableDefinitions {
 		if i == ref {
 			continue
 		}
 		if bytes.Equal(name, v.operation.VariableDefinitionNameBytes(i)) {
-			if v.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
-				v.StopWithInternalErr(fmt.Errorf("variable definition must have Operation ObjectDefinition as root ancestor, got: %s", v.Ancestors[0].Kind))
-				return
-			}
-			operationName := v.operation.Input.ByteSlice(v.operation.OperationDefinitions[v.Ancestors[0].Ref].Name)
-			v.StopWithExternalErr(operationreport.ErrVariableMustBeUnique(name, operationName))
+			operationName := v.operation.Input.ByteSlice(v.operation.OperationDefinitions[root.Ref].Name)
+			v.Walker.StopWithExternalErr(operationreport.ErrVariableMustBeUnique(name, operationName))
 			return
 		}
 	}

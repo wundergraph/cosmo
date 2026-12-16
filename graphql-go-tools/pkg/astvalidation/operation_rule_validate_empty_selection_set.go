@@ -20,7 +20,7 @@ func ValidateEmptySelectionSets() Rule {
 }
 
 type emptySelectionSetVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
