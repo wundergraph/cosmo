@@ -1,14 +1,20 @@
 package variablesvalidation
 
 import (
+	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/apollocompatibility"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvalidation"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvisitor"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/errorcodes"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/unsafeparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/operationreport"
@@ -1949,3 +1955,258 @@ var inputSchema = `
 		value: String
 	}
 `
+
+func TestValidateNormalizedWithRemap(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentString(`
+		type Query { team(id: ID!, filter: Filter): String }
+		input Filter { sizes: [Int!]! }
+	`)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(`
+		query Team($a: ID!, $b: Filter!) { team(id: $a, filter: $b) }
+	`)
+	var report operationreport.Report
+	require.Equal(t, astvalidation.Valid, astvalidation.DefaultOperationValidator().Validate(&op, &def, &report), report.Error())
+
+	remap := map[string]string{"a": "id", "b": "filter"}
+	validator := NewVariablesValidator(VariablesValidatorOptions{})
+	walk := NewVariablesValidator(VariablesValidatorOptions{})
+	require.EqualError(t, validator.ValidateNormalizedWithRemap(&op, &def, []byte(`{}x`), remap), `unexpected tail: "x"`)
+	for _, tc := range []struct {
+		variables string
+		message   string
+	}{
+		{`{}`, `Variable "$filter" of required type "Filter!" was not provided.`},
+		{`{"id":null,"filter":{"sizes":[]}}`, `Variable "$id" got invalid value null; Expected non-nullable type "ID!" not to be null.`},
+		{`{"id":1,"filter":{"sizes":[1,false]}}`, `Variable "$filter" got invalid value false at "filter.sizes.[1]"; Int cannot represent non-integer value: false`},
+		{`{"id":"x","filter":{"sizes":[2]}}`, ""},
+	} {
+		variables := []byte(tc.variables)
+		got := validator.ValidateNormalizedWithRemap(&op, &def, variables, remap)
+		if tc.message == "" {
+			require.NoError(t, got)
+		} else {
+			require.Equal(t, &InvalidVariableError{Message: tc.message}, got)
+		}
+		require.Equal(t, walk.ValidateWithRemap(&op, &def, variables, remap), got)
+	}
+	require.Nil(t, validator.walker.Report)
+	require.NoError(t, validator.Validate(&op, &def, []byte(`{"a":1,"b":{"sizes":[]}}`)))
+}
+
+func normalizeAndMapVariables(t testing.TB, op, def *ast.Document, name string) map[string]string {
+	t.Helper()
+	var report operationreport.Report
+	astnormalization.NormalizeNamedOperation(op, def, []byte(name), &report)
+	require.False(t, report.HasErrors(), report.Error())
+	require.Equal(t, astvalidation.Valid, astvalidation.DefaultOperationValidator().Validate(op, def, &report), report.Error())
+	remap := astnormalization.NewVariablesMapper().NormalizeOperation(op, def, &report)
+	require.False(t, report.HasErrors(), report.Error())
+	return remap
+}
+
+func TestValidateNormalizedWithRemapInPlace(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(`
+		type Query { team(id: ID!): Team }
+		type Team { id: ID! members(first: Int!): [String!]! }
+	`)
+	op := unsafeparser.ParseGraphqlDocumentString(`
+		query Other($other: ID!) { team(id: $other) { ...Identity } }
+		fragment Identity on Team { id }
+		query Team($id: ID!, $first: Int!) { team(id: $id) { ...Details } }
+		fragment Details on Team { ...Identity members(first: $first) }
+	`)
+	remap := normalizeAndMapVariables(t, &op, &def, "Team")
+	require.Equal(t, map[string]string{"a": "id", "b": "first"}, remap)
+	require.Len(t, op.RootNodes, 4)
+	require.Equal(t, ast.NodeKindUnknown, op.RootNodes[0].Kind)
+	require.Equal(t, ast.NodeKindUnknown, op.RootNodes[1].Kind)
+	require.Equal(t, ast.Node{Kind: ast.NodeKindOperationDefinition, Ref: 1}, op.RootNodes[2])
+	require.Equal(t, ast.NodeKindUnknown, op.RootNodes[3].Kind)
+
+	validator := NewVariablesValidator(VariablesValidatorOptions{})
+	require.NoError(t, validator.ValidateNormalizedWithRemap(&op, &def, []byte(`{"id":"42","first":10}`), remap))
+	err := validator.ValidateNormalizedWithRemap(&op, &def, []byte(`{"id":"42"}`), remap)
+	require.Equal(t, &InvalidVariableError{Message: `Variable "$first" of required type "Int!" was not provided.`}, err)
+	require.Nil(t, validator.walker.Report)
+}
+
+func TestValidateNormalizedWithRemapNoVariables(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentString(`type Query { version: String }`)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(`query Version($a: ID!) { version }`)
+	// A disabled variable list can still have references in the document.
+	op.OperationDefinitions[0].HasVariableDefinitions = false
+	validator := NewVariablesValidator(VariablesValidatorOptions{})
+	malformed := []byte(`{}x`)
+	require.EqualError(t, validator.ValidateNormalizedWithRemap(&op, &def, malformed, nil), `unexpected tail: "x"`)
+	require.NoError(t, validator.ValidateNormalizedWithRemap(&op, &def, []byte("{}"), nil))
+	require.Nil(t, validator.walker.Report)
+	require.EqualError(t, validator.ValidateWithRemap(&op, &def, malformed, nil), `unexpected tail: "x"`)
+	require.Nil(t, validator.walker.Report)
+}
+
+func TestValidateNormalizedWithRemapFallback(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentString(`type Query { team(id: ID!): String }`)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(`
+		query One($a: ID!) { team(id: $a) }
+		query Two($b: ID!) { team(id: $b) }
+	`)
+	validator := NewVariablesValidator(VariablesValidatorOptions{})
+	remap := map[string]string{"a": "first", "b": "second"}
+	err := validator.ValidateNormalizedWithRemap(&op, &def, []byte(`{"first":1}`), remap)
+	require.Equal(t, &InvalidVariableError{Message: `Variable "$second" of required type "ID!" was not provided.`}, err)
+	require.NotNil(t, validator.walker.Report)
+	require.NoError(t, validator.ValidateNormalizedWithRemap(&op, &def, []byte(`{"first":1,"second":2}`), remap))
+
+	empty := []byte("{}")
+	mixed := unsafeparser.ParseGraphqlDocumentString(`query Team($a: ID!) { team(id: $a) } fragment Details on Missing { id }`)
+	fragment := unsafeparser.ParseGraphqlDocumentString(`fragment Details on Missing { id }`)
+	walk := NewVariablesValidator(VariablesValidatorOptions{})
+	want := walk.ValidateWithRemap(&fragment, &def, empty, nil)
+	require.Error(t, want)
+	require.Equal(t, want, validator.ValidateNormalizedWithRemap(&fragment, &def, empty, nil))
+	require.Equal(t, want, validator.ValidateNormalizedWithRemap(&mixed, &def, empty, remap))
+
+	require.Equal(t, &operationreport.Report{InternalErrors: []error{astvisitor.ErrDocumentMustNotBeNil}},
+		validator.ValidateNormalizedWithRemap(nil, &def, empty, nil))
+	op.RootNodes[0].Kind = ast.NodeKindUnknown
+	require.Equal(t, &operationreport.Report{InternalErrors: []error{astvisitor.ErrDefinitionMustNotBeNil}},
+		validator.ValidateNormalizedWithRemap(&op, nil, empty, nil))
+	op.RootNodes[1].Kind = ast.NodeKindUnknown
+	validator = NewVariablesValidator(VariablesValidatorOptions{})
+	require.NoError(t, validator.ValidateNormalizedWithRemap(&op, &def, empty, nil))
+	require.NotNil(t, validator.walker.Report)
+	require.NoError(t, validator.ValidateNormalizedWithRemap(&ast.Document{}, &def, empty, nil))
+}
+
+func TestValidateWithRemapWalksUnvalidatedSelections(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentString(`type Query { version: String }`)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(`query { ... on Missing { version } }`)
+	validator := NewVariablesValidator(VariablesValidatorOptions{})
+	err := validator.ValidateWithRemap(&op, &def, []byte("{}"), nil)
+	var report *operationreport.Report
+	require.ErrorAs(t, err, &report)
+	require.Len(t, report.ExternalErrors, 1)
+	require.Equal(t, operationreport.ErrTypeUndefined([]byte("Missing")).Message, report.ExternalErrors[0].Message)
+	require.Equal(t, err, validator.Validate(&op, &def, []byte("{}")))
+}
+
+func BenchmarkValidateNormalizedWithRemap(b *testing.B) {
+	b.Run("Small", func(b *testing.B) {
+		def := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(`
+			type Query { team(id: ID!): Team }
+			type Team { id: ID! name: String members(first: Int!): [Member!]! }
+			type Member { id: ID! name: String email: String }
+		`)
+		op := unsafeparser.ParseGraphqlDocumentString(`
+			query Team($id: ID!, $first: Int!) {
+				team(id: $id) { id name members(first: $first) { id name email } }
+			}
+		`)
+		remap := normalizeAndMapVariables(b, &op, &def, "Team")
+		benchmarkVariableValidation(b, &op, &def, []byte(`{"id":"42","first":10}`), remap)
+	})
+
+	def := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(`
+		type Query { store(id: ID!): Store }
+		type Store { id: ID! name: String slug: String products(first: Int!, filter: Filter!): Feed }
+		input Filter { brands: [ID!]! price: PriceRange! inStock: Boolean }
+		input PriceRange { min: Int! max: Int! }
+		type Feed {
+			featured: [Product!]! newArrivals: [Product!]! popular: [Product!]!
+			deals: [Product!]! recommended: [Product!]!
+		}
+		type Product {
+			id: ID! sku: String name(locale: String!): String description: String inStock: Boolean rating: Float
+			brand: Brand price(currency: String!): Price image: Image seller: Seller
+		}
+		type Brand { id: ID! name: String }
+		type Price { amount: Int currency: String discounted: Boolean original: Int }
+		type Image { url: String alt: String width: Int height: Int }
+		type Seller { id: ID! name: String rating: Float logo: Image }
+	`)
+	op := unsafeparser.ParseGraphqlDocumentString(`
+		query StoreName($id: ID!) { store(id: $id) { name } }
+		query Catalog($store: ID!, $first: Int!, $filter: Filter!, $locale: String!, $currency: String!) {
+			store(id: $store) {
+				id name slug
+				products(first: $first, filter: $filter) {
+					featured { ...ProductCard }
+					newArrivals { ...ProductCard }
+					popular { ...ProductCard }
+					deals { ...ProductCard }
+					recommended { ...ProductCard }
+				}
+			}
+		}
+		fragment ProductCard on Product {
+			id sku name(locale: $locale) description inStock rating
+			brand { id name }
+			price(currency: $currency) { amount currency discounted original }
+			image { ...ImageFields }
+			seller { id name rating logo { ...ImageFields } }
+		}
+		fragment ImageFields on Image { url alt width height }
+	`)
+	variables := []byte(`{
+		"store":"42","first":20,"locale":"en","currency":"USD",
+		"filter":{"brands":["12","34"],"price":{"min":10,"max":100},"inStock":true}
+	}`)
+	remap := normalizeAndMapVariables(b, &op, &def, "Catalog")
+	require.Len(b, remap, 5)
+	require.Len(b, op.RootNodes, 4)
+	printed, err := astprinter.PrintString(&op)
+	require.NoError(b, err)
+	reparsed := unsafeparser.ParseGraphqlDocumentString(printed)
+	require.Len(b, reparsed.RootNodes, 1)
+	require.Len(b, reparsed.Selections, 150)
+	var report operationreport.Report
+	require.Equal(b, astvalidation.Valid, astvalidation.DefaultOperationValidator().Validate(&reparsed, &def, &report), report.Error())
+
+	b.Run("Catalog/Reparsed", func(b *testing.B) {
+		benchmarkVariableValidation(b, &reparsed, &def, variables, remap)
+	})
+	b.Run("Catalog/InPlace", func(b *testing.B) {
+		benchmarkVariableValidation(b, &op, &def, variables, remap)
+	})
+}
+
+func benchmarkVariableValidation(b *testing.B, op, def *ast.Document, variables []byte, remap map[string]string) {
+	warm := func(b *testing.B) *VariablesValidator {
+		validator := NewVariablesValidator(VariablesValidatorOptions{})
+		require.NoError(b, validator.ValidateNormalizedWithRemap(op, def, variables, remap))
+		return validator
+	}
+
+	b.Run("Serial", func(b *testing.B) {
+		validator := warm(b)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := validator.ValidateNormalizedWithRemap(op, def, variables, remap); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Parallel", func(b *testing.B) {
+		validators := make([]*VariablesValidator, runtime.GOMAXPROCS(0))
+		for i := range validators {
+			validators[i] = warm(b)
+		}
+		var next atomic.Uint32
+		b.ReportAllocs()
+		b.ResetTimer()
+		b.RunParallel(func(pb *testing.PB) {
+			validator := validators[next.Add(1)-1]
+			for pb.Next() {
+				if err := validator.ValidateNormalizedWithRemap(op, def, variables, remap); err != nil {
+					b.Error(err)
+					return
+				}
+			}
+		})
+	})
+}

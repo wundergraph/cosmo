@@ -95,17 +95,13 @@ func NewVariablesValidator(options VariablesValidatorOptions) *VariablesValidato
 	}
 }
 
-func (v *VariablesValidator) ValidateWithRemap(operation, definition *ast.Document, variables []byte, variablesMap map[string]string) error {
-	v.visitor.variablesMap = variablesMap
-	return v.Validate(operation, definition, variables)
+func (v *VariablesValidator) Validate(operation, definition *ast.Document, variables []byte) error {
+	return v.ValidateWithRemap(operation, definition, variables, nil)
 }
 
-func (v *VariablesValidator) Validate(operation, definition *ast.Document, variables []byte) error {
-	v.visitor.definition = definition
-	v.visitor.operation = operation
-	v.visitor.variables, v.visitor.err = astjson.ParseBytes(variables)
-	if v.visitor.err != nil {
-		return v.visitor.err
+func (v *VariablesValidator) ValidateWithRemap(operation, definition *ast.Document, variables []byte, variablesMap map[string]string) error {
+	if err := v.visitor.prepare(operation, definition, variables, variablesMap); err != nil {
+		return err
 	}
 	report := &operationreport.Report{}
 	v.walker.Walk(operation, definition, report)
@@ -113,6 +109,44 @@ func (v *VariablesValidator) Validate(operation, definition *ast.Document, varia
 		return report
 	}
 	return v.visitor.err
+}
+
+// ValidateNormalizedWithRemap checks variables after operation selection and
+// normalization. The caller must have validated the operation against definition.
+// It skips the selection walk when the only live root is an operation.
+func (v *VariablesValidator) ValidateNormalizedWithRemap(operation, definition *ast.Document, variables []byte, variablesMap map[string]string) error {
+	opRef, ok := singleOperationDefinitionRef(operation)
+	if !ok || definition == nil {
+		return v.ValidateWithRemap(operation, definition, variables, variablesMap)
+	}
+	if err := v.visitor.prepare(operation, definition, variables, variablesMap); err != nil {
+		return err
+	}
+	op := &operation.OperationDefinitions[opRef]
+	if op.HasVariableDefinitions {
+		for _, ref := range op.VariableDefinitions.Refs {
+			v.visitor.EnterVariableDefinition(ref)
+		}
+	}
+	return v.visitor.err
+}
+
+func singleOperationDefinitionRef(operation *ast.Document) (int, bool) {
+	if operation == nil {
+		return ast.InvalidRef, false
+	}
+	opRef := ast.InvalidRef
+	for _, root := range operation.RootNodes {
+		// Normalization marks removed operations and fragments as unknown.
+		if root.Kind == ast.NodeKindUnknown {
+			continue
+		}
+		if root.Kind != ast.NodeKindOperationDefinition || opRef != ast.InvalidRef {
+			return ast.InvalidRef, false
+		}
+		opRef = root.Ref
+	}
+	return opRef, opRef != ast.InvalidRef
 }
 
 type variablesVisitor struct {
@@ -126,6 +160,14 @@ type variablesVisitor struct {
 	path                 []pathItem
 	opts                 VariablesValidatorOptions
 	variablesMap         map[string]string
+}
+
+func (v *variablesVisitor) prepare(operation, definition *ast.Document, variables []byte, variablesMap map[string]string) error {
+	v.operation = operation
+	v.definition = definition
+	v.variablesMap = variablesMap
+	v.variables, v.err = astjson.ParseBytes(variables)
+	return v.err
 }
 
 func (v *variablesVisitor) renderPath() string {
