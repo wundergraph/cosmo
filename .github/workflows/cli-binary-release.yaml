@@ -16,7 +16,7 @@ jobs:
 
     strategy:
       matrix:
-        target: [bun-linux-x64, bun-linux-arm64, bun-darwin-x64, bun-darwin-arm64]
+        platform: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
 
     steps:
       - name: Checkout repository
@@ -38,21 +38,15 @@ jobs:
         working-directory: composition
         run: node ./scripts/get-composition-version.mjs
 
-      - uses: winterjung/split@v2
-        id: split
-        with:
-          separator: '@'
-          msg: '${{ github.event.release.tag_name }}'
-
       - name: 'Build wgc binary'
         working-directory: cli
-        run: bun build --compile --minify --sourcemap --target ${{ matrix.target }} src/index.ts --outfile out/wgc-experimental-${{ steps.split.outputs._1 }}-${{ matrix.target }}
+        run: bun build --compile --minify --sourcemap --target bun-${{ matrix.platform }} src/index.ts --outfile out/wgc-${{ matrix.platform }}
 
       - name: 'Gzip wgc binary'
         working-directory: cli
         shell: bash
         # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
-        run: gzip -9 -v out/wgc-experimental-${{ steps.split.outputs._1 }}-${{ matrix.target }}*
+        run: gzip -9 -v out/wgc-${{ matrix.platform }}*
 
       - name: 'Upload build to release'
         working-directory: cli
@@ -60,4 +54,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
-        run: gh release upload ${{ github.event.release.tag_name }} out/wgc-experimental-${{ steps.split.outputs._1 }}-${{ matrix.target }}*.gz --clobber
+        run: gh release upload ${{ github.event.release.tag_name }} out/wgc-${{ matrix.platform }}*.gz --clobber
