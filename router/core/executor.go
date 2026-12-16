@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"runtime"
 	"time"
 
 	"go.uber.org/zap"
@@ -73,6 +74,9 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		return nil, nil, fmt.Errorf("failed to build planner configuration: %w", err)
 	}
 
+	// Spread unrelated requests across more singleflight maps than there
+	// are processors to reduce contention when flights start and finish.
+	shards := 4 * runtime.GOMAXPROCS(0)
 	options := resolve.ResolverOptions{
 		MaxConcurrency:                         opts.RouterEngineConfig.Execution.MaxConcurrentResolvers,
 		Debug:                                  opts.RouterEngineConfig.Execution.Debug.EnableResolverDebugging,
@@ -92,7 +96,8 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		MaxSubscriptionFetchTimeout:            opts.RouterEngineConfig.Execution.SubscriptionFetchTimeout,
 		PropagateFetchReasons:                  opts.RouterEngineConfig.Execution.EnableRequireFetchReasons,
 		ValidateRequiredExternalFields:         opts.RouterEngineConfig.Execution.ValidateRequiredExternalFields,
-		SetDeduplicationShardCountToGOMAXPROCS: true,
+		InboundRequestDeduplicationShardCount:  shards,
+		SubgraphRequestDeduplicationShardCount: shards,
 		AllowCustomExtensionProperties:         opts.RouterEngineConfig.SubgraphExtensionPropagation.Enabled,
 	}
 
