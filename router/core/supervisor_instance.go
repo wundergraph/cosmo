@@ -275,6 +275,8 @@ func optionsFromResources(logger *zap.Logger, config *config.Config, reloadPersi
 		WithRouterTrafficConfig(&config.TrafficShaping.Router),
 		WithFileUploadConfig(&config.FileUpload),
 		WithSubgraphTransportOptions(NewSubgraphTransportOptions(config.TrafficShaping)),
+		// Keep the original keys for diagnostics, even when an override equals the default.
+		func(r *Router) { r.subgraphTransportRules = config.TrafficShaping.Subgraphs },
 		WithSubgraphCircuitBreakerOptions(NewSubgraphCircuitBreakerOptions(config.TrafficShaping)),
 		WithSubgraphRetryOptions(
 			config.TrafficShaping.All.BackoffJitterRetry.Enabled,

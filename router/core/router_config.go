@@ -3,6 +3,7 @@ package core
 import (
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
@@ -135,6 +136,8 @@ type Config struct {
 	postOriginHandlers              []TransportPostHandler
 	headerRules                     *config.HeaderRules
 	subgraphTransportOptions        *SubgraphTransportOptions
+	subgraphTransportRules          map[string]config.GlobalSubgraphRequestRule
+	directFallbackLogged            sync.Map // "*" for router-wide, "" for default, or a subgraph name
 	subgraphCircuitBreakerOptions   *SubgraphCircuitBreakerOptions
 	graphqlMetricsConfig            *GraphQLMetricsConfig
 	routerTrafficConfig             *config.RouterTrafficConfiguration

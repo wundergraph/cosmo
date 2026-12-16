@@ -37,6 +37,7 @@ func BenchmarkSubgraphFetch(b *testing.B) {
 				RouterOptions: []core.Option{core.WithSubgraphTransportOptions(opts)},
 				ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
 					c.EnableSingleFlight = false
+					c.EnableDirectHTTP1Subgraphs = true
 				},
 			}
 			cfg.Subgraphs.Employees.Middleware = func(http.Handler) http.Handler {
