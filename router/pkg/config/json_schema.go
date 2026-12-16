@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -288,15 +289,32 @@ var (
 )
 
 func ValidateConfig(yamlData []byte, schema []byte) error {
-	var s any
-	err := json.Unmarshal(schema, &s)
-	if err != nil {
-		return err
-	}
+	return configValidator(schema)(yamlData)
+}
 
-	var v any
-	if err := yaml.Unmarshal(yamlData, &v); err != nil {
-		log.Fatal(err)
+// Compile lazily because a missing default file needs no validation. Keep
+// the compiled schema local to one load, including its merged document.
+func configValidator(schema []byte) func([]byte) error {
+	getSchema := sync.OnceValues(func() (*jsonschema.Schema, error) {
+		return compileConfigSchema("https://raw.githubusercontent.com/wundergraph/cosmo/main/router/pkg/config/config.schema.json", schema)
+	})
+	return func(yamlData []byte) error {
+		compiled, err := getSchema()
+		if err != nil {
+			return err
+		}
+		var v any
+		if err := yaml.Unmarshal(yamlData, &v); err != nil {
+			return err
+		}
+		return compiled.Validate(v)
+	}
+}
+
+func compileConfigSchema(schemaURL string, schema []byte) (*jsonschema.Schema, error) {
+	var s any
+	if err := json.Unmarshal(schema, &s); err != nil {
+		return nil, err
 	}
 
 	c := jsonschema.NewCompiler()
@@ -337,22 +355,10 @@ func ValidateConfig(yamlData []byte, schema []byte) error {
 	c.RegisterVocabulary(goDurationVocab())
 	c.RegisterVocabulary(humanBytesVocab())
 
-	err = c.AddResource("https://raw.githubusercontent.com/wundergraph/cosmo/main/router/pkg/config/config.schema.json", s)
-	if err != nil {
-		return err
+	if err := c.AddResource(schemaURL, s); err != nil {
+		return nil, err
 	}
-
-	sch, err := c.Compile("https://raw.githubusercontent.com/wundergraph/cosmo/main/router/pkg/config/config.schema.json")
-	if err != nil {
-		return err
-	}
-
-	err = sch.Validate(v)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return c.Compile(schemaURL)
 }
 
 // isGoDuration is the validation function for validating if the current field's value is a valid Go duration.

@@ -1948,11 +1948,6 @@ type LoadResult struct {
 	DefaultLoaded bool
 }
 
-// LoadConfig takes in a configFilePathString which EITHER contains the name of one single configuration file
-// or a comma separated list of file names (e.g. "base.config.yaml,override.config.yaml")
-// This function loads the configuration files, apply environment variables and validates them with the json schema
-// In case of loading multiple configuration files, we will do the validation step for every configuration
-// and additionally post merging, since validations like oneOf can be bypassed
 // EffectiveDrainPeriod returns how long the router drains keep-alive connections on a real stop.
 // When drain_period is unset, the drain gets the part of shutdown_delay that grace_period leaves.
 func (c *Config) EffectiveDrainPeriod() time.Duration {
@@ -1962,6 +1957,8 @@ func (c *Config) EffectiveDrainPeriod() time.Duration {
 	return max(c.ShutdownDelay-c.GracePeriod, 0)
 }
 
+// LoadConfig validates each file after environment expansion. When multiple
+// files are merged, validate the result too because a merge can violate oneOf.
 func LoadConfig(configFilePaths []string) (*LoadResult, error) {
 	cfg := &LoadResult{
 		Config:        Config{},
@@ -1977,6 +1974,7 @@ func LoadConfig(configFilePaths []string) (*LoadResult, error) {
 	configListBytes := make([][]byte, 0, len(configFilePaths))
 
 	usesMultipleConfigs := len(configFilePaths) > 1
+	validate := configValidator(JSONSchema)
 
 	// Join all errors in all configs and don't return early
 	// This is so that the user can fix all config issues in one go
@@ -2019,7 +2017,7 @@ func LoadConfig(configFilePaths []string) (*LoadResult, error) {
 			// Validate the config against the JSON schema
 			configFileBytes = []byte(configYamlData)
 
-			err = ValidateConfig(configFileBytes, JSONSchema)
+			err = validate(configFileBytes)
 			if err != nil {
 				errs = errors.Join(errs, fmt.Errorf("router config validation error for %s: %w", configFilePath, err))
 				continue
@@ -2049,16 +2047,13 @@ func LoadConfig(configFilePaths []string) (*LoadResult, error) {
 				return nil, err
 			}
 			yamlFinalBytes = processedBytes
-		}
-
-		// Files can be joined to bypass validations like oneOf
-		err := ValidateConfig(yamlFinalBytes, JSONSchema)
-		if err != nil {
-			return nil, fmt.Errorf("router config validation error when combined : %w", err)
+			if err := validate(yamlFinalBytes); err != nil {
+				return nil, fmt.Errorf("router config validation error when combined : %w", err)
+			}
 		}
 
 		// Unmarshal the final config version
-		err = yaml.Unmarshal(yamlFinalBytes, &cfg.Config)
+		err := yaml.Unmarshal(yamlFinalBytes, &cfg.Config)
 		if err != nil {
 			return nil, fmt.Errorf("failed to unmarshal router config: %w", err)
 		}
