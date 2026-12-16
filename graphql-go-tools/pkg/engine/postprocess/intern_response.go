@@ -20,10 +20,7 @@ import (
 // Pass the same option to each processor that should share a table. Treat
 // Response.Data as read-only after Process. Fetches remain private to each plan.
 func InternResponseShapes() ProcessorOption {
-	shapes := &responseShapes{
-		seed:    maphash.MakeSeed(),
-		entries: make(map[uint64]weak.Pointer[resolve.Object], 256),
-	}
+	shapes := &responseShapes{seed: maphash.MakeSeed()}
 	return func(o *processorOptions) {
 		o.shapes = shapes
 	}
@@ -85,6 +82,11 @@ func (m *mergeFields) processResponse(r *resolve.GraphQLResponse) {
 	if prev := s.entries[slot].Value(); prev != nil && sameShape(prev, frozen) {
 		r.Data = prev
 		return
+	}
+	if s.entries == nil {
+		// Each plan contributes at most one shape and only repeats are stored,
+		// so start small even when a plan has many fetches.
+		s.entries = make(map[uint64]weak.Pointer[resolve.Object])
 	}
 	s.entries[slot] = weak.Make(frozen)
 	r.Data = frozen

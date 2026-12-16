@@ -127,10 +127,7 @@ func inputTemplateSize(input string) (segments, staticBytes int) {
 // Reuse the option across processors to share one table. Treat the resulting
 // template segments and their data as read-only after Process.
 func InternStaticTemplates() ProcessorOption {
-	templates := &staticTemplates{
-		seed:    maphash.MakeSeed(),
-		entries: make(map[uint64]weak.Pointer[[1]resolve.TemplateSegment], 256),
-	}
+	templates := &staticTemplates{seed: maphash.MakeSeed()}
 	return func(o *processorOptions) {
 		o.staticTemplates = templates
 	}
@@ -153,6 +150,9 @@ func (s *staticTemplates) intern(input string) []resolve.TemplateSegment {
 	}
 	// Point directly at the backing array so any live plan keeps the entry alive.
 	segments := &[1]resolve.TemplateSegment{{SegmentType: resolve.StaticSegmentType, Data: []byte(input)}}
+	if s.entries == nil {
+		s.entries = make(map[uint64]weak.Pointer[[1]resolve.TemplateSegment], 256)
+	}
 	s.entries[slot] = weak.Make(segments)
 	return segments[:]
 }
