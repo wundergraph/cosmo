@@ -237,11 +237,13 @@ func (w *Response) send(p []byte, final bool) error {
 		w.wire.WriteString("\r\n")
 	}
 	if final && w.chunked {
-		w.wire.WriteString("0\r\n")
-		if len(trailers) > 0 {
+		if len(trailers) == 0 {
+			w.wire.WriteString("0\r\n\r\n")
+		} else {
+			w.wire.WriteString("0\r\n")
 			_ = trailers.Write(w.wire)
+			w.wire.WriteString("\r\n")
 		}
-		w.wire.WriteString("\r\n")
 	}
 	// Like the standard server's connection buffer, hold small output until the handler returns or flushes.
 	if !final && len(p) > 0 && w.wire.Len()+len(p)+len(crlf) <= 4096 {
@@ -273,7 +275,15 @@ func (w *Response) Flush()            { _ = w.FlushError() }
 
 // Finish reports whether the connection can read another request.
 func (w *Response) Finish() bool {
-	return w.send(nil, true) == nil && !w.closeAfter && (w.head || w.length < 0 || (!w.exceeded && w.written == w.length))
+	err := w.send(nil, true)
+	// Drop header values and oversized output before waiting for a new request.
+	// The handler may still have a reference to its header map.
+	w.header, w.trailers = nil, nil
+	// Buffer growth can double capacity even for output held within 4 KiB.
+	if w.wire.Cap() > 16<<10 {
+		*w.wire = bytes.Buffer{}
+	}
+	return err == nil && !w.closeAfter && (w.head || w.length < 0 || (!w.exceeded && w.written == w.length))
 }
 
 func (w *Response) SetReadDeadline(t time.Time) error  { return w.conn.SetReadDeadline(t) }
