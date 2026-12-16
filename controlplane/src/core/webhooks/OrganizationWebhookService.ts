@@ -719,12 +719,12 @@ export class OrganizationWebhookService {
     // Even when the subgraph check extensions are enabled for the namespace, make sure that the organization have
     // access to this feature
     const orgRepo = new OrganizationRepository(this.logger, this.db);
-    const sceFeature = await orgRepo.getFeature({
+    const sceFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'subgraph-check-extensions',
     });
 
-    if (!sceFeature?.enabled) {
+    if (!sceFeature.enabled) {
       // The organization doesn't have access to this feature, we don't need to execute the webhook
       return undefined;
     }

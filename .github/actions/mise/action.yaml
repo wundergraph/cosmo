@@ -1,0 +1,41 @@
+---
+name: mise
+description: Installs the tool versions from mise.toml and mise.lock
+inputs:
+  working-directory:
+    description: The directory whose tools are installed. A subproject also gets the tools of the repository root.
+    default: '.'
+    required: false
+  tools:
+    description: Space-separated tools to install. The default is all tools of the working directory.
+    default: ''
+    required: false
+
+runs:
+  using: composite
+  steps:
+    # Loads mise.ci.toml on top of mise.toml. GITHUB_ENV keeps it set for the
+    # later steps of the job, so that every mise call uses the same config.
+    - name: Select the mise CI environment
+      run: echo "MISE_ENV=ci" >> "$GITHUB_ENV"
+      shell: bash
+
+    # Caches downloads, not installed tools, as the mise docs recommend for a
+    # repository with a mise.lock. mise checks each download against its
+    # lockfile checksum, so a poisoned or stale entry cannot change what mise
+    # installs. The store is content-addressed, so an older cache is safe to
+    # restore. The path is the Linux default.
+    - name: Cache mise downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/mise/downloads-cas
+        key: mise-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/mise.lock') }}
+        restore-keys: mise-downloads-${{ runner.os }}-${{ runner.arch }}-
+
+    - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+      with:
+        version: 2026.11.8
+        cache: false
+        working_directory: ${{ inputs.working-directory }}
+        install_args: --locked ${{ inputs.tools }}
+        monorepo: false

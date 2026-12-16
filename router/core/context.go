@@ -138,7 +138,8 @@ type RequestContext interface {
 	SetAuthenticationScopes(scopes []string)
 
 	// SetCustomFieldValueRenderer overrides the default field value rendering behavior
-	// This can be used, e.g. to obfuscate sensitive data in the response
+	// This can be used, e.g. to obfuscate sensitive data in the response.
+	// A renderer set on a WebSocket upgrade is shared by concurrent operations on that connection.
 	SetCustomFieldValueRenderer(renderer resolve.FieldValueRenderer)
 
 	// SetForceSha256Compute forces the computation of the Sha256Hash of the operation
@@ -641,6 +642,10 @@ type OperationContext interface {
 	// in Middleware is recommended
 	Timings() OperationTimings
 
+	// Complexity returns the measurements from query complexity validation.
+	// The second result is false until validation measures the operation.
+	Complexity() (OperationComplexity, bool)
+
 	// Cost returns cost results for the operation.
 	// This should be called after planning is complete; using in Middleware is recommended.
 	Cost() (OperationCost, error)
@@ -695,6 +700,8 @@ type operationContext struct {
 	normalizationCacheHit          bool
 	variablesNormalizationCacheHit bool
 	variablesRemappingCacheHit     bool
+
+	complexity complexityResult
 
 	// Costs related fields used as a cache through the lifetime of operation.
 	costEstimated    int  // populated after planning
@@ -785,6 +792,30 @@ type OperationTimings struct {
 	ValidationTime    time.Duration
 	PlanningTime      time.Duration
 	NormalizationTime time.Duration
+}
+
+// OperationComplexity holds the measurements used by the router's complexity limits.
+type OperationComplexity struct {
+	Depth       int
+	TotalFields int
+	// RootFields counts root fields without an alias.
+	RootFields int
+	// RootFieldAliases counts aliased root fields.
+	RootFieldAliases int
+}
+
+// complexityResult is the outcome of query complexity validation for one operation.
+// The zero value means validation has not measured the operation.
+type complexityResult struct {
+	value    OperationComplexity
+	measured bool
+}
+
+func (o *operationContext) Complexity() (OperationComplexity, bool) {
+	if o == nil {
+		return OperationComplexity{}, false
+	}
+	return o.complexity.value, o.complexity.measured
 }
 
 type QueryPlanStats struct {

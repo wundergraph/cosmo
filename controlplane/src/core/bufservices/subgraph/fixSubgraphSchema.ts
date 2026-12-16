@@ -110,16 +110,16 @@ export function fixSubgraphSchema(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const feature = await orgRepo.getFeature({
+    const feature = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'ai',
     });
-    const ignoreExternalKeysFeature = await orgRepo.getFeature({
+    const ignoreExternalKeysFeature = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
     });
 
-    if (!feature?.enabled) {
+    if (!feature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_OPENAI_DISABLED,
@@ -183,7 +183,7 @@ export function fixSubgraphSchema(
       newSchemaSDL,
       {
         disableResolvabilityValidation: req.disableResolvabilityValidation,
-        ignoreExternalKeys: ignoreExternalKeysFeature?.enabled ?? false,
+        ignoreExternalKeys: ignoreExternalKeysFeature.enabled,
       },
     );
 

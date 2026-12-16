@@ -7,6 +7,8 @@ import { OidcRepository } from '../src/core/repositories/OidcRepository.js';
 import { OrganizationRepository } from '../src/core/repositories/OrganizationRepository.js';
 import { NamespaceLoginMethodRepository } from '../src/core/repositories/NamespaceLoginMethodRepository.js';
 import { LoginMethodNotAllowedError } from '../src/core/errors/errors.js';
+import { OrganizationGroupRepository } from '../src/core/repositories/OrganizationGroupRepository.js';
+import { StaffAccess } from '../src/core/services/StaffAccess.js';
 import { buildAuthState } from '../src/core/util.js';
 import { loginAs, SetupTest } from './test-util.js';
 
@@ -334,16 +336,25 @@ describe('OrganizationLoginMethodRepository', () => {
     });
     expect(restrict.response?.code).toBe(EnumStatusCode.OK);
 
-    const deps = {
+    const repos = {
       oidcRepo: new OidcRepository(server.db),
       orgRepo: new OrganizationRepository(pino(), server.db, undefined),
-      namespaceLoginMethodRepo: new NamespaceLoginMethodRepository(server.db),
       orgLoginMethodRepo: new OrganizationLoginMethodRepository(server.db),
+    };
+    const deps = {
+      ...repos,
+      namespaceLoginMethodRepo: new NamespaceLoginMethodRepository(server.db),
+      staffAccess: new StaffAccess({ ...repos, groupRepo: new OrganizationGroupRepository(server.db) }, undefined),
     };
 
     // idpAlias null resolves to password, which the org no longer allows.
     await expect(
-      buildAuthState(deps, { organizationId: orgId, userId: users.adminAliceCompanyA.userId, idpAlias: null }),
+      buildAuthState(deps, {
+        auth: 'cookie',
+        organizationId: orgId,
+        userId: users.adminAliceCompanyA.userId,
+        idpAlias: null,
+      }),
     ).rejects.toBeInstanceOf(LoginMethodNotAllowedError);
 
     await server.close();
