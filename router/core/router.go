@@ -3039,10 +3039,8 @@ func (r *Router) connectionTraceDialer() *TraceDialer {
 }
 
 // connectionMetricStore returns the router-scoped connection metric store, or
-// nil when traceDialer is nil. Created on the first graph server rather than in
-// setupTelemetry: it seeds the max-connections gauge from the transports, which
-// do not exist yet. Shut down in Router.Shutdown.
-func (r *Router) connectionMetricStore(ctx context.Context, traceDialer *TraceDialer) (*rmetric.ConnectionMetrics, error) {
+// nil when traceDialer is nil. Shut down in Router.Shutdown.
+func (r *Router) connectionMetricStore(traceDialer *TraceDialer) (*rmetric.ConnectionMetrics, error) {
 	if traceDialer == nil {
 		return nil, nil
 	}
@@ -3069,9 +3067,6 @@ func (r *Router) connectionMetricStore(ctx context.Context, traceDialer *TraceDi
 		}
 		r.connectionMetrics = store
 	}
-
-	// Ensure to record max connections on each graph server creation.
-	r.connectionMetrics.RecordMaxConnections(ctx, traceDialer.connectionPoolStats)
 
 	return r.connectionMetrics, nil
 }
@@ -3127,7 +3122,6 @@ func newHTTPTransport(opts *TransportRequestOptions, proxy ProxyFunc, traceDiale
 
 	if traceDialer != nil {
 		transport.DialContext = traceDialer.WrapDial(transport.DialContext, subgraph)
-		traceDialer.connectionPoolStats.AddSubgraphHostCount(subgraph, int64(opts.MaxConnsPerHost))
 	}
 
 	return transport
