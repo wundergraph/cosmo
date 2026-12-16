@@ -427,6 +427,44 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name      string
+		algorithm config.ResponseHeaderRuleAlgorithm
+		query     string
+		task      string
+		def       string
+		want      []string
+	}{
+		{"an empty first value does not stop a later first_write", config.ResponseHeaderRuleAlgorithmFirstWrite, "", "Wed, 01 Jan 2025 00:00:00 GMT", "", []string{"Wed, 01 Jan 2025 00:00:00 GMT"}},
+		{"a last call without the header gets the last_write default", config.ResponseHeaderRuleAlgorithmLastWrite, "Wed, 01 Jan 2025 00:00:00 GMT", "-", "Thu, 02 Jan 2025 00:00:00 GMT", []string{"Thu, 02 Jan 2025 00:00:00 GMT"}},
+	} {
+		t.Run("for a gRPC fetch of several calls, "+tc.name+", as for sequential HTTP fetches", func(t *testing.T) {
+			t.Parallel()
+			cfg := responseCacheConfig(t, time.Minute)
+			env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				v := tc.query
+				if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+					v = tc.task
+				}
+				if v != "-" {
+					if err := grpc.SetHeader(ctx, metadata.Pairs("last-modified", v)); err != nil {
+						return nil, err
+					}
+				}
+				return handler(ctx, req)
+			})
+			env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+				All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+					{Operation: config.HeaderRuleOperationPropagate, Named: "Last-Modified", Default: tc.def, Algorithm: tc.algorithm},
+				}},
+			}))
+			testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
+				require.Equal(t, tc.want, res.Response.Header.Values("Last-Modified"))
+			})
+		})
+	}
+
 	t.Run("a gRPC fetch of several calls is a hit when every call is cacheable, and a miss when one is silent", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {

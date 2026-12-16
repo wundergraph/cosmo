@@ -222,7 +222,7 @@ func (f *engineLoaderHooks) applyGRPCResponseHeaderRules(ctx context.Context, su
 	}
 	parts := g.Calls
 	silent := make([]bool, len(parts))
-	views := &callHeaderViews{first: make(http.Header), last: make(http.Header)}
+	calls := make([]http.Header, len(parts))
 	mostRestrictive := f.headerPropagation.usesMostRestrictiveCacheControl(subgraph)
 	for i, headers := range parts {
 		silent[i] = f.headerPropagation.missingNoStore &&
@@ -231,15 +231,10 @@ func (f *engineLoaderHooks) applyGRPCResponseHeaderRules(ctx context.Context, su
 		if mostRestrictive {
 			applyResponseCacheLifetime(headers, partResponseInfo(responseInfo, i), anyPublic)
 		}
-		for name, values := range headers {
-			if _, ok := views.first[name]; !ok {
-				views.first[name] = slices.Clone(values)
-			}
-			views.last[name] = slices.Clone(values)
-		}
+		calls[i] = headers.Clone()
 	}
 	responseInfo.ResponseHeaders = g.Header()
-	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, request, false, otherResponseRules, views)
+	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, request, false, otherResponseRules, calls)
 	// The per-call pass only decides caching.
 	if !mostRestrictive && !f.headerPropagation.missingNoStore {
 		return
