@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/http/httpguts"
@@ -124,9 +125,28 @@ func (w *Response) WriteHeader(code int) {
 	_ = h.WriteSubset(w.wire, w.trailers)
 	if _, ok := h["Date"]; !ok {
 		w.wire.WriteString("Date: ")
-		w.wire.Write(time.Now().UTC().AppendFormat(w.wire.AvailableBuffer(), http.TimeFormat))
+		w.wire.WriteString(httpDateAt(time.Now()))
 		w.wire.WriteString("\r\n")
 	}
+}
+
+// Publish the second and its formatted value together so readers cannot
+// observe different updates at a second boundary.
+var cachedDate atomic.Pointer[dateEntry]
+
+type dateEntry struct {
+	second int64
+	value  string
+}
+
+func httpDateAt(now time.Time) string {
+	second := now.Unix()
+	if entry := cachedDate.Load(); entry != nil && entry.second == second {
+		return entry.value
+	}
+	value := now.UTC().Format(http.TimeFormat)
+	cachedDate.Store(&dateEntry{second: second, value: value})
+	return value
 }
 
 func (w *Response) number(n int64, base int) {
