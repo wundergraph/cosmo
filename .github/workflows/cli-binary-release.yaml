@@ -52,9 +52,25 @@ jobs:
         working-directory: cli
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          PLATFORM: ${{ matrix.platform }}
         shell: bash
-        # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
-        run: gh release upload ${{ github.event.release.tag_name }} out/wgc-${{ matrix.platform }}*.gz --clobber
+        # Skips files the release already has. To replace a published binary,
+        # delete it from the release and rerun.
+        run: |
+          # Only assets that finished uploading count. A broken asset from a failed upload
+          # makes `gh release upload` fail instead of being skipped.
+          uploaded_assets=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+
+          # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
+          for file in out/wgc-"$PLATFORM"*.gz; do
+            name=$(basename "$file")
+            if grep -qxF "$name" <<< "$uploaded_assets"; then
+              echo "$name is already on $TAG, keeping it"
+            else
+              gh release upload "$TAG" "$file"
+            fi
+          done
 
   # Stores latest `wgc` version in a `latest` file on `wgc-releases` branch.
   # File is used by installer to detect latest version.
