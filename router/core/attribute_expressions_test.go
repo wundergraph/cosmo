@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func TestVisitorCheckForRequestAuthAccess_Visit(t *testing.T) {
@@ -145,4 +146,68 @@ func TestNewAttributeExpressions_SplitsExpressionsUsingAuth(t *testing.T) {
 	assert.NoError(t, err2)
 	require.Len(t, val2, 1)
 	assert.Equal(t, "yes", val2[0].Value.AsString())
+}
+
+func TestOperationCacheAttributesUseCompletedStages(t *testing.T) {
+	var attrs []config.CustomAttribute
+	for _, name := range []string{
+		"persistedOperationCacheHit", "normalizationCacheHit", "variablesNormalizationCacheHit",
+		"variablesRemappingCacheHit", "planCacheHit",
+	} {
+		attrs = append(attrs, config.CustomAttribute{Key: name, ValueFrom: &config.CustomDynamicAttribute{
+			Expression: "request.operation." + name + " ? 'hit' : 'miss'",
+		}})
+	}
+	attrs = append(attrs, config.CustomAttribute{Key: "planned", ValueFrom: &config.CustomDynamicAttribute{
+		Expression: "request.operation.planCacheHit ? request.operation.name : request.operation.variables",
+	}})
+	programs, err := newAttributeExpressions(attrs, expr.CreateNewExprManager())
+	require.NoError(t, err)
+	var ctx expr.Context
+	check := func(stage expr.AttributeBucket, want ...attribute.KeyValue) {
+		t.Helper()
+		got, err := programs.expressionsAttributes(&ctx, stage)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	check(expr.BucketDefault)
+	op := &ctx.Request.Operation
+	op.Name = "Product"
+	op.Variables = `{"id":2}`
+	op.PersistedOperationCacheHit = true
+	check(expr.BucketPersistedOperation, attribute.String("persistedOperationCacheHit", "hit"))
+	op.NormalizationCacheHit = true
+	op.VariablesRemappingCacheHit = true
+	check(expr.BucketNormalizationTime,
+		attribute.String("normalizationCacheHit", "hit"),
+		attribute.String("variablesNormalizationCacheHit", "miss"),
+		attribute.String("variablesRemappingCacheHit", "hit"))
+	check(expr.BucketPlanningTime, attribute.String("planCacheHit", "miss"), attribute.String("planned", op.Variables))
+	op.PlanCacheHit = true
+	check(expr.BucketPlanningTime, attribute.String("planCacheHit", "hit"), attribute.String("planned", op.Name))
+}
+
+func BenchmarkPlanCacheAttribute(b *testing.B) {
+	programs, err := newAttributeExpressions([]config.CustomAttribute{
+		{Key: "plan", ValueFrom: &config.CustomDynamicAttribute{Expression: "request.operation.planCacheHit ? 'hit' : 'miss'"}},
+	}, expr.CreateNewExprManager())
+	require.NoError(b, err)
+	var ctx expr.Context
+	evaluate := func() {
+		ctx.Request.Operation.PlanCacheHit = false
+		for stage := expr.BucketDefault; stage <= expr.BucketPlanningTime; stage++ {
+			if stage == expr.BucketPlanningTime {
+				ctx.Request.Operation.PlanCacheHit = true
+			}
+			if _, err := programs.expressionsAttributes(&ctx, stage); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	evaluate()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		evaluate()
+	}
 }
