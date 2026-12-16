@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import * as Sentry from '@sentry/node';
-import { openSpanRegistry, withRequestSpans, withSpan } from '../src/core/tracing.js';
+import { withRequestSpans, withSpan } from '../src/core/tracing.js';
 
 type TransactionEvent = {
   transaction?: string;
-  contexts?: { trace?: { trace_id?: string } };
-  spans?: { description?: string; status?: string; data?: Record<string, unknown> }[];
+  contexts?: { trace?: { trace_id?: string; span_id?: string } };
+  spans?: {
+    span_id: string;
+    parent_span_id?: string;
+    description?: string;
+    status?: string;
+    data?: Record<string, unknown>;
+  }[];
 };
 
 /**
@@ -63,17 +69,106 @@ async function inRequest(fn: (root: Sentry.Span) => Promise<void>): Promise<stri
 
 beforeAll(() => {
   Sentry.init({
-    dsn: 'https://public@example.ingest.sentry.io/1',
+    dsn: 'https://public@example.invalid/1',
     tracesSampleRate: 1,
     transport: capturingTransport,
     integrations: [],
     defaultIntegrations: false,
-    openTelemetrySpanProcessors: [openSpanRegistry],
   });
 });
 
 afterAll(async () => {
   await Sentry.close(2000);
+});
+
+describe('request span lifetime', () => {
+  test('An abort registered after the request root ends leaves both unfinished and late child spans alone', async () => {
+    await Sentry.startSpanManual({ name: 'http.server' }, async (root) => {
+      const handler = Sentry.startInactiveSpan({ name: 'fastifyConnectPlugin - route-handler' });
+      root.end();
+
+      const backgroundWork = Sentry.startInactiveSpan({ name: 'background work' });
+      await withRequestSpans(AbortSignal.abort(), () => Promise.resolve());
+
+      expect(handler.isRecording()).toBe(true);
+      expect(backgroundWork.isRecording()).toBe(true);
+      handler.end();
+      backgroundWork.end();
+    });
+  });
+
+  test.each(['before', 'after'])(
+    'Exports nested spans when HTTP instrumentation ends the root %s Connect signals the abort',
+    async (rootEnd) => {
+      const controller = new AbortController();
+      const traceId = await Sentry.startSpanManual({ name: 'http.server' }, async (root) => {
+        const request = Sentry.startInactiveSpan({ name: 'fastify.request' });
+        const handler = Sentry.startInactiveSpan({ name: 'fastifyConnectPlugin - route-handler', parentSpan: request });
+        await Sentry.withActiveSpan(handler, () =>
+          withRequestSpans(controller.signal, async () => {
+            await withSpan('Auth.authenticate', async () => {});
+            const update = Sentry.startInactiveSpan({ name: 'SubgraphRepository.update' });
+            const compose = Sentry.startInactiveSpan({ name: 'FederatedGraphRepository.compose', parentSpan: update });
+            const worker = Sentry.startInactiveSpan({
+              name: 'ComposeGraphsPool.composeGraphsInWorker',
+              parentSpan: compose,
+            });
+
+            // Simulate HTTP instrumentation closing the root on disconnect or later, after a deadline.
+            if (rootEnd === 'before') {
+              root.end();
+            }
+            controller.abort();
+            expect(worker.isRecording()).toBe(false);
+            if (rootEnd === 'after') {
+              expect(root.isRecording()).toBe(true);
+              root.end();
+            }
+          }),
+        );
+        return Sentry.spanToJSON(root).trace_id ?? '';
+      });
+
+      const tx = await transactionOf(traceId);
+      const spans = new Map(tx?.spans?.map((span) => [span.description, span]));
+      let parentId = tx?.contexts?.trace?.span_id;
+      expect(parentId).toBeDefined();
+      for (const name of [
+        'fastify.request',
+        'fastifyConnectPlugin - route-handler',
+        'SubgraphRepository.update',
+        'FederatedGraphRepository.compose',
+        'ComposeGraphsPool.composeGraphsInWorker',
+      ]) {
+        const span = spans.get(name);
+        expect(span).toMatchObject({
+          parent_span_id: parentId,
+          status: 'deadline_exceeded',
+          data: { 'cosmo.span.ended_by': 'request_aborted' },
+        });
+        parentId = span?.span_id;
+      }
+
+      const auth = spans.get('Auth.authenticate');
+      expect(auth?.parent_span_id).toBe(spans.get('fastifyConnectPlugin - route-handler')?.span_id);
+      expect(auth?.data?.['cosmo.span.ended_by']).toBeUndefined();
+    },
+  );
+
+  test('An already-aborted request ends spans opened synchronously before the handler settles', async () => {
+    const handler = deferred();
+    await inRequest(async () => {
+      let work: Sentry.Span | undefined;
+      const result = withRequestSpans(AbortSignal.abort(), () => {
+        work = Sentry.startInactiveSpan({ name: 'SubgraphRepository.update' });
+        return handler.promise;
+      });
+
+      expect(work?.isRecording()).toBe(false);
+      handler.resolve();
+      await result;
+    });
+  });
 });
 
 describe('span export when a request is aborted', () => {
@@ -83,6 +178,7 @@ describe('span export when a request is aborted', () => {
     const traceId = await inRequest(async () => {
       await withRequestSpans(controller.signal, async () => {
         await withSpan('Auth.authenticate', async () => {});
+        controller.abort();
       });
     });
 
