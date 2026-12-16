@@ -642,8 +642,8 @@ func (s *handlerScope) handleOperation() error {
 
 	}()
 
-	prepared, slot := s.lookupPreparedBody()
-	if err := s.unmarshalOperation(operationKit, prepared); err != nil {
+	prepared, slot, variables := s.lookupPreparedBody()
+	if err := s.unmarshalOperation(operationKit, prepared, variables); err != nil {
 		return err
 	}
 
@@ -711,6 +711,9 @@ func (s *handlerScope) handleOperation() error {
 	}
 	if pending != nil {
 		slot.entry.Store(pending)
+		if group, _, raw := s.envelopeSlot(); group != nil && string(raw) == pending.variables {
+			group.envelope.Store(slot)
+		}
 	}
 	return nil
 }
@@ -811,7 +814,7 @@ func (st operationStage) recordDuration(err error) {
 }
 
 // unmarshalOperation reads the operation from the GET parameters or the POST body.
-func (s *handlerScope) unmarshalOperation(operationKit *OperationKit, prepared *preparedBody) error {
+func (s *handlerScope) unmarshalOperation(operationKit *OperationKit, prepared *preparedBody, variables []byte) error {
 	switch s.r.Method {
 	case http.MethodGet:
 		if err := operationKit.UnmarshalOperationFromURL(s.r.URL); err != nil {
@@ -822,12 +825,22 @@ func (s *handlerScope) unmarshalOperation(operationKit *OperationKit, prepared *
 		}
 	case http.MethodPost:
 		if prepared != nil {
-			operationKit.parsedOperation.Request = GraphQLRequest{
-				Query:         prepared.query,
-				OperationName: prepared.operationName,
-				Variables:     []byte(prepared.variables),
+			// Only upload-free requests with a checked operation name enter the cache.
+			req := &operationKit.parsedOperation.Request
+			*req = GraphQLRequest{Query: prepared.query, OperationName: prepared.operationName}
+			if variables == nil {
+				req.Variables = []byte(prepared.variables)
+				return nil
 			}
-		} else if err := operationKit.UnmarshalOperationFromBody(s.body); err != nil {
+
+			// The body buffer can be reused while a variables cache entry is live.
+			req.Variables = bytes.Clone(variables)
+			if err := operationKit.unmarshalOperation(); err == nil {
+				return nil
+			}
+			// Fall back to preserve the full decoder's error for deeply nested envelopes.
+		}
+		if err := operationKit.UnmarshalOperationFromBody(s.body); err != nil {
 			return &httpGraphqlError{
 				message:    fmt.Sprintf("invalid request body: %s", err),
 				statusCode: http.StatusBadRequest,
