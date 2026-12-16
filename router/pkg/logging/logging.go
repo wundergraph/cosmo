@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"io"
 	"math"
 	"os"
 	"time"
@@ -86,6 +87,15 @@ func NewZapLoggerWithCore(core zapcore.Core, development bool, stacktrace bool) 
 	return zapLogger
 }
 
+// Standard streams can be pipes or consoles. Hide File.Sync from zap while
+// still letting the logger drain any buffered or partially written records.
+func logSink(sink zapcore.WriteSyncer) zapcore.WriteSyncer {
+	if f, ok := sink.(*os.File); ok && (f == os.Stdout || f == os.Stderr) {
+		return zapcore.AddSync(struct{ io.Writer }{f})
+	}
+	return sink
+}
+
 func NewZapLogger(syncer zapcore.WriteSyncer, pretty, development bool, stacktrace bool, level zapcore.LevelEnabler) *zap.Logger {
 	var encoder zapcore.Encoder
 
@@ -97,7 +107,7 @@ func NewZapLogger(syncer zapcore.WriteSyncer, pretty, development bool, stacktra
 
 	c := zapcore.NewCore(
 		encoder,
-		syncer,
+		logSink(syncer),
 		level,
 	)
 	zapLogger := zap.New(c, defaultZapCoreOptions(development, stacktrace)...)
@@ -108,7 +118,7 @@ func NewZapLogger(syncer zapcore.WriteSyncer, pretty, development bool, stacktra
 
 func NewZapAccessLogger(syncer zapcore.WriteSyncer, level zapcore.Level, development, pretty, stacktrace bool) *zap.Logger {
 	if _, buffered := syncer.(*zapcore.BufferedWriteSyncer); !buffered {
-		syncer = &coalescingWriteSyncer{sink: syncer}
+		syncer = &coalescingWriteSyncer{sink: logSink(syncer)}
 	}
 	var encoder zapcore.Encoder
 
@@ -148,7 +158,7 @@ func NewJSONZapBufferedLogger(options BufferedLoggerOptions) (*BufferedLogger, e
 	fl := &BufferedLogger{}
 
 	fl.bufferedWriteSyncer = &zapcore.BufferedWriteSyncer{
-		WS:            options.WS,
+		WS:            logSink(options.WS),
 		Size:          options.BufferSize,
 		FlushInterval: options.FlushInterval,
 	}
