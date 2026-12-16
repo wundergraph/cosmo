@@ -18,7 +18,15 @@ func HandleCompression(logger *zap.Logger) func(http.Handler) http.Handler {
 				return
 			}
 
-			encoding := r.Header.Get("Content-Encoding")
+			values, present := r.Header["Content-Encoding"]
+			if !present {
+				next.ServeHTTP(w, r)
+				return
+			}
+			var encoding string
+			if len(values) != 0 {
+				encoding = values[0]
+			}
 			if strings.Contains(encoding, ",") {
 				http.Error(w, "multiple chained compressions not supported yet", http.StatusBadRequest)
 				return
