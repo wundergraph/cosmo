@@ -1640,7 +1640,7 @@ func (s *graphServer) buildGraphMux(
 		EngineStats:                     s.engineStats,
 		MetricStore:                     gm.metricStore,
 		TracerProvider:                  s.tracerProvider,
-		Authorizer:                      NewCosmoAuthorizer(authorizerOptions),
+		Authorizer:                      newSchemaAuthorizer(authorizerOptions),
 		SubgraphErrorPropagation:        s.subgraphErrorPropagation,
 		EngineLoaderHooks:               loaderHooks,
 		SubscriptionOnEndHandlers:       s.subscriptionHooks.onEnd.handlers,
