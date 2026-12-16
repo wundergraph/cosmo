@@ -555,9 +555,10 @@ func TestOperationProcessorIntrospectionQuery(t *testing.T) {
 			HttpError: true,
 		},
 		{
-			Name:      "silentIntrospectionQueryWithOperationName",
-			Input:     silentIntrospectionQueryWithOperationName,
-			HttpError: true,
+			// The document has no operation with this name, so operation selection rejects it
+			// before the introspection check runs.
+			Name:  "silentIntrospectionQueryWithOperationName",
+			Input: silentIntrospectionQueryWithOperationName,
 		},
 		{
 			Name:      "schemaIntrospectionQueryWithMultipleQueries",
@@ -1126,6 +1127,10 @@ func TestOperationProcessorParserLimitsOnCachedNormalizedOperation(t *testing.T)
 		require.NoError(t, kit.Parse())
 
 		hits.normalization, err = kit.NormalizeOperation("test", false)
+		require.NoError(t, err)
+
+		// The normalization cache entry is written only after validation passes.
+		_, err = kit.ValidateOperation()
 		require.NoError(t, err)
 
 		hits.variablesNormalization, _, err = kit.NormalizeVariables()

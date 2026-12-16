@@ -1,10 +1,13 @@
-import { and, asc, eq, not } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, not } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/index.js';
-import { billingPlans, billingSubscriptions, organizationBilling } from '../../db/schema.js';
+import { billingPlans, billingSubscriptions, organizationBilling, SubscriptionStatus } from '../../db/schema.js';
 import { BillingPlanDTO } from '../../types/index.js';
 import { BillingService } from '../services/BillingService.js';
 import { traced } from '../tracing.js';
+
+/** The statuses of a subscription that Stripe still bills, or will bill once its trial ends. */
+const liveSubscriptionStatuses: SubscriptionStatus[] = ['active', 'trialing', 'past_due'];
 
 export const billingSchema = z.object({
   plans: z.record(
@@ -105,6 +108,30 @@ export class BillingRepository {
     });
 
     return subscription;
+  }
+
+  /**
+   * The organization's most recently created live subscription, or its most recently created subscription if none is
+   * live. Rows of ended subscriptions can remain: a checkout whose payment fails leaves an `incomplete_expired` row,
+   * which must not hide an older active subscription.
+   */
+  public getCurrentSubscriptionOfOrganization(organizationId: string) {
+    return this.db.query.billingSubscriptions.findFirst({
+      where: eq(billingSubscriptions.organizationId, organizationId),
+      columns: {
+        status: true,
+        trialEnd: true,
+        currentPeriodStart: true,
+        currentPeriodEnd: true,
+        cancelAtPeriodEnd: true,
+        cancelAt: true,
+        canceledAt: true,
+      },
+      orderBy: [
+        desc(inArray(billingSubscriptions.status, liveSubscriptionStatuses)),
+        desc(billingSubscriptions.createdAt),
+      ],
+    });
   }
 
   public async cancelSubscription(organizationId: string) {

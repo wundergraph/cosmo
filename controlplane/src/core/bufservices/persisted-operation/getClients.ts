@@ -8,7 +8,6 @@ import { OrganizationRepository } from '../../repositories/OrganizationRepositor
 import { MetricsRepository } from '../../repositories/analytics/MetricsRepository.js';
 import { getDateRange } from '../../repositories/analytics/util.js';
 import type { RouterOptions } from '../../routes.js';
-import { defaultRetentionLimitInDays } from '../../constants.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import type { PlainMessage } from '../../../types/index.js';
@@ -45,11 +44,11 @@ export function getClients(
     if (req.includeTraffic && opts.chClient) {
       const clients = await operationsRepo.getRegisteredClientsWithOperationMetadata();
       const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-      const changeRetention = await orgRepo.getFeature({
+      const changeRetention = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'breaking-change-retention',
       });
-      const limit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+      const limit = changeRetention.limit;
       const [start, end] = getDateRange({
         start: subDays(Date.now(), limit).getTime(),
         end: Date.now(),

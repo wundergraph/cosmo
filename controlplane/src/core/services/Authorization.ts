@@ -129,13 +129,13 @@ export class Authorization {
      */
 
     /**
-     * We check if the organization has the rbac feature enabled.
-     * If it is not enabled, we return because the user is authorized to perform all the actions.
-     * This only works because we validate before if the user has write access to the organization.
+     * Without an override enabling rbac, the user is authorized to perform all the actions. This only works because
+     * we validate before if the user has write access to the organization. Plans that include rbac never turned
+     * this fallback on, and doing so would start refusing API keys and users they allow today.
      * @TODO: Move hasWriteAccess check to the Authorization service.
      */
-    const rbacEnabled = await orgRepo.isFeatureEnabled(organizationId, 'rbac');
-    if (!rbacEnabled) {
+    const rbacOverride = await orgRepo.getFeatureOverride({ organizationId, featureId: 'rbac' });
+    if (rbacOverride?.enabled !== true) {
       return;
     }
 
