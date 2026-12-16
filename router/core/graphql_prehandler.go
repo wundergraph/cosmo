@@ -1389,11 +1389,10 @@ func (s *handlerScope) exposeQueryPlan(operationKit *OperationKit) {
 		return
 	}
 
-	switch p := operation.preparedPlan.preparedPlan.(type) {
-	case *plan.SynchronousResponsePlan:
+	// Response plans are private to the request. Logging may read a
+	// cached plan shared by operations with different names.
+	if p, ok := operation.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan); ok && operation.executionOptions.IncludeQueryPlanInResponse {
 		p.Response.Fetches.NormalizedQuery = operationKit.parsedOperation.NormalizedRepresentation
-	case *plan.DeferResponsePlan:
-		// TODO: handle ART
 	}
 
 	if !h.queryPlansLoggingEnabled {
