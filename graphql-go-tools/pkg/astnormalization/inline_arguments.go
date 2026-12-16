@@ -57,7 +57,7 @@ func registerInlineArgumentsValidation(walker *astvisitor.Walker, opts InlineArg
 }
 
 type inlineArgumentsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	opts                  InlineArgumentsValidationOptions
@@ -88,7 +88,7 @@ func (v *inlineArgumentsVisitor) EnterArgument(ref int) {
 		// Reject on the first inline argument and stop the walk. A single generic
 		// error is enough to signal that the operation is non-compliant; we don't
 		// name the argument or point at its location.
-		v.StopWithExternalErr(operationreport.ExternalError{
+		v.Walker.StopWithExternalErr(operationreport.ExternalError{
 			Message:       v.opts.ErrorMessage,
 			ExtensionCode: v.opts.ErrorCode,
 			StatusCode:    v.opts.StatusCode,
@@ -100,10 +100,10 @@ func (v *inlineArgumentsVisitor) EnterArgument(ref int) {
 		ArgumentName: string(v.operation.ArgumentNameBytes(ref)),
 		ValueKind:    valueKind,
 		Position:     v.operation.Arguments[ref].Position,
-		Path:         v.Path.DotDelimitedString(),
+		Path:         v.Walker.Path.DotDelimitedString(),
 	}
 
-	parent := v.Ancestor()
+	parent := v.Walker.Ancestor()
 	finding.AncestorKind = parent.Kind
 	switch parent.Kind {
 	case ast.NodeKindField:

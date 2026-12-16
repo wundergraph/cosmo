@@ -57,7 +57,7 @@ func remapVariables(walker *astvisitor.Walker) *variablesMappingVisitor {
 // otherwise the queries will be considered different
 // e.g. field(a: "a", b: "a") will be the same as field(a: $a, b: $a) but different from field(a: $a, b: $b) or field(a: $a, b: $a)
 type variablesMappingVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	mapping               map[string]string
@@ -114,7 +114,7 @@ func (v *variablesMappingVisitor) EnterArgument(ref int) {
 	if v.operation.Arguments[ref].Value.Kind != ast.ValueKindVariable {
 		return
 	}
-	if len(v.Ancestors) == 0 || v.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
+	if len(v.Walker.Ancestors) == 0 || v.Walker.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
 		return
 	}
 

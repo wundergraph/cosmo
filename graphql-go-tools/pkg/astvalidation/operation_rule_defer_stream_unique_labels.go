@@ -30,7 +30,7 @@ type labelPosition struct {
 }
 
 type deferStreamLabelsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 
@@ -63,7 +63,7 @@ func (d *deferStreamLabelsVisitor) EnterDirective(ref int) {
 
 	// A variable or a literal that is not a string fails, the same as in graphql-js.
 	if labelValue.Kind != ast.ValueKindString {
-		d.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveLabelMustBeStatic(directiveName, directivePosition))
+		d.Walker.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveLabelMustBeStatic(directiveName, directivePosition))
 		return
 	}
 
@@ -76,7 +76,7 @@ func (d *deferStreamLabelsVisitor) EnterDirective(ref int) {
 	// The walker visits a directive again when a @skip or @include removal changes its selection set.
 	if previous, exists := d.seenLabels[labelString]; exists && previous.directiveRef != ref {
 		previousDirectiveName := d.operation.DirectiveNameBytes(previous.directiveRef)
-		d.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveLabelMustBeUnique(
+		d.Walker.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveLabelMustBeUnique(
 			directiveName,
 			previousDirectiveName,
 			labelString,

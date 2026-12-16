@@ -21,7 +21,7 @@ func deleteUnusedVariables(walker *astvisitor.Walker) *deleteUnusedVariablesVisi
 }
 
 type deleteUnusedVariablesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition        *ast.Document
 	variableNamesUsed            []string
@@ -91,17 +91,14 @@ func (d *deleteUnusedVariablesVisitor) EnterDocument(operation, definition *ast.
 
 func detectVariableUsage(walker *astvisitor.Walker, deletion *deleteUnusedVariablesVisitor) *variableUsageDetector {
 	visitor := &variableUsageDetector{
-		Walker:   walker,
 		deletion: deletion,
 	}
-	visitor.Walker.RegisterEnterDocumentVisitor(visitor)
-	visitor.Walker.RegisterEnterArgumentVisitor(visitor)
+	walker.RegisterEnterDocumentVisitor(visitor)
+	walker.RegisterEnterArgumentVisitor(visitor)
 	return visitor
 }
 
 type variableUsageDetector struct {
-	*astvisitor.Walker
-
 	operation, definition *ast.Document
 	deletion              *deleteUnusedVariablesVisitor
 }

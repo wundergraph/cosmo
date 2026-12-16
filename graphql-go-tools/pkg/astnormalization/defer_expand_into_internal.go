@@ -30,7 +30,7 @@ func deferExpandIntoInternalWithDisabled(walker *astvisitor.Walker, disabled boo
 }
 
 type deferExpandIntoInternalVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation      *ast.Document
 	defers         []deferInfo
@@ -72,7 +72,7 @@ func (f *deferExpandIntoInternalVisitor) EnterInlineFragment(ref int) {
 
 	// An absent variable and a null variable give different results.
 	// A cache of normalized operations must use different keys for the two values.
-	coercion := f.operation.CoerceIfArgument(directiveRef, f.Ancestors[0].Ref)
+	coercion := f.operation.CoerceIfArgument(directiveRef, f.Walker.Ancestors[0].Ref)
 	switch coercion {
 	case ast.IfArgumentNull:
 		// CoerceIfArgument returns IfArgumentNull only for a present argument, so the lookup cannot fail.
@@ -83,7 +83,7 @@ func (f *deferExpandIntoInternalVisitor) EnterInlineFragment(ref int) {
 		if ifValue.Position.LineStart == 0 {
 			err.Locations = nil
 		}
-		f.StopWithExternalErr(err)
+		f.Walker.StopWithExternalErr(err)
 		return
 	case ast.IfArgumentInvalid:
 		// Operation validation or variables validation reports the value, so the directive stays in the operation.

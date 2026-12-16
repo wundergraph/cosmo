@@ -25,7 +25,7 @@ func extractVariables(walker *astvisitor.Walker) *variablesExtractionVisitor {
 }
 
 type variablesExtractionVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition     *ast.Document
 	importer                  astimport.Importer
@@ -37,12 +37,12 @@ type variablesExtractionVisitor struct {
 }
 
 func (v *variablesExtractionVisitor) EnterArgument(ref int) {
-	if len(v.Ancestors) == 0 || v.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
+	if len(v.Walker.Ancestors) == 0 || v.Walker.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
 		return
 	}
 
-	for i := range v.Ancestors {
-		if v.Ancestors[i].Kind == ast.NodeKindDirective {
+	for i := range v.Walker.Ancestors {
+		if v.Walker.Ancestors[i].Kind == ast.NodeKindDirective {
 			return // skip all directives in any case
 		}
 	}
@@ -53,8 +53,7 @@ func (v *variablesExtractionVisitor) EnterArgument(ref int) {
 	}
 
 	uploadsMapping, err := v.uploadFinder.FindUploads(v.operation, v.definition, v.operation.Input.Variables, ref, inputValueDefinition)
-	if err != nil {
-		v.StopWithInternalErr(err)
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 	v.uploadFinder.Reset()
@@ -67,8 +66,7 @@ func (v *variablesExtractionVisitor) EnterArgument(ref int) {
 	}
 
 	valueBytes, err := v.operation.ValueToJSON(v.operation.Arguments[ref].Value)
-	if err != nil {
-		v.StopWithInternalErr(err)
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 	if exists, name, _ := v.variableExists(valueBytes, inputValueDefinition); exists {
@@ -80,10 +78,9 @@ func (v *variablesExtractionVisitor) EnterArgument(ref int) {
 		v.operation.Arguments[ref].Value.Ref = value
 		return
 	}
-	variableNameBytes := v.operation.GenerateUnusedVariableDefinitionName(v.Ancestors[0].Ref)
+	variableNameBytes := v.operation.GenerateUnusedVariableDefinitionName(v.Walker.Ancestors[0].Ref)
 	v.operation.Input.Variables, err = sjson.SetRawBytes(v.operation.Input.Variables, unsafebytes.BytesToString(variableNameBytes), valueBytes)
-	if err != nil {
-		v.StopWithInternalErr(err)
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
@@ -119,7 +116,7 @@ func (v *variablesExtractionVisitor) EnterArgument(ref int) {
 	v.operation.Arguments[ref].Value.Ref = varRef
 	v.operation.Arguments[ref].Value.Kind = ast.ValueKindVariable
 
-	defRef, ok := v.ArgumentInputValueDefinition(ref)
+	defRef, ok := v.Walker.ArgumentInputValueDefinition(ref)
 	if !ok {
 		return
 	}
@@ -138,9 +135,9 @@ func (v *variablesExtractionVisitor) EnterArgument(ref int) {
 
 	newVariableRef := len(v.operation.VariableDefinitions) - 1
 
-	v.operation.OperationDefinitions[v.Ancestors[0].Ref].VariableDefinitions.Refs =
-		append(v.operation.OperationDefinitions[v.Ancestors[0].Ref].VariableDefinitions.Refs, newVariableRef)
-	v.operation.OperationDefinitions[v.Ancestors[0].Ref].HasVariableDefinitions = true
+	operation := &v.operation.OperationDefinitions[v.Walker.Ancestors[0].Ref]
+	operation.VariableDefinitions.Refs = append(operation.VariableDefinitions.Refs, newVariableRef)
+	operation.HasVariableDefinitions = true
 }
 
 func (v *variablesExtractionVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -168,7 +165,7 @@ func (v *variablesExtractionVisitor) variableExists(variableValue []byte, inputV
 		return nil
 	})
 	if exists {
-		definition, exists = v.operation.VariableDefinitionByNameAndOperation(v.Ancestors[0].Ref, name)
+		definition, exists = v.operation.VariableDefinitionByNameAndOperation(v.Walker.Ancestors[0].Ref, name)
 	}
 	return
 }

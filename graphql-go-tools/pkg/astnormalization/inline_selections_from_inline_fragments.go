@@ -16,7 +16,7 @@ func inlineSelectionsFromInlineFragments(walker *astvisitor.Walker) {
 }
 
 type inlineSelectionsFromInlineFragmentsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -41,7 +41,7 @@ func (m *inlineSelectionsFromInlineFragmentsVisitor) couldInline(inlineFragmentR
 	}
 
 	inlineFragmentTypeName := m.operation.InlineFragmentTypeConditionName(inlineFragmentRef)
-	enclosingTypeName := m.definition.NodeNameBytes(m.EnclosingTypeDefinition)
+	enclosingTypeName := m.definition.NodeNameBytes(m.Walker.EnclosingTypeDefinition)
 
 	// check that enclosing type name and inline fragment type condition name are the same
 	if bytes.Equal(inlineFragmentTypeName, enclosingTypeName) {
@@ -91,7 +91,7 @@ func (m *inlineSelectionsFromInlineFragmentsVisitor) EnterSelectionSet(ref int) 
 			continue
 		}
 		m.resolveInlineFragment(ref, index, inlineFragment)
-		m.RevisitNode()
+		m.Walker.RevisitNode()
 		return
 	}
 }

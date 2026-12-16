@@ -21,7 +21,7 @@ func StreamAppliedToListFieldsOnly() Rule {
 }
 
 type streamAppliedToListFieldsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -46,16 +46,16 @@ func (s *streamAppliedToListFieldsVisitor) EnterDirective(ref int) {
 			initialCount := s.operation.IntValueAsInt32(initialCountValue.Ref)
 			if initialCount < 0 {
 				directivePosition := s.operation.Directives[ref].At
-				s.StopWithExternalErr(operationreport.ErrStreamInitialCountMustBeNonNegative(directiveName, directivePosition))
+				s.Walker.StopWithExternalErr(operationreport.ErrStreamInitialCountMustBeNonNegative(directiveName, directivePosition))
 				return
 			}
 		}
 	}
 
-	if len(s.Ancestors) == 0 {
+	if len(s.Walker.Ancestors) == 0 {
 		return
 	}
-	ancestor := s.Ancestors[len(s.Ancestors)-1]
+	ancestor := s.Walker.Ancestors[len(s.Walker.Ancestors)-1]
 
 	// Get the field definition from the schema
 	// We need to walk up the type definitions to find the field
@@ -64,8 +64,8 @@ func (s *streamAppliedToListFieldsVisitor) EnterDirective(ref int) {
 	// Start from the item before the last one of typeDefinitions.
 	var fieldDefinition int
 	var exists bool
-	for i := len(s.TypeDefinitions) - 2; i >= 0; i-- {
-		fieldDefinition, exists = s.definition.NodeFieldDefinitionByName(s.TypeDefinitions[i], fieldName)
+	for i := len(s.Walker.TypeDefinitions) - 2; i >= 0; i-- {
+		fieldDefinition, exists = s.definition.NodeFieldDefinitionByName(s.Walker.TypeDefinitions[i], fieldName)
 		if exists {
 			break
 		}
@@ -81,6 +81,6 @@ func (s *streamAppliedToListFieldsVisitor) EnterDirective(ref int) {
 
 	if !s.definition.TypeIsList(fieldTypeRef) {
 		directivePosition := s.operation.Directives[ref].At
-		s.StopWithExternalErr(operationreport.ErrStreamDirectiveOnNonListField(directiveName, fieldName, directivePosition))
+		s.Walker.StopWithExternalErr(operationreport.ErrStreamDirectiveOnNonListField(directiveName, fieldName, directivePosition))
 	}
 }

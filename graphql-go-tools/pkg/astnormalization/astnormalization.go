@@ -542,7 +542,7 @@ func (v *VariablesNormalizer) NormalizeOperation(operation, definition *ast.Docu
 }
 
 type fragmentCycleVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	currentFragmentRef    int           // current fragment ref
