@@ -15,6 +15,7 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/staticdatasource"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
+	"google.golang.org/protobuf/proto"
 
 	metrics "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
 	"github.com/wundergraph/cosmo/router/internal/graphqlmetrics"
@@ -222,4 +223,31 @@ func TestSchemaUsageOfAPlannerWithoutTracking(t *testing.T) {
 	require.Len(t, ctx.inputUsageInfo, 1)
 	require.Equal(t, "Filter", ctx.inputUsageInfo[0].NamedType)
 	require.True(t, ctx.inputUsageInfo[0].IsNull)
+}
+
+func TestPlanFieldMetricsSharedAcrossRequests(t *testing.T) {
+	planner, cache := newUsagePlanner(t)
+	first := &operationContext{name: "Lookup", content: usageQuery, internalHash: 1}
+	options := PlanOptions{TrackSchemaUsageInfo: true}
+	require.NoError(t, planner.plan(first, options))
+	cache.Wait()
+	fields := first.GetTypeFieldUsageInfoMetrics()
+	require.Len(t, fields, 3)
+	require.Equal(t, []string{"user", "name"}, fields[2].Path)
+
+	want, err := proto.Marshal(&metrics.SchemaUsageInfo{TypeFieldMetrics: fields})
+	require.NoError(t, err)
+	for i := range 8 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			ctx := &operationContext{internalHash: 1}
+			require.NoError(t, planner.plan(ctx, options))
+			got := ctx.GetTypeFieldUsageInfoMetrics()
+			require.Len(t, got, len(fields))
+			require.Same(t, &fields[0], &got[0])
+			encoded, err := proto.Marshal(&metrics.SchemaUsageInfo{TypeFieldMetrics: got})
+			require.NoError(t, err)
+			require.Equal(t, want, encoded)
+		})
+	}
 }
