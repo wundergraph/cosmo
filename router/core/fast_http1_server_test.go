@@ -395,6 +395,17 @@ func TestHTTP1StrayLineEndings(t *testing.T) {
 	readHTTP1(t, br, 400)
 }
 
+func TestHTTP1HandoffIsNotInFlight(t *testing.T) {
+	s := http1TestServer(t, httpServerOptions{}, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(204)
+	})
+	c, br := startHTTP1(t, s)
+	sendHTTP1(t, c, http1Post+"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+	readHTTP1(t, br, 204)
+	l := s.listener.(*http1Listener)
+	require.Eventually(t, func() bool { return l.busy.Load() == 0 }, time.Second, time.Millisecond)
+}
+
 func TestHTTP1ShutdownWithExpiredContext(t *testing.T) {
 	// A reload shuts down with an already expired context; idle keep-alive connections are not an error.
 	for range 100 {
@@ -403,9 +414,6 @@ func TestHTTP1ShutdownWithExpiredContext(t *testing.T) {
 		})
 		c, br := startHTTP1(t, s)
 		sendHTTP1(t, c, http1Get)
-		readHTTP1(t, br, 204)
-		// A request handed to net/http must not stay counted as in flight.
-		sendHTTP1(t, c, http1Post+"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
 		readHTTP1(t, br, 204)
 		l := s.listener.(*http1Listener)
 		require.Eventually(t, func() bool { return l.busy.Load() == 0 }, time.Second, time.Millisecond)
