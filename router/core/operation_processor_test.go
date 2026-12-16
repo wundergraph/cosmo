@@ -1053,7 +1053,7 @@ func TestOperationProcessorDeferValidation(t *testing.T) {
 	}
 }
 
-func newTestRistrettoCache[V any](t *testing.T) *ristretto.Cache[uint64, V] {
+func newTestRistrettoCache[V any](t testing.TB) *ristretto.Cache[uint64, V] {
 	t.Helper()
 	cache, err := ristretto.NewCache[uint64, V](&ristretto.Config[uint64, V]{
 		MaxCost:            1024,
