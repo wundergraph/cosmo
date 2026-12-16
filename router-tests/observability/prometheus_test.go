@@ -4713,6 +4713,45 @@ func TestPrometheusWithModule(t *testing.T) {
 
 }
 
+func TestUnlimitedConnectionMetrics(t *testing.T) {
+	t.Parallel()
+	registry := prometheus.NewRegistry()
+	reader := metric.NewManualReader()
+	options := core.NewSubgraphTransportOptions(config.TrafficShapingRules{
+		All: config.GlobalSubgraphRequestRule{MaxConnsPerHost: new(0)},
+	})
+	testenv.Run(t, &testenv.Config{
+		MetricReader:       reader,
+		PrometheusRegistry: registry,
+		MetricOptions: testenv.MetricOptions{
+			EnablePrometheusConnectionMetrics: true,
+			EnableOTLPConnectionMetrics:       true,
+		},
+		RouterOptions: []core.Option{core.WithSubgraphTransportOptions(options)},
+	}, func(t *testing.T, env *testenv.Environment) {
+		env.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { employees { id } }`})
+
+		families, err := registry.Gather()
+		require.NoError(t, err)
+		require.Nil(t, findMetricFamilyByName(families, "router_http_client_max_connections"))
+		active := findMetricFamilyByName(families, "router_http_client_active_connections")
+		require.Len(t, active.GetMetric(), 1)
+		require.Equal(t, float64(1), active.Metric[0].GetGauge().GetValue())
+
+		var rm metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &rm))
+		scope := testutils.GetMetricScopeByName(rm.ScopeMetrics, "cosmo.router.connections")
+		require.NotNil(t, scope)
+		require.Nil(t, testutils.GetMetricByName(scope, "router.http.client.max_connections"))
+		m := testutils.GetMetricByName(scope, "router.http.client.active_connections")
+		require.NotNil(t, m)
+		gauge, ok := m.Data.(metricdata.Gauge[int64])
+		require.True(t, ok)
+		require.Len(t, gauge.DataPoints, 1)
+		require.Equal(t, int64(1), gauge.DataPoints[0].Value)
+	})
+}
+
 func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 	t.Parallel()
 

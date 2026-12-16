@@ -22,7 +22,7 @@ const (
 )
 
 var (
-	maxConnectionOptions = []otelmetric.Int64GaugeOption{
+	maxConnectionOptions = []otelmetric.Int64ObservableGaugeOption{
 		otelmetric.WithDescription("Total number of max connections per subgraph"),
 	}
 
@@ -72,7 +72,7 @@ var (
 )
 
 type connectionInstruments struct {
-	maxConnections            otelmetric.Int64Gauge
+	maxConnections            otelmetric.Int64ObservableGauge
 	connectionAcquireDuration otelmetric.Float64Histogram
 	connectionsActive         otelmetric.Int64ObservableGauge
 
@@ -87,7 +87,7 @@ type connectionInstruments struct {
 }
 
 func newConnectionInstruments(meter otelmetric.Meter, enhancedConnectionStats bool) (*connectionInstruments, error) {
-	maxConnectionsGauge, err := meter.Int64Gauge(
+	maxConnectionsGauge, err := meter.Int64ObservableGauge(
 		maxConnections,
 		maxConnectionOptions...,
 	)

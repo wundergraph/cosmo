@@ -12,10 +12,6 @@ type noopConnectionMetricProvider struct{}
 func (h *noopConnectionMetricProvider) MeasureConnectionAcquireDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption) {
 }
 
-func (h *noopConnectionMetricProvider) MeasureMaxConnections(ctx context.Context, count int64, opts ...otelmetric.RecordOption) {
-
-}
-
 func (h *noopConnectionMetricProvider) MeasureDNSLookupDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption) {
 }
 

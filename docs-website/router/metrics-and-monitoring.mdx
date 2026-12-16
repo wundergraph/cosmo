@@ -549,23 +549,28 @@ Here you can see a few example queries to query useful information about your cl
   </Tab>
 
   <Tab title="Connection">
-       If you have enabled `connection_stats` you  can use the following queries to get useful information about your connection pool.
-       We use `server_address`, `server_port` and `subgraph` as dimensions. The `subgraph` dimension is used because it is possible for two subgraphs to have the same host and port in the routing url.
+       Enable `connection_stats` to monitor connections by `server_address` and `server_port`. A dedicated subgraph transport also has a `wg_subgraph_name` label.
 
-       #### Get Number Of Unused Connections In Pool
-       An important caveat is that if you have a non global [`max_conns_per_host`](/router/configuration#traffic-shaping) for a subgraph, you must apply the correct labels on `router_http_client_max_connections` to get the correct value.
-       ```
-       router_http_client_max_connections - on() group_left router_http_client_active_connections{server_address="192.1.2.5",server_port="4001"}
+       `router_http_client_max_connections` reports positive [`max_conns_per_host`](/router/configuration#traffic-shaping) limits. Setting a limit to `0` allows unlimited connections. The next scrape after a successful reload omits unlimited and removed limits. You can still use `router_http_client_active_connections` to track open connections.
+
+       #### Count unused connections per host
+       The shared transport matches `wg_subgraph_name=""`. For a dedicated transport, use its subgraph name in both selectors. These queries return no data for a pool without a limit.
+
+       ```promql
+       router_http_client_max_connections{wg_subgraph_name=""}
+         - ignoring(server_address, server_port) group_right
+       router_http_client_active_connections{wg_subgraph_name="", server_address="192.1.2.5", server_port="4001"}
        ```
 
-       #### Check if the connection pool is not exhausted for the last N minutes
+       #### Check whether a pool has stayed at its limit for two minutes
+
+       ```promql
+       max_over_time((
+         router_http_client_max_connections{wg_subgraph_name=""}
+           - ignoring(server_address, server_port) group_right
+         router_http_client_active_connections{wg_subgraph_name="", server_address="192.1.2.5", server_port="4001"}
+       )[2m:]) <= 0
        ```
-      (
-        max_over_time(router_http_client_max_connections[2m])
-        - on() group_left
-        min_over_time(router_http_client_active_connections{server_address="192.1.2.5", server_port="4001"}[2m])
-      ) == 0
-      ```
 
        #### Identify slow connection acquisitions
        You can combine the above metric with outliers in durations to acquire connections. Since this is a histogram, you can filter by buckets (buckets are broken down by "ms"). We also have the `reused` dimension, which points to connections that already have been established. It is worth noting this dimension when observing timings, as `reused` true connections will most likely be faster than its `reused` false connection equivalent.

@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/wundergraph/cosmo/router/pkg/otel"
-	"go.opentelemetry.io/otel/attribute"
-
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.uber.org/zap"
@@ -26,7 +23,7 @@ type promConnectionMetrics struct {
 	instrumentRegistrations []otelmetric.Registration
 }
 
-func newPromConnectionMetrics(logger *zap.Logger, meterProvider *metric.MeterProvider, stats *ConnectionPoolStats, attributes []attribute.KeyValue, enhancedConnectionStats bool) (*promConnectionMetrics, error) {
+func newPromConnectionMetrics(logger *zap.Logger, meterProvider *metric.MeterProvider, stats *ConnectionPoolStats, store *ConnectionMetrics, enhancedConnectionStats bool) (*promConnectionMetrics, error) {
 	meter := meterProvider.Meter(
 		cosmoRouterConnectionPrometheusMeterName,
 		otelmetric.WithInstrumentationVersion(cosmoRouterConnectionPrometheusMeterVersion),
@@ -44,7 +41,7 @@ func newPromConnectionMetrics(logger *zap.Logger, meterProvider *metric.MeterPro
 		logger:        logger,
 	}
 
-	err = metrics.startInitMetrics(stats, attributes)
+	err = metrics.startInitMetrics(stats, store)
 	if err != nil {
 		return nil, err
 	}
@@ -52,22 +49,9 @@ func newPromConnectionMetrics(logger *zap.Logger, meterProvider *metric.MeterPro
 	return metrics, nil
 }
 
-func (h *promConnectionMetrics) startInitMetrics(connStats *ConnectionPoolStats, attributes []attribute.KeyValue) error {
-	rc, err := h.meter.RegisterCallback(func(_ context.Context, o otelmetric.Observer) error {
-		stats := connStats.GetStats()
-		for key, activeConnections := range stats {
-			attrs := otel.GetServerAttributes(key.Host)
-			if key.Subgraph != "" {
-				attrs = append(attrs, otel.WgSubgraphName.String(key.Subgraph))
-			}
-			o.ObserveInt64(h.instruments.connectionsActive, activeConnections,
-				otelmetric.WithAttributes(attributes...),
-				otelmetric.WithAttributes(attrs...),
-			)
-		}
-
-		return nil
-	}, h.instruments.connectionsActive)
+func (h *promConnectionMetrics) startInitMetrics(stats *ConnectionPoolStats, store *ConnectionMetrics) error {
+	rc, err := h.meter.RegisterCallback(store.observeConnections(stats, h.instruments),
+		h.instruments.connectionsActive, h.instruments.maxConnections)
 	if err != nil {
 		return err
 	}
@@ -78,10 +62,6 @@ func (h *promConnectionMetrics) startInitMetrics(connStats *ConnectionPoolStats,
 
 func (m *promConnectionMetrics) MeasureConnectionAcquireDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption) {
 	m.instruments.connectionAcquireDuration.Record(ctx, duration, opts...)
-}
-
-func (m *promConnectionMetrics) MeasureMaxConnections(ctx context.Context, count int64, opts ...otelmetric.RecordOption) {
-	m.instruments.maxConnections.Record(ctx, count, opts...)
 }
 
 func (m *promConnectionMetrics) MeasureDNSLookupDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption) {
