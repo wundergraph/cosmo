@@ -55,16 +55,7 @@ func (c *coalescingWriteSyncer) submit(p []byte) (int, error) {
 		c.tail = &c.direct
 		c.mu.Unlock()
 		n, err := c.write(p, nil, &c.direct)
-		if next := c.advance(&c.direct); next != nil {
-			// Avoid a handoff for a short burst. Limit the extra work to
-			// one batch so sustained traffic cannot strand the first caller.
-			if p != nil && next.record != nil && len(next.record) <= maxLogBatch {
-				c.writeBatch(next)
-			} else {
-				next.leader = true
-				next.ready.Done()
-			}
-		}
+		c.advance(&c.direct)
 		return n, err
 	}
 	w := logWrites.Get().(*logWrite)
@@ -84,7 +75,8 @@ func (c *coalescingWriteSyncer) submit(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *coalescingWriteSyncer) advance(last *logWrite) *logWrite {
+// Wake the next batch leader so a completed caller never waits for a later write.
+func (c *coalescingWriteSyncer) advance(last *logWrite) {
 	c.mu.Lock()
 	next := last.next
 	last.next = nil
@@ -92,7 +84,10 @@ func (c *coalescingWriteSyncer) advance(last *logWrite) *logWrite {
 		c.tail = nil
 	}
 	c.mu.Unlock()
-	return next
+	if next != nil {
+		next.leader = true
+		next.ready.Done()
+	}
 }
 
 func (c *coalescingWriteSyncer) writeBatch(first *logWrite) {
@@ -117,10 +112,7 @@ func (c *coalescingWriteSyncer) writeBatch(first *logWrite) {
 }
 
 func (c *coalescingWriteSyncer) finishBatch(first, last *logWrite, n int, err error) {
-	if next := c.advance(last); next != nil {
-		next.leader = true
-		next.ready.Done()
-	}
+	c.advance(last)
 	for w := first; w != nil; {
 		next := w.next
 		w.n = min(len(w.record), n)
@@ -130,8 +122,6 @@ func (c *coalescingWriteSyncer) finishBatch(first, last *logWrite, n int, err er
 		if w.n < len(w.record) || w == last {
 			w.err = err
 		}
-		// A leader is already awake. When the direct writer took this
-		// batch, even its first caller is still waiting.
 		if !w.leader {
 			w.ready.Done()
 		}
