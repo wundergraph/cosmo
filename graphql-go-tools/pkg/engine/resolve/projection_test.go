@@ -57,7 +57,7 @@ func loadProjection(t *testing.T, r *Resolver, plan *GraphQLResponse, retain boo
 	res := NewResolvable(a, r.options.ResolvableOptions)
 	t.Cleanup(res.rows.release)
 	require.NoError(t, res.Init(NewContext(t.Context()), nil, ast.OperationTypeQuery))
-	body, err := r.loadResponseData(res, plan, retain)
+	body, err := r.loadResponseData(res, plan, nil, retain)
 	require.NoError(t, err)
 	t.Cleanup(func() { runtime.KeepAlive(body) })
 	return res, body
@@ -163,7 +163,7 @@ func TestListProjectionAbandonedRender(t *testing.T) {
 					}
 					// The trigger error list can outlive a load too.
 					res.errors = res.data.Get("items")
-					body, err := r.loadResponseData(res, next, true)
+					body, err := r.loadResponseData(res, next, nil, true)
 					require.NoError(t, err)
 					if action == "reload" {
 						require.Same(t, next, res.rows.plan)

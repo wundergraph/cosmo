@@ -4,6 +4,7 @@ package resolve
 
 import (
 	"context"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,7 +16,7 @@ func TestScatterRecyclesPreparation(t *testing.T) {
 	defer cancel()
 	scope := &parallelScope{ctx: ctx, cancel: cancel}
 	done := make(chan *parallelTask, 1)
-	l := parallelLoader(ctx)
+	l := scatterLoader(New(ctx, ResolverOptions{}), ctx)
 	nodes := []*FetchTreeNode{{Kind: FetchTreeNodeKindSingle}}
 
 	require.Zero(t, testing.AllocsPerRun(100, func() {
@@ -73,4 +74,42 @@ func TestFetchOverlapReadyParents(t *testing.T) {
 	}
 	require.Equal(t, allocs(first)+1, allocs(tree))
 	require.Equal(t, map[int]struct{}{0: {}, 1: {}, 2: {}, 3: {}, 4: {}}, l.erroredFetchIDs)
+}
+
+func TestScatterWorkerDeferredReuse(t *testing.T) {
+	// Keep both loads on the same P so the group can borrow the initial
+	// loader from sync.Pool. The race detector can discard a Put.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	testScatterWorkerDeferredLoads(t, false)
+}
+
+func TestScatterWorkerPoolReuse(t *testing.T) {
+	r := New(t.Context(), ResolverOptions{})
+	tree := Parallel(Sequence())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	scope := &parallelScope{ctx: ctx, cancel: cancel}
+	var join parallelJoin
+	require.Zero(t, testing.AllocsPerRun(100, func() {
+		l := r.acquireLoader(tree)
+		l.startParallel(tree.ChildNodes, scope, nil, &join)
+		if err := join.wait(); err != nil {
+			t.Fatal(err)
+		}
+		r.releaseLoader(l, l.dataBuffer)
+	}))
+}
+
+func TestScatterWorkerJoinAllocation(t *testing.T) {
+	r := New(t.Context(), ResolverOptions{})
+	tree := Parallel(Sequence())
+	allocs := func(l *Loader) float64 {
+		return testing.AllocsPerRun(100, func() {
+			if err := l.ResolveFetchNode(tree); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	pooled := scatterLoader(r, context.Background())
+	require.Equal(t, allocs(parallelLoader(context.Background()))-1, allocs(pooled))
 }

@@ -559,7 +559,7 @@ func TestLargeBufferSnapshotLifetime(t *testing.T) {
 	const prefix = `{"data":{"field":"`
 	source := FakeDataSource(prefix + value + `"}}`)
 	response, fetch := gcTestResponse(source)
-	body, err := r.loadResponseData(resolvable, response, true)
+	body, err := r.loadResponseData(resolvable, response, nil, true)
 	require.NoError(t, err)
 	require.Equal(t, source.data, body)
 	require.NotSame(t, &body[0], &source.data[0])
@@ -581,7 +581,7 @@ func TestLargeBufferSnapshotLifetime(t *testing.T) {
 	fetch.Info.OperationType = ast.OperationTypeQuery
 	fetch.DataSource = FakeDataSource(out.String())
 	require.NoError(t, resolvable.Init(ctx, nil, ast.OperationTypeQuery))
-	alone, err := r.loadResponseData(resolvable, response, true)
+	alone, err := r.loadResponseData(resolvable, response, nil, true)
 	require.NoError(t, err)
 	require.Len(t, alone, out.Len())
 	require.Same(t, &alone[len(prefix)], &resolvable.data.GetStringBytes("field")[0])
@@ -589,7 +589,7 @@ func TestLargeBufferSnapshotLifetime(t *testing.T) {
 	// A follower joined during the load. Keep the arena copy for shared replies.
 	joinResponseFetch(t, r, response)
 	require.NoError(t, resolvable.Init(ctx, nil, ast.OperationTypeQuery))
-	shared, err := r.loadResponseData(resolvable, response, true)
+	shared, err := r.loadResponseData(resolvable, response, nil, true)
 	require.NoError(t, err)
 	require.Nil(t, shared)
 	require.Equal(t, value, string(resolvable.data.GetStringBytes("field")))

@@ -107,7 +107,7 @@ func (l *Loader) startEarly(branch *FetchTreeNode, scope *parallelScope, barrier
 		task.complete()
 		return
 	}
-	go task.run()
+	task.start()
 }
 
 func (t *parallelTask) resolveEarly() error {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
+	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
@@ -338,6 +339,11 @@ func IsIntrospectionDataSource(dataSourceID string) bool {
 }
 
 type Loader struct {
+	// Only loaders borrowed for parallel fetch trees can reuse workers.
+	workerPool *parallelLoaderPool
+	workers    *parallelWorkers
+	workerJoin parallelJoin
+
 	// dataBuffer holds the shared response tree and its concurrency guard.
 	dataBuffer *DataBuffer
 
@@ -348,8 +354,8 @@ type Loader struct {
 	authorization *FieldAuthorization
 
 	// errors accumulates fetch-time errors for this Loader instance.
-	// Each parallel defer group gets its own Loader (via NewLoader) and so its
-	// own errors. All writes happen under dataBuffer.Lock() (arena not thread-safe).
+	// Each parallel defer group borrows its own Loader and so has its own errors.
+	// All writes happen under dataBuffer.Lock() (arena not thread-safe).
 	errors *astjson.Value
 
 	// subgraphErrors accumulates this Loader's subgraph errors, keyed by subgraph
@@ -527,6 +533,7 @@ func acquireParallelTask() *parallelTask {
 		task.run = func() {
 			// Report completion even if a source exits the goroutine with runtime.Goexit.
 			defer task.complete()
+			pprof.SetGoroutineLabels(task.scope.ctx)
 			switch {
 			case task.prepared.barrier != nil:
 				task.err = task.resolveEarly()
@@ -538,6 +545,76 @@ func acquireParallelTask() *parallelTask {
 		}
 	}
 	return task
+}
+
+const maxWorkersPerLoader = 8
+
+// A loader has one sender at a time, even in a nested group. The data
+// lock serializes preparation and dispatch. Workers can exit concurrently.
+type parallelWorkers struct {
+	jobs  chan *parallelTask
+	done  <-chan struct{}
+	stop  context.CancelFunc
+	count atomic.Int32
+	timer *time.Timer
+	idle  bool
+}
+
+// A busy worker may itself be waiting for this branch. Hand off only to
+// a waiting goroutine, and never limit the number of in-flight loads.
+func (t *parallelTask) start() {
+	l := t.loader
+	if pool := l.workerPool; pool != nil {
+		w := l.workers
+		if w == nil || (w.idle && !w.timer.Stop()) {
+			// A fired timer owns the old cancel function, even if its callback
+			// has not run yet. Give the next workers a separate lifetime.
+			ctx, stop := context.WithCancel(pool.ctx)
+			w = &parallelWorkers{jobs: make(chan *parallelTask), done: ctx.Done(), stop: stop}
+			l.workers = w
+		}
+		w.idle = false
+		select {
+		case w.jobs <- t:
+			return
+		default:
+		}
+		if w.count.Load() < maxWorkersPerLoader && pool.reserve() {
+			w.count.Add(1)
+			go w.serve(t, pool)
+			return
+		}
+	}
+	go t.run()
+}
+
+// All tasks have joined. Share one timer across the loader, and leave
+// its deadline alone if this request did no parallel work.
+func (l *Loader) parkWorkers() {
+	if w := l.workers; w != nil && !w.idle {
+		w.idle = true
+		if w.timer == nil {
+			w.timer = time.AfterFunc(time.Second, w.stop)
+		} else {
+			w.timer.Reset(time.Second)
+		}
+	}
+}
+
+func (w *parallelWorkers) serve(t *parallelTask, pool *parallelLoaderPool) {
+	// Data sources may call runtime.Goexit.
+	defer pool.live.Add(-1)
+	defer w.count.Add(-1)
+	for {
+		t.run()
+		// Completion may already have returned t to its pool.
+		pprof.SetGoroutineLabels(context.Background())
+		select {
+		case t = <-w.jobs:
+		case <-w.done:
+			return
+		}
+	}
 }
 
 func (t *parallelTask) complete() {
@@ -588,18 +665,25 @@ func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) err
 				l.siblingsCanceled.Store(true)
 				cancel()
 			}}
+			// Only the outer group has exclusive use of the loader's join.
+			// Nested groups must still wait independently.
+			if l.workerPool != nil {
+				return l.resolveParallel(node.ChildNodes, scope, &l.workerJoin)
+			}
 		}
-		return l.resolveParallel(node.ChildNodes, scope)
+		return l.resolveParallel(node.ChildNodes, scope, new(parallelJoin))
 	default:
 		return nil
 	}
 }
 
-func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope) (err error) {
-	var join parallelJoin
+func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope, join *parallelJoin) (err error) {
 	// Join even if preparation panics or calls runtime.Goexit.
-	defer func() { err = errors.WithStack(join.wait()) }()
-	l.startParallel(nodes, scope, nil, &join)
+	defer func() {
+		err = errors.WithStack(join.wait())
+		*join = parallelJoin{}
+	}()
+	l.startParallel(nodes, scope, nil, join)
 	return nil
 }
 
@@ -646,7 +730,13 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 				producers.connect(prepared, nodes[started+1:], l.entities)
 			}
 		}
-		go task.run()
+		// Limit the cost of waking parked workers in wide groups. Start
+		// the remaining siblings directly, without probing the channel.
+		if started < maxWorkersPerLoader {
+			task.start()
+		} else {
+			go task.run()
+		}
 	}
 	completed = true
 }
