@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -137,6 +138,7 @@ type (
 		promRequestMetrics Provider
 		baseAttributes     []attribute.KeyValue
 		baseAttributesOpt  otelmetric.MeasurementOption
+		requestCache       requestOptionCache
 
 		// The cardinality limit is the hard limit on the number of metric streams that can be collected for a single instrument
 		//
@@ -202,7 +204,8 @@ type (
 // The store abstract OTEL and Prometheus metrics with a single interface.
 func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, error) {
 	h := &Metrics{
-		logger: zap.NewNop(),
+		logger:       zap.NewNop(),
+		requestCache: requestOptionCache{seed: maphash.MakeSeed()},
 	}
 
 	for _, opt := range opts {
@@ -234,9 +237,7 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 func (h *Metrics) MeasureInFlight(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) func() {
 	handlers := make([]func(), 0, 2)
 
-	opts := []otelmetric.AddOption{h.baseAttributesOpt, opt}
-
-	// Explode for prometheus metrics
+	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
 		handlers = append(handlers, h.promRequestMetrics.MeasureInFlight(ctx, opts...))
@@ -245,11 +246,8 @@ func (h *Metrics) MeasureInFlight(ctx context.Context, sliceAttr []attribute.Key
 			newOpts = append(newOpts, opts...)
 			handlers = append(handlers, h.promRequestMetrics.MeasureInFlight(ctx, newOpts...))
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	handlers = append(handlers, h.otlpRequestMetrics.MeasureInFlight(ctx, opts...))
 
@@ -261,9 +259,7 @@ func (h *Metrics) MeasureInFlight(ctx context.Context, sliceAttr []attribute.Key
 }
 
 func (h *Metrics) MeasureRequestCount(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
-	opts := []otelmetric.AddOption{h.baseAttributesOpt, opt}
-
-	// Explode for prometheus metrics
+	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureRequestCount(ctx, opts...)
@@ -272,11 +268,8 @@ func (h *Metrics) MeasureRequestCount(ctx context.Context, sliceAttr []attribute
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureRequestCount(ctx, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureRequestCount(ctx, opts...)
 }
@@ -318,9 +311,7 @@ func (h *Metrics) SetCircuitBreakerState(ctx context.Context, state bool, sliceA
 }
 
 func (h *Metrics) MeasureRequestSize(ctx context.Context, contentLength int64, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
-	opts := []otelmetric.AddOption{h.baseAttributesOpt, opt}
-
-	// Explode for prometheus metrics
+	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureRequestSize(ctx, contentLength, opts...)
@@ -329,19 +320,14 @@ func (h *Metrics) MeasureRequestSize(ctx context.Context, contentLength int64, s
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureRequestSize(ctx, contentLength, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureRequestSize(ctx, contentLength, opts...)
 }
 
 func (h *Metrics) MeasureResponseSize(ctx context.Context, size int64, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
-	opts := []otelmetric.AddOption{h.baseAttributesOpt, opt}
-
-	// Explode for prometheus metrics
+	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureResponseSize(ctx, size, opts...)
@@ -350,22 +336,17 @@ func (h *Metrics) MeasureResponseSize(ctx context.Context, size int64, sliceAttr
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureResponseSize(ctx, size, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureResponseSize(ctx, size, opts...)
 }
 
 func (h *Metrics) MeasureLatency(ctx context.Context, latency time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
-	opts := []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+	opts := h.requestRecordOptions(opt)
 
 	// Use floating point division here for higher precision (instead of Millisecond method).
 	latencyTime := float64(latency) / float64(time.Millisecond)
-
-	// Explode for prometheus metrics
 
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureLatency(ctx, latencyTime, opts...)
@@ -374,19 +355,14 @@ func (h *Metrics) MeasureLatency(ctx context.Context, latency time.Duration, sli
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureLatency(ctx, latencyTime, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureLatency(ctx, latencyTime, opts...)
 }
 
 func (h *Metrics) MeasureRequestError(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
-	opts := []otelmetric.AddOption{h.baseAttributesOpt, opt}
-
-	// Explode for prometheus metrics
+	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureRequestError(ctx, opts...)
@@ -395,22 +371,17 @@ func (h *Metrics) MeasureRequestError(ctx context.Context, sliceAttr []attribute
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureRequestError(ctx, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureRequestError(ctx, opts...)
 }
 
 func (h *Metrics) MeasureOperationPlanningTime(ctx context.Context, planningTime time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
-	opts := []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+	opts := h.requestRecordOptions(opt)
 
 	// Use floating point division here for higher precision (instead of Millisecond method).
 	elapsedTime := float64(planningTime) / float64(time.Millisecond)
-
-	// Explode for prometheus metrics
 
 	if len(sliceAttr) == 0 {
 		h.promRequestMetrics.MeasureOperationPlanningTime(ctx, elapsedTime, opts...)
@@ -419,11 +390,8 @@ func (h *Metrics) MeasureOperationPlanningTime(ctx context.Context, planningTime
 			newOpts = append(newOpts, opts...)
 			h.promRequestMetrics.MeasureOperationPlanningTime(ctx, elapsedTime, newOpts...)
 		})
+		opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 	}
-
-	// OTEL metrics
-
-	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureOperationPlanningTime(ctx, elapsedTime, opts...)
 }
