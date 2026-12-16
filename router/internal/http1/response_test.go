@@ -522,7 +522,7 @@ func TestResponseShutdownAndSwitch(t *testing.T) {
 func TestResponseHijackFlushesPendingBytes(t *testing.T) {
 	w, c := newWriter(t, &http.Request{})
 	var calls int
-	w.Reset(c, nil, &http.Request{}, nil, func() { calls++ })
+	w.Reset(c, nil, &http.Request{}, nil, func() error { calls++; return nil })
 	w.Header()["Date"] = nil
 	writeBody(t, w, "abc")
 	_, rw, err := w.Hijack()
@@ -546,5 +546,15 @@ func TestResponseHijackFlushesPendingBytes(t *testing.T) {
 	_, _, err = w.Hijack()
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 	require.Equal(t, 1, c.writes)
+	require.False(t, w.Hijacked())
+}
+
+func TestResponseHijackRefused(t *testing.T) {
+	w, c := newWriter(t, &http.Request{})
+	w.Reset(c, nil, &http.Request{}, nil, func() error { return io.ErrClosedPipe })
+	conn, rw, err := w.Hijack()
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	require.Nil(t, conn)
+	require.Nil(t, rw)
 	require.False(t, w.Hijacked())
 }

@@ -165,21 +165,24 @@ func (l *http1Listener) serve(c tcpSocket) {
 	var handedOff, hijacked bool
 	var poll sync.Mutex
 	var timer *time.Timer
-	onHijack := func() {
-		if active.Swap(false) {
-			l.busy.Add(-1)
+	onHijack := func() error {
+		if !stopAbort() {
+			return net.ErrClosed
 		}
+		// A queued idle-close callback can still run after stop. Keep active
+		// set so it cannot close the socket after ownership changes.
 		stop()
-		stopAbort()
+		l.busy.Add(-1)
 		timer.Stop()
 		poll.Lock()
 		hijacked = true
 		poll.Unlock()
 		s.ConnState(c, http.StateHijacked)
 		l.workers.Done()
+		return nil
 	}
 	defer func() {
-		if active.Load() {
+		if !hijacked && active.Load() {
 			l.busy.Add(-1)
 		}
 		stop()
@@ -230,12 +233,24 @@ func (l *http1Listener) serve(c tcpSocket) {
 		}
 		l.busy.Add(1)
 		active.Store(true)
+		// Shutdown may have observed an idle socket while Peek was returning.
+		if l.stopping.Err() != nil {
+			return
+		}
 		// Never allocate or wait for the declared body before the request size middleware runs.
 		data, _ := br.Peek(br.Buffered())
 		req, n := http1.ParseRequest(data, s.MaxHeaderBytes)
 		if req == nil {
 			if !first {
+				// With no WriteTimeout, net/http won't replace a deadline
+				// set by the previous handler's ResponseController.
+				if c.SetWriteDeadline(time.Time{}) != nil {
+					return
+				}
 				started = time.Now()
+			}
+			if !stopAbort() {
+				return
 			}
 			replay := &replayConn{
 				tcpSocket: c, prefix: data,
