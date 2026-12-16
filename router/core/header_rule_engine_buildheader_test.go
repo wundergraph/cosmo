@@ -925,3 +925,30 @@ func TestSubgraphHeadersBuilder_ConcurrentAccessSameSubgraph(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyStableGlobalRulesShareSubgraphHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		rule    *config.RequestHeaderRule
+		uniform bool
+	}{
+		{"named", &config.RequestHeaderRule{Operation: "propagate", Named: "X-Region"}, true},
+		{"constant", &config.RequestHeaderRule{Operation: "set", Name: "X-Region", Value: "eu"}, true},
+		{"file", &config.RequestHeaderRule{Operation: "set", Name: "X-Token", FromFile: &config.FileHeaderSource{Path: writeHeaderSourceFile(t, "value"), RefreshInterval: time.Second}}, false},
+		{"context", &config.RequestHeaderRule{Operation: "set", Name: "X-Token", ValueFrom: &config.CustomDynamicAttribute{ContextField: "token"}}, false},
+		{"expression", &config.RequestHeaderRule{Operation: "set", Name: "X-Token", Expression: "'value'"}, false},
+		{"multiple matches", &config.RequestHeaderRule{Operation: "propagate", Matching: "^X-Region-", Rename: "X-Region"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule := &config.GlobalHeaderRule{Request: []*config.RequestHeaderRule{tc.rule}}
+			hp, err := NewHeaderPropagation(t.Context(), zap.NewNop(), &config.HeaderRules{All: rule}, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.uniform, hp.uniformRequestRules)
+			scoped, err := NewHeaderPropagation(t.Context(), zap.NewNop(), &config.HeaderRules{
+				All: rule, Subgraphs: map[string]*config.GlobalHeaderRule{"accounts": rule},
+			}, nil)
+			require.NoError(t, err)
+			require.False(t, scoped.uniformRequestRules)
+		})
+	}
+}
