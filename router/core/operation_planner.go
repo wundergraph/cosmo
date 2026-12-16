@@ -22,7 +22,7 @@ import (
 type planWithMetaData struct {
 	preparedPlan                      plan.Plan
 	operationDocument, schemaDocument *ast.Document
-	typeFieldUsageInfo                []*graphqlschemausage.TypeFieldUsageInfo
+	typeFieldUsageInfo                []*graphqlmetricsv1.TypeFieldUsageInfo
 	argumentUsageInfo                 []*graphqlmetricsv1.ArgumentUsageInfo
 	preparedInputs                    *graphqlschemausage.PreparedInputs
 	content                           string
@@ -126,7 +126,10 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 	}
 
 	if p.trackUsageInfo {
-		out.typeFieldUsageInfo = graphqlschemausage.GetTypeFieldUsageInfo(out.preparedPlan)
+		// Both exporters only read the plan's field records. Convert once before
+		// sharing the plan, just as we do for argument metrics.
+		fields := graphqlschemausage.GetTypeFieldUsageInfo(out.preparedPlan)
+		out.typeFieldUsageInfo = graphqlschemausage.TypeFieldMetrics(fields).IntoGraphQLMetrics()
 		out.argumentUsageInfo, out.preparedInputs, err = graphqlschemausage.PrepareUsage(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
 		if err != nil {
 			return nil, err
