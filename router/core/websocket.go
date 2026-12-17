@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"syscall"
@@ -1427,6 +1428,26 @@ func (h *WebSocketConnectionHandler) handleComplete(msg *wsproto.Message) error 
 }
 
 func (h *WebsocketHandler) HandleMessage(handler *WebSocketConnectionHandler, msg *wsproto.Message) (err error) {
+	// A panic while handling one message must fail only that operation. Without this,
+	// it would terminate the process, because the connection goroutine and the net
+	// poller loop do not recover.
+	defer func() {
+		if r := recover(); r != nil {
+			h.logger.Error("[Recovery from websocket panic]",
+				zap.Any("error", r),
+				zap.String("message_id", msg.ID),
+				zap.ByteString("stack", debug.Stack()),
+			)
+			if msg.Type == wsproto.MessageTypeSubscribe {
+				handler.subscriptions.Delete(msg.ID)
+				if wErr := handler.writeErrorMessage(msg.ID, errors.New("internal server error")); wErr != nil {
+					h.logger.Warn("writing error message", zap.Error(wErr))
+				}
+			}
+			err = nil
+		}
+	}()
+
 	switch msg.Type {
 	case wsproto.MessageTypeTerminate:
 		return errClientTerminatedConnection
