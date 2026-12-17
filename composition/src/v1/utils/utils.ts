@@ -8,6 +8,7 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
+  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -28,8 +29,8 @@ import {
   STRING_SCALAR,
   UNION,
 } from '../../utils/string-constants';
-import { addIterableToSet } from '../../utils/utils';
-import { mergeRequiredScopesByAND, reduceScopes } from './scopes';
+import { addIterableToSet, getValueOrDefault } from '../../utils/utils';
+import { mergeRequiredScopesByAND, mergeScopeRequirements, reduceScopes } from './scopes';
 import { type Warning } from '../../warnings/types';
 import { highScopeCountWarning } from '../warnings/warnings';
 import type { KeyFieldSetData } from '../normalization/types/types';
@@ -339,16 +340,6 @@ export function upsertFieldAuthorizationData(
   return true;
 }
 
-function copyFieldAuthorizationDataByFieldName(
-  source: Map<string, FieldAuthorizationData>,
-): Map<string, FieldAuthorizationData> {
-  const target = new Map<string, FieldAuthorizationData>();
-  for (const [fieldName, data] of source) {
-    target.set(fieldName, copyFieldAuthorizationData(data));
-  }
-  return target;
-}
-
 function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthorizationData {
   return {
     fieldName: data.fieldName,
@@ -363,35 +354,42 @@ function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthoriz
   };
 }
 
-function copyAuthorizationData(data: AuthorizationData): AuthorizationData {
-  return {
-    fieldAuthDataByFieldName: copyFieldAuthorizationDataByFieldName(data.fieldAuthDataByFieldName),
-    requiredScopes: [...data.requiredScopes],
-    requiresAuthentication: data.requiresAuthentication,
-    typeName: data.typeName,
-  };
-}
-
 export function upsertAuthorizationData(
   authorizationDataByParentTypeName: Map<string, AuthorizationData>,
-  incomingData: AuthorizationData,
+  incomingData: AuthorizationData | AuthorizationData[],
   invalidORScopesCoords: Set<string>,
 ) {
-  const existingData = authorizationDataByParentTypeName.get(incomingData.typeName);
-  if (!existingData) {
-    authorizationDataByParentTypeName.set(incomingData.typeName, copyAuthorizationData(incomingData));
-    return;
+  // Original and inherited scopes share a coordinate but must be merged independently.
+  const pending = new Map<OriginalAuthorizationData, { coords: string; requirements: Set<string>[][] }>();
+  function collect(target: OriginalAuthorizationData, source: OriginalAuthorizationData, coords: string) {
+    target.requiresAuthentication ||= source.requiresAuthentication;
+    if (!source.requiredScopes.length) {
+      return;
+    }
+    const data = getValueOrDefault(pending, target, () => ({ coords, requirements: [target.requiredScopes] }));
+    data.requirements.push(source.requiredScopes);
   }
-  existingData.requiresAuthentication ||= incomingData.requiresAuthentication;
-  const scopes = mergeRequiredScopesByAND(existingData.requiredScopes, incomingData.requiredScopes, MAX_OR_SCOPES);
-  if (!scopes) {
-    invalidORScopesCoords.add(incomingData.typeName);
-  } else {
-    existingData.requiredScopes = scopes;
+
+  for (const source of Array.isArray(incomingData) ? incomingData : [incomingData]) {
+    const { typeName } = source;
+    const target = getValueOrDefault(authorizationDataByParentTypeName, typeName, () => newAuthorizationData(typeName));
+    collect(target, source, typeName);
+    for (const [fieldName, field] of source.fieldAuthDataByFieldName) {
+      const existing = getValueOrDefault(target.fieldAuthDataByFieldName, fieldName, () =>
+        newFieldAuthorizationData(fieldName),
+      );
+      const coords = `${typeName}.${fieldName}`;
+      collect(existing.inheritedData, field.inheritedData, coords);
+      collect(existing.originalData, field.originalData, coords);
+    }
   }
-  for (const [fieldName, fieldAuthData] of incomingData.fieldAuthDataByFieldName) {
-    if (!upsertFieldAuthorizationData(existingData.fieldAuthDataByFieldName, fieldAuthData)) {
-      invalidORScopesCoords.add(`${incomingData.typeName}.${fieldName}`);
+
+  for (const [target, { coords, requirements }] of pending) {
+    const scopes = mergeScopeRequirements(requirements, MAX_OR_SCOPES);
+    if (scopes) {
+      target.requiredScopes = scopes;
+    } else {
+      invalidORScopesCoords.add(coords);
     }
   }
 }

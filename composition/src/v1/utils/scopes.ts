@@ -1,6 +1,7 @@
 import { addSets } from '../../utils/utils';
 
 type Alternative = { scopes: Set<string>; index: number };
+type Requirement = Array<Set<string>>;
 
 function scopeKey(scopes: Set<string>): string {
   return JSON.stringify([...scopes].sort());
@@ -63,6 +64,63 @@ function firstSubsetIndices(sets: Array<Set<string>>, candidates: Array<Set<stri
     }
     return candidates.findIndex((candidate) => candidate.size < scopes.size && candidate.isSubsetOf(scopes));
   });
+}
+
+function mergeNextPair(pending: Requirement[], limit: number): boolean {
+  for (let i = 0; i < pending.length - 1; i++) {
+    for (let j = i + 1; j < pending.length; j++) {
+      const merged = mergeRequiredScopesByAND(pending[i], pending[j], limit);
+      if (merged) {
+        pending[i] = merged;
+        pending.splice(j, 1);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function mergeWithinLimit(requirements: Requirement[], limit: number): Requirement | undefined {
+  const pending = [...requirements];
+  // A different pair can narrow the rule enough for a previously oversized merge to fit.
+  while (pending.length > 1) {
+    if (!mergeNextPair(pending, limit)) {
+      return undefined;
+    }
+  }
+  return pending[0] ?? [];
+}
+
+export function mergeScopeRequirements(groups: Requirement[], limit: number): Requirement | undefined {
+  const requirements = groups.filter((group) => group.length);
+  if (requirements.length === 1) {
+    return requirements[0].length <= limit ? [...requirements[0]] : undefined;
+  }
+  if (requirements.length < 3 || requirements.reduce((count, group) => count * group.length, 1) <= limit) {
+    return mergeWithinLimit(requirements, limit);
+  }
+
+  // A later declaration can imply both sides of an oversized intermediate product.
+  // Start with the shortest lists and break ties independently of subgraph order.
+  const ordered = requirements
+    .map((group) => ({ group, key: JSON.stringify(group.map(scopeKey).sort()) }))
+    .sort((a, b) => a.group.length - b.group.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ group }) => group);
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const implied = ordered.some(
+      (other, j) => i !== j && firstSubsetIndices(other, ordered[i]).every((index) => index >= 0),
+    );
+    if (implied) {
+      ordered.splice(i, 1);
+    }
+  }
+
+  const merged = mergeWithinLimit(ordered, limit);
+  if (!merged || requirements.every((group, index) => ordered[index] === group)) {
+    return merged;
+  }
+  // Preserve the router's existing alternative and scope order whenever that merge fits.
+  return mergeWithinLimit(requirements, limit) ?? merged;
 }
 
 function partitionScopeAlternatives(target: Array<Set<string>>, source: Array<Set<string>>, reduced: boolean) {

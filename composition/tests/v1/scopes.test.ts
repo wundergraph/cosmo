@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { mergeRequiredScopesByAND } from '../../src';
-import { reduceScopes } from '../../src/v1/utils/scopes';
+import { mergeScopeRequirements, reduceScopes } from '../../src/v1/utils/scopes';
 
 describe('reduceScopes', () => {
   test('Equivalent alternatives keep the scope order of the first occurrence', () => {
@@ -13,6 +13,30 @@ describe('reduceScopes', () => {
     const scopes = [new Set(['a', 'b']), new Set(['c', 'd']), new Set(['b', 'e']), new Set(['b'])];
     expect(reduceScopes(scopes, 2)).toEqual([scopes[1], scopes[3]]);
     expect(reduceScopes(scopes, 1)).toBeUndefined();
+  });
+});
+
+describe('mergeScopeRequirements', () => {
+  test('Two overlapping declarations can merge first when both exceed the limit with the first declaration', () => {
+    const first = [new Set(['a']), new Set(['b'])];
+    const second = [new Set(['b', 'f']), new Set(['c']), new Set(['e'])];
+    const third = [new Set(['e']), new Set(['c', 'a']), new Set(['d', 'f'])];
+    const merged = mergeScopeRequirements([first, second, third], 4);
+    expect(new Set(merged)).toEqual(
+      new Set([new Set(['a', 'e']), new Set(['a', 'c']), new Set(['b', 'e']), new Set(['b', 'd', 'f'])]),
+    );
+    expect(mergeScopeRequirements([second, third, first], 3)).toBeUndefined();
+  });
+
+  test('An implied declaration keeps the original scope and alternative order when the merge fits', () => {
+    const pairs = [new Set(['a1', 'b1']), new Set(['a2', 'b2'])];
+    const a = [new Set(['a1']), new Set(['a2'])];
+    const b = [new Set(['b2']), new Set(['b1'])];
+    const result = mergeScopeRequirements([pairs, a, b], 2);
+    expect(result?.map((group) => [...group])).toEqual([
+      ['b2', 'a2'],
+      ['b1', 'a1'],
+    ]);
   });
 });
 

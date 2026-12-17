@@ -1245,6 +1245,54 @@ describe('Authorization directives tests', () => {
       }
     });
 
+    describe('Scope limits for a shareable field with overlapping requirements', () => {
+      const matchingPairs = Array.from({ length: 91 }, (_, i) => [`a${i}`, `b${i}`]);
+      const [subgraphA, subgraphB, subgraphC] = [
+        { name: 'A', scopes: scopeAlternatives('a', matchingPairs.length) },
+        { name: 'B', scopes: scopeAlternatives('b', matchingPairs.length) },
+        { name: 'C', scopes: JSON.stringify(matchingPairs) },
+      ].map(({ name, scopes }) =>
+        createSubgraph(
+          name,
+          `
+            type Query {
+              shared: ID @shareable @requiresScopes(scopes: ${scopes})
+            }
+          `,
+        ),
+      );
+
+      test.each(
+        [
+          [subgraphA, subgraphB, subgraphC],
+          [subgraphA, subgraphC, subgraphB],
+          [subgraphB, subgraphA, subgraphC],
+          [subgraphB, subgraphC, subgraphA],
+          [subgraphC, subgraphA, subgraphB],
+          [subgraphC, subgraphB, subgraphA],
+        ].map((subgraphs) => ({ order: subgraphs.map(({ name }) => name).join(', '), subgraphs })),
+      )(
+        'Base graphs and contracts retain exactly the 91 matching scope pairs for Query.shared in subgraph order $order',
+        ({ subgraphs }) => {
+          const base = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+          const contract = federateSubgraphsContractSuccess(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
+          for (const graph of [base, contract]) {
+            const config = graph.fieldConfigurations.find((f) => f.typeName === 'Query' && f.fieldName === 'shared');
+            expect(config?.requiredScopes?.map((pair) => [...pair].sort())).toStrictEqual(matchingPairs);
+          }
+        },
+      );
+
+      test('Base graphs and contracts reject 8281 distinct scope pairs for Query.shared from subgraphs A and B', () => {
+        const subgraphs = [subgraphA, subgraphB];
+        const base = federateSubgraphsFailure(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        const contract = federateSubgraphsContractFailure(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
+        for (const graph of [base, contract]) {
+          expect(graph.errors).toStrictEqual([orScopesLimitError(MAX_OR_SCOPES, ['Query.shared'])]);
+        }
+      });
+    });
+
     test('A mandatory scope on a shared field keeps the effective alternatives at the limit', () => {
       const subgraphs = [scopeAlternatives('scope', MAX_OR_SCOPES), '[["mandatory"]]'].map((scopes, i) =>
         createSubgraph(
