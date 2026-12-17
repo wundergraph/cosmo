@@ -36,9 +36,13 @@ func TestSharedScalarInputsUseRemappedPresenceAndNullness(t *testing.T) {
 	tags := &metrics.InputUsageInfo{NamedType: "String", Path: []string{"String"}}
 	nullTags := &metrics.InputUsageInfo{NamedType: "String", Path: []string{"String"}, IsNull: true}
 	require.Equal(t, []*metrics.InputUsageInfo{id, nullTags}, cached)
+	require.True(t, inputs.IsShared(cached))
+	require.False(t, inputs.IsShared(cached[:1]))
+	require.False(t, inputs.IsShared(nil))
 
 	// A caller that requests fresh records can change paths and null flags.
 	fresh := inputs.Collect(initial, map[string]string{"a": "key"})
+	require.False(t, inputs.IsShared(fresh))
 	fresh[0].Path[0] = "changed"
 	fresh[1].IsNull = false
 	require.Equal(t, []*metrics.InputUsageInfo{id, nullTags}, cached)
@@ -116,6 +120,7 @@ func TestEnumValuesAreCollectedOnEachRequest(t *testing.T) {
 	const schema = `schema { query: Query } scalar ID type Query { find(role:Role):ID } enum Role { USER ADMIN }`
 	inputs := prepareTestInputs(t, schema, `query Lookup($r:Role){find(role:$r)}`, astjson.MustParse(`{"r":"USER"}`), nil)
 	require.Nil(t, inputs.scalar)
+	require.False(t, inputs.IsShared(inputs.CollectShared(astjson.MustParse(`{"r":"USER"}`), nil)))
 	want := []*metrics.InputUsageInfo{{NamedType: "Role", Path: []string{"Role"}, EnumValues: []string{"ADMIN"}}}
 	require.Equal(t, want, inputs.CollectShared(astjson.MustParse(`{"r":"ADMIN"}`), nil))
 }
