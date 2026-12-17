@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.386.2](https://github.com/wundergraph/cosmo/compare/router@0.386.1...router@0.386.2) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** bump graphql-go-tools to v2.37.1 ([#3802](https://github.com/wundergraph/cosmo/issues/3802)) ([eb386c1](https://github.com/wundergraph/cosmo/commit/eb386c1132c07561540357520b2e39506c26f12c)) (@Noroth)
+
 ## [0.386.1](https://github.com/wundergraph/cosmo/compare/router@0.386.0...router@0.386.1) (2026-12-17)
 
 ### Bug Fixes
