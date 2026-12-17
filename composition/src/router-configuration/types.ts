@@ -79,7 +79,6 @@ export type FieldConfiguration = {
   subscriptionFilterCondition?: SubscriptionCondition;
   requiresAuthentication?: boolean;
   requiredScopes?: Array<Array<string>>;
-  requiredScopesByOR?: Array<Array<string>>;
 };
 
 export type FieldSetConditionData = {

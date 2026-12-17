@@ -8,6 +8,7 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
+  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -28,9 +29,12 @@ import {
   STRING_SCALAR,
   UNION,
 } from '../../utils/string-constants';
-import { addIterableToSet, addSets } from '../../utils/utils';
+import { addIterableToSet, getValueOrDefault } from '../../utils/utils';
+import { mergeRequiredScopesByAND, mergeScopeRequirements, reduceScopes } from './scopes';
+import { type Warning } from '../../warnings/types';
+import { highScopeCountWarning } from '../warnings/warnings';
 import type { KeyFieldSetData } from '../normalization/types/types';
-import { MAX_OR_SCOPES } from '../constants/constants';
+import { MAX_OR_SCOPES, OR_SCOPES_WARNING_THRESHOLD } from '../constants/constants';
 import 'core-js/modules/esnext.set.is-subset-of.v2';
 import 'core-js/modules/esnext.set.is-superset-of.v2';
 import type { CompositeOutputNodeKind } from '../../ast/utils';
@@ -264,7 +268,6 @@ export function newFieldAuthorizationData(fieldName: string): FieldAuthorization
     fieldName,
     inheritedData: {
       requiredScopes: [],
-      requiredScopesByOR: [],
       requiresAuthentication: false,
     },
     originalData: {
@@ -278,7 +281,6 @@ export function newAuthorizationData(typeName: string): AuthorizationData {
   return {
     fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
     requiredScopes: [],
-    requiredScopesByOR: [],
     requiresAuthentication: false,
     typeName,
   };
@@ -296,50 +298,16 @@ export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: S
   targetORScopes.push(sourceANDScopes);
 }
 
-export function mergeRequiredScopesByAND(
-  targetScopes: Array<Set<string>>,
-  sourceScopes: Array<Set<string>>,
-): Array<Set<string>> {
-  if (targetScopes.length < 1 || sourceScopes.length < 1) {
-    for (const sourceANDScopes of sourceScopes) {
-      targetScopes.push(new Set<string>(sourceANDScopes));
-    }
-    return targetScopes;
-  }
-  const mergedANDScopes: Array<Set<string>> = [];
-  for (const sourceANDScopes of sourceScopes) {
-    for (const targetANDScopes of targetScopes) {
-      const mergedScopes = addSets(sourceANDScopes, targetANDScopes);
-      addScopes(mergedANDScopes, mergedScopes);
-    }
-  }
-  return mergedANDScopes;
-}
-
-type Requirements = {
-  requiredScopes: Array<Set<string>>;
-  requiredScopesByOR?: Array<Set<string>>;
-};
-
-/* The limit applies to the product of the alternatives, before the merge removes superfluous alternatives.
- * The legacy OR scopes are merged by AND too, as for a requirement that a field inherits from its return type.
- * */
-export function mergeRequirementsByANDWithinLimit(target: Requirements, source: Requirements): boolean {
-  if (target.requiredScopes.length * source.requiredScopes.length > MAX_OR_SCOPES) {
-    return false;
-  }
-  target.requiredScopes = mergeRequiredScopesByAND(target.requiredScopes, source.requiredScopes);
-  if (target.requiredScopesByOR && source.requiredScopesByOR) {
-    target.requiredScopesByOR = mergeRequiredScopesByAND(target.requiredScopesByOR, source.requiredScopesByOR);
-  }
-  return true;
-}
+export { mergeRequiredScopesByAND };
 
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
-  for (const sourceANDScopes of sourceScopes) {
-    addScopes(targetScopes, sourceANDScopes);
+  const alternatives = reduceScopes([...targetScopes, ...sourceScopes], MAX_OR_SCOPES);
+  if (!alternatives) {
+    return false;
   }
-  return targetScopes.length <= MAX_OR_SCOPES;
+  targetScopes.length = 0;
+  targetScopes.push(...alternatives);
+  return true;
 }
 
 export function upsertFieldAuthorizationData(
@@ -354,36 +322,22 @@ export function upsertFieldAuthorizationData(
   }
   existingData.inheritedData.requiresAuthentication ||= incomingData.inheritedData.requiresAuthentication;
   existingData.originalData.requiresAuthentication ||= incomingData.originalData.requiresAuthentication;
-  if (
-    !mergeRequiredScopesByOR(
-      existingData.inheritedData.requiredScopesByOR,
-      incomingData.inheritedData.requiredScopes,
-    ) ||
-    existingData.inheritedData.requiredScopes.length * incomingData.inheritedData.requiredScopes.length >
-      MAX_OR_SCOPES ||
-    existingData.originalData.requiredScopes.length * incomingData.originalData.requiredScopes.length > MAX_OR_SCOPES
-  ) {
-    return false;
-  }
-  existingData.inheritedData.requiredScopes = mergeRequiredScopesByAND(
+  const inherited = mergeRequiredScopesByAND(
     existingData.inheritedData.requiredScopes,
     incomingData.inheritedData.requiredScopes,
+    MAX_OR_SCOPES,
   );
-  existingData.originalData.requiredScopes = mergeRequiredScopesByAND(
+  const original = mergeRequiredScopesByAND(
     existingData.originalData.requiredScopes,
     incomingData.originalData.requiredScopes,
+    MAX_OR_SCOPES,
   );
-  return true;
-}
-
-function copyFieldAuthorizationDataByFieldName(
-  source: Map<string, FieldAuthorizationData>,
-): Map<string, FieldAuthorizationData> {
-  const target = new Map<string, FieldAuthorizationData>();
-  for (const [fieldName, data] of source) {
-    target.set(fieldName, copyFieldAuthorizationData(data));
+  if (!inherited || !original) {
+    return false;
   }
-  return target;
+  existingData.inheritedData.requiredScopes = inherited;
+  existingData.originalData.requiredScopes = original;
+  return true;
 }
 
 function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthorizationData {
@@ -391,7 +345,6 @@ function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthoriz
     fieldName: data.fieldName,
     inheritedData: {
       requiredScopes: [...data.inheritedData.requiredScopes],
-      requiredScopesByOR: [...data.inheritedData.requiredScopes],
       requiresAuthentication: data.inheritedData.requiresAuthentication,
     },
     originalData: {
@@ -401,38 +354,42 @@ function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthoriz
   };
 }
 
-function copyAuthorizationData(data: AuthorizationData): AuthorizationData {
-  return {
-    fieldAuthDataByFieldName: copyFieldAuthorizationDataByFieldName(data.fieldAuthDataByFieldName),
-    requiredScopes: [...data.requiredScopes],
-    requiredScopesByOR: [...data.requiredScopes],
-    requiresAuthentication: data.requiresAuthentication,
-    typeName: data.typeName,
-  };
-}
-
 export function upsertAuthorizationData(
   authorizationDataByParentTypeName: Map<string, AuthorizationData>,
-  incomingData: AuthorizationData,
+  incomingData: AuthorizationData | AuthorizationData[],
   invalidORScopesCoords: Set<string>,
 ) {
-  const existingData = authorizationDataByParentTypeName.get(incomingData.typeName);
-  if (!existingData) {
-    authorizationDataByParentTypeName.set(incomingData.typeName, copyAuthorizationData(incomingData));
-    return;
+  // Original and inherited scopes share a coordinate but must be merged independently.
+  const pending = new Map<OriginalAuthorizationData, { coords: string; requirements: Set<string>[][] }>();
+  function collect(target: OriginalAuthorizationData, source: OriginalAuthorizationData, coords: string) {
+    target.requiresAuthentication ||= source.requiresAuthentication;
+    if (!source.requiredScopes.length) {
+      return;
+    }
+    const data = getValueOrDefault(pending, target, () => ({ coords, requirements: [target.requiredScopes] }));
+    data.requirements.push(source.requiredScopes);
   }
-  existingData.requiresAuthentication ||= incomingData.requiresAuthentication;
-  if (
-    !mergeRequiredScopesByOR(existingData.requiredScopesByOR, incomingData.requiredScopes) ||
-    existingData.requiredScopes.length * incomingData.requiredScopes.length > MAX_OR_SCOPES
-  ) {
-    invalidORScopesCoords.add(incomingData.typeName);
-  } else {
-    existingData.requiredScopes = mergeRequiredScopesByAND(existingData.requiredScopes, incomingData.requiredScopes);
+
+  for (const source of Array.isArray(incomingData) ? incomingData : [incomingData]) {
+    const { typeName } = source;
+    const target = getValueOrDefault(authorizationDataByParentTypeName, typeName, () => newAuthorizationData(typeName));
+    collect(target, source, typeName);
+    for (const [fieldName, field] of source.fieldAuthDataByFieldName) {
+      const existing = getValueOrDefault(target.fieldAuthDataByFieldName, fieldName, () =>
+        newFieldAuthorizationData(fieldName),
+      );
+      const coords = `${typeName}.${fieldName}`;
+      collect(existing.inheritedData, field.inheritedData, coords);
+      collect(existing.originalData, field.originalData, coords);
+    }
   }
-  for (const [fieldName, fieldAuthData] of incomingData.fieldAuthDataByFieldName) {
-    if (!upsertFieldAuthorizationData(existingData.fieldAuthDataByFieldName, fieldAuthData)) {
-      invalidORScopesCoords.add(`${incomingData.typeName}.${fieldName}`);
+
+  for (const [target, { coords, requirements }] of pending) {
+    const scopes = mergeScopeRequirements(requirements, MAX_OR_SCOPES);
+    if (scopes) {
+      target.requiredScopes = scopes;
+    } else {
+      invalidORScopesCoords.add(coords);
     }
   }
 }
@@ -440,17 +397,19 @@ export function upsertAuthorizationData(
 export function upsertAuthorizationConfiguration(
   fieldConfigurationByFieldCoords: Map<string, FieldConfiguration>,
   authorizationData: AuthorizationData,
+  warnings?: Warning[],
 ) {
   const typeName = authorizationData.typeName;
   for (const [fieldName, fieldAuthData] of authorizationData.fieldAuthDataByFieldName) {
     const fieldCoords = `${typeName}.${fieldName}`;
+    const count = fieldAuthData.inheritedData.requiredScopes.length;
+    if (count >= OR_SCOPES_WARNING_THRESHOLD) {
+      warnings?.push(highScopeCountWarning(fieldCoords, count));
+    }
     const existingConfig = fieldConfigurationByFieldCoords.get(fieldCoords);
     if (existingConfig) {
       existingConfig.requiresAuthentication = fieldAuthData.inheritedData.requiresAuthentication;
       existingConfig.requiredScopes = fieldAuthData.inheritedData.requiredScopes.map((orScopes) => [...orScopes]);
-      existingConfig.requiredScopesByOR = fieldAuthData.inheritedData.requiredScopesByOR.map((orScopes) => [
-        ...orScopes,
-      ]);
     } else {
       fieldConfigurationByFieldCoords.set(fieldCoords, {
         argumentNames: [],
@@ -458,7 +417,6 @@ export function upsertAuthorizationConfiguration(
         fieldName,
         requiresAuthentication: fieldAuthData.inheritedData.requiresAuthentication,
         requiredScopes: fieldAuthData.inheritedData.requiredScopes.map((orScopes) => [...orScopes]),
-        requiredScopesByOR: fieldAuthData.inheritedData.requiredScopesByOR.map((orScopes) => [...orScopes]),
       });
     }
   }

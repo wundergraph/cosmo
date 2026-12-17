@@ -282,16 +282,11 @@ export function generateFieldConfigurations(
       compositionFieldConfiguration.requiredScopes?.map((andScopes: string[]) =>
         create(ScopesSchema, { requiredAndScopes: andScopes }),
       ) || [];
-    const requiredOrScopesByOr =
-      compositionFieldConfiguration.requiredScopesByOR?.map((andScopes: string[]) =>
-        create(ScopesSchema, { requiredAndScopes: andScopes }),
-      ) || [];
     const hasRequiredOrScopes = requiredOrScopes.length > 0;
     if (compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes) {
       fieldConfiguration.authorizationConfiguration = create(AuthorizationConfigurationSchema, {
         requiresAuthentication: compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes,
         requiredOrScopes,
-        requiredOrScopesByOr,
       });
     }
     if (compositionFieldConfiguration.subscriptionFilterCondition) {

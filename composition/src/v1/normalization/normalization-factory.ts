@@ -59,7 +59,6 @@ import {
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
 import {
-  addScopes,
   fieldDatasToSimpleFieldDatas,
   isCompositeOutputNodeKind,
   isObjectDefinitionData,
@@ -67,6 +66,7 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
+  mergeRequiredScopesByOR,
   newAuthorizationData,
   newFieldAuthorizationData,
 } from '../utils/utils';
@@ -214,8 +214,10 @@ import {
 } from '../../router-configuration/types';
 import { printTypeNode } from '@graphql-tools/merge';
 import {
+  coercedScopesArgumentWarning,
   composedOneOfDirectiveWarning,
   consumerInactiveThresholdInvalidValueWarning,
+  emptyScopeAlternativeWarning,
   externalEntityExtensionKeyFieldWarning,
   externalInterfaceFieldsWarning,
   fieldAlreadyProvidedWarning,
@@ -795,25 +797,9 @@ export class NormalizationFactory {
       if (!isRequiresScopes || argumentName !== SCOPES) {
         continue;
       }
-      /* The validator coerces a single value into a list: "a" becomes [["a"]], and ["a", "b"] becomes [["a"], ["b"]].
-       * [["a"], ["b"]] means a OR b, but the author of ["a", "b"] can mean a AND b.
-       * So the requirements must be a list of lists, with no coercion.
-       * */
-      const requirementsNode = argumentNode.value;
-      if (requirementsNode.kind !== Kind.LIST || requirementsNode.values.some((node) => node.kind !== Kind.LIST)) {
-        errorMessages.push(
-          invalidArgumentValueErrorMessage(
-            print(requirementsNode),
-            `@${directiveName}`,
-            argumentName,
-            printTypeNode(argumentData.type),
-          ),
-        );
-        continue;
-      }
       this.extractAuthorizationRequirements({
         directiveCoords,
-        requirementNodes: requirementsNode.values,
+        requirementNodes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
         requirements,
       });
     }
@@ -3121,22 +3107,48 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
+  #coerceScopesArgument(value: ConstValueNode, directiveCoords: string): ReadonlyArray<ListValueNode> {
+    const groups = value.kind === Kind.LIST ? value.values : [value];
+    if (groups.every((group) => group.kind === Kind.LIST)) {
+      return groups;
+    }
+    const coerced = groups.map<ListValueNode>((group) =>
+      group.kind === Kind.LIST ? group : { kind: Kind.LIST, values: [group] },
+    );
+    this.warnings.push(
+      coercedScopesArgumentWarning({
+        coords: directiveCoords,
+        subgraphName: this.subgraphName,
+        originalValue: print(value),
+        coercedValue: print({ kind: Kind.LIST, values: coerced }),
+      }),
+    );
+    return coerced;
+  }
+
   extractAuthorizationRequirements({
     directiveCoords,
     requirementNodes,
     requirements,
   }: ExtractAuthorizationRequirementsParams) {
-    if (requirementNodes.length > MAX_OR_SCOPES) {
-      this.invalidORScopesCoords.add(directiveCoords);
-      return;
-    }
-    for (const requirementNode of requirementNodes) {
-      const newANDRequirement = new Set<string>();
-      for (const value of (requirementNode as ListValueNode).values) {
-        newANDRequirement.add((value as StringValueNode).value);
+    const alternatives: Array<Set<string>> = [];
+    for (const alternative of requirementNodes) {
+      const { values } = alternative as ListValueNode;
+      // An empty set is a subset of every alternative. Reduction would discard all other alternatives in this directive.
+      if (values.length === 0) {
+        continue;
       }
-      // An empty alternative is always satisfied, so addScopes removes every other alternative of the directive.
-      addScopes(requirements, newANDRequirement);
+      const scopes = new Set<string>();
+      for (const scope of values) {
+        scopes.add((scope as StringValueNode).value);
+      }
+      alternatives.push(scopes);
+    }
+    if (alternatives.length < requirementNodes.length) {
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
+    }
+    if (!mergeRequiredScopesByOR(requirements, alternatives)) {
+      this.invalidORScopesCoords.add(directiveCoords);
     }
   }
 

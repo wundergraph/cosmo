@@ -2,13 +2,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as url from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { create, toJsonString } from '@bufbuild/protobuf';
+import { create, toJson, toJsonString } from '@bufbuild/protobuf';
 import { printSchema } from 'graphql';
 import { federateSubgraphs, FederationSuccess, LATEST_ROUTER_COMPATIBILITY_VERSION } from '@wundergraph/composition';
 
 import {
   EntityMappingSchema,
   EnumMappingSchema,
+  FieldConfigurationSchema,
   GRPCMappingSchema,
   OperationMappingSchema,
   RouterConfigSchema,
@@ -17,6 +18,7 @@ import {
 
 import { buildRouterConfig, ComposedSubgraph, ComposedSubgraphPlugin, SubgraphKind } from '../src';
 import { normalizationFailureError } from '../src/router-config/errors';
+import { generateFieldConfigurations } from '../src/router-config/graphql-configuration';
 import {
   federateTestSubgraphs,
   simpleAccounts,
@@ -29,6 +31,25 @@ import {
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 describe('Router Config Builder', () => {
+  test('Only effective scopes appear in the router configuration for a legacy field', () => {
+    const legacyField = {
+      typeName: 'Query',
+      fieldName: 'item',
+      argumentNames: [],
+      requiredScopes: [['read', 'private']],
+      requiredScopesByOR: [['read'], ['private']],
+    };
+    const [field] = generateFieldConfigurations([legacyField]);
+    expect(toJson(FieldConfigurationSchema, field)).toEqual({
+      typeName: 'Query',
+      fieldName: 'item',
+      authorizationConfiguration: {
+        requiresAuthentication: true,
+        requiredOrScopes: [{ requiredAndScopes: ['read', 'private'] }],
+      },
+    });
+  });
+
   test('Build Subgraph schema', () => {
     const result = federateTestSubgraphs() as FederationSuccess;
     expect(result.success).toBe(true);
