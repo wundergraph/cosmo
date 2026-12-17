@@ -13,7 +13,7 @@ idiomatic_version_file_enable_tools = ["node", "pnpm"]
 GOTOOLCHAIN = "local"
 
 [tools]
-go = "1.26.11"
+go = "1.26.12"
 bun = "1.4.5"
 buf = "1.34.0"
 dbmate = "2.6.0"
