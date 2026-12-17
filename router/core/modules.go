@@ -104,7 +104,7 @@ type RouterMiddlewareHandler interface {
 	Middleware(ctx RequestContext, next http.Handler)
 }
 
-// PolicyDecisionHandler decides the @policy policies of an operation when authorization.policies.source is module.
+// PolicyDecisionHandler decides the @policy policies of an operation when authorization.policies.module.enabled is true.
 // The router calls it once per operation with the sorted policy names that the operation requires.
 // It returns the granted policies, and an error rejects the operation as unauthorized.
 type PolicyDecisionHandler interface {

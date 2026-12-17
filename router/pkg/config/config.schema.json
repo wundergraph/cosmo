@@ -2586,14 +2586,20 @@
         },
         "policies": {
           "type": "object",
-          "description": "The decision source for fields with the @policy directive. Without this configuration, the router denies every field that requires a policy.",
+          "description": "The decision sources for fields with the @policy directive. Without an enabled source, the router denies every field that requires a policy.",
           "additionalProperties": false,
-          "required": ["source"],
           "properties": {
-            "source": {
-              "type": "string",
-              "enum": ["module"],
-              "description": "The source that grants policies. The value 'module' asks the custom module that implements PolicyDecisionHandler, once per operation."
+            "module": {
+              "type": "object",
+              "description": "The custom module that implements PolicyDecisionHandler as the decision source.",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Enable the module as the decision source. If the value is true, the router asks the module once per operation for the granted policies. The router does not start when no module implements PolicyDecisionHandler."
+                }
+              }
             }
           }
         }

@@ -773,9 +773,14 @@ type AuthorizationConfiguration struct {
 	Policies                         PolicyConfiguration `yaml:"policies"`
 }
 
-// PolicyConfiguration selects the decision source for fields with @policy.
+// PolicyConfiguration configures the decision sources for fields with @policy.
 type PolicyConfiguration struct {
-	Source string `yaml:"source"`
+	Module PolicyModuleConfiguration `yaml:"module"`
+}
+
+// PolicyModuleConfiguration enables the custom module that implements core.PolicyDecisionHandler as the decision source.
+type PolicyModuleConfiguration struct {
+	Enabled bool `yaml:"enabled" envDefault:"false" env:"AUTHORIZATION_POLICIES_MODULE_ENABLED"`
 }
 
 type RateLimitConfiguration struct {

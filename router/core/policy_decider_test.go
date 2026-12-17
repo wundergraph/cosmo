@@ -28,28 +28,28 @@ func (f policyModuleFunc) DecidePolicies(ctx RequestContext, required []string) 
 func TestPolicyDecider(t *testing.T) {
 	t.Parallel()
 
-	t.Run("no source configures no decider", func(t *testing.T) {
+	moduleEnabled := config.PolicyConfiguration{
+		Module: config.PolicyModuleConfiguration{
+			Enabled: true,
+		},
+	}
+
+	t.Run("a module that is not enabled configures no decider", func(t *testing.T) {
 		t.Parallel()
 		d, err := newPolicyDecider(config.PolicyConfiguration{}, headerPolicyModule{})
 		require.NoError(t, err)
 		require.Nil(t, d)
 	})
 
-	t.Run("the module source requires a module", func(t *testing.T) {
+	t.Run("the enabled module source requires a module", func(t *testing.T) {
 		t.Parallel()
-		_, err := newPolicyDecider(config.PolicyConfiguration{Source: "module"}, nil)
-		require.Error(t, err)
-	})
-
-	t.Run("an unknown source fails", func(t *testing.T) {
-		t.Parallel()
-		_, err := newPolicyDecider(config.PolicyConfiguration{Source: "unknown"}, headerPolicyModule{})
+		_, err := newPolicyDecider(moduleEnabled, nil)
 		require.Error(t, err)
 	})
 
 	t.Run("the module decider passes the request context to the module", func(t *testing.T) {
 		t.Parallel()
-		d, err := newPolicyDecider(config.PolicyConfiguration{Source: "module"}, headerPolicyModule{})
+		d, err := newPolicyDecider(moduleEnabled, headerPolicyModule{})
 		require.NoError(t, err)
 
 		request := httptest.NewRequest(http.MethodPost, "/graphql", nil)
@@ -144,7 +144,7 @@ func TestPolicyDecider(t *testing.T) {
 
 	t.Run("the module decider fails without a request context", func(t *testing.T) {
 		t.Parallel()
-		d, err := newPolicyDecider(config.PolicyConfiguration{Source: "module"}, headerPolicyModule{})
+		d, err := newPolicyDecider(moduleEnabled, headerPolicyModule{})
 		require.NoError(t, err)
 
 		_, err = d.Decide(context.Background(), []string{"a"})

@@ -68,15 +68,11 @@ func (d *modulePolicyDecider) Decide(ctx context.Context, required []string) ([]
 }
 
 func newPolicyDecider(cfg config.PolicyConfiguration, handler PolicyDecisionHandler) (PolicyDecider, error) {
-	switch cfg.Source {
-	case "":
+	if !cfg.Module.Enabled {
 		return nil, nil
-	case "module":
-		if handler == nil {
-			return nil, fmt.Errorf("authorization.policies.source module requires a PolicyDecisionHandler")
-		}
-		return &modulePolicyDecider{handler: handler}, nil
-	default:
-		return nil, fmt.Errorf("unknown policy source %q", cfg.Source)
 	}
+	if handler == nil {
+		return nil, fmt.Errorf("authorization.policies.module.enabled requires a PolicyDecisionHandler")
+	}
+	return &modulePolicyDecider{handler: handler}, nil
 }

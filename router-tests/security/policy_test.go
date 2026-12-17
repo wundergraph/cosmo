@@ -70,7 +70,9 @@ func modulePolicySource(authorization config.AuthorizationConfiguration, module 
 		module = &custompolicy.PolicyModule{}
 	}
 	authorization.Policies = config.PolicyConfiguration{
-		Source: "module",
+		Module: config.PolicyModuleConfiguration{
+			Enabled: true,
+		},
 	}
 	return []core.Option{
 		core.WithModulesConfig(map[string]any{

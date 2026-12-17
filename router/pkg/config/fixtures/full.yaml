@@ -413,7 +413,8 @@ authentication:
 authorization:
   require_authentication: false # Set to true to disable requests without authentication
   policies:
-    source: module
+    module:
+      enabled: true
 
 cdn:
   url: https://cosmo-cdn.wundergraph.com

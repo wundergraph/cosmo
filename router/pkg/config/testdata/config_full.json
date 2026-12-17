@@ -786,7 +786,9 @@
     "RejectOperationIfUnauthorized": false,
     "EnablePreFetchFieldAuthorization": false,
     "Policies": {
-      "Source": "module"
+      "Module": {
+        "Enabled": true
+      }
     }
   },
   "RateLimit": {
