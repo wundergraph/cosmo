@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -20,6 +22,9 @@ import (
 )
 
 type planWithMetaData struct {
+	metricOptions                     [8]atomic.Pointer[planMetricOption]
+	operationHash                     uint64
+	operationType                     OperationType
 	preparedPlan                      plan.Plan
 	operationDocument, schemaDocument *ast.Document
 	typeFieldUsageInfo                []*graphqlschemausage.TypeFieldUsageInfo
@@ -118,7 +123,9 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 		return nil, err
 	}
 
-	out.operationName = ctx.name
+	out.operationName = strings.Clone(ctx.name)
+	out.operationHash = ctx.hash
+	out.operationType = ctx.opType
 
 	if opts.operationContent {
 		out.content = ctx.Content()
