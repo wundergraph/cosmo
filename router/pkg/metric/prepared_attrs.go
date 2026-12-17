@@ -8,9 +8,7 @@ import (
 	otelmetric "go.opentelemetry.io/otel/metric"
 )
 
-// Each graph store has fixed base attributes. Only the merged labels are
-// cached here. The shared meter provider still filters labels and enforces
-// cardinality independently for each instrument across reloads.
+// Each graph caches merged labels. The shared provider owns the series.
 type requestOptionCache struct {
 	seed  maphash.Seed
 	slots [64]atomic.Pointer[requestOption]
@@ -49,6 +47,9 @@ func (h *Metrics) requestAttributes(attrs attribute.Set) *requestOption {
 	opt := otelmetric.WithAttributeSet(attrs)
 	config := otelmetric.NewAddConfig([]otelmetric.AddOption{h.baseAttributesOpt, opt})
 	merged := otelmetric.WithAttributeSet(config.Attributes())
+	if s := h.meters.prom; s != nil {
+		merged = &seriesOption{MeasurementOption: merged, owner: s, attrs: s.labels(config.Attributes())}
+	}
 	entry := &requestOption{
 		MeasurementOption: opt,
 		store:             h,
