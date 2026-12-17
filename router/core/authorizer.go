@@ -377,18 +377,21 @@ func (a *CosmoAuthorizer) decidePolicies(ctx context.Context, prepared plan.Plan
 	case *plan.DeferResponsePlan:
 		info = p.Response.Response.Info
 	}
+	// An operation with no protected field needs no decision. The field checks read a missing value as no
+	// grants and as false, so the context needs no values.
+	if info == nil || len(info.AuthorizationCoordinates) == 0 {
+		return ctx, nil
+	}
 	var required []string
-	policyRulesOnly := info != nil && len(info.AuthorizationCoordinates) > 0
-	if info != nil {
-		for _, coordinate := range info.AuthorizationCoordinates {
-			authorization := a.authorizationForField(coordinate.Coordinate)
-			requiredOrPolicies := authorization.GetRequiredOrPolicies()
-			if len(requiredOrPolicies) == 0 || len(authorization.GetRequiredOrScopes()) > 0 || authorization.GetRequiresAuthentication() {
-				policyRulesOnly = false
-			}
-			for _, group := range requiredOrPolicies {
-				required = append(required, group.GetRequiredAndPolicies()...)
-			}
+	policyRulesOnly := true
+	for _, coordinate := range info.AuthorizationCoordinates {
+		authorization := a.authorizationForField(coordinate.Coordinate)
+		requiredOrPolicies := authorization.GetRequiredOrPolicies()
+		if len(requiredOrPolicies) == 0 || len(authorization.GetRequiredOrScopes()) > 0 || authorization.GetRequiresAuthentication() {
+			policyRulesOnly = false
+		}
+		for _, group := range requiredOrPolicies {
+			required = append(required, group.GetRequiredAndPolicies()...)
 		}
 	}
 	slices.Sort(required)

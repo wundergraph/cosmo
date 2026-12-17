@@ -330,6 +330,45 @@ func TestCosmoAuthorizer_Policies(t *testing.T) {
 		}
 	})
 
+	// The graph has the policy field Query.secret, but the operation selects no protected field. The decider
+	// must not be called, and the context must come back with no added value.
+	t.Run("an operation with no protected field keeps its context", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range []struct {
+			name string
+			info *resolve.GraphQLResponseInfo
+		}{
+			{
+				name: "no response info",
+			},
+			{
+				name: "no authorization coordinates",
+				info: &resolve.GraphQLResponseInfo{},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				d := &recordingPolicyDecider{}
+				a := NewCosmoAuthorizer(&CosmoAuthorizerOptions{
+					PolicyDecider: d,
+					FieldConfigurations: []*nodev1.FieldConfiguration{
+						policyFieldConfig("Query", "secret", []string{"a"}),
+					},
+				})
+
+				ctx, err := a.decidePolicies(context.Background(), &plan.SynchronousResponsePlan{
+					Response: &resolve.GraphQLResponse{
+						Info: tt.info,
+					},
+				})
+				require.NoError(t, err)
+				require.Equal(t, context.Background(), ctx)
+				require.Equal(t, 0, d.calls)
+			})
+		}
+	})
+
 	// The field Query.secret requires the policies a and b, and the decider grants a and admin. The field is
 	// denied, and the extension must report only the granted policy a that the operation requires, without
 	// admin. The slice that the decider returned must stay unchanged.
