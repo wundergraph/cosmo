@@ -356,8 +356,8 @@ func TestCumulativeCounterBindings(t *testing.T) {
 		want := attribute.NewSet(attribute.Map("nested", attribute.Slice("list", attribute.MapValue(attribute.Int("k", 2)))))
 		opt := RequestOption(bound.Metrics, attribute.NewSet(nested))
 		binding := bound.requestAddOptions(opt)[0].(*seriesOption)
-		require.Same(t, s, binding.owner)
-		require.Equal(t, want, binding.attrs)
+		require.Same(t, s, binding.prom.owner)
+		require.Equal(t, want, binding.prom.attrs)
 		empty, err := s.Produce(t.Context())
 		require.NoError(t, err)
 		require.Nil(t, empty)
@@ -366,7 +366,7 @@ func TestCumulativeCounterBindings(t *testing.T) {
 		counters := []int{requests, failures, requestBytes, responseBytes, inFlight}
 		for _, i := range counters {
 			require.Len(t, s.streams[i], 1)
-			require.Same(t, s.streams[i][want.Equivalent()], binding.points[i].Load())
+			require.Same(t, s.streams[i][want.Equivalent()], binding.prom.points[i].Load())
 		}
 		first, err := s.Produce(t.Context())
 		require.NoError(t, err)
@@ -397,7 +397,7 @@ func TestCumulativeCounterBindings(t *testing.T) {
 			if i == inFlight {
 				expected = 0
 			}
-			require.Equal(t, expected, binding.points[i].Load().value.Load())
+			require.Equal(t, expected, binding.prom.points[i].Load().value.Load())
 		}
 	})
 }
@@ -449,7 +449,7 @@ func TestCumulativeLatencySnapshots(t *testing.T) {
 		time.Sleep(time.Second)
 		store.MeasureLatency(ctx, 10*time.Millisecond, nil, opt)
 		binding := store.requestRecordOptions(opt)[0].(*seriesOption)
-		require.Same(t, pending, binding.points[latency].Load())
+		require.Same(t, pending, binding.prom.points[latency].Load())
 		snap := func() metricdata.HistogramDataPoint[float64] {
 			t.Helper()
 			out, err := s.Produce(ctx)

@@ -47,8 +47,12 @@ func (h *Metrics) requestAttributes(attrs attribute.Set) *requestOption {
 	opt := otelmetric.WithAttributeSet(attrs)
 	config := otelmetric.NewAddConfig([]otelmetric.AddOption{h.baseAttributesOpt, opt})
 	merged := otelmetric.WithAttributeSet(config.Attributes())
-	if s := h.meters.prom; s != nil {
-		merged = &seriesOption{MeasurementOption: merged, owner: s, attrs: s.labels(config.Attributes())}
+	if h.meters.prom != nil || h.meters.otlp != nil {
+		merged = &seriesOption{
+			MeasurementOption: merged,
+			prom:              h.meters.prom.prepare(config.Attributes()),
+			otlp:              h.meters.otlp.prepare(config.Attributes()),
+		}
 	}
 	entry := &requestOption{
 		MeasurementOption: opt,
