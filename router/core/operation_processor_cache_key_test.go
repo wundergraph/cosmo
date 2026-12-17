@@ -52,6 +52,9 @@ func normalizeBody(t *testing.T, p *OperationProcessor, cache *ristretto.Cache[[
 	require.NoError(t, kit.Parse())
 	_, err = kit.NormalizeOperation("test", false)
 	require.NoError(t, err)
+	// entry is committed after validation
+	_, err = kit.ValidateOperation()
+	require.NoError(t, err)
 	cache.Wait()
 	return kit.parsedOperation.Type, kit.parsedOperation.NormalizedRepresentation, kit.parsedOperation.NormalizationCacheHit
 }

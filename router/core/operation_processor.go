@@ -840,7 +840,7 @@ func errIntrospectionDisabled() *httpGraphqlError {
 }
 
 type pendingNormalizationCacheEntry struct {
-	key   uint64
+	key   [sha256.Size]byte
 	entry NormalizationCacheEntry
 }
 
@@ -852,7 +852,7 @@ func (o *OperationKit) commitNormalizationCacheEntry() {
 	if pending == nil || o.cache == nil || o.cache.normalizationCache == nil {
 		return
 	}
-	o.cache.normalizationCache.Set(pending.key, pending.entry, 1)
+	o.cache.normalizationCache.Set(pending.key[:], pending.entry, 1)
 }
 
 func (o *OperationKit) normalizePersistedOperation(clientName string, isApq bool) (cached bool, err error) {
@@ -1021,7 +1021,7 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 			removedSkipIncludeVariableNames: removedSkipIncludeVariableNames,
 		}
 		// The entry is written by ValidateOperation, after validation passes.
-		o.pendingNormalizationCacheEntry = &pendingNormalizationCacheEntry{key: cacheKey, entry: entry}
+		o.pendingNormalizationCacheEntry = &pendingNormalizationCacheEntry{key: [sha256.Size]byte(cacheKey), entry: entry}
 	}
 
 	return false, nil
