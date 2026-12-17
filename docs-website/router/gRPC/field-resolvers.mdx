@@ -244,6 +244,7 @@ func (s *UserService) ResolveUserAvatar(_ context.Context, req *userv1.ResolveUs
 ### Example 2: Field Resolver With Arguments
 
 This example retrieves the popularity score for a category based on the ID and a given threshold argument.
+The nullable `threshold` argument and `popularityScore` field use proto3 `optional` fields. For wrapper types, see [Nullable Handling](/router/gRPC/nullable-handling).
 
 <CodeGroup>
 ```graphql category-schema.graphql
@@ -268,13 +269,13 @@ func (s *CategoryService) ResolveCategoryPopularityScore(_ context.Context, req 
   // and return either nil or the base score.
 	baseScore := 50
 	for range req.GetContext() {
-		if int(threshold.GetValue()) > baseScore {
+		if int(threshold) > baseScore {
 			results = append(results, &categoryv1.ResolveCategoryPopularityScoreResult{
 				PopularityScore: nil,
 			})
 		} else {
 			results = append(results, &categoryv1.ResolveCategoryPopularityScoreResult{
-				PopularityScore: &wrapperspb.Int32Value{Value: int32(baseScore)},
+				PopularityScore: proto.Int32(int32(baseScore)),
 			})
 		}
 	}

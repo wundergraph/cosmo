@@ -2943,6 +2943,26 @@
             }
           }
         },
+        "servers_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Serve only the MCP servers in 'servers'. The router then serves no MCP server on '/mcp'. The router does not start if this option is set and 'servers' has no entries."
+        },
+        "servers": {
+          "type": "object",
+          "description": "More MCP servers, by name. The router serves each server on the path '/mcp/<name>' of the shared listener, with its own operations and its own OAuth configuration. A server takes all other options from the top-level 'mcp' options. The server of the top-level options stays on '/mcp', unless 'servers_only' is set. Environment variables cannot set the options of a server in this map.",
+          "propertyNames": {
+            "pattern": "^[a-zA-Z0-9_-]+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "storage": { "$ref": "#/properties/mcp/properties/storage" },
+              "oauth": { "$ref": "#/properties/mcp/properties/oauth" }
+            }
+          }
+        },
         "resource_documentation": {
           "type": "string",
           "description": "A URL to a human-readable page describing this MCP resource, its access policies, and how to get started. Included in the RFC 9728 Protected Resource Metadata response if set.",
@@ -3547,7 +3567,7 @@
     },
     "response_cache": {
       "type": "object",
-      "description": "Caches subgraph responses, either in Redis or in this router's own memory. Two things are cached: each entity of a federation entity fetch, per selection set, so asking for different fields of the same entity does not share a cache entry, and a batch is served from the cache only when every entity in it is present; and the whole answer of a root query fetch, keyed by the request that produced it, so any difference in the operation or its variables sends the request to the subgraph unchanged. Neither key covers the headers the router forwards on its own; a subgraph whose answer varies by request header names them in a Vary response header, and the router keeps one variant per set of values it sent, learned from the first response. Vary: *, or more than 100 names, is not cached. Only subgraph responses whose Cache-Control header asks to be cached are stored; public is not required. NOTE: This option is experimental and may change in future versions.",
+      "description": "Caches subgraph responses, either in Redis or in this router's own memory. Two things are cached: each entity of a federation entity fetch, per selection set, so asking for different fields of the same entity does not share a cache entry, and a batch is served from the cache only when every entity in it is present; and the whole answer of a root query fetch, keyed by the request that produced it, so any difference in the operation or its variables sends the request to the subgraph unchanged. Neither key covers the headers the router forwards on its own; a subgraph whose answer varies by request header names them in a Vary response header, and the router keeps one variant per set of values it sent, learned from the first response. Vary: *, or more than 100 names, is not cached. Only subgraph responses whose Cache-Control header asks to be cached are stored; public is not required.",
       "additionalProperties": false,
       "properties": {
         "enabled": {
@@ -4167,6 +4187,19 @@
               "type": "integer",
               "description": "The total number of fields the parser will allow. Set to 0 to disable.",
               "default": 3500,
+              "minimum": 0
+            }
+          }
+        },
+        "normalization_limits": {
+          "type": "object",
+          "description": "The configuration to enforce limits on normalized operations. Operations above the limits are rejected before they are validated and planned.",
+          "additionalProperties": false,
+          "properties": {
+            "max_selections": {
+              "type": "integer",
+              "description": "The maximum number of selections a GraphQL document may hold while its fragment spreads are expanded. The count covers the whole document: the selections as sent, fragment definitions included, plus the copies and inline fragment wrappers added for every fragment spread. It applies to every operation, whether or not it uses fragments. Set to 0 to disable.",
+              "default": 10000,
               "minimum": 0
             }
           }
@@ -5077,11 +5110,9 @@
         "fallback_ttl": {
           "type": "string",
           "format": "go-duration",
-          "description": "How long a response is kept when its Cache-Control header contains public, must-revalidate, proxy-revalidate, stale-if-error or stale-while-revalidate without max-age or s-maxage. The stale directives require valid durations. An explicit s-maxage takes precedence over max-age, and both override this fallback. No-store, no-cache, invalid durations or a zero selected lifetime prevent caching; private follows the same lifetime rules but is only stored when a private_id resolves. Missing, empty or unrecognized-only Cache-Control headers never use this fallback. The period is specified as a string with a number and a unit, e.g. 30s, 5m, 1h.",
+          "description": "How long a response is kept when its Cache-Control header contains public, must-revalidate, proxy-revalidate, stale-if-error or stale-while-revalidate without max-age or s-maxage. The stale directives require valid durations. An explicit s-maxage takes precedence over max-age, and both override this fallback. No-store, no-cache, invalid durations or a zero selected lifetime prevent caching; private follows the same lifetime rules but is only stored when a private_id resolves. Missing, empty or unrecognized-only Cache-Control headers never use this fallback. Set to 0s to require an explicit lifetime. The period is specified as a string with a number and a unit, e.g. 30s, 5m, 1h.",
           "default": "30s",
-          "duration": {
-            "minimum": "1s"
-          }
+          "pattern": "^[^-]"
         },
         "private_id": {
           "type": "string",
@@ -5101,10 +5132,8 @@
         "fallback_ttl": {
           "type": "string",
           "format": "go-duration",
-          "description": "How long a response of this subgraph is kept when its Cache-Control header asks for caching without a max-age or s-maxage, under the same rules as 'all.fallback_ttl'. Required when 'enabled' is true. The period is specified as a string with a number and a unit, e.g. 30s, 5m, 1h.",
-          "duration": {
-            "minimum": "1s"
-          }
+          "description": "How long a response of this subgraph is kept when its Cache-Control header asks for caching without a max-age or s-maxage, under the same rules as 'all.fallback_ttl'. Required when 'enabled' is true. Set to 0s to require an explicit lifetime. The period is specified as a string with a number and a unit, e.g. 30s, 5m, 1h.",
+          "pattern": "^[^-]"
         },
         "private_id": {
           "type": "string",

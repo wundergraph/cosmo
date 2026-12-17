@@ -157,6 +157,48 @@ export class RBACEvaluator {
     return baseAllowed && this.isAllowedByIdpGate(graph.namespaceId);
   }
 
+  /**
+   * Whether the user may override the breaking changes of a check, which also allows forcing the check to succeed.
+   *
+   * `null` stands for a checked subgraph that does not exist yet. It lives in the namespace of the graph, so only
+   * graph writers and check approvers of that whole namespace can override its changes.
+   */
+  canOverrideCheckChanges(graph: Target, checkedSubgraphs: (Target | null)[]) {
+    if (this.hasFederatedGraphWriteAccess(graph)) {
+      return true;
+    }
+
+    return (
+      this.hasFederatedGraphReadAccess(graph) &&
+      checkedSubgraphs.length > 0 &&
+      checkedSubgraphs.every((subgraph) =>
+        subgraph === null
+          ? this.isCheckApproverOfNamespace(graph.namespaceId)
+          : this.checkTargetAccess(subgraph, ['subgraph-check-approver']) &&
+            this.isAllowedByIdpGate(subgraph.namespaceId),
+      )
+    );
+  }
+
+  /**
+   * Overrides are stored per namespace, and ignoring an operation affects the changes of every subgraph in it. So
+   * besides graph writers, only check approvers of the graph's whole namespace may manage them outside a check.
+   */
+  canManageOverrides(graph: Target) {
+    if (this.hasFederatedGraphWriteAccess(graph)) {
+      return true;
+    }
+
+    return this.hasFederatedGraphReadAccess(graph) && this.isCheckApproverOfNamespace(graph.namespaceId);
+  }
+
+  private isCheckApproverOfNamespace(namespaceId: string) {
+    return (
+      this.hasRoleWithAccessToAllOrGivenNamespace('subgraph-check-approver', namespaceId) &&
+      this.isAllowedByIdpGate(namespaceId)
+    );
+  }
+
   canCreateSubGraph(namespace: Namespace) {
     const baseAllowed =
       this.isOrganizationAdminOrDeveloper ||

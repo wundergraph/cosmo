@@ -315,7 +315,9 @@
     "ResourceDocumentation": "",
     "OutputSchema": {
       "Enabled": true
-    }
+    },
+    "Servers": null,
+    "ServersOnly": false
   },
   "ConnectRPC": {
     "Enabled": false,
@@ -955,7 +957,7 @@
     "Subgraphs": {
       "inventory": {
         "Enabled": false,
-        "FallbackTTL": 0,
+        "FallbackTTL": null,
         "PrivateID": ""
       },
       "products": {
@@ -1039,6 +1041,9 @@
     "ParserLimits": {
       "ApproximateDepthLimit": 200,
       "TotalFieldsLimit": 3500
+    },
+    "NormalizationLimits": {
+      "MaxSelections": 20000
     },
     "OperationNameLengthLimit": 2000
   },

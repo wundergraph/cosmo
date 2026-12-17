@@ -79,6 +79,7 @@ export const envVariables = z
      * OPEN AI
      */
     OPENAI_API_KEY: z.string().optional(),
+    APOLLO_API_URL: z.string().url().optional(),
     /**
      * Composition workers
      */
@@ -245,6 +246,13 @@ export const envVariables = z
     ),
     PROMPT_TO_QUERY_HTTP_VERSION: z.union([z.literal('1.1'), z.literal('2')]).optional(),
     PROMPT_TO_QUERY_TOKEN: emptyToUndefined(z.string().jwt()),
+    /**
+     * Staff access
+     *
+     * Members of this group, in the WunderGraph organization, have staff access to every organization. Leave it unset
+     * on self-hosted installs, where nobody has staff access.
+     */
+    STAFF_ACCESS_GROUP_ID: emptyToUndefined(z.string().uuid()),
   })
   .merge(sentryEnvVariables)
   .refine((input) => {

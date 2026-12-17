@@ -68,6 +68,7 @@ const {
   STRIPE_WEBHOOK_SECRET,
   DEFAULT_PLAN,
   OPENAI_API_KEY,
+  APOLLO_API_URL,
   COMPOSITION_MIN_THREADS,
   COMPOSITION_MAX_THREADS,
   REDIS_HOST,
@@ -83,6 +84,7 @@ const {
   PROMPT_TO_QUERY_SERVICE_ENDPOINT,
   PROMPT_TO_QUERY_HTTP_VERSION,
   PROMPT_TO_QUERY_TOKEN,
+  STAFF_ACCESS_GROUP_ID,
 } = envVariables.parse(process.env);
 
 const options: BuildConfig = {
@@ -108,6 +110,7 @@ const options: BuildConfig = {
     maxThreads: COMPOSITION_MAX_THREADS,
   },
   openaiAPIKey: OPENAI_API_KEY,
+  apolloAPIURL: APOLLO_API_URL,
   keycloak: {
     realm: KC_REALM,
     loginRealm: KC_LOGIN_REALM,
@@ -192,6 +195,7 @@ const options: BuildConfig = {
     httpVersion: PROMPT_TO_QUERY_HTTP_VERSION,
     token: PROMPT_TO_QUERY_TOKEN,
   },
+  staffAccessGroupId: STAFF_ACCESS_GROUP_ID,
 };
 
 if (STRIPE_SECRET_KEY) {

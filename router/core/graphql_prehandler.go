@@ -667,16 +667,20 @@ func (s *handlerScope) handleOperation() error {
 		}
 	}
 
-	if err := s.authorizeIntrospection(operationKit); err != nil {
-		return err
-	}
-
 	if err := s.identifyOperation(operationKit); err != nil {
 		return err
 	}
 
 	validation, err := s.normalizeOperation(operationKit, isApq)
 	if err != nil {
+		return err
+	}
+
+	// The introspection decision runs on the normalized operation: normalization removes all
+	// operations except the selected one and inlines fragments, so the decision applies to
+	// the operation that the router executes. It runs before the validation error is returned,
+	// so an unauthenticated client gets 401 for an invalid non-introspection document.
+	if err := s.authorizeIntrospection(operationKit); err != nil {
 		return err
 	}
 
@@ -975,11 +979,8 @@ func (s *handlerScope) authorizeIntrospection(operationKit *OperationKit) error 
 		return nil
 	}
 
-	isIntrospection, err := operationKit.isIntrospectionQuery()
-	if err != nil {
-		s.requestContext.logger.Error("failed to check if operation is introspection, treat it like non-introspection operation", zap.Error(err))
-		isIntrospection = false
-	}
+	// An operation is introspection only when all its root fields are __schema, __type or __typename.
+	isIntrospection := operationKit.isIntrospectionOperation()
 
 	// non-introspection queries are only allowed when authenticated via normal authentication
 	if !isIntrospection && s.authenticationPass != authenticationPassNormal {
@@ -1279,6 +1280,7 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 	// This check runs if they've configured a max query depth, and it can optionally be turned off for persisted operations
 	if s.h.complexityLimits != nil {
 		cacheHit, complexityCalcs, queryDepthErr := operationKit.ValidateQueryComplexity()
+		requestContext.operation.complexity = complexityResult{value: complexityCalcs, measured: true}
 		requestContext.expressionContext.Request.Operation.QueryDepth = complexityCalcs.Depth
 		stage.span.SetAttributes(otel.WgQueryDepth.Int(complexityCalcs.Depth))
 		requestContext.expressionContext.Request.Operation.QueryTotalFields = complexityCalcs.TotalFields

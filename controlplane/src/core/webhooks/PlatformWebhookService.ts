@@ -20,6 +20,7 @@ interface User {
   company_name?: string;
   use_case?: string;
   current_setup?: string;
+  marketing_opt_in?: boolean;
 }
 
 interface ApolloMigrate {

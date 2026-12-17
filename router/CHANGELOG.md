@@ -4,6 +4,132 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.386.1](https://github.com/wundergraph/cosmo/compare/router@0.386.0...router@0.386.1) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** enforce limits on saturated costs ([#3719](https://github.com/wundergraph/cosmo/issues/3719)) ([d7e6ff1](https://github.com/wundergraph/cosmo/commit/d7e6ff1c571ed48b9b057b33c9c9b6b92c9b72ce)) (@fiam)
+
+## [0.386.0](https://github.com/wundergraph/cosmo/compare/router@0.385.0...router@0.386.0) (2026-12-14)
+
+### Features
+
+* add total variations of query and complexity metrics to query planner ([#3623](https://github.com/wundergraph/cosmo/issues/3623)) ([62a0533](https://github.com/wundergraph/cosmo/commit/62a05331a67804581a0592afd91b062f9481c38c)) (@alepane21)
+
+### Bug Fixes
+
+* **router:** decide introspection authentication on the normalized operation ([#3738](https://github.com/wundergraph/cosmo/issues/3738)) ([40c2912](https://github.com/wundergraph/cosmo/commit/40c2912627968cd5598482c74985d05d85ccf899)) (@endigma)
+
+## [0.385.0](https://github.com/wundergraph/cosmo/compare/router@0.384.1...router@0.385.0) (2026-12-14)
+
+### Features
+
+* add SubscriptionOnEnd handler ([#3603](https://github.com/wundergraph/cosmo/issues/3603)) ([376ddda](https://github.com/wundergraph/cosmo/commit/376ddda47c1ac782a82442871a15fc6d082d47ec)) (@alepane21)
+* expose complexity metrics to custom modules ([#3700](https://github.com/wundergraph/cosmo/issues/3700)) ([905558a](https://github.com/wundergraph/cosmo/commit/905558a2f39f435142a8b7c33902a52d041fd767)) (@alepane21)
+
+### Bug Fixes
+
+* **router:** update graphql-go-tools to v2.36.1 ([#3725](https://github.com/wundergraph/cosmo/issues/3725)) ([93b2dd0](https://github.com/wundergraph/cosmo/commit/93b2dd08ec2e57f3976059ec5a5feeba7c24d442)) (@fiam)
+
+## [0.384.1](https://github.com/wundergraph/cosmo/compare/router@0.384.0...router@0.384.1) (2026-12-11)
+
+**Note:** Version bump only for package router
+
+## [0.384.0](https://github.com/wundergraph/cosmo/compare/router@0.383.0...router@0.384.0) (2026-12-11)
+
+### Features
+
+* **router:** serve more MCP servers on /mcp/<name> ([#3641](https://github.com/wundergraph/cosmo/issues/3641)) ([cf1dd0f](https://github.com/wundergraph/cosmo/commit/cf1dd0f2b78d3ff409d56ad8edee2ec954dd2b77)) (@endigma)
+
+## [0.383.0](https://github.com/wundergraph/cosmo/compare/router@0.382.1...router@0.383.0) (2026-12-09)
+
+### Features
+
+* serialize configuration for cacheTags ([#3342](https://github.com/wundergraph/cosmo/issues/3342)) ([987658c](https://github.com/wundergraph/cosmo/commit/987658cdea22b994a5aa16944593e92eab0dcbc7)) (@ysmolski)
+
+## [0.382.1](https://github.com/wundergraph/cosmo/compare/router@0.382.0...router@0.382.1) (2026-12-08)
+
+### Performance Improvements
+
+* **router:** batch response cache reads with MGET, drop PTTL ([#3591](https://github.com/wundergraph/cosmo/issues/3591)) ([2d7fceb](https://github.com/wundergraph/cosmo/commit/2d7fceba28c0aa8fcfff4495e71cd5399f28ab4f)) (@devluispereira)
+
+## [0.382.0](https://github.com/wundergraph/cosmo/compare/router@0.381.3...router@0.382.0) (2026-12-04)
+
+### Features
+
+* **router:** support application/graphql-response+json ([#3593](https://github.com/wundergraph/cosmo/issues/3593)) ([a5d295b](https://github.com/wundergraph/cosmo/commit/a5d295b038389682d57ab890b34bb80856c2a233)) (@vdatcu)
+
+## [0.381.3](https://github.com/wundergraph/cosmo/compare/router@0.381.2...router@0.381.3) (2026-12-03)
+
+### Bug Fixes
+
+* **router:** bump graphql-go-tools to v2.35.2 ([#3634](https://github.com/wundergraph/cosmo/issues/3634)) ([61c75ff](https://github.com/wundergraph/cosmo/commit/61c75ffa0fd1fe893c50ef487d4f90547c0311ba)) (@fiam)
+* **router:** treat a missing WebSocket initial payload as absent credentials ([#3612](https://github.com/wundergraph/cosmo/issues/3612)) ([43f9b38](https://github.com/wundergraph/cosmo/commit/43f9b38e4fc78341d4e9f61f50abbc133411347a)) (@endigma)
+
+## [0.381.2](https://github.com/wundergraph/cosmo/compare/router@0.381.1...router@0.381.2) (2026-12-02)
+
+**Note:** Version bump only for package router
+
+## [0.381.1](https://github.com/wundergraph/cosmo/compare/router@0.381.0...router@0.381.1) (2026-12-01)
+
+**Note:** Version bump only for package router
+
+## [0.381.0](https://github.com/wundergraph/cosmo/compare/router@0.380.0...router@0.381.0) (2026-11-30)
+
+### Features
+
+* fix node version to 22.x ([#3615](https://github.com/wundergraph/cosmo/issues/3615)) ([bb005c3](https://github.com/wundergraph/cosmo/commit/bb005c3931d7d1ff0f1c061e6f5067c5a50bf5f0)) (@wilsonrivera)
+
+## [0.380.0](https://github.com/wundergraph/cosmo/compare/router@0.379.0...router@0.380.0) (2026-11-30)
+
+### Features
+
+* **router:** allow zero response cache fallback TTLs ([#3577](https://github.com/wundergraph/cosmo/issues/3577)) ([9e19c48](https://github.com/wundergraph/cosmo/commit/9e19c4811361fa9c552d6459d37971ca6118b93f)) (@fiam)
+
+## [0.379.0](https://github.com/wundergraph/cosmo/compare/router@0.378.1...router@0.379.0) (2026-11-27)
+
+### Features
+
+* expose connection id to subgraph access logs ([#3430](https://github.com/wundergraph/cosmo/issues/3430)) ([150cb58](https://github.com/wundergraph/cosmo/commit/150cb58c109709fbf592340f6ef65af81ba14b5b)) (@alepane21)
+
+## [0.378.1](https://github.com/wundergraph/cosmo/compare/router@0.378.0...router@0.378.1) (2026-11-25)
+
+### Bug Fixes
+
+* **router:** apply custom field renderers to WebSocket operations ([#3568](https://github.com/wundergraph/cosmo/issues/3568)) ([4ed3e63](https://github.com/wundergraph/cosmo/commit/4ed3e638f575d39f0212cdf4bf8470646f9de9a4)) (@fiam)
+
+## [0.378.0](https://github.com/wundergraph/cosmo/compare/router@0.377.0...router@0.378.0) (2026-11-24)
+
+### Features
+
+* add circuit breakers to gRPC remote subgraphs ([#3579](https://github.com/wundergraph/cosmo/issues/3579)) ([716458b](https://github.com/wundergraph/cosmo/commit/716458bae50c5d02d80e240028b3cfbc3355c533)) (@alepane21)
+
+## [0.377.0](https://github.com/wundergraph/cosmo/compare/router@0.376.0...router@0.377.0) (2026-11-24)
+
+### Features
+
+* **router:** negotiate delivery guarantees for EDFS subscriptions ([#3456](https://github.com/wundergraph/cosmo/issues/3456)) ([d17fb5e](https://github.com/wundergraph/cosmo/commit/d17fb5e19387d68ba1a7e0eb7c209465275a0c7b)) (@dkorittki)
+
+## [0.376.0](https://github.com/wundergraph/cosmo/compare/router@0.375.0...router@0.376.0) (2026-11-23)
+
+### Features
+
+* **router:** expose the execution config for the current request ([#3554](https://github.com/wundergraph/cosmo/issues/3554)) ([ed994e5](https://github.com/wundergraph/cosmo/commit/ed994e527be9d227dfb14413258c13f481da22e1)) (@fiam)
+
+### Performance Improvements
+
+* **router:** bump graphql-go-tools to v2.32.2 ([#3576](https://github.com/wundergraph/cosmo/issues/3576)) ([860ad1f](https://github.com/wundergraph/cosmo/commit/860ad1fa0e3a4fcc9ac2be34abee3d1a3e3ccf55)) (@ysmolski)
+
+## [0.375.0](https://github.com/wundergraph/cosmo/compare/router@0.374.0...router@0.375.0) (2026-11-19)
+
+### Features
+
+* **router:** add configurable normalization selection limit ([#3505](https://github.com/wundergraph/cosmo/issues/3505)) ([f80e4a9](https://github.com/wundergraph/cosmo/commit/f80e4a92de5e2d00122ebfcf664bb86c4502b8c1)) (@fiam)
+
+### Bug Fixes
+
+* **router:** preserve response arena ownership during entity fetches ([#3562](https://github.com/wundergraph/cosmo/issues/3562)) ([bfb2841](https://github.com/wundergraph/cosmo/commit/bfb2841bd7dc64671b44a43cba3dbf231eb009dc)) (@fiam)
+
 ## [0.374.0](https://github.com/wundergraph/cosmo/compare/router@0.373.1...router@0.374.0) (2026-11-19)
 
 ### Features

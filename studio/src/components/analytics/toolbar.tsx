@@ -89,19 +89,21 @@ export const AnalyticsToolbar: React.FC<{
       </Tabs>
       <Spacer />
       {retention?.limit ? (
-        <Button variant="ghost" className="flex items-center gap-x-2">
-          <TooltipProvider>
-            <Tooltip delayDuration={200}>
-              <TooltipTrigger>
-                <BsQuestionCircle />
-              </TooltipTrigger>
-              <TooltipContent>{`Your current data retention is ${
-                retention?.limit || 7
-              } days. Please get in touch with us to increase the limit.`}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <Link href={calURL}>Increase data retention</Link>
-        </Button>
+        <TooltipProvider>
+          <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" className="gap-x-2" asChild>
+                <Link href={calURL}>
+                  <BsQuestionCircle aria-hidden="true" />
+                  Increase data retention
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{`Your current data retention is ${
+              retention.limit
+            } days. Please get in touch with us to increase the limit.`}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       ) : null}
       {props.children}
     </Toolbar>

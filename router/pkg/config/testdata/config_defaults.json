@@ -241,7 +241,9 @@
     "ResourceDocumentation": "",
     "OutputSchema": {
       "Enabled": false
-    }
+    },
+    "Servers": null,
+    "ServersOnly": false
   },
   "ConnectRPC": {
     "Enabled": false,
@@ -527,6 +529,9 @@
     "ParserLimits": {
       "ApproximateDepthLimit": 200,
       "TotalFieldsLimit": 3500
+    },
+    "NormalizationLimits": {
+      "MaxSelections": 10000
     },
     "OperationNameLengthLimit": 512
   },

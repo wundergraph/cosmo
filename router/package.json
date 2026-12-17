@@ -1,6 +1,6 @@
 {
   "name": "router",
-  "version": "0.374.0",
+  "version": "0.386.1",
   "private": true,
   "description": "The WunderGraph Router",
   "keywords": [

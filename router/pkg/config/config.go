@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -588,12 +589,22 @@ type SecurityConfiguration struct {
 	CostControl                 *CostControl                `yaml:"cost_control" envPrefix:"SECURITY_COST_CONTROL_"`
 	DepthLimit                  *QueryDepthConfiguration    `yaml:"depth_limit"`
 	ParserLimits                ParserLimitsConfiguration   `yaml:"parser_limits"`
+	NormalizationLimits         NormalizationLimits         `yaml:"normalization_limits"`
 	OperationNameLengthLimit    int                         `yaml:"operation_name_length_limit" envDefault:"512" env:"SECURITY_OPERATION_NAME_LENGTH_LIMIT"` // 0 is disabled
 }
 
 type ParserLimitsConfiguration struct {
 	ApproximateDepthLimit int `yaml:"approximate_depth_limit,omitempty" envDefault:"200"` // 0 means disabled
 	TotalFieldsLimit      int `yaml:"total_fields_limit,omitempty" envDefault:"3500"`     // 0 means disabled
+}
+
+type NormalizationLimits struct {
+	// MaxSelections is the maximum number of selections a document may hold while its
+	// fragment spreads are expanded. The count covers the whole document: the selections
+	// as sent, fragment definitions included, plus the copies and inline fragment wrappers
+	// added for every fragment spread. It applies whether or not there is anything to
+	// expand. 0 means disabled.
+	MaxSelections int `yaml:"max_selections,omitempty" envDefault:"10000" env:"SECURITY_NORMALIZATION_LIMITS_MAX_SELECTIONS"`
 }
 
 type QueryDepthConfiguration struct {
@@ -1222,9 +1233,9 @@ type ResponseCacheConfiguration struct {
 
 // ResponseCacheSubgraphConfiguration is what the cache does for a subgraph.
 type ResponseCacheSubgraphConfiguration struct {
-	Enabled     bool          `yaml:"enabled" envDefault:"true" env:"ENABLED"`
-	FallbackTTL time.Duration `yaml:"fallback_ttl" envDefault:"30s" env:"FALLBACK_TTL"`
-	PrivateID   string        `yaml:"private_id,omitempty" env:"PRIVATE_ID"`
+	Enabled     bool           `yaml:"enabled" envDefault:"true" env:"ENABLED"`
+	FallbackTTL *time.Duration `yaml:"fallback_ttl,omitempty" envDefault:"30s" env:"FALLBACK_TTL"`
+	PrivateID   string         `yaml:"private_id,omitempty" env:"PRIVATE_ID"`
 }
 
 type ResponseCacheTagHeaderConfig struct {
@@ -1603,6 +1614,40 @@ type MCPConfiguration struct {
 	ResourceDocumentation string `yaml:"resource_documentation,omitempty" env:"MCP_RESOURCE_DOCUMENTATION"`
 	// OutputSchema configures MCP structured tool output (outputSchema + structuredContent).
 	OutputSchema MCPOutputSchemaConfiguration `yaml:"output_schema,omitempty"`
+	// Servers adds MCP servers by name. The router serves each server on the path /mcp/<name>
+	// of the shared listener, next to the server of the options above on /mcp.
+	Servers map[string]MCPServerEntry `yaml:"servers,omitempty"`
+	// ServersOnly removes the server of the options above from /mcp. The router then serves
+	// only the servers in Servers.
+	ServersOnly bool `yaml:"servers_only" envDefault:"false" env:"MCP_SERVERS_ONLY"`
+}
+
+// MCPServerEntry holds the options that a server in mcp.servers sets for itself. The server
+// takes all other options from the top-level mcp options.
+type MCPServerEntry struct {
+	Storage MCPStorageConfig      `yaml:"storage,omitempty"`
+	OAuth   MCPOAuthConfiguration `yaml:"oauth,omitempty"`
+}
+
+// ServersByPath returns the configuration of each MCP server that the router starts, by the
+// path of the server. The server of the top-level options is on /mcp, unless ServersOnly is set.
+func (c MCPConfiguration) ServersByPath() map[string]MCPConfiguration {
+	servers := map[string]MCPConfiguration{}
+	if !c.ServersOnly {
+		servers["/mcp"] = c
+	}
+	for name, entry := range c.Servers {
+		server := c
+		server.Servers = nil
+		server.GraphName = name
+		server.Storage = entry.Storage
+		server.OAuth = entry.OAuth
+		// Environment defaults do not reach a map entry, so take them from the top level.
+		server.Storage.PollInterval = cmp.Or(entry.Storage.PollInterval, c.Storage.PollInterval)
+		server.OAuth.MaxScopeCombinations = cmp.Or(entry.OAuth.MaxScopeCombinations, c.OAuth.MaxScopeCombinations)
+		servers["/mcp/"+name] = server
+	}
+	return servers
 }
 
 // MCPOutputSchemaConfiguration configures MCP structured tool output (spec revision 2025-06-18):

@@ -4,6 +4,54 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.137.0](https://github.com/wundergraph/cosmo/compare/wgc@0.136.6...wgc@0.137.0) (2026-12-17)
+
+### Features
+
+* **cli:** installation script for macOS + Linux ([#3750](https://github.com/wundergraph/cosmo/issues/3750)) ([2fae73c](https://github.com/wundergraph/cosmo/commit/2fae73ce267fe0c0d1d666ad3c92c53c8cf57cd8)) (@comatory)
+
+## [0.136.6](https://github.com/wundergraph/cosmo/compare/wgc@0.136.5...wgc@0.136.6) (2026-12-11)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.5](https://github.com/wundergraph/cosmo/compare/wgc@0.136.4...wgc@0.136.5) (2026-12-09)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.4](https://github.com/wundergraph/cosmo/compare/wgc@0.136.3...wgc@0.136.4) (2026-12-09)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.3](https://github.com/wundergraph/cosmo/compare/wgc@0.136.2...wgc@0.136.3) (2026-12-08)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.2](https://github.com/wundergraph/cosmo/compare/wgc@0.136.1...wgc@0.136.2) (2026-12-02)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.1](https://github.com/wundergraph/cosmo/compare/wgc@0.136.0...wgc@0.136.1) (2026-12-02)
+
+**Note:** Version bump only for package wgc
+
+## [0.136.0](https://github.com/wundergraph/cosmo/compare/wgc@0.135.0...wgc@0.136.0) (2026-11-30)
+
+### Features
+
+* use proto3 optional fields for nullable scalars in Cosmo Connect ([#3601](https://github.com/wundergraph/cosmo/issues/3601)) ([b6921e9](https://github.com/wundergraph/cosmo/commit/b6921e93fd3d177f854075328854e2436374dc53)) (@Noroth)
+
+## [0.135.0](https://github.com/wundergraph/cosmo/compare/wgc@0.134.0...wgc@0.135.0) (2026-11-24)
+
+### Features
+
+* add json output to compose command ([#3581](https://github.com/wundergraph/cosmo/issues/3581)) ([358f556](https://github.com/wundergraph/cosmo/commit/358f55663f37ed41e359082913ebd6837e15de34)) (@alepane21)
+
+## [0.134.0](https://github.com/wundergraph/cosmo/compare/wgc@0.133.13...wgc@0.134.0) (2026-11-23)
+
+### Features
+
+* **cli:** add wgc audit-log stream commands ([#3540](https://github.com/wundergraph/cosmo/issues/3540)) ([d6e0fe8](https://github.com/wundergraph/cosmo/commit/d6e0fe858c42b5b8e2cf5d3de56a09f3ac516b3d)) (@gausie)
+
 ## [0.133.13](https://github.com/wundergraph/cosmo/compare/wgc@0.133.12...wgc@0.133.13) (2026-11-18)
 
 ### Bug Fixes

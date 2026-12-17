@@ -50,12 +50,12 @@ import {
   SubgraphMemberDTO,
   PlainMessage,
   ComposeAndDeployResult,
-  Feature,
 } from '../../types/index.js';
+import { EffectiveFeature } from '../features.js';
 import { BlobStorage } from '../blobstorage/index.js';
 import { ClickHouseClient } from '../clickhouse/index.js';
 import { CheckSubgraph, Composer } from '../composition/composer.js';
-import { getDiffBetweenGraphs, SchemaDiff } from '../composition/schemaCheck.js';
+import { changesNeedClientSchemaDiff, getDiffBetweenGraphs, SchemaDiff } from '../composition/schemaCheck.js';
 import { RBACEvaluator } from '../services/RBACEvaluator.js';
 import {
   collectOperationUsageStats,
@@ -414,7 +414,7 @@ export class SubgraphRepository {
   private async writeSchemaAndCollectAffected(
     tx: PostgresJsDatabase<typeof schema>,
     data: UpdateSubgraphSchemaData,
-    splitConfigFeature?: Feature,
+    splitConfigFeature?: EffectiveFeature<'split-config-loading'>,
     // When provided (batch path), `listByFederatedGraph` reads are memoized per federated graph across the whole batch.
     // Without it, every changed feature subgraph re-loads ALL subgraphs (with their SDL) of the same federated graph,
     // making the collect step scale with (changed subgraphs × subgraphs in the graph).
@@ -447,7 +447,7 @@ export class SubgraphRepository {
     const featureFlagRepo = new FeatureFlagRepository(this.logger, tx, this.organizationId);
     const orgRepo = new OrganizationRepository(this.logger, tx);
 
-    splitConfigFeature ??= await orgRepo.getFeature({
+    splitConfigFeature ??= await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'split-config-loading',
     });
@@ -650,7 +650,7 @@ export class SubgraphRepository {
            * we need to verify whether the feature subgraph is part of the feature flag, if so, we can consider it
            * as affected.
            */
-          const isLegacyComposition = !splitConfigFeature?.enabled;
+          const isLegacyComposition = !splitConfigFeature.enabled;
           for (const featureFlag of enabledFeatureFlags) {
             if (isLegacyComposition || featureFlag.featureSubgraphs.some((fsg) => fsg.id === subgraph.id)) {
               affectedFeatureFlagIds.add(featureFlag.id);
@@ -735,10 +735,10 @@ export class SubgraphRepository {
     const namespaceId = items[0].namespaceId;
 
     const orgRepo = new OrganizationRepository(this.logger, this.db, this.organizationId);
-    const splitConfigFeature = (await orgRepo.getFeature({
+    const splitConfigFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'split-config-loading',
-    })) || { id: 'split-config-loading', enabled: false };
+    });
 
     await this.db.transaction(async (tx) => {
       // Write every schema version and collect the affected graphs/flags. NO composition happens here.
@@ -2738,20 +2738,8 @@ export class SubgraphRepository {
     );
 
     // Detect breaking changes in federated graph schemas by comparing old vs new client schemas
-    // Only perform this diff if the subgraph schema changes involve field or type additions, modifications, or deletions
-    // on interfaces and objects, as these are the only changes that can affect the composed federated schema
-    const fieldChangeTypes = new Set([
-      'FIELD_ADDED',
-      'FIELD_REMOVED',
-      'FIELD_TYPE_CHANGED',
-      'TYPE_ADDED',
-      'TYPE_REMOVED',
-    ]);
-    const allSubgraphChanges = [...schemaChanges.breakingChanges, ...schemaChanges.nonBreakingChanges];
-    // For new subgraphs (no existing schema), always perform federated diff since any field could affect composed schema
     const isNewSubgraph = !subgraph?.schemaSDL;
-    const hasFieldChanges =
-      isNewSubgraph || allSubgraphChanges.some((change) => fieldChangeTypes.has(change.changeType));
+    const needsClientSchemaDiff = isNewSubgraph || changesNeedClientSchemaDiff(schemaChanges);
 
     // Collect subgraph-level breaking changes (path + message) to avoid duplicating in federated graph changes
     const subgraphBreakingChangeKeys = new Set<string>();
@@ -2796,7 +2784,7 @@ export class SubgraphRepository {
       let fedGraphInspectorChanges: InspectorSchemaChange[] = [];
       let storedFedGraphBreakingChanges: SchemaCheckChangeAction[] = [];
 
-      if (hasFieldChanges && composedGraph.errors.length === 0 && composedGraph.federatedClientSchema) {
+      if (needsClientSchemaDiff && composedGraph.errors.length === 0 && composedGraph.federatedClientSchema) {
         // Get the old client schema for this federated graph / flag composition.
         // For the base composition, diff against the latest valid federated schema version.
         // For a flag composition, diff against the latest valid flag-composed schema version (or skip if none).

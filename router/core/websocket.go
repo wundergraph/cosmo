@@ -561,8 +561,9 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 			}
 		}
 
-		// Export the token from the initial payload to the request header
-		if fromInitialPayloadConfig.ExportToken.Enabled {
+		// Export the token from the initial payload to the request header.
+		// A connection without an initial payload or without a token has nothing to export.
+		if fromInitialPayloadConfig.ExportToken.Enabled && len(handler.initialPayload) > 0 {
 			var initialPayloadMap map[string]any
 			err := json.Unmarshal(handler.initialPayload, &initialPayloadMap)
 			if err != nil {
@@ -571,15 +572,17 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 				handler.Close(false, wsproto.CloseKindNormal)
 				return
 			}
-			jwtToken, ok := initialPayloadMap[fromInitialPayloadConfig.Key].(string)
-			if !ok {
-				err := fmt.Errorf("invalid JWT token in initial payload: JWT token is not a string")
-				requestLogger.Error(err.Error())
-				_ = handler.writeErrorMessage(requestID, err)
-				handler.Close(false, wsproto.CloseKindNormal)
-				return
+			if token, found := initialPayloadMap[fromInitialPayloadConfig.Key]; found {
+				jwtToken, ok := token.(string)
+				if !ok {
+					err := fmt.Errorf("invalid JWT token in initial payload: JWT token is not a string")
+					requestLogger.Error(err.Error())
+					_ = handler.writeErrorMessage(requestID, err)
+					handler.Close(false, wsproto.CloseKindNormal)
+					return
+				}
+				handler.request.Header.Set(fromInitialPayloadConfig.ExportToken.HeaderKey, jwtToken)
 			}
-			handler.request.Header.Set(fromInitialPayloadConfig.ExportToken.HeaderKey, jwtToken)
 		}
 
 		requestContext.expressionContext.Request.Auth = expr.LoadAuth(handler.request.Context())
@@ -864,6 +867,11 @@ func (rw *websocketResponseWriter) Error(data []byte) {
 	}
 }
 
+// Reset clears the pending frame without sending a message.
+func (rw *websocketResponseWriter) Reset() {
+	rw.buf.Reset()
+}
+
 func (rw *websocketResponseWriter) Write(data []byte) (int, error) {
 	rw.writtenBytes += len(data)
 	return rw.buf.Write(data)
@@ -895,7 +903,7 @@ func (rw *websocketResponseWriter) Flush() error {
 		}
 
 		err = rw.protocol.WriteGraphQLData(rw.id, payload, extensions)
-		rw.buf.Reset()
+		rw.Reset()
 		if err != nil {
 			return err
 		}
@@ -1188,7 +1196,12 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 		return nil, nil, operationValidationErr
 	}
 
-	_, _, err = operationKit.ValidateQueryComplexity()
+	var complexity OperationComplexity
+	_, complexity, err = operationKit.ValidateQueryComplexity()
+	opContext.complexity = complexityResult{
+		value:    complexity,
+		measured: h.operationProcessor.complexityLimits != nil,
+	}
 	if err != nil {
 		opContext.validationTime = time.Since(startValidation)
 		return nil, nil, err
@@ -1267,6 +1280,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		}
 	}
 	reqContext := buildRequestContext(requestContextOptions{
+		executionConfig:     ExecutionConfigFromContext(registration.clientRequest.Context()),
+		subgraphResolver:    subgraphResolverFromContext(registration.clientRequest.Context()),
 		operationContext:    operationCtx,
 		requestLogger:       h.logger,
 		metricSetAttributes: nil,
@@ -1298,6 +1313,9 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 	}
 
 	if origCtx := getRequestContext(h.request.Context()); origCtx != nil {
+		if renderer := origCtx.customFieldValueRenderer; renderer != nil {
+			resolveCtx.SetFieldValueRenderer(renderer)
+		}
 		reqContext.expressionContext = *origCtx.expressionContext.Clone()
 		if h.graphqlHandler.headerPropagation != nil {
 			resolveCtx.SubgraphHeadersBuilder = SubgraphHeadersBuilder(
@@ -1344,7 +1362,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		_ = rw.Flush()
 		rw.Complete()
 	case *plan.SubscriptionResponsePlan:
-		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.graphqlHandler.subscriptionOnEndHandlers, reqContext)
+		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id, onSubscriptionEnd)
 		if err != nil {
 			h.logger.Warn("Resolving GraphQL subscription", zap.Error(err))
 			// Subscription setup failed so no updates will follow. Send a terminal
