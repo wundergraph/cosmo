@@ -1114,6 +1114,66 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      test('A contract keeps interface scopes when it excludes a field but keeps the implementing type', () => {
+        const roles = createSubgraph(
+          'roles',
+          `
+            type Query {
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              id: ID!
+              title: String! @tag(name: "excluded")
+            }
+
+            type Engineer implements RoleType {
+              id: ID!
+              title: String! @requiresScopes(scopes: [["a"]])
+            }
+
+            type Marketer implements RoleType {
+              id: ID!
+              title: String! @tag(name: "excluded") @requiresScopes(scopes: [["b"], ["c"]])
+            }
+          `,
+        );
+        const { federatedGraphClientSchema, fieldConfigurations } = federateSubgraphsContractSuccess(
+          [roles],
+          { tagNamesToExclude: new Set(['excluded']), tagNamesToInclude: new Set<string>() },
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              `
+            type Engineer implements RoleType {
+              id: ID!
+              title: String!
+            }
+
+            type Marketer implements RoleType {
+              id: ID!
+            }
+
+            type Query {
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              id: ID!
+            }
+          `,
+          ),
+        );
+
+        const title = fieldConfigurations.find((field) => field.typeName === 'RoleType' && field.fieldName === 'title');
+        expect(title?.requiredScopes).toStrictEqual([
+          ['b', 'a'],
+          ['c', 'a'],
+        ]);
+      });
+
       test('An interface field drops duplicate and redundant scope alternatives from its implementations', () => {
         const roles = createSubgraph(
           'roles',
