@@ -114,6 +114,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "removeOrganizationMember",
   "restoreOrganization",
   "testAuditLogStreamConfig",
+  "updateFeatureSettings",
   "updateNamespaceLoginMethods",
   "updateOrganizationDetails",
   "updateOrganizationLoginMethods",

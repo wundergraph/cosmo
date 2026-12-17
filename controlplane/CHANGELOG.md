@@ -4,6 +4,18 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.275.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.3...controlplane@0.275.4) (2026-12-17)
+
+### Bug Fixes
+
+* **controlplane:** check the plan before switching a feature in updateFeatureSettings ([#3715](https://github.com/wundergraph/cosmo/issues/3715)) ([d924a0a](https://github.com/wundergraph/cosmo/commit/d924a0a5b62e64c62921d84d904a5458554cafa6)) (@JivusAyrus)
+
+## [0.275.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.2...controlplane@0.275.3) (2026-12-16)
+
+### Bug Fixes
+
+* **controlplane:** stop retaining completed Connect requests in the Sentry span registry ([#3774](https://github.com/wundergraph/cosmo/issues/3774)) ([93fd2e2](https://github.com/wundergraph/cosmo/commit/93fd2e2ea6f9a8e7c6307c55481bb210d0c2992d)) (@fiam)
+
 ## [0.275.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.1...controlplane@0.275.2) (2026-12-11)
 
 **Note:** Version bump only for package controlplane
