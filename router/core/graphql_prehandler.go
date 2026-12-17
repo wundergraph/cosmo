@@ -1362,11 +1362,16 @@ func (s *handlerScope) planOperation(operationKit *OperationKit) error {
 	planningAttrs = append(planningAttrs, otel.WgEnginePlanCacheHit.Bool(requestContext.operation.planCacheHit))
 	planningAttrs = append(planningAttrs, requestContext.telemetry.metricAttrs...)
 
-	s.operationMetrics.routerMetrics.MetricStore().MeasureOperationPlanningTime(
+	store := s.operationMetrics.routerMetrics.MetricStore()
+	option := requestContext.planMetricOption(store, planningAttrs)
+	if option == nil {
+		option = otelmetric.WithAttributeSet(attribute.NewSet(planningAttrs...))
+	}
+	store.MeasureOperationPlanningTime(
 		s.r.Context(),
 		requestContext.operation.planningTime,
 		requestContext.telemetry.metricSliceAttrs,
-		otelmetric.WithAttributeSet(attribute.NewSet(planningAttrs...)),
+		option,
 	)
 
 	requestContext.telemetry.ReleaseAttributes(&planningAttrs)
