@@ -20,7 +20,7 @@ import (
 
 // RouterMeters shares cumulative HTTP series across graphs using the same readers.
 type RouterMeters struct {
-	prom *requestSeries
+	prom, otlp *requestSeries
 }
 
 func (r RouterMeters) StoreOption() Option {
@@ -55,6 +55,8 @@ var requestInstruments = [streamCount]metricdata.Metrics{
 // Only the first measurement of a label set can consume a slot.
 type requestSeries struct {
 	provider *sdkmetric.MeterProvider
+	scope    instrumentation.Scope
+	bounds   []float64
 	filter   attribute.Filter
 	limit    int
 	mu       sync.Mutex
@@ -148,7 +150,7 @@ func (s *requestSeries) lookup(i int, set attribute.Set) *seriesPoint {
 	p := &seriesPoint{attrs: set}
 	if i == latency {
 		p.hist = &latencyHistogram{}
-		p.hist.data.BucketCounts = make([]uint64, len(prometheusMsBuckets)+1)
+		p.hist.data.BucketCounts = make([]uint64, len(s.bounds)+1)
 	}
 	points[set.Equivalent()] = p
 	return p
@@ -156,22 +158,42 @@ func (s *requestSeries) lookup(i int, set attribute.Set) *seriesPoint {
 
 type seriesOption struct {
 	api.MeasurementOption
+	prom, otlp seriesBinding
+}
+
+type seriesBinding struct {
 	owner  *requestSeries
 	attrs  attribute.Set
 	points [streamCount]atomic.Pointer[seriesPoint]
+}
+
+func (s *requestSeries) prepare(set attribute.Set) seriesBinding {
+	if s == nil {
+		return seriesBinding{}
+	}
+	return seriesBinding{owner: s, attrs: s.labels(set)}
+}
+
+func (b *seriesBinding) point(i int) *seriesPoint {
+	if p := b.points[i].Load(); p != nil {
+		return p
+	}
+	p := b.owner.lookup(i, b.attrs)
+	b.points[i].Store(p)
+	return p
 }
 
 func resolvePoint[T any, C interface{ Attributes() attribute.Set }](
 	s *requestSeries, i int, opts []T, config func([]T) C,
 ) *seriesPoint {
 	if len(opts) == 1 {
-		if o, ok := any(opts[0]).(*seriesOption); ok && o.owner == s {
-			if p := o.points[i].Load(); p != nil {
-				return p
+		if o, ok := any(opts[0]).(*seriesOption); ok {
+			switch s {
+			case o.prom.owner:
+				return o.prom.point(i)
+			case o.otlp.owner:
+				return o.otlp.point(i)
 			}
-			p := s.lookup(i, o.attrs)
-			o.points[i].Store(p)
-			return p
 		}
 	}
 	// The SDK applies experimental raw attributes last. Copy them before
@@ -212,7 +234,7 @@ func (*seriesLatency) Enabled(context.Context) bool { return true }
 
 func (l *seriesLatency) Record(_ context.Context, n float64, opts ...api.RecordOption) {
 	h := resolvePoint(l.series, latency, opts, api.NewRecordConfig).hist
-	index := sort.SearchFloat64s(prometheusMsBuckets, n)
+	index := sort.SearchFloat64s(l.series.bounds, n)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	d := &h.data
@@ -256,10 +278,18 @@ func (h *latencyHistogram) snapshot() metricdata.HistogramDataPoint[float64] {
 
 // Produce snapshots cumulative measurements into scrape-owned storage.
 func (s *requestSeries) Produce(context.Context) ([]metricdata.ScopeMetrics, error) {
+	out := s.snapshot()
+	if len(out.Metrics) == 0 {
+		return nil, nil
+	}
+	return []metricdata.ScopeMetrics{out}, nil
+}
+
+func (s *requestSeries) snapshot() metricdata.ScopeMetrics {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	out := metricdata.ScopeMetrics{Scope: instrumentation.Scope{Name: cosmoRouterPrometheusMeterName, Version: cosmoRouterPrometheusMeterVersion}}
+	out := metricdata.ScopeMetrics{Scope: s.scope}
 	for i, points := range s.streams {
 		if len(points) == 0 {
 			continue
@@ -270,7 +300,7 @@ func (s *requestSeries) Produce(context.Context) ([]metricdata.ScopeMetrics, err
 				Temporality: metricdata.CumulativeTemporality,
 				DataPoints:  make([]metricdata.HistogramDataPoint[float64], 0, len(points)),
 			}
-			bounds := slices.Clone(prometheusMsBuckets)
+			bounds := slices.Clone(s.bounds)
 			for _, p := range points {
 				d := p.hist.snapshot()
 				// A concurrent first write may have reserved the series but not recorded yet.
@@ -290,15 +320,14 @@ func (s *requestSeries) Produce(context.Context) ([]metricdata.ScopeMetrics, err
 			}
 			for _, p := range points {
 				data.DataPoints = append(data.DataPoints, metricdata.DataPoint[int64]{
-					Attributes: p.attrs, StartTime: s.start, Time: now, Value: p.value.Load(),
+					Attributes: p.attrs, StartTime: s.start, Time: now,
+					// The SDK converts the combined integer and floating totals through float64.
+					Value: int64(float64(p.value.Load())),
 				})
 			}
 			m.Data = data
 		}
 		out.Metrics = append(out.Metrics, m)
 	}
-	if len(out.Metrics) == 0 {
-		return nil, nil
-	}
-	return []metricdata.ScopeMetrics{out}, nil
+	return out
 }
