@@ -2662,10 +2662,10 @@ export class FederationFactory {
     }
   }
 
-  /* A selection on an interface can resolve to any implementation, so the interface requires the requirements of
-   * each implementation. This runs after handleEntityInterfaces adds the @interfaceObject fields to the
-   * implementations, and before pushNamedTypeAuthDataToFields pushes the type requirements to the returning fields.
-   * */
+  /* A query can select an interface field without knowing which object will supply it, so we combine the
+   * scope requirements of all implementations. We do this after adding @interfaceObject fields to the
+   * implementations and before fields that return the interface inherit its type scopes.
+   */
   pushImplementationAuthDataToInterfaces() {
     for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
       if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
