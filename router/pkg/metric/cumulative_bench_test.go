@@ -3,6 +3,7 @@ package metric
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -51,5 +52,12 @@ func BenchmarkPrometheusRequestCounters(b *testing.B) {
 		store.MeasureRequestSize(ctx, 37, nil, opt)
 		store.MeasureResponseSize(ctx, 1024, nil, opt)
 		done()
+	})
+}
+
+func BenchmarkPrometheusRequestLatency(b *testing.B) {
+	ctx := b.Context()
+	benchmarkPromSeries(b, func(store Store, opt api.MeasurementOption) {
+		store.MeasureLatency(ctx, 1500*time.Microsecond, nil, opt)
 	})
 }
