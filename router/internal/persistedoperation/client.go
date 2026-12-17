@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/wundergraph/cosmo/router/internal/operationmanifest"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation/apq"
@@ -57,7 +58,11 @@ type Options struct {
 }
 
 type Client struct {
-	cache          *operationstorage.OperationsCache
+	cacheOnce sync.Once
+	cacheSize int64
+	cache     *operationstorage.OperationsCache
+	cacheErr  error
+
 	providerClient StorageClient
 	apqStore       apq.Store
 	pqlStore       *operationmanifest.Store
@@ -68,14 +73,13 @@ type Client struct {
 func NewClient(opts *Options) (*Client, error) {
 	cacheSize := int64(opts.CacheSize)
 
-	cache, err := operationstorage.NewOperationsCache(cacheSize)
-	if err != nil {
+	if err := operationstorage.ValidateCacheSize(cacheSize); err != nil {
 		return nil, errors.Join(err, fmt.Errorf("initializing CDN cache"))
 	}
 
 	return &Client{
 		providerClient: opts.ProviderClient,
-		cache:          cache,
+		cacheSize:      cacheSize,
 		apqStore:       opts.APQStore,
 		pqlStore:       opts.PQLStore,
 
@@ -93,6 +97,19 @@ func (c *Client) ManifestSnapshot() *operationmanifest.Manifest {
 		return nil
 	}
 	return c.pqlStore.Snapshot()
+}
+
+func (c *Client) initCache() {
+	if c.cacheSize <= 0 {
+		return
+	}
+
+	c.cache, c.cacheErr = operationstorage.NewOperationsCache(c.cacheSize)
+	if c.cacheErr != nil {
+		// ValidateCacheSize rules out all current failures. Remember any
+		// initialization error for subsequent provider lookups.
+		c.cacheErr = errors.Join(c.cacheErr, fmt.Errorf("initializing CDN cache"))
+	}
 }
 
 // PersistedOperationWithManifest resolves against the captured manifest, even if it has since reloaded.
@@ -124,14 +141,20 @@ func (c *Client) PersistedOperationWithManifest(
 		}
 	}
 
-	if data := c.cache.Get(clientName, sha256Hash); data != nil {
-		return data, false, nil
-	}
-
 	if c.providerClient == nil {
 		// This can happen if we are using APQ client without any persisted operation client,
 		// or if the PQL manifest is enabled but hasn't loaded yet (e.g. initial fetch failed).
 		return nil, c.APQEnabled(), nil
+	}
+
+	c.cacheOnce.Do(c.initCache)
+	if c.cacheErr != nil {
+		return nil, false, c.cacheErr
+	}
+	if c.cache != nil {
+		if data := c.cache.Get(clientName, sha256Hash); data != nil {
+			return data, false, nil
+		}
 	}
 
 	var poNotFound *PersistentOperationNotFoundError
@@ -148,7 +171,9 @@ func (c *Client) PersistedOperationWithManifest(
 		return nil, false, err
 	}
 
-	c.cache.Set(clientName, sha256Hash, content, 0)
+	if c.cache != nil {
+		c.cache.Set(clientName, sha256Hash, content, 0)
+	}
 
 	return content, false, nil
 }
@@ -202,8 +227,10 @@ func (c *Client) Close() error {
 		c.providerClient.Close()
 	}
 
-	if c.cache != nil && c.cache.Cache != nil {
-		c.cache.Cache.Close()
+	// Wait for an in-flight initialization or prevent a later lookup from starting one.
+	c.cacheOnce.Do(func() {})
+	if c.cache != nil {
+		c.cache.Close()
 	}
 
 	if c.APQEnabled() {
