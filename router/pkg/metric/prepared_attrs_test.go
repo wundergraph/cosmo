@@ -318,3 +318,21 @@ func TestCostMeasurementsShareRequestOptions(t *testing.T) {
 		require.Same(t, &record[0], &opts[0])
 	}
 }
+
+func TestBindRequestOptionKeepsPlanAndGraphOptionsSeparate(t *testing.T) {
+	store, _, _ := newRequestStore(t)
+	client := attribute.String("client", "app")
+	labels := attribute.NewSet(client)
+	graph := RequestOption(store, labels)
+	bound := store.BindRequestOption(labels)
+	require.NotSame(t, graph, bound)
+	require.Same(t, graph, RequestOption(store, labels))
+
+	add, record := store.requestAddOptions(bound), store.requestRecordOptions(bound)
+	require.NotSame(t, &add[0], &store.requestAddOptions(graph)[0])
+	require.Same(t, add[0], record[0])
+	require.Equal(t, labels, otelmetric.NewRecordConfig([]otelmetric.RecordOption{bound}).Attributes())
+	merged := attribute.NewSet(client, attribute.String("graph", "main"))
+	require.Equal(t, merged, otelmetric.NewAddConfig(add).Attributes())
+	require.Equal(t, merged, otelmetric.NewRecordConfig(record).Attributes())
+}

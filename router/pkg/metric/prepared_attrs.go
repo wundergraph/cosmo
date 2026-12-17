@@ -42,6 +42,18 @@ func (h *Metrics) requestAttributes(attrs attribute.Set) *requestOption {
 		return entry
 	}
 
+	entry := h.newRequestOption(attrs)
+	slot.Store(entry)
+	return entry
+}
+
+// BindRequestOption builds a long-lived option from caller-owned labels.
+// Bypass the graph cache, where equal strings may still refer to request buffers.
+func (h *Metrics) BindRequestOption(attrs attribute.Set) otelmetric.MeasurementOption {
+	return h.newRequestOption(attrs)
+}
+
+func (h *Metrics) newRequestOption(attrs attribute.Set) *requestOption {
 	// Let the SDK resolve duplicate keys in the usual order. Publish a new
 	// entry because an in-flight decrement can still hold the previous one.
 	opt := otelmetric.WithAttributeSet(attrs)
@@ -54,15 +66,13 @@ func (h *Metrics) requestAttributes(attrs attribute.Set) *requestOption {
 			otlp:              h.meters.otlp.prepare(config.Attributes()),
 		}
 	}
-	entry := &requestOption{
+	return &requestOption{
 		MeasurementOption: opt,
 		store:             h,
 		attrs:             attrs,
 		add:               [1]otelmetric.AddOption{merged},
 		record:            [1]otelmetric.RecordOption{merged},
 	}
-	slot.Store(entry)
-	return entry
 }
 
 // NewAddConfig and NewRecordConfig ignore experimental options. Pass them

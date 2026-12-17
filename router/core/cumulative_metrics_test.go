@@ -26,28 +26,7 @@ func TestBuiltInOTLPRequestSeries(t *testing.T) {
 		otel.SetMeterProvider(previous)
 		otel.SetErrorHandler(previousHandler)
 	})
-	bodies := make(chan []byte, 1)
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reader, err := gzip.NewReader(r.Body)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		data, err := io.ReadAll(reader)
-		if err != nil {
-			t.Error(err)
-		}
-		if err = reader.Close(); err != nil {
-			t.Error(err)
-		}
-		select {
-		case bodies <- data:
-		default:
-		}
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(collector.Close)
+	collector, bodies := newOTLPMetricCollector(t)
 	r, _ := newMetricsRouter(t, routerconfig.GetDefaultConfig(), func(r *Router) {
 		r.metricConfig.Prometheus.Enabled = false
 		r.metricConfig.OpenTelemetry = metric.OpenTelemetry{
@@ -80,4 +59,31 @@ func TestBuiltInOTLPRequestSeries(t *testing.T) {
 		}
 	}
 	require.Equal(t, []int64{2}, values)
+}
+
+func newOTLPMetricCollector(t *testing.T) (*httptest.Server, <-chan []byte) {
+	t.Helper()
+	bodies := make(chan []byte, 1)
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reader, err := gzip.NewReader(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			t.Error(err)
+		}
+		if err = reader.Close(); err != nil {
+			t.Error(err)
+		}
+		select {
+		case bodies <- data:
+		default:
+		}
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(collector.Close)
+	return collector, bodies
 }
