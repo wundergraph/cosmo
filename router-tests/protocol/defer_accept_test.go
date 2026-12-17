@@ -18,12 +18,13 @@ import (
 )
 
 // TestDeferAcceptHeader verifies how the router negotiates the Accept header of
-// a query containing @defer: multipart/mixed without a format version, with the
-// supported incrementalSpec, or a wildcard streams the response; a missing
-// multipart/mixed is rejected with DEFER_BAD_HEADER (mirroring Apollo Router);
-// an unsupported format such as Apollo Client's Defer20220824Handler header is
-// rejected with DEFER_UNSUPPORTED_SPEC instead of letting the client drop the
-// deferred data silently.
+// a query containing @defer.
+// multipart/mixed without a format version, with incrementalSpec=v0.2, or a wildcard
+// streams the incrementalSpec=v0.2 format.
+// multipart/mixed with deferSpec=20220824 alone streams the deferSpec=20220824 format.
+// A missing multipart/mixed is rejected with DEFER_BAD_HEADER.
+// An unknown format version is rejected with DEFER_UNSUPPORTED_SPEC,
+// so the client does not drop the deferred data silently.
 func TestDeferAcceptHeader(t *testing.T) {
 	t.Parallel()
 
@@ -60,6 +61,7 @@ func TestDeferAcceptHeader(t *testing.T) {
 		{name: "Apollo Client GraphQL17Alpha9Handler", accept: "multipart/mixed;incrementalSpec=v0.2,application/graphql-response+json,application/json;q=0.9"},
 		{name: "any wildcard", accept: "*/*"},
 		{name: "no Accept header", accept: ""},
+		{name: "both deferSpec=20220824 and incrementalSpec=v0.2", accept: "multipart/mixed;deferSpec=20220824,multipart/mixed;incrementalSpec=v0.2,application/json"},
 	}
 
 	for _, tc := range streams {
@@ -72,10 +74,52 @@ func TestDeferAcceptHeader(t *testing.T) {
 				assert.Equal(t, http.StatusOK, res.StatusCode)
 				assert.Equal(t, `multipart/mixed; boundary="graphql"; incrementalSpec=v0.2`, res.Header.Get("Content-Type"))
 				assert.True(t, strings.HasPrefix(body, "\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), body)
+				assert.Contains(t, body, `"pending":[`)
 				assert.True(t, strings.HasSuffix(body, "\"hasNext\":false}\r\n--graphql--\r\n"), body)
 			})
 		})
 	}
+
+	legacyStreams := []struct {
+		name   string
+		accept string
+	}{
+		{name: "Apollo Client 3", accept: "multipart/mixed;deferSpec=20220824,application/json"},
+		{name: "Apollo Client Defer20220824Handler", accept: "multipart/mixed;deferSpec=20220824,application/graphql-response+json,application/json;q=0.9"},
+		{name: "deferSpec=20220824 next to a wildcard", accept: "multipart/mixed;deferSpec=20220824,*/*"},
+	}
+
+	for _, tc := range legacyStreams {
+		t.Run("streams deferSpec=20220824 with "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
+				res, body := send(t, xEnv, tc.accept)
+
+				assert.Equal(t, http.StatusOK, res.StatusCode)
+				assert.Equal(t, `multipart/mixed; boundary="graphql"; deferSpec=20220824`, res.Header.Get("Content-Type"))
+				assert.True(t, strings.HasPrefix(body, "\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), body)
+				assert.NotContains(t, body, `"pending"`)
+				assert.NotContains(t, body, `"completed"`)
+				assert.Contains(t, body, `"incremental":[{"data":{"isAvailable":`)
+				assert.True(t, strings.HasSuffix(body, "\"hasNext\":false}\r\n--graphql--\r\n"), body)
+			})
+		})
+	}
+
+	t.Run("answers a query without @defer as JSON when Accept has deferSpec=20220824", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  `query { employee(id: 1) { id isAvailable } }`,
+				Header: http.Header{"Accept": []string{"multipart/mixed;deferSpec=20220824,application/json"}},
+			})
+
+			assert.True(t, strings.HasPrefix(res.Response.Header.Get("Content-Type"), "application/json"), res.Response.Header.Get("Content-Type"))
+			assert.Equal(t, `{"data":{"employee":{"id":1,"isAvailable":false}}}`, res.Body)
+		})
+	})
 
 	t.Run("rejects when Accept is application/json", func(t *testing.T) {
 		t.Parallel()
@@ -90,19 +134,30 @@ func TestDeferAcceptHeader(t *testing.T) {
 		})
 	})
 
-	t.Run("rejects Apollo Client Defer20220824Handler", func(t *testing.T) {
-		t.Parallel()
+	unknownSpecs := []struct {
+		name   string
+		accept string
+		spec   string
+	}{
+		{name: "an unknown deferSpec version", accept: "multipart/mixed;deferSpec=20230101,application/graphql-response+json,application/json;q=0.9", spec: "deferSpec=20230101"},
+		{name: "an unknown incrementalSpec version", accept: "multipart/mixed;incrementalSpec=v0.1,application/graphql-response+json,application/json;q=0.9", spec: "incrementalSpec=v0.1"},
+	}
 
-		testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
-			res, body := send(t, xEnv, "multipart/mixed;deferSpec=20220824,application/graphql-response+json,application/json;q=0.9")
+	for _, tc := range unknownSpecs {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			t.Parallel()
 
-			// The client accepts application/graphql-response+json, so the error uses
-			// that media type and the status code of the GraphQL over HTTP spec.
-			assert.Equal(t, http.StatusNotAcceptable, res.StatusCode)
-			assert.Equal(t, "application/graphql-response+json; charset=utf-8", res.Header.Get("Content-Type"))
-			assert.Equal(t, `{"errors":[{"message":"the router received a query with the @defer directive but the client requested the incremental delivery format 'deferSpec=20220824', while the router implements 'incrementalSpec=v0.2'. Use a client that supports this format, for example Apollo Client with GraphQL17Alpha9Handler","extensions":{"code":"DEFER_UNSUPPORTED_SPEC"}}]}`, body)
+			testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
+				res, body := send(t, xEnv, tc.accept)
+
+				// The client accepts application/graphql-response+json, so the error uses
+				// that media type and the status code of the GraphQL over HTTP spec.
+				assert.Equal(t, http.StatusNotAcceptable, res.StatusCode)
+				assert.Equal(t, "application/graphql-response+json; charset=utf-8", res.Header.Get("Content-Type"))
+				assert.Equal(t, `{"errors":[{"message":"the router received a query with the @defer directive but the client requested the incremental delivery format '`+tc.spec+`', while the router implements 'incrementalSpec=v0.2' and 'deferSpec=20220824'. Use a client that supports one of these formats","extensions":{"code":"DEFER_UNSUPPORTED_SPEC"}}]}`, body)
+			})
 		})
-	})
+	}
 }
 
 // TestDeferErrorAfterStreamStarted verifies that an error after the initial

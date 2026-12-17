@@ -9,6 +9,8 @@ This page shows the common `@defer` patterns and the response parts that each on
 The responses come from the router's test suite, so they show exactly what the router sends.
 [Defer](/router/defer#response-format) describes the multipart framing.
 This page shows only the JSON payload of each part.
+The payloads use the default `incrementalSpec=v0.2` format.
+[Older format](/router/defer#older-format) describes the `deferSpec=20220824` format.
 
 ## Schema used on this page
 
@@ -437,7 +439,7 @@ To build the complete result, merge each `incremental` entry at `pending[id].pat
 
 ### Apollo Client
 
-Apollo Client 4.1 and newer supports the response format the router sends.
+Apollo Client 4.1 and newer supports the default response format of the router.
 Configure the `GraphQL17Alpha9Handler` as the incremental handler:
 
 ```ts
@@ -462,7 +464,8 @@ The router returns those labels on the corresponding `pending` entries.
 
 The `Defer20220824Handler` implements the older format of Apollo Router.
 It sends `Accept: multipart/mixed;deferSpec=20220824`.
-That handler merges the deferred data at the wrong place.
-The router therefore rejects such a request with the error code `DEFER_UNSUPPORTED_SPEC`.
-See [Send a request](/router/defer#send-a-request) for the error body.
-Use `GraphQL17Alpha9Handler`.
+The router accepts that header and answers in the [older format](/router/defer#older-format).
+The deferred data arrives, and `dataState` moves from `streaming` to `complete`.
+
+Apollo Client 3 sends `Accept: multipart/mixed;deferSpec=20220824,application/json` by default.
+The router answers in the older format, and the client merges the deferred data.
