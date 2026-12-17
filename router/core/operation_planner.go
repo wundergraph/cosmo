@@ -144,7 +144,7 @@ func (p *OperationPlanner) collectUsage(ctx *operationContext) error {
 	ctx.typeFieldUsageInfo = prepared.typeFieldUsageInfo
 	ctx.argumentUsageInfo = prepared.argumentUsageInfo
 	if prepared.preparedInputs != nil && prepared.schemaDocument == p.executor.RouterSchema {
-		ctx.inputUsageInfo = prepared.preparedInputs.Collect(ctx.variables, ctx.remapVariables)
+		ctx.inputUsageInfo = prepared.preparedInputs.CollectShared(ctx.variables, ctx.remapVariables)
 		return nil
 	}
 	// A plan retained without usage metadata or across a schema change

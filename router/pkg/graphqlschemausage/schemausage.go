@@ -127,18 +127,25 @@ func GetInputUsageInfo(operation, definition *ast.Document, variables *astjson.V
 // PreparedInputs holds only immutable plan metadata. The operation and schema
 // must remain unchanged for its lifetime, just like the plan itself.
 type PreparedInputs struct {
+	scalar                *scalarInputs
+	objects               map[string][]inputFieldInfo
 	operation, definition *ast.Document
 	mapper                subgraphMapper
 	implicit              []implicitInputUsage
 }
 
 // PrepareUsage extracts argument metrics and input mappings in one AST walk.
-// Only argument metrics depend on the planning request's variables.
+// The planning request determines the argument metrics and the one scalar
+// input shape eligible for reuse. Other inputs are collected per request.
 func PrepareUsage(operation, definition *ast.Document, variables *astjson.Value, operationPlan plan.Plan, remapVariables map[string]string) ([]*graphqlmetrics.ArgumentUsageInfo, *PreparedInputs, error) {
 	args := newArgumentUsageCollector(operation, definition, newNullValueDetector(operation, variables, remapVariables))
 	inputs, err := prepareInputs(operation, definition, operationPlan, args)
 	if err != nil {
 		return nil, nil, err
+	}
+	inputs.prepareScalars(variables, remapVariables)
+	if inputs.scalar == nil {
+		inputs.prepareObjects()
 	}
 	return args.usage, inputs, nil
 }
@@ -171,7 +178,7 @@ func prepareInputs(operation, definition *ast.Document, operationPlan plan.Plan,
 // are shared and must be treated as read-only.
 func (p *PreparedInputs) Collect(variables *astjson.Value, remapVariables map[string]string) []*graphqlmetrics.InputUsageInfo {
 	nullDetector := newNullValueDetector(p.operation, variables, remapVariables)
-	traverser := newInputTraverser(p.definition, &p.mapper)
+	traverser := newInputTraverser(p)
 	for i := range p.operation.VariableDefinitions {
 		processVariableDefinition(traverser, p.operation, p.definition, variables, nullDetector, &p.mapper, i)
 	}
@@ -868,48 +875,59 @@ func getFieldArgumentRefs(definition *ast.Document, enclosingNode ast.Node, fiel
 // Input Type Resolver
 // ============================================
 
-// inputTypeResolver resolves input object field definitions from the schema.
-type inputTypeResolver struct {
-	definition *ast.Document
+const maxPreparedFields = 256
+
+// prepareObjects walks schema types, never request values. Limit the retained
+// fields per plan even when a variable reaches a large or recursive schema.
+// Uncompiled objects use the same traversal with freshly resolved fields.
+func (p *PreparedInputs) prepareObjects() {
+	remaining := maxPreparedFields
+	var visit func(string)
+	visit = func(name string) {
+		if remaining == 0 || p.objects[name] != nil {
+			return
+		}
+		node, ok := p.definition.NodeByNameStr(name)
+		if !ok || node.Kind != ast.NodeKindInputObjectTypeDefinition {
+			return
+		}
+		refs := p.definition.InputObjectTypeDefinitions[node.Ref].InputFieldsDefinition.Refs
+		if len(refs) == 0 || len(refs) > remaining {
+			return
+		}
+		if p.objects == nil {
+			p.objects = make(map[string][]inputFieldInfo)
+		}
+		fields := resolveInputFields(p.definition, refs)
+		p.objects[name] = fields
+		remaining -= len(fields)
+		for _, field := range fields {
+			visit(field.typeName)
+		}
+	}
+	for _, def := range p.operation.VariableDefinitions {
+		visit(p.operation.ResolveTypeNameString(def.Type))
+	}
 }
 
-func newInputTypeResolver(definition *ast.Document) *inputTypeResolver {
-	return &inputTypeResolver{definition: definition}
-}
-
-// resolveInputFields returns all field definitions for an input object type
-func (r *inputTypeResolver) resolveInputFields(typeName string) []inputFieldInfo {
-	defNode, ok := r.definition.NodeByNameStr(typeName)
-	if !ok || defNode.Kind != ast.NodeKindInputObjectTypeDefinition {
-		return nil
+func resolveInputFields(definition *ast.Document, refs []int) []inputFieldInfo {
+	fields := make([]inputFieldInfo, len(refs))
+	for i, ref := range refs {
+		fieldType := definition.InputValueDefinitions[ref].Type
+		fields[i] = inputFieldInfo{
+			name:     definition.InputValueDefinitionNameString(ref),
+			typeName: definition.ResolveTypeNameString(fieldType),
+			isList:   definition.TypeIsList(fieldType),
+		}
 	}
-
-	inputObjectDef := r.definition.InputObjectTypeDefinitions[defNode.Ref]
-	fields := make([]inputFieldInfo, 0, len(inputObjectDef.InputFieldsDefinition.Refs))
-
-	for _, fieldRef := range inputObjectDef.InputFieldsDefinition.Refs {
-		fieldDef := r.definition.InputValueDefinitions[fieldRef]
-		fields = append(fields, inputFieldInfo{
-			name:     string(r.definition.Input.ByteSlice(fieldDef.Name)),
-			typeName: r.definition.ResolveTypeNameString(fieldDef.Type),
-		})
-	}
-
 	return fields
-}
-
-// getNodeRef returns the node ref for a type by name
-func (r *inputTypeResolver) getNodeRef(typeName string) int {
-	if node, ok := r.definition.NodeByNameStr(typeName); ok {
-		return node.Ref
-	}
-	return -1
 }
 
 // inputFieldInfo represents an input object field's name and type.
 type inputFieldInfo struct {
 	name     string
 	typeName string
+	isList   bool
 }
 
 // ============================================
@@ -920,17 +938,17 @@ type inputFieldInfo struct {
 // Tracks explicit nulls, implicit nulls (missing fields), and enum values.
 type inputTraverser struct {
 	definition          *ast.Document
-	typeResolver        *inputTypeResolver
+	objects             map[string][]inputFieldInfo
 	subgraphMapper      *subgraphMapper
 	currentVariableName string
 	usage               []*graphqlmetrics.InputUsageInfo
 }
 
-func newInputTraverser(definition *ast.Document, subgraphMapper *subgraphMapper) *inputTraverser {
+func newInputTraverser(inputs *PreparedInputs) *inputTraverser {
 	return &inputTraverser{
-		definition:     definition,
-		typeResolver:   newInputTypeResolver(definition),
-		subgraphMapper: subgraphMapper,
+		definition:     inputs.definition,
+		objects:        inputs.objects,
+		subgraphMapper: &inputs.mapper,
 		usage:          make([]*graphqlmetrics.InputUsageInfo, 0, 16),
 	}
 }
@@ -956,7 +974,7 @@ func (t *inputTraverser) traverse(jsonValue *astjson.Value, fieldName, typeName,
 	// Dispatch based on type kind
 	switch defNode.Kind {
 	case ast.NodeKindInputObjectTypeDefinition:
-		t.traverseInputObject(jsonValue, fieldName, typeName, parentTypeName, usageInfo)
+		t.traverseInputObject(jsonValue, fieldName, typeName, parentTypeName, usageInfo, defNode.Ref)
 	case ast.NodeKindEnumTypeDefinition:
 		t.traverseEnum(jsonValue, usageInfo)
 	case ast.NodeKindScalarTypeDefinition:
@@ -990,7 +1008,7 @@ func (t *inputTraverser) createUsageInfo(fieldName, typeName, parentTypeName str
 }
 
 // traverseInputObject handles input object traversal with implicit null tracking
-func (t *inputTraverser) traverseInputObject(jsonValue *astjson.Value, fieldName, typeName, parentTypeName string, usageInfo *graphqlmetrics.InputUsageInfo) {
+func (t *inputTraverser) traverseInputObject(jsonValue *astjson.Value, fieldName, typeName, parentTypeName string, usageInfo *graphqlmetrics.InputUsageInfo, nodeRef int) {
 	switch jsonValue.Type() {
 	case astjson.TypeArray:
 		// Note: arrays at this level mean list of input objects (e.g., [InputType])
@@ -999,48 +1017,46 @@ func (t *inputTraverser) traverseInputObject(jsonValue *astjson.Value, fieldName
 			t.traverse(arrayValue, fieldName, typeName, parentTypeName, false)
 		}
 	case astjson.TypeObject:
-		t.processObjectFields(jsonValue, typeName, usageInfo.SubgraphIDs)
+		t.processObjectFields(jsonValue, typeName, usageInfo.SubgraphIDs, nodeRef)
 	}
 }
 
 // processObjectFields processes present fields and tracks implicit nulls (missing fields).
-func (t *inputTraverser) processObjectFields(jsonValue *astjson.Value, parentTypeName string, subgraphIDs []string) {
-	o := jsonValue.GetObject()
-	presentFields := make(map[string]bool, 8) // Capacity hint: most input objects have <8 fields
+func (t *inputTraverser) processObjectFields(jsonValue *astjson.Value, parentTypeName string, subgraphIDs []string, nodeRef int) {
+	fields := t.objects[parentTypeName]
+	if fields == nil {
+		fields = resolveInputFields(t.definition, t.definition.InputObjectTypeDefinitions[nodeRef].InputFieldsDefinition.Refs)
+	}
 
-	// Process present fields
-	o.Visit(func(key []byte, value *astjson.Value) {
-		keyStr := string(key)
-		presentFields[keyStr] = true
-		t.processField(keyStr, value, parentTypeName)
+	// Preserve JSON order for present fields and schema order for missing
+	// fields. Each recursion level has its own mask, including list items.
+	var local [maxPreparedFields / 64]uint64
+	present := local[:]
+	if len(fields) > maxPreparedFields {
+		present = make([]uint64, (len(fields)+63)/64)
+	}
+	jsonValue.GetObject().Visit(func(key []byte, value *astjson.Value) {
+		for i, field := range fields {
+			if field.name == string(key) {
+				present[i/64] |= 1 << (i % 64)
+				t.processField(field, value, parentTypeName)
+				break
+			}
+		}
 	})
-
-	// Process missing fields (implicit nulls)
-	allFields := t.typeResolver.resolveInputFields(parentTypeName)
-	for _, fieldInfo := range allFields {
-		if !presentFields[fieldInfo.name] {
-			t.trackImplicitNull(fieldInfo, parentTypeName, subgraphIDs)
+	for i, field := range fields {
+		if present[i/64]&(1<<(i%64)) == 0 {
+			t.trackImplicitNull(field, parentTypeName, subgraphIDs)
 		}
 	}
 }
 
 // processField handles a single field from the JSON object
-func (t *inputTraverser) processField(fieldName string, value *astjson.Value, parentTypeName string) {
-	nodeRef := t.typeResolver.getNodeRef(parentTypeName)
-	if nodeRef == -1 {
-		return
-	}
-
-	fieldRef := t.definition.InputObjectTypeDefinitionInputValueDefinitionByName(nodeRef, []byte(fieldName))
-	if fieldRef == -1 {
-		return
-	}
-
-	fieldDef := t.definition.InputValueDefinitions[fieldRef]
-	fieldTypeName := t.definition.ResolveTypeNameString(fieldDef.Type)
+func (t *inputTraverser) processField(field inputFieldInfo, value *astjson.Value, parentTypeName string) {
+	fieldName, fieldTypeName := field.name, field.typeName
 	fieldIsNull := value.Type() == astjson.TypeNull
 
-	if t.definition.TypeIsList(fieldDef.Type) {
+	if field.isList {
 		// If the list field itself is null, record a single null usage and stop.
 		// This is critical for breaking change detection (e.g., [String] -> [String]!).
 		if fieldIsNull {
