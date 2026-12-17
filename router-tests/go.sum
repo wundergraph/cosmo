@@ -396,8 +396,8 @@ github.com/wundergraph/astjson v1.1.1-0.20261215021246-4e9bbd5c5134 h1:Y0GWda0oR
 github.com/wundergraph/astjson v1.1.1-0.20261215021246-4e9bbd5c5134/go.mod h1:62eHXQT9d4xWXiRSQsddXRE9qdiBueWf6hyNOrrXys0=
 github.com/wundergraph/go-arena v1.3.1-0.20261214195730-9a7644e3b1e0 h1:UX/fICT8dlUDfXeuSKgJDZeNPWxJ3UKOoOCJwbHZ3lU=
 github.com/wundergraph/go-arena v1.3.1-0.20261214195730-9a7644e3b1e0/go.mod h1:ROOysEHWJjLQ8FSfNxZCziagb7Qw2nXY3/vgKRh7eWw=
-github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261216060034-c710d8581efd h1:4KvnJoXkdItG+5emh1Zp1Mq8FN03Fgzl2yy4CHJcf5E=
-github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261216060034-c710d8581efd/go.mod h1:yS0VCQhZosVMWxdY2Qyh2jdZw+N8aeUPCy1EEWphYEA=
+github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261217135416-f9b37ae2362a h1:1P6EeEE2kyccvmHkoe6kgE9YX0kpeyZuZhWtvRZoK2w=
+github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261217135416-f9b37ae2362a/go.mod h1:yS0VCQhZosVMWxdY2Qyh2jdZw+N8aeUPCy1EEWphYEA=
 github.com/xrash/smetrics v0.0.0-20250705151800-55b8f293f342 h1:FnBeRrxr7OU4VvAzt5X7s6266i6cSVkkFPS0TuXWbIg=
 github.com/xrash/smetrics v0.0.0-20250705151800-55b8f293f342/go.mod h1:Ohn+xnUBiLI6FVj/9LpzZWtj1/D6lUovWYBkxHVV3aM=
 github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=

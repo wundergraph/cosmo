@@ -538,6 +538,9 @@ type EngineExecutionConfiguration struct {
 	SSEServerWriteTimeout                            time.Duration `envDefault:"10s" env:"ENGINE_SSE_SERVER_WRITE_TIMEOUT" yaml:"sse_server_write_timeout,omitempty"`
 	EnableDefer                                      bool          `envDefault:"false" env:"ENGINE_ENABLE_DEFER" yaml:"enable_defer"`
 
+	// EnableDirectHTTP1Subgraphs permits the engine to send eligible plain HTTP requests directly.
+	EnableDirectHTTP1Subgraphs bool `envDefault:"false" env:"ENGINE_ENABLE_DIRECT_HTTP1_SUBGRAPHS" yaml:"enable_direct_http1_subgraphs"`
+
 	// EnableMultiFetch merges entity fetches to the same subgraph that execute
 	// in the same wave into a single batched request with aliased _entities fields.
 	// Enabled by default, set to false to send one request per entity fetch.
