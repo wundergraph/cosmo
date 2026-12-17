@@ -592,7 +592,7 @@ func TestApplyResponseCacheLifetime(t *testing.T) {
 					ClientTTL: tt.ttl,
 					Public:    tt.hit || tt.partial,
 				},
-			})
+			}, false)
 
 			if tt.want == nil {
 				require.Empty(t, headers.Values(cacheControlKey))
@@ -658,7 +658,7 @@ func TestStoredResponseCacheLifetime(t *testing.T) {
 				Status:        resolve.ResponseCacheStatusMiss,
 				StoreDecision: caching.StoreDecisionStored,
 				StoredTTL:     tt.stored,
-			}})
+			}}, false)
 			require.Equal(t, tt.wantMiss, miss.Get(cacheControlKey), "miss")
 			require.Empty(t, miss.Get("Age"), "Age is netted out")
 
@@ -675,7 +675,7 @@ func TestStoredResponseCacheLifetime(t *testing.T) {
 					Public:     o.Public,
 					SharedOnly: tt.sharedOnly,
 				},
-			})
+			}, false)
 			wantHit := tt.wantHit
 			if wantHit == "" {
 				wantHit = tt.wantMiss
@@ -1176,4 +1176,47 @@ func TestOnFinished_AnyPublicPerFetch(t *testing.T) {
 		got := onFinishedCacheControl(t, policy, publicRequiresAll, a, b)(okResponse("max-age=300, public"), okResponse(""))
 		require.Equal(t, "max-age=60", got)
 	})
+}
+
+func TestPartResponseInfo(t *testing.T) {
+	t.Parallel()
+	info := &resolve.ResponseInfo{ResponseCache: resolve.ResponseCacheInfo{
+		StoreDecision: caching.StoreDecisionStored,
+		StoredTTL:     20 * time.Second,
+		Parts: []resolve.ResponseCachePart{
+			{StoreDecision: caching.StoreDecisionStored, StoredTTL: time.Minute},
+			{StoreDecision: caching.StoreDecisionNoStore},
+		},
+	}}
+
+	first := partResponseInfo(info, 0)
+	require.Equal(t, caching.StoreDecisionStored, first.ResponseCache.StoreDecision)
+	require.Equal(t, time.Minute, first.ResponseCache.StoredTTL, "a part is capped at what it alone was stored for")
+
+	second := partResponseInfo(info, 1)
+	require.Equal(t, caching.StoreDecisionNoStore, second.ResponseCache.StoreDecision)
+	require.Zero(t, second.ResponseCache.StoredTTL)
+
+	require.Equal(t, 20*time.Second, info.ResponseCache.StoredTTL, "the fetch's own info is unchanged")
+	require.Same(t, info, partResponseInfo(info, 2), "beyond the parts, the fetch's own")
+}
+
+func TestApplyResponseCacheLifetimeAnyPublic(t *testing.T) {
+	t.Parallel()
+	info := &resolve.ResponseInfo{
+		ResponseCacheHit: true,
+		ResponseCacheTTL: time.Minute,
+		ResponseCache: resolve.ResponseCacheInfo{
+			Status:    resolve.ResponseCacheStatusHit,
+			ClientTTL: time.Minute,
+			AnyPublic: true,
+		},
+	}
+	anyPublic := http.Header{}
+	applyResponseCacheLifetime(anyPublic, info, true)
+	require.Contains(t, anyPublic.Get(cacheControlKey), "public", "with any-public, a hit of an entry where some response was public is public")
+
+	everyPublic := http.Header{}
+	applyResponseCacheLifetime(everyPublic, info, false)
+	require.NotContains(t, everyPublic.Get(cacheControlKey), "public", "otherwise every response must have been")
 }

@@ -366,6 +366,35 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	})
 
+	t.Run("with cache_control_any_public, a hit on a gRPC fetch of several calls stays public when one call was", func(t *testing.T) {
+		t.Parallel()
+		cfg := responseCacheConfig(t, time.Minute)
+		var calls atomic.Int32
+		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			calls.Add(1)
+			cc := "max-age=60"
+			if strings.HasSuffix(info.FullMethod, "/QueryProject") {
+				cc = "public, max-age=60"
+			}
+			if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", cc)); err != nil {
+				return nil, err
+			}
+			return handler(ctx, req)
+		})
+		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+		env.RouterOptions = append(env.RouterOptions, core.WithApolloRouterCompatibilityFlags(config.ApolloRouterCompatibilityFlags{
+			CacheControlAnyPublic: config.ApolloCompatibilityFlag{Enabled: true},
+		}))
+		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+			const query = `query { project(id: 1) { id taskCount } }`
+			miss := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+			hit := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+			require.EqualValues(t, 2, calls.Load(), "the second request is a hit")
+			require.Contains(t, miss.Response.Header.Get("Cache-Control"), "public")
+			require.Contains(t, hit.Response.Header.Get("Cache-Control"), "public")
+		})
+	})
+
 	for _, tc := range []struct {
 		algorithm config.ResponseHeaderRuleAlgorithm
 		want      string
@@ -398,26 +427,79 @@ func TestResponseCacheGRPC(t *testing.T) {
 		})
 	}
 
-	t.Run("a gRPC fetch of several calls is not cached, though every call is cacheable", func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		algorithm config.ResponseHeaderRuleAlgorithm
+		query     string
+		task      string
+		def       string
+		want      []string
+	}{
+		{"an empty first value does not stop a later first_write", config.ResponseHeaderRuleAlgorithmFirstWrite, "", "Wed, 01 Jan 2025 00:00:00 GMT", "", []string{"Wed, 01 Jan 2025 00:00:00 GMT"}},
+		{"a last call without the header gets the last_write default", config.ResponseHeaderRuleAlgorithmLastWrite, "Wed, 01 Jan 2025 00:00:00 GMT", "-", "Thu, 02 Jan 2025 00:00:00 GMT", []string{"Thu, 02 Jan 2025 00:00:00 GMT"}},
+	} {
+		t.Run("for a gRPC fetch of several calls, "+tc.name+", as for sequential HTTP fetches", func(t *testing.T) {
+			t.Parallel()
+			cfg := responseCacheConfig(t, time.Minute)
+			env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				v := tc.query
+				if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+					v = tc.task
+				}
+				if v != "-" {
+					if err := grpc.SetHeader(ctx, metadata.Pairs("last-modified", v)); err != nil {
+						return nil, err
+					}
+				}
+				return handler(ctx, req)
+			})
+			env.RouterOptions = append(env.RouterOptions, core.WithHeaderRules(config.HeaderRules{
+				All: &config.GlobalHeaderRule{Response: []*config.ResponseHeaderRule{
+					{Operation: config.HeaderRuleOperationPropagate, Named: "Last-Modified", Default: tc.def, Algorithm: tc.algorithm},
+				}},
+			}))
+			testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: `query { project(id: 1) { id taskCount } }`})
+				require.Equal(t, tc.want, res.Response.Header.Values("Last-Modified"))
+			})
+		})
+	}
+
+	t.Run("a gRPC fetch of several calls is a hit when every call is cacheable, and a miss when one is silent", func(t *testing.T) {
 		t.Parallel()
-		cfg := responseCacheConfig(t, 30*time.Second)
-		var calls atomic.Int32
-		env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-			calls.Add(1)
-			if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", "max-age=60")); err != nil {
-				return nil, err
-			}
-			return handler(ctx, req)
-		})
-		env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
-		testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
-			const query = `query { project(id: 1) { id taskCount } }`
-			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
-			second := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
-			require.Equal(t, "MISS", second.Response.Header.Get("X-WG-Response-Cache"))
-			require.EqualValues(t, 4, calls.Load(), "nothing was stored, so the second request calls again")
-			require.Equal(t, "max-age=60", second.Response.Header.Get("Cache-Control"))
-		})
+		for _, tc := range []struct {
+			taskCount  string
+			wantStatus string
+		}{
+			{"max-age=60", "HIT"},
+			{"", "MISS"},
+		} {
+			cfg := responseCacheConfig(t, 30*time.Second)
+			env := grpcCacheEnv(cfg, func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				cc := "max-age=60"
+				if strings.HasSuffix(info.FullMethod, "/ResolveProjectTaskCount") {
+					cc = tc.taskCount
+				}
+				if cc != "" {
+					if err := grpc.SetHeader(ctx, metadata.Pairs("cache-control", cc)); err != nil {
+						return nil, err
+					}
+				}
+				return handler(ctx, req)
+			})
+			env.CacheControlPolicy = config.CacheControlPolicy{Enabled: true}
+			testenv.Run(t, env, func(t *testing.T, xEnv *testenv.Environment) {
+				const query = `query { project(id: 1) { id taskCount } }`
+				xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+				second := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query})
+				require.Equal(t, tc.wantStatus, second.Response.Header.Get("X-WG-Response-Cache"))
+				if tc.wantStatus == "HIT" {
+					maxAge := maxAgeFrom(t, second.Response.Header.Get("Cache-Control"))
+					require.LessOrEqual(t, maxAge, 60)
+					require.Greater(t, maxAge, 50, "the hit counts down from the stored lifetime")
+				}
+			})
+		}
 	})
 
 	t.Run("a gRPC fetch of several calls where one call fails is not cached and the client gets no-store", func(t *testing.T) {
