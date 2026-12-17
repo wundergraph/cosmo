@@ -111,13 +111,13 @@ func (h *OtlpMetricStore) SetCircuitBreakerState(ctx context.Context, state bool
 }
 
 func (h *OtlpMetricStore) MeasureRequestSize(ctx context.Context, contentLength int64, opts ...otelmetric.AddOption) {
-	if c, ok := h.measurements.counters[RequestContentLengthCounter]; ok {
+	if c, ok := h.measurements.counters[RequestContentLengthCounter]; ok && contentLength >= 0 {
 		c.Add(ctx, contentLength, opts...)
 	}
 }
 
 func (h *OtlpMetricStore) MeasureResponseSize(ctx context.Context, size int64, opts ...otelmetric.AddOption) {
-	if c, ok := h.measurements.counters[ResponseContentLengthCounter]; ok {
+	if c, ok := h.measurements.counters[ResponseContentLengthCounter]; ok && size >= 0 {
 		c.Add(ctx, size, opts...)
 	}
 }
