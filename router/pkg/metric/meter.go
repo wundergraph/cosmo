@@ -118,6 +118,10 @@ var (
 )
 
 func NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceID string) (*sdkmetric.MeterProvider, *prometheus.Registry, error) {
+	return (*RouterMeters)(nil).NewPrometheusMeterProvider(ctx, c, serviceInstanceID)
+}
+
+func (r *RouterMeters) NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceID string) (*sdkmetric.MeterProvider, *prometheus.Registry, error) {
 
 	var registry *prometheus.Registry
 	if c.Prometheus.TestRegistry != nil {
@@ -140,6 +144,11 @@ func NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceI
 		otelPromOpts = append(otelPromOpts, otelprom.WithoutScopeInfo())
 	}
 
+	var series *requestSeries
+	if r != nil && allowCumulative(c.Prometheus.ExemplarFilter) {
+		series = &requestSeries{filter: prometheusAttributeFilter(c), limit: c.seriesLimit()}
+		otelPromOpts = append(otelPromOpts, otelprom.WithProducer(series))
+	}
 	promExporter, err := otelprom.New(otelPromOpts...)
 	if err != nil {
 		return nil, nil, err
@@ -157,7 +166,14 @@ func NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceI
 		sdkmetric.WithExemplarFilter(c.Prometheus.ExemplarFilter.toOtelExemplarFilter()),
 		sdkmetric.WithReader(promExporter))
 
-	return sdkmetric.NewMeterProvider(opts...), registry, nil
+	provider := sdkmetric.NewMeterProvider(opts...)
+	if series != nil {
+		series.provider = provider
+	}
+	if r != nil {
+		r.prom = series
+	}
+	return provider, registry, nil
 }
 
 func getTemporalitySelector(temporality otelconfig.ExporterTemporality, log *zap.Logger) func(kind sdkmetric.InstrumentKind) metricdata.Temporality {
@@ -366,18 +382,7 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 
 	// Exclude attributes from metrics
 
-	attributeFilter := func(value attribute.KeyValue) bool {
-		if slices.Contains(defaultExcludedOtelKeys, value.Key) {
-			return false
-		}
-		name := SanitizeName(string(value.Key))
-		for _, re := range c.Prometheus.ExcludeMetricLabels {
-			if re.MatchString(name) {
-				return false
-			}
-		}
-		return true
-	}
+	attributeFilter := prometheusAttributeFilter(c)
 
 	msBucketHistogram := sdkmetric.AggregationExplicitBucketHistogram{
 		Boundaries: prometheusMsBuckets,
@@ -426,15 +431,31 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 		sdkmetric.WithResource(r),
 	)
 
+	return append(opts, sdkmetric.WithCardinalityLimit(c.seriesLimit())), nil
+}
+
+func (c *Config) seriesLimit() int {
 	// When the cardinality limit is explicitly set to 0 or negative, the OTEL SDK will not apply a limit.
 	limit := c.CardinalityLimit
 	if limit <= 0 {
 		limit = DefaultCardinalityLimit
 	}
+	return limit
+}
 
-	opts = append(opts, sdkmetric.WithCardinalityLimit(limit))
-
-	return opts, nil
+func prometheusAttributeFilter(c *Config) attribute.Filter {
+	return func(value attribute.KeyValue) bool {
+		if slices.Contains(defaultExcludedOtelKeys, value.Key) {
+			return false
+		}
+		name := SanitizeName(string(value.Key))
+		for _, re := range c.Prometheus.ExcludeMetricLabels {
+			if re.MatchString(name) {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *Config) ([]sdkmetric.Option, error) {
