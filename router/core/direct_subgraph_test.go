@@ -435,7 +435,8 @@ func TestDirectHTTP1Fallback(t *testing.T) {
 		require.Equal(t, `{"data":{"a":1}}`, string(data))
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		require.Equal(t, tc.direct, resp.Request.Body == http.NoBody)
-		require.Equal(t, []string{"a"}, tc.headers.Values("X-Test"))
+		// The caller map ends like the plain transport leaves it, so cache classification sees fetch headers.
+		require.Equal(t, []string{"a", "b"}, tc.headers.Values("X-Test"))
 		require.Equal(t, int32(i+1), attempts.Load())
 	}
 	require.Equal(t, int32(1), traced.Load())
