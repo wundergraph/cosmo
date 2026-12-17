@@ -1,6 +1,7 @@
 package astjson
 
 import (
+	"encoding/binary"
 	"reflect"
 	"strings"
 	"sync"
@@ -22,9 +23,25 @@ type RowField struct {
 // Strings must be unescaped, valid UTF-8. Layouts are safe for concurrent use.
 type RowLayout struct{ columns []rowColumn }
 
+// Keep short prefixes inline for both matchers. A zero mask on the
+// first column disables vector matching for the entire layout.
 type rowColumn struct {
-	prefix string
-	kind   Type
+	prefix [16]byte
+	mask   uint16
+	size   uint8
+	kind   uint8
+	long   *string
+}
+
+// Inline prefixes are 5 to 16 bytes. Compare two possibly overlapping
+// words, just as the vector matcher compares the masked prefix.
+func (c *rowColumn) matches(s string, n int) bool {
+	le := binary.LittleEndian
+	b, p := []byte(s[:n]), c.prefix[:n]
+	if n >= 8 {
+		return le.Uint64(b) == le.Uint64(p) && le.Uint64(b[n-8:]) == le.Uint64(p[n-8:])
+	}
+	return le.Uint32(b) == le.Uint32(p) && le.Uint32(b[n-4:]) == le.Uint32(p[n-4:])
 }
 
 // NewRowLayout returns nil for empty or unsupported layouts. Names must
@@ -43,41 +60,82 @@ func NewRowLayout(fields []RowField) *RowLayout {
 			return nil
 		}
 		seen[f.Name] = true
-		l.columns[i] = rowColumn{prefix + f.Name + `":`, f.Kind}
+		c := &l.columns[i]
+		c.kind = uint8(f.Kind)
+		if len(prefix)+len(f.Name)+2 > len(c.prefix) {
+			key := prefix + f.Name + `":`
+			c.long = &key
+		} else {
+			c.size = uint8(copy(c.prefix[:], prefix+f.Name+`":`))
+		}
 		prefix = `,"`
 	}
+	initRowScanner(l.columns)
 	return l
 }
 
 // match returns the length including both brackets or zero on any mismatch.
 func (l *RowLayout) match(s string) int {
+	// Even a one-byte key and value need six bytes per column
+	// ({"x":0 or ,"x":0), plus the array brackets and closing brace.
+	if len(s) < 6*len(l.columns)+3 {
+		return 0
+	}
 	start := len(s)
+	columns := l.columns
 	s = s[1:]
-	for {
-		for _, col := range l.columns {
-			var ok bool
-			if s, ok = strings.CutPrefix(s, col.prefix); !ok || len(s) == 0 {
-				return 0
+	for vector := true; ; {
+		if vector && len(s) >= 128 {
+			n := scanRows(s, columns)
+			if n > 0 && s[n-1] == ']' {
+				return start - len(s) + n
 			}
-			boolean := col.kind == TypeTrue || col.kind == TypeFalse
-			switch ch := s[0]; {
-			case col.kind == TypeString && ch == '"':
+			// Try again after one scalar row, but stop probing if two
+			// consecutive rows need scalar validation.
+			vector = n > 0 || len(s) == start-1
+			s = s[n:]
+		}
+		for i := range columns {
+			col := &columns[i]
+			kind := Type(col.kind)
+			n := int(col.size)
+			if n != 0 {
+				if len(s) <= n || !col.matches(s, n) {
+					return 0
+				}
+				s = s[n:]
+			} else {
+				var ok bool
+				if s, ok = strings.CutPrefix(s, *col.long); !ok || len(s) == 0 {
+					return 0
+				}
+			}
+			switch kind {
+			case TypeString:
+				if s[0] != '"' {
+					return 0
+				}
 				str, tail, plain, err := parseRawStringFast(s[1:])
 				if err != nil || !plain || !utf8.ValidString(str) {
 					return 0
 				}
 				s = tail
-			case col.kind == TypeNumber && (ch == '-' || ch >= '0' && ch <= '9'):
+			case TypeNumber:
+				if ch := s[0]; ch != '-' && (ch < '0' || ch > '9') {
+					return 0
+				}
 				var err error
 				if s, err = validateNumber(s); err != nil {
 					return 0
 				}
-			case boolean && strings.HasPrefix(s, "true"):
-				s = s[4:]
-			case boolean && strings.HasPrefix(s, "false"):
-				s = s[5:]
 			default:
-				return 0
+				if strings.HasPrefix(s, "true") {
+					s = s[4:]
+				} else if strings.HasPrefix(s, "false") {
+					s = s[5:]
+				} else {
+					return 0
+				}
 			}
 		}
 		if strings.HasPrefix(s, "}]") {
