@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -79,12 +80,15 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 	rm.MeasureRequestSize(ctx, m.requestContentLength, sliceAttrs, o)
 	rm.MeasureResponseSize(ctx, int64(responseSize), sliceAttrs, o)
 
-	// Record operation cost metrics from cached values
+	// Skip math.MaxInt, the calculator's marker for an unrepresentable cost.
+	// OpenTelemetry reads the int64 histogram sum through float64. Even a single
+	// MaxInt64 sample rounds up to 2^63, which converts back to MinInt64 on amd64.
+	// Adding another positive sample would also overflow the int64 accumulator.
 	if reqContext.operation != nil {
-		if reqContext.operation.costEstimatedSet {
+		if reqContext.operation.costEstimatedSet && reqContext.operation.costEstimated != math.MaxInt {
 			rm.MeasureOperationCostEstimated(ctx, int64(reqContext.operation.costEstimated), sliceAttrs, o)
 		}
-		if reqContext.operation.costActualSet {
+		if reqContext.operation.costActualSet && reqContext.operation.costActual != math.MaxInt {
 			rm.MeasureOperationCostActual(ctx, int64(reqContext.operation.costActual), sliceAttrs, o)
 		}
 	}
