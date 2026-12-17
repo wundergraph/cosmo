@@ -648,8 +648,8 @@ func (h *HeaderPropagation) usesMostRestrictiveCacheControl(subgraphName string)
 }
 
 // silentOrigin reports whether a subgraph's own response has no caching
-// directives. Status 0 is no HTTP response (gRPC, plugins): no headers to
-// judge. Failed fetches are no-store already.
+// directives. Status 0 is no response to judge; gRPC passes its 200/500
+// stand-in. Failed fetches are no-store already.
 func silentOrigin(headers http.Header, statusCode int) bool {
 	if statusCode == 0 || statusCode >= http.StatusBadRequest {
 		return false
@@ -694,13 +694,45 @@ func (h *HeaderPropagation) commitFetchCacheControl(propagation *responseHeaderP
 
 // ApplyResponseHeaderRules applies response header rules for a subgraph fetch.
 func (h *HeaderPropagation) ApplyResponseHeaderRules(ctx context.Context, headers http.Header, subgraphName string, statusCode int, request *http.Request) {
-	h.applyResponseHeaderRules(ctx, headers, subgraphName, statusCode, request, h.missingNoStore && silentOrigin(headers, statusCode))
+	h.applyResponseHeaderRules(ctx, headers, subgraphName, statusCode, request, h.missingNoStore && silentOrigin(headers, statusCode), allResponseRules, nil)
+}
+
+// callHeaderViews are the headers of a fetch answered by several calls, as
+// sequential fetches would leave them: per name, the first call's values
+// for first_write rules and the last call's for last_write rules.
+type callHeaderViews struct {
+	first, last http.Header
+}
+
+// responseRuleScope picks the response rules one pass applies. A fetch
+// answered by several responses (gRPC calls) judges each response's caching
+// as its own fetch, and applies every other rule once.
+type responseRuleScope uint8
+
+const (
+	allResponseRules responseRuleScope = iota
+	// cacheControlRules are set rules and the most restrictive algorithm.
+	cacheControlRules
+	// otherResponseRules are all but the most restrictive algorithm.
+	otherResponseRules
+)
+
+func (s responseRuleScope) includes(rule *config.ResponseHeaderRule) bool {
+	mostRestrictive := rule.Algorithm == config.ResponseHeaderRuleAlgorithmMostRestrictiveCacheControl
+	switch s {
+	case cacheControlRules:
+		return mostRestrictive || rule.Operation == config.HeaderRuleOperationSet
+	case otherResponseRules:
+		return !mostRestrictive
+	default:
+		return true
+	}
 }
 
 // applyResponseHeaderRules is called from OnFinished for every fetch (both
 // singleflight leaders and followers). silent is judged on the subgraph's own
 // headers, before a cache hit's lifetime is merged into them.
-func (h *HeaderPropagation) applyResponseHeaderRules(ctx context.Context, headers http.Header, subgraphName string, statusCode int, request *http.Request, silent bool) {
+func (h *HeaderPropagation) applyResponseHeaderRules(ctx context.Context, headers http.Header, subgraphName string, statusCode int, request *http.Request, silent bool, scope responseRuleScope, views *callHeaderViews) {
 	shared := getResponseHeaderPropagation(ctx)
 	if shared == nil {
 		return
@@ -719,14 +751,40 @@ func (h *HeaderPropagation) applyResponseHeaderRules(ctx context.Context, header
 		resp.Request = (&http.Request{}).WithContext(ctx)
 	}
 
+	var first, last *http.Response
+	if views != nil {
+		first = &http.Response{StatusCode: statusCode, Header: views.first, Request: resp.Request}
+		last = &http.Response{StatusCode: statusCode, Header: views.last, Request: resp.Request}
+	}
+	apply := func(rule *config.ResponseHeaderRule) {
+		if !scope.includes(rule) {
+			return
+		}
+		switch {
+		case views == nil:
+			h.applyResponseRule(propagation, resp, rule)
+		case rule.Operation == config.HeaderRuleOperationSet:
+			// Seen by whichever headers a later rule reads.
+			h.applyResponseRule(propagation, resp, rule)
+			h.applyResponseRule(propagation, first, rule)
+			h.applyResponseRule(propagation, last, rule)
+		case rule.Algorithm == config.ResponseHeaderRuleAlgorithmFirstWrite:
+			h.applyResponseRule(propagation, first, rule)
+		case rule.Algorithm == config.ResponseHeaderRuleAlgorithmLastWrite:
+			h.applyResponseRule(propagation, last, rule)
+		default:
+			h.applyResponseRule(propagation, resp, rule)
+		}
+	}
+
 	for _, rule := range h.rules.All.Response {
-		h.applyResponseRule(propagation, resp, rule)
+		apply(rule)
 	}
 
 	if subgraphName != "" {
 		if subgraphRules, ok := h.rules.Subgraphs[subgraphName]; ok {
 			for _, rule := range subgraphRules.Response {
-				h.applyResponseRule(propagation, resp, rule)
+				apply(rule)
 			}
 		}
 	}
@@ -736,11 +794,11 @@ func (h *HeaderPropagation) applyResponseHeaderRules(ctx context.Context, header
 	// these rules (e.g. cache control algorithm) read them.
 	if h.postResponseRules != nil {
 		for _, rule := range h.postResponseRules.All {
-			h.applyResponseRule(propagation, resp, rule)
+			apply(rule)
 		}
 		if subgraphName != "" {
 			for _, rule := range h.postResponseRules.Subgraphs[subgraphName] {
-				h.applyResponseRule(propagation, resp, rule)
+				apply(rule)
 			}
 		}
 	}

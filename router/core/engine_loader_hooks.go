@@ -32,6 +32,7 @@ import (
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/cache"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
@@ -192,6 +193,62 @@ func capStoredLifetimes(origin *cachedirective.ResponseCacheDirectives, stored t
 	markStale(origin)
 }
 
+// applyFetchResponseHeaderRules applies response rules to a fetch with one
+// response, its headers being responseInfo.ResponseHeaders.
+func (f *engineLoaderHooks) applyFetchResponseHeaderRules(ctx context.Context, subgraph string, responseInfo *resolve.ResponseInfo, status int, request *http.Request) {
+	headers := responseInfo.ResponseHeaders
+	// Judged before a hit's lifetime hides it. A full hit has no origin.
+	silent := f.headerPropagation.missingNoStore &&
+		responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
+		silentOrigin(headers, status)
+	// The TTL is only for the most restrictive algorithm.
+	if f.headerPropagation.usesMostRestrictiveCacheControl(subgraph) {
+		applyResponseCacheLifetime(headers, responseInfo)
+	}
+	f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, request, silent, allResponseRules, nil)
+}
+
+// applyGRPCResponseHeaderRules applies response rules to a gRPC fetch as to an
+// HTTP one: 200 or 500 by whether every call succeeded, the metadata sent as
+// the request's headers. A fetch of several calls runs every rule but the
+// cache control algorithm once over all calls' headers; then each call's
+// caching runs as its own fetch's, committing last as a fetch's policy does.
+func (f *engineLoaderHooks) applyGRPCResponseHeaderRules(ctx context.Context, subgraph string, responseInfo *resolve.ResponseInfo, g *httpclient.GRPCResponse) {
+	status := g.DecisionStatus()
+	request := (&http.Request{Header: g.Sent}).WithContext(ctx)
+	if len(g.Calls) <= 1 {
+		f.applyFetchResponseHeaderRules(ctx, subgraph, responseInfo, status, request)
+		return
+	}
+	parts := g.Calls
+	silent := make([]bool, len(parts))
+	views := &callHeaderViews{first: make(http.Header), last: make(http.Header)}
+	mostRestrictive := f.headerPropagation.usesMostRestrictiveCacheControl(subgraph)
+	for i, headers := range parts {
+		silent[i] = f.headerPropagation.missingNoStore &&
+			responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
+			silentOrigin(headers, status)
+		if mostRestrictive {
+			applyResponseCacheLifetime(headers, responseInfo)
+		}
+		for name, values := range headers {
+			if _, ok := views.first[name]; !ok {
+				views.first[name] = slices.Clone(values)
+			}
+			views.last[name] = slices.Clone(values)
+		}
+	}
+	responseInfo.ResponseHeaders = g.Header()
+	f.headerPropagation.applyResponseHeaderRules(ctx, responseInfo.ResponseHeaders, subgraph, status, request, false, otherResponseRules, views)
+	// The per-call pass only decides caching.
+	if !mostRestrictive && !f.headerPropagation.missingNoStore {
+		return
+	}
+	for i, headers := range parts {
+		f.headerPropagation.applyResponseHeaderRules(ctx, headers, subgraph, status, request, silent[i], cacheControlRules, nil)
+	}
+}
+
 // applyResponseCacheLifetime puts the life of the entries a fetch was served
 // from, or was stored as, into its Cache-Control, where the most restrictive
 // algorithm reads it.
@@ -256,16 +313,11 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		if responseInfo.ResponseHeaders == nil {
 			responseInfo.ResponseHeaders = make(http.Header)
 		}
-		headers := responseInfo.ResponseHeaders
-		// Judged before a hit's lifetime hides it. A full hit has no origin.
-		silent := f.headerPropagation.missingNoStore &&
-			responseInfo.ResponseCache.Status != resolve.ResponseCacheStatusHit &&
-			silentOrigin(headers, responseInfo.StatusCode)
-		// The TTL is only for the most restrictive algorithm.
-		if f.headerPropagation.usesMostRestrictiveCacheControl(ds.Name) {
-			applyResponseCacheLifetime(headers, responseInfo)
+		if g := responseInfo.GRPC; g != nil {
+			f.applyGRPCResponseHeaderRules(ctx, ds.Name, responseInfo, g)
+		} else {
+			f.applyFetchResponseHeaderRules(ctx, ds.Name, responseInfo, responseInfo.StatusCode, responseInfo.Request)
 		}
-		f.headerPropagation.applyResponseHeaderRules(ctx, headers, ds.Name, responseInfo.StatusCode, responseInfo.Request, silent)
 	}
 
 	if reqContext == nil {

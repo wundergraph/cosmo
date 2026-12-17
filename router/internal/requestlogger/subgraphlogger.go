@@ -83,8 +83,13 @@ func (h *SubgraphAccessLogger) RequestFields(
 				fields = append(fields, logging.WithTraceID(traceID))
 			}
 		}
-		// Carries the context only, for the request scoped fields.
-		request = (&http.Request{Header: http.Header{}}).WithContext(ctx)
+		// Carries the context, and for gRPC the metadata sent, for the request
+		// scoped fields.
+		header := http.Header{}
+		if respInfo.GRPC != nil {
+			header = respInfo.GRPC.Sent
+		}
+		request = (&http.Request{Header: header}).WithContext(ctx)
 	}
 	if h.accessLogger.fieldsHandler != nil {
 		fields = append(fields, h.accessLogger.fieldsHandler(

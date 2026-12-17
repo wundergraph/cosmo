@@ -64,7 +64,7 @@ By default the router ignores a response with neither header. One with only such
 
 For example, subgraph A sends `max-age=300, public` and subgraph B sends no `Cache-Control`. By default the router sends `max-age=300, public`. With `missing_no_store: true` it sends `no-store`.
 
-`missing_no_store` does not apply to gRPC subgraphs, including router plugins. The router does not read gRPC response metadata, so it cannot tell whether such a subgraph sent caching information. To restrict caching for a gRPC subgraph, set a `value` for it under `subgraphs`.
+gRPC subgraphs, including router plugins, are judged the same way. The router reads `cache-control`, `expires`, `age`, `date`, `last-modified` and `vary` from their response metadata, in headers or trailers. Like an HTTP response, one with no `cache-control` or `expires` has no caching information. When one fetch makes several gRPC calls, each call's metadata counts as the response of its own fetch.
 
 <Info>
   **`no-cache`/`no-store` always wins**
