@@ -101,16 +101,14 @@ func (a *CosmoAuthorizer) handleRejectUnauthorized(result *resolve.Authorization
 // which matters for mutations where filtering the response afterwards would not stop the write.
 func (a *CosmoAuthorizer) AuthorizePreFetch(ctx *resolve.Context, dataSourceID string, input json.RawMessage, coordinate resolve.GraphCoordinate) (result *resolve.AuthorizationDeny, err error) {
 	isAuthenticated, actual := a.getAuth(ctx.Context())
-	required := a.requiredScopesForField(coordinate)
-	return a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, required, isAuthenticated, actual))
+	return a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, isAuthenticated, actual))
 }
 
 // AuthorizeObjectField authorizes a field against the already-fetched response object. A deny filters
 // the field out of the response but cannot prevent the fetch.
 func (a *CosmoAuthorizer) AuthorizeObjectField(ctx *resolve.Context, dataSourceID string, object json.RawMessage, coordinate resolve.GraphCoordinate) (result *resolve.AuthorizationDeny, err error) {
 	isAuthenticated, actual := a.getAuth(ctx.Context())
-	required := a.requiredScopesForField(coordinate)
-	return a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, required, isAuthenticated, actual))
+	return a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, isAuthenticated, actual))
 }
 
 // AuthorizeFields authorizes every protected field coordinate of an operation in one call, before any
@@ -121,8 +119,7 @@ func (a *CosmoAuthorizer) AuthorizeFields(ctx *resolve.Context, coordinates []re
 	isAuthenticated, actual := a.getAuth(ctx.Context())
 
 	for i, coordinate := range coordinates {
-		required := a.requiredScopesForField(coordinate)
-		deny, err := a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, required, isAuthenticated, actual))
+		deny, err := a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, isAuthenticated, actual))
 		if err != nil {
 			return nil, err
 		}
@@ -145,17 +142,18 @@ func (a *CosmoAuthorizer) AuthorizeFields(ctx *resolve.Context, coordinates []re
 
 // validateAuthorization checks the policies of a field first, then its authentication and its scopes.
 // Policy grants do not imply authentication, so a field with policies only skips the authentication check.
-func (a *CosmoAuthorizer) validateAuthorization(ctx *resolve.Context, coordinate resolve.GraphCoordinate, requiredOrScopes []*nodev1.Scopes, isAuthenticated bool, actual []string) *resolve.AuthorizationDeny {
+func (a *CosmoAuthorizer) validateAuthorization(ctx *resolve.Context, coordinate resolve.GraphCoordinate, isAuthenticated bool, actual []string) *resolve.AuthorizationDeny {
 	authorization := a.authorizationForField(coordinate)
-	requiredOrPolicies := authorization.GetRequiredOrPolicies()
-	if len(requiredOrPolicies) > 0 {
-		if deny := a.validatePolicies(ctx, coordinate, requiredOrPolicies, actual); deny != nil {
+	policies, scopes := authorization.GetRequiredOrPolicies(), authorization.GetRequiredOrScopes()
+	needsToken := len(scopes) > 0 || authorization.GetRequiresAuthentication()
+	if len(policies) > 0 {
+		if deny := a.validatePolicies(ctx, coordinate, policies, actual); deny != nil {
 			return deny
 		}
-		if len(requiredOrScopes) == 0 && !authorization.GetRequiresAuthentication() {
+		if !needsToken {
 			return nil
 		}
-	} else if len(requiredOrScopes) == 0 && !authorization.GetRequiresAuthentication() {
+	} else if !needsToken {
 		// In post-fetch mode the engine asks for the runtime type, which has no rule when the rule is on the
 		// interface field. The engine does not name the rule that flagged the field, so the field needs a
 		// token only when a rule of the operation needs one.
@@ -163,7 +161,7 @@ func (a *CosmoAuthorizer) validateAuthorization(ctx *resolve.Context, coordinate
 			return nil
 		}
 	}
-	return a.validateScopes(ctx, coordinate, requiredOrScopes, isAuthenticated, actual)
+	return a.validateScopes(ctx, coordinate, scopes, isAuthenticated, actual)
 }
 
 // validatePolicies checks the policies that the policy decider granted against a field's required
@@ -335,12 +333,8 @@ func (a *CosmoAuthorizer) requiredAndScopes(requiredOrScopes []*nodev1.Scopes) [
 	return result
 }
 
-// requiredScopesForField returns the required-or-scopes configured for a field coordinate, or nil when
-// the field has no authorization configuration.
-func (a *CosmoAuthorizer) requiredScopesForField(coordinate resolve.GraphCoordinate) []*nodev1.Scopes {
-	return a.authorizationForField(coordinate).GetRequiredOrScopes()
-}
-
+// authorizationForField returns the authorization configuration of a field coordinate, or nil when the
+// field has none.
 func (a *CosmoAuthorizer) authorizationForField(coordinate resolve.GraphCoordinate) *nodev1.AuthorizationConfiguration {
 	for i := range a.fieldConfigurations {
 		if a.fieldConfigurations[i].TypeName == coordinate.TypeName && a.fieldConfigurations[i].FieldName == coordinate.FieldName {
