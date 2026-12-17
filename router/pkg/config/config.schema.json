@@ -4389,6 +4389,11 @@
           "description": "Merges entity fetches to the same subgraph that execute in the same wave into a single batched request with aliased _entities fields. Merging reduces the number of subgraph requests. Set to false to send one request per entity fetch.",
           "default": true
         },
+        "enable_entity_reuse": {
+          "type": "boolean",
+          "description": "Reuses matching _entities results from the same subgraph within one query, including across parallel fetches. Enable only if identical representations, arguments and headers yield the same values regardless of alias or batch position. Rules on subgraph responses (headers.all.response, headers.subgraphs.*.response or cache_control_policy) disable reuse for all subgraphs. Router response expressions (headers.router.response) allow reuse. See https://cosmo-docs.wundergraph.com/router/request-deduplication#entity-reuse-within-a-query for other exclusions.",
+          "default": false
+        },
         "enable_schedule_fetches": {
           "type": "boolean",
           "description": "Uses the dependency-aware fetch scheduler, which organizes fetches into component-split, chain-inlined execution trees instead of the legacy wave-based structure. Set to false to fall back to the wave-based structure.",

@@ -31,7 +31,7 @@ require (
 	github.com/tidwall/gjson v1.18.0
 	github.com/tidwall/sjson v1.2.5
 	github.com/twmb/franz-go v1.16.1
-	github.com/wundergraph/graphql-go-tools/v2 v2.37.1
+	github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261216060034-c710d8581efd
 	// Do not upgrade, it renames attributes we rely on
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.71.0
 	go.opentelemetry.io/contrib/propagators/b3 v1.46.0
@@ -83,8 +83,8 @@ require (
 	github.com/prometheus/otlptranslator v1.0.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.1
 	github.com/tonglil/opentelemetry-go-datadog-propagator v0.1.3
-	github.com/wundergraph/astjson v1.1.0
-	github.com/wundergraph/go-arena v1.3.0
+	github.com/wundergraph/astjson v1.1.1-0.20261215021246-4e9bbd5c5134
+	github.com/wundergraph/go-arena v1.3.1-0.20261214195730-9a7644e3b1e0
 	go.opentelemetry.io/proto/otlp v1.11.0
 	go.uber.org/goleak v1.3.0
 	go.uber.org/ratelimit v0.3.1

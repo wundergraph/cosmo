@@ -82,6 +82,26 @@ The [response cache](/router/response-cache) and both layers of deduplication wo
 - **Subgraph deduplication runs after the cache lookup.** Client requests that miss on the same fetch at the same time send the subgraph one call between them. Each of them then writes the same cache entries.
 - **Some client requests skip inbound deduplication.** A client request with `Cache-Control: no-cache`, `max-age=0` or `only-if-cached` resolves on its own, because it may need a different answer from the cache than the request it would join. Its subgraph fetches are still deduplicated.
 
+## Entity reuse within a query
+
+Set `engine.enable_entity_reuse` to `true` to let matching `_entities` fetches from the same subgraph share field values within one query. For example, a query that reaches the same employee through two paths can fetch their expertise once, even if the second path uses a different alias. Parallel fetches can also share results. Each new request starts fresh.
+
+Enable this only if identical entity representations, arguments and headers yield the same field values regardless of alias or batch position. Origin hooks run only for requests the router sends.
+
+Rules on **subgraph responses** disable reuse for all subgraphs. These include `headers.all.response`, `headers.subgraphs.*.response` and global or per-subgraph `cache_control_policy` rules. Skipping a fetch could drop a `Set-Cookie` header or miss a more restrictive `Cache-Control` value. If you enable reuse with any of these rules, the router logs one warning at startup.
+
+Request header rules and router-level response expressions (`headers.router.response`) do not disable reuse.
+
+The engine silently skips reuse in common cases such as these.
+
+- Subgraph request deduplication is disabled, for example by setting `engine.enable_single_flight` to `false`.
+- The [response cache](/router/response-cache) or rate limiting (`rate_limit.enabled`) is active for the request.
+- Pre-fetch field authorization (`authorization.enable_pre_fetch_field_authorization`) is active.
+- The router propagates subgraph extensions (`subgraph_extension_propagation.enabled`) or fetch reasons (`engine.enable_require_fetch_reasons`).
+- The request uses [Advanced Request Tracing](/router/advanced-request-tracing-art), includes file uploads or passes extensions to the engine.
+- The schema requires type renaming.
+- The router names subgraph fetch operations (`engine.enable_subgraph_fetch_operation_name`).
+
 ## Configuration Reference
 
 ```yaml
@@ -89,6 +109,9 @@ engine:
   # Enable subgraph request deduplication (default: true)
   # Deduplicates identical fetches to the same subgraph across concurrent operations
   enable_single_flight: true
+
+  # Share matching entity fields within one query (default: false)
+  enable_entity_reuse: false
 
   # Force-enable subgraph dedup even when EnginePreOriginHandler is registered (default: false)
   # Only use this if your OnOriginRequest hook does NOT set identity-affecting headers
@@ -104,6 +127,7 @@ engine:
 
 Environment variable equivalents:
 - `ENGINE_ENABLE_SINGLE_FLIGHT`
+- `ENGINE_ENABLE_ENTITY_REUSE`
 - `ENGINE_FORCE_ENABLE_SINGLE_FLIGHT`
 - `ENGINE_ENABLE_INBOUND_REQUEST_DEDUPLICATION`
 - `ENGINE_FORCE_ENABLE_INBOUND_REQUEST_DEDUPLICATION`

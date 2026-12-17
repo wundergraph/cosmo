@@ -94,6 +94,7 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		ValidateRequiredExternalFields:         opts.RouterEngineConfig.Execution.ValidateRequiredExternalFields,
 		SetDeduplicationShardCountToGOMAXPROCS: true,
 		AllowCustomExtensionProperties:         opts.RouterEngineConfig.SubgraphExtensionPropagation.Enabled,
+		EnableEntityReuse:                      opts.RouterEngineConfig.Execution.EnableEntityReuse,
 	}
 
 	if opts.ApolloCompatibilityFlags.ValueCompletion.Enabled {
