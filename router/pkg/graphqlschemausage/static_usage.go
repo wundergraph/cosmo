@@ -151,8 +151,15 @@ func (c *CompactTypeFieldUsage) IntoGraphQLMetrics() []*graphqlmetrics.TypeField
 		}
 		metrics[i] = &backing[i]
 	}
-	c.metrics.Store(&metrics)
+	if !c.metrics.CompareAndSwap(nil, &metrics) {
+		return *c.metrics.Load()
+	}
 	return metrics
+}
+
+// HasConditions reports whether @skip or @include exclude fields for some requests.
+func (c *CompactTypeFieldUsage) HasConditions() bool {
+	return c != nil && len(c.ConditionIDs) > 0
 }
 
 // IntoActiveGraphQLMetrics is IntoGraphQLMetrics without the fields that the conditions in mask exclude.
