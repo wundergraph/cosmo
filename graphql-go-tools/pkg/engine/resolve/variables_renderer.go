@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"slices"
@@ -331,6 +332,8 @@ type GraphQLVariableResolveRenderer struct {
 	Kind   string
 	Node   Node
 	frozen *FrozenResponse
+	// key renders the most common representation without a walk. It is nil when frozen needs one.
+	key *entityKeyPlan
 }
 
 func NewGraphQLVariableResolveRenderer(node Node) *GraphQLVariableResolveRenderer {
@@ -348,7 +351,7 @@ var (
 	_graphQLVariableResolveRendererPool = &sync.Pool{}
 )
 
-func (g *GraphQLVariableResolveRenderer) getResolvable() *Resolvable {
+func getVariableResolvable() *Resolvable {
 	v := _graphQLVariableResolveRendererPool.Get()
 	if v == nil {
 		return NewResolvable(nil, ResolvableOptions{})
@@ -368,7 +371,16 @@ func (g *GraphQLVariableResolveRenderer) RenderVariable(ctx context.Context, dat
 // RenderVariableWithArena may mutate data during null propagation. dataArena must be
 // the arena that owns data, or nil for heap-backed data.
 func (g *GraphQLVariableResolveRenderer) RenderVariableWithArena(ctx context.Context, dataArena arena.Arena, data *astjson.Value, out io.Writer) error {
-	r := g.getResolvable()
+	r := getVariableResolvable()
+	if g.key != nil {
+		switch out.(type) {
+		case *bytes.Buffer, *arena.Buffer:
+			if rendered := g.key.appendTo(r.marshalBuf[:0], data); rendered != nil {
+				defer _graphQLVariableResolveRendererPool.Put(r)
+				return r.writeVariable(out, rendered)
+			}
+		}
+	}
 	r.astjsonArena = dataArena
 	if mask, ok := ConditionsFromContext(ctx); ok {
 		r.representationConditions = mask

@@ -1095,6 +1095,7 @@ func compactInputTemplate(tmpl *InputTemplate, opts FreezeOptions, packBytes fun
 			if gr.Node != nil && gr.frozen == nil {
 				if frozen, err := FreezeNode(gr.Node, opts); err == nil && frozen != nil {
 					gr.frozen = frozen
+					gr.key = compileEntityKey(frozen)
 					gr.Node = nil
 				}
 			}
@@ -1242,6 +1243,9 @@ func estimateTemplateSegmentsBytes(segs []TemplateSegment) int64 {
 		if gr, ok := segs[i].Renderer.(*GraphQLVariableResolveRenderer); ok && gr != nil {
 			if gr.frozen != nil {
 				ts += gr.frozen.EstimatedSizeBytes()
+			}
+			if gr.key != nil {
+				ts += int64(unsafe.Sizeof(entityKeyPlan{})) + int64(len(gr.key.prefix)+len(gr.key.separator))
 			}
 			if gr.Node != nil {
 				ts += estimateNodeBytes(gr.Node)

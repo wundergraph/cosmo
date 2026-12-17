@@ -128,11 +128,7 @@ func (r *Resolvable) ResolveFrozenNode(frozen *FrozenResponse, data *astjson.Val
 	case *bytes.Buffer, *arena.Buffer:
 		if r.depth == 1 && r.fastEligible(frozen) {
 			if rendered := r.appendFastNode(r.marshalBuf[:0], &frozen.Nodes[frozen.Root-1], data); rendered != nil {
-				if cap(rendered) <= maxRetainedResponseSize {
-					r.marshalBuf = rendered
-				}
-				_, err := out.Write(rendered)
-				return err
+				return r.writeVariable(out, rendered)
 			}
 		}
 	}
@@ -148,6 +144,14 @@ func (r *Resolvable) ResolveFrozenNode(frozen *FrozenResponse, data *astjson.Val
 		return fmt.Errorf("error resolving node: %w", r.printErr)
 	}
 	return r.printErr
+}
+
+func (r *Resolvable) writeVariable(out io.Writer, rendered []byte) error {
+	if cap(rendered) <= maxRetainedResponseSize {
+		r.marshalBuf = rendered
+	}
+	_, err := out.Write(rendered)
+	return err
 }
 
 // ResolveFrozenDeferBatch renders an incremental @defer batch from a FrozenResponse.
