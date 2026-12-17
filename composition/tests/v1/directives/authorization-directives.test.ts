@@ -1114,6 +1114,38 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      test('An interface field drops duplicate and redundant scope alternatives from its implementations', () => {
+        const roles = createSubgraph(
+          'roles',
+          `
+            type Query {
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              title: String!
+            }
+
+            type Engineer implements RoleType {
+              title: String! @requiresScopes(scopes: [["a"], ["b"], ["z"]])
+            }
+
+            type Marketer implements RoleType {
+              title: String! @requiresScopes(scopes: [["a", "b"], ["z"]])
+            }
+          `,
+        );
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [roles],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        const title = fieldConfigurations.find((field) => field.typeName === 'RoleType' && field.fieldName === 'title');
+        expect(title?.requiredScopes).toStrictEqual([['a', 'b'], ['z']]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
+          'interface RoleType { title: String! @requiresScopes(scopes: [["a", "b"], ["z"]]) }',
+        );
+      });
+
       test('that @requiresScopes of entity Interface implementations is merged across subgraphs', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [frba, frbb],
