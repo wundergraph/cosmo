@@ -1,4 +1,4 @@
-import { addSets } from '../../utils/utils';
+import { addIterableToSet, addSets } from '../../utils/utils';
 
 type Alternative = { scopes: Set<string>; index: number };
 type Requirement = Array<Set<string>>;
@@ -66,46 +66,21 @@ function firstSubsetIndices(sets: Array<Set<string>>, candidates: Array<Set<stri
   });
 }
 
-function mergeNextPair(pending: Requirement[], limit: number): boolean {
-  for (let i = 0; i < pending.length - 1; i++) {
-    for (let j = i + 1; j < pending.length; j++) {
-      const merged = mergeRequiredScopesByAND(pending[i], pending[j], limit);
-      if (merged) {
-        pending[i] = merged;
-        pending.splice(j, 1);
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function mergeWithinLimit(requirements: Requirement[], limit: number): Requirement | undefined {
-  const pending = [...requirements];
-  // A different pair can narrow the rule enough for a previously oversized merge to fit.
-  while (pending.length > 1) {
-    if (!mergeNextPair(pending, limit)) {
-      return undefined;
-    }
-  }
-  return pending[0] ?? [];
-}
-
-export function mergeScopeRequirements(groups: Requirement[], limit: number): Requirement | undefined {
+// Preserve router output order when the product fits or only one merge is needed.
+// Otherwise use the shortest lists first and break ties independently of subgraph order.
+function orderRequirements(groups: Requirement[], limit: number): Requirement[] {
   const requirements = groups.filter((group) => group.length);
-  if (requirements.length === 1) {
-    return requirements[0].length <= limit ? [...requirements[0]] : undefined;
-  }
   if (requirements.length < 3 || requirements.reduce((count, group) => count * group.length, 1) <= limit) {
-    return mergeWithinLimit(requirements, limit);
+    return requirements;
   }
 
-  // A later declaration can imply both sides of an oversized intermediate product.
-  // Start with the shortest lists and break ties independently of subgraph order.
   const ordered = requirements
     .map((group) => ({ group, key: JSON.stringify(group.map(scopeKey).sort()) }))
     .sort((a, b) => a.group.length - b.group.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     .map(({ group }) => group);
+
+  // A stronger declaration can make a whole product redundant. Remove one rule at
+  // a time so equivalent declarations cannot eliminate each other.
   for (let i = ordered.length - 1; i >= 0; i--) {
     const implied = ordered.some(
       (other, j) => i !== j && firstSubsetIndices(other, ordered[i]).every((index) => index >= 0),
@@ -114,13 +89,27 @@ export function mergeScopeRequirements(groups: Requirement[], limit: number): Re
       ordered.splice(i, 1);
     }
   }
+  return ordered;
+}
 
-  const merged = mergeWithinLimit(ordered, limit);
-  if (!merged || requirements.every((group, index) => ordered[index] === group)) {
-    return merged;
+export function mergeScopeRequirements(groups: Requirement[], limit: number): Requirement | undefined {
+  const requirements = orderRequirements(groups, limit);
+  if (requirements.length < 2) {
+    const scopes = requirements[0] ?? [];
+    return scopes.length <= limit ? [...scopes] : undefined;
   }
-  // Preserve the router's existing alternative and scope order whenever that merge fits.
-  return mergeWithinLimit(requirements, limit) ?? merged;
+
+  let merged = requirements[0];
+  for (let i = 1; i < requirements.length; i++) {
+    const next = mergeRequiredScopesByAND(merged, requirements[i], limit);
+    if (!next) {
+      // A later requirement could reduce this result below the limit.
+      // Trying other merge orders can repeat the same expensive work for every starting pair, so we stop here.
+      return undefined;
+    }
+    merged = next;
+  }
+  return merged;
 }
 
 function partitionScopeAlternatives(target: Array<Set<string>>, source: Array<Set<string>>, reduced: boolean) {
@@ -232,13 +221,11 @@ export function mergeRequiredScopesByAND(
   const reduced =
     reduceScopes(target, target.length)?.length === target.length &&
     reduceScopes(source, source.length)?.length === source.length;
-  const names = new Set<string>();
+  const targetNames = new Set<string>();
   for (const scopes of target) {
-    for (const name of scopes) {
-      names.add(name);
-    }
+    addIterableToSet({ source: scopes, target: targetNames });
   }
-  if (!reduced || source.some((scopes) => !scopes.isDisjointFrom(names))) {
+  if (!reduced || source.some((scopes) => !scopes.isDisjointFrom(targetNames))) {
     return reduceBySize(scopeProductsBySize(target, source, reduced), limit);
   }
   // Disjoint, reduced inputs produce distinct alternatives with no redundant supersets.

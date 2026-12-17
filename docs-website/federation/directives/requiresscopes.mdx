@@ -272,8 +272,10 @@ combined with every set from the other definition.
   Composition removes duplicates and redundant supersets before counting alternatives.
   For example, `[["read"], ["read", "write"]]` counts as one alternative because `"read"` alone is sufficient.
 
-  Composition warns when a field has 1,024 to 8,192 alternatives.
-  If more than 8,192 alternatives remain after any merge, composition fails.
+  Composition warns once per field with 128 to 256 alternatives.
+  Composition fails if combining scope requirements produces more than 256 alternatives at any step,
+  even if another requirement would narrow the result.
+  These limits apply to both base graphs and contracts.
 </Warning>
 
 **Algorithm**
