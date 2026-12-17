@@ -3,6 +3,7 @@ package exporter
 import (
 	"context"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -163,7 +164,7 @@ func TestExporterDoesNotRetainExportedItems(t *testing.T) {
 	// Wait until the batch is exported and the export goroutine has finished, so
 	// the buffer has been returned to the pool (and cleared, if the fix is in).
 	require.Eventually(t, func() bool {
-		return sink.exportCount.Load() >= 1 && e.inflightBatches.Load() == 0
+		return sink.exportCount.Load() == 1 && e.active.Load() == 1 // Only the queue consumer remains.
 	}, 5*time.Second, 10*time.Millisecond, "batch was not exported in time")
 
 	// Drop our references; nothing in the exporter should keep the items alive.
@@ -203,4 +204,40 @@ func TestNewExporterDefaultsMaxConcurrentExports(t *testing.T) {
 	}
 	require.Eventually(t, func() bool { return sink.exportCount.Load() >= 1 }, 3*time.Second, 10*time.Millisecond,
 		"exporter with defaulted cap did not export (possible deadlock)")
+}
+
+func TestShutdownJoinsPendingAdmissions(t *testing.T) {
+	sink := &mockSink{}
+	e, err := NewExporter(zap.NewNop(), sink, nil, NewDefaultExporterSettings())
+	require.NoError(t, err)
+
+	// Pause a writer on the last shard between the stop check and the send.
+	last := &e.admission[len(e.admission)-1]
+	last.RLock()
+	release := sync.OnceFunc(last.RUnlock)
+	defer release()
+	done := make(chan error, 1)
+	go func() { done <- e.Shutdown(t.Context()) }()
+	require.Eventually(t, func() bool {
+		if last.TryRLock() {
+			last.RUnlock()
+			return false
+		}
+		return true
+	}, time.Second, time.Millisecond, "shutdown did not wait for the last writer")
+	require.True(t, e.stopping.Load())
+	require.Empty(t, done)
+	e.queue <- &graphqlmetrics.SchemaUsageInfo{}
+	release()
+	require.NoError(t, <-done)
+	require.Equal(t, int64(1), sink.exportCount.Load())
+	require.False(t, e.Record(nil, false))
+	require.False(t, e.Record(nil, true))
+	require.Zero(t, e.active.Load())
+	require.Nil(t, e.closeCtx)
+	require.ErrorIs(t, e.exportRequestContext.Err(), context.Canceled)
+	for i := range e.admission {
+		require.True(t, e.admission[i].TryLock(), "an admission lock is still held")
+		e.admission[i].Unlock()
+	}
 }

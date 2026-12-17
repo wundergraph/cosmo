@@ -3,6 +3,8 @@ package exporter
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
+	"runtime"
 	"sync"
 	"time"
 
@@ -16,22 +18,28 @@ import (
 // to a sink in batches at regular intervals or when the batch size is reached.
 // It supports configurable retry logic and graceful shutdown.
 type Exporter[T any] struct {
-	settings          *ExporterSettings
-	logger            *zap.Logger
-	sink              Sink[T]
-	isRetryableError  SinkErrorHandler
-	shutdownSignal    chan struct{}
-	acceptTrafficSema chan struct{}
-	queue             chan T
-	inflightBatches   *atomic.Int64
-	batchBufferPool   *sync.Pool          // Pool for batch slice buffers to reduce allocations
-	exportSema        *semaphore.Weighted // Bounds the number of concurrent in-flight export goroutines
+	settings         *ExporterSettings
+	logger           *zap.Logger
+	sink             Sink[T]
+	isRetryableError SinkErrorHandler
+	stopping         atomic.Bool
+	stopOnce         sync.Once
+	closeCtx         context.Context
+	queue            chan T
+	active           *atomic.Int64
+	done             chan struct{}
+	batchBufferPool  *sync.Pool          // Pool for batch slice buffers to reduce allocations
+	exportSema       *semaphore.Weighted // Bounds the number of concurrent in-flight export goroutines
 
-	// exportRequestContext is used to cancel all requests that started before the shutdown
-	exportRequestContext context.Context
-	// cancelAllExportRequests will be called when we return from the Shutdown func
-	// this means that we cancel all requests
+	exportRequestContext    context.Context
 	cancelAllExportRequests context.CancelFunc
+
+	// Record only needs to synchronize with Shutdown. Spread readers over
+	// separate cache lines so producers don't all update one reader count.
+	admission [64]struct {
+		sync.RWMutex
+		_ [64]byte
+	}
 }
 
 type RetryOptions struct {
@@ -114,9 +122,8 @@ func NewExporter[T any](logger *zap.Logger, sink Sink[T], isRetryableError SinkE
 		sink:                    sink,
 		isRetryableError:        isRetryableError,
 		queue:                   make(chan T, settings.QueueSize),
-		shutdownSignal:          make(chan struct{}),
-		acceptTrafficSema:       make(chan struct{}),
-		inflightBatches:         atomic.NewInt64(0),
+		active:                  atomic.NewInt64(1), // Count the queue consumer until it dispatches the last batch.
+		done:                    make(chan struct{}),
 		exportSema:              semaphore.NewWeighted(int64(maxConcurrentExports)),
 		exportRequestContext:    ctx,
 		cancelAllExportRequests: cancel,
@@ -193,14 +200,16 @@ func (e *Exporter[T]) putBatchBuffer(buffer []T) {
 	e.batchBufferPool.Put(&buffer)
 }
 
-func (e *Exporter[T]) acceptTraffic() bool {
-	// while the channel is not closed, the select will always return the default case
-	// once it's closed, the select will always return _,false (closed channel) from the channel
-	select {
-	case <-e.acceptTrafficSema:
-		return false
-	default:
-		return true
+func (e *Exporter[T]) finished() {
+	if e.active.Dec() == 0 {
+		// The last task owns Close even if the shutdown caller already timed out.
+		e.cancelAllExportRequests()
+		if err := e.sink.Close(e.closeCtx); err != nil {
+			e.logger.Error("Error closing sink", zap.Error(err))
+		}
+		e.closeCtx = nil
+		e.logger.Debug("Shutdown complete")
+		close(e.done)
 	}
 }
 
@@ -208,23 +217,37 @@ func (e *Exporter[T]) acceptTraffic() bool {
 // If synchronous is true, the item is sent immediately in the current goroutine.
 // Otherwise, it's added to the queue for batch processing.
 // Returns false if the queue is full or if the exporter is shutting down.
-func (e *Exporter[T]) Record(item T, synchronous bool) (ok bool) {
-	if synchronous {
-		var batch []T
-		batch = append(batch, item)
-		_ = e.exportBatch(batch)
-		return true
+func (e *Exporter[T]) Record(item T, synchronous bool) bool {
+	// Choose the shard before checking capacity to keep the check close
+	// to the send. A full queue needs no lock. Another writer can still
+	// take the last slot, so the send must remain non-blocking.
+	gate := &e.admission[rand.Uint32()%uint32(len(e.admission))]
+	if synchronous || len(e.queue) < e.settings.QueueSize {
+		gate.RLock()
+		if e.stopping.Load() {
+			gate.RUnlock()
+			return false
+		}
+		if synchronous {
+			e.active.Inc()
+			gate.RUnlock()
+			defer e.finished()
+			_ = e.exportBatch([]T{item})
+			return true
+		}
+		var queued bool
+		select {
+		case e.queue <- item:
+			queued = true
+		default:
+		}
+		gate.RUnlock()
+		if queued {
+			return true
+		}
 	}
-	if !e.acceptTraffic() {
-		return false
-	}
-	select {
-	case e.queue <- item:
-		return true
-	default:
-		e.logger.Warn("Record: Queue is full, dropping item")
-		return false
-	}
+	e.logger.Warn("Record: Queue is full, dropping item")
+	return false
 }
 
 // exportBatch sends a batch of items to the sink with timeout handling.
@@ -233,7 +256,9 @@ func (e *Exporter[T]) exportBatch(batch []T) error {
 		return nil
 	}
 
-	e.logger.Debug("Exporting batch", zap.Int("size", len(batch)))
+	if entry := e.logger.Check(zap.DebugLevel, "Exporting batch"); entry != nil {
+		entry.Write(zap.Int("size", len(batch)))
+	}
 
 	ctx := e.exportRequestContext
 	if e.settings.ExportTimeout > 0 {
@@ -242,34 +267,40 @@ func (e *Exporter[T]) exportBatch(batch []T) error {
 		defer cancel()
 	}
 
+	if err := e.exportRequestContext.Err(); err != nil {
+		return err
+	}
 	err := e.sink.Export(ctx, batch)
 	if err != nil {
 		e.logger.Debug("Failed to export batch", zap.Error(err), zap.Int("batch_size", len(batch)))
 		return err
 	}
 
-	e.logger.Debug("Successfully exported batch", zap.Int("batch_size", len(batch)))
+	if entry := e.logger.Check(zap.DebugLevel, "Successfully exported batch"); entry != nil {
+		entry.Write(zap.Int("batch_size", len(batch)))
+	}
 	return nil
 }
 
 // prepareAndSendBatch starts a goroutine to export the batch with retry logic.
 // The goroutine takes ownership of the batch slice and will return it to the pool when done.
 func (e *Exporter[T]) prepareAndSendBatch(batch []T) {
-	e.logger.Debug("Preparing to send batch", zap.Int("batch_size", len(batch)))
-	e.inflightBatches.Inc()
+	if entry := e.logger.Check(zap.DebugLevel, "Preparing to send batch"); entry != nil {
+		entry.Write(zap.Int("batch_size", len(batch)))
+	}
 	// Acquire a slot before spawning the goroutine. When all slots are taken this
-	// blocks the caller (the start/drain loop), applying backpressure all the way
+	// blocks the queue consumer, applying backpressure all the way
 	// up to Record's queue instead of accumulating retrying batches in memory.
 	// The context is only cancelled on forced shutdown, in which case exports would
 	// fail anyway: return the buffer to the pool and drop the batch.
 	if err := e.exportSema.Acquire(e.exportRequestContext, 1); err != nil {
 		e.logger.Debug("Skipping batch export, exporter is shutting down", zap.Error(err))
 		e.putBatchBuffer(batch)
-		e.inflightBatches.Dec()
 		return
 	}
+	e.active.Inc()
 	go func() {
-		defer e.inflightBatches.Dec()
+		defer e.finished()
 		defer e.exportSema.Release(1) // Release the slot once the export (and any retries) completes
 		defer e.putBatchBuffer(batch) // Return buffer to pool after export completes
 		e.exportBatchWithRetry(batch)
@@ -317,7 +348,11 @@ func (e *Exporter[T]) exportBatchWithRetry(batch []T) {
 			zap.Duration("sleep", sleepDuration),
 		)
 
-		time.Sleep(sleepDuration)
+		select {
+		case <-e.exportRequestContext.Done():
+			return
+		case <-time.After(sleepDuration):
+		}
 
 		err = e.exportBatch(batch)
 		if err == nil {
@@ -347,6 +382,7 @@ func (e *Exporter[T]) exportBatchWithRetry(batch []T) {
 
 // start starts the exporter and blocks until the exporter is shutdown.
 func (e *Exporter[T]) start() {
+	defer e.finished()
 	e.logger.Debug("Starting exporter")
 	ticker := time.NewTicker(e.settings.Interval)
 	defer func() {
@@ -354,6 +390,9 @@ func (e *Exporter[T]) start() {
 		e.logger.Debug("Exporter stopped")
 	}()
 
+	// Limit each burst to one item per logical processor so a busy queue
+	// still checks the flush interval regularly, even with large batches.
+	burst := runtime.GOMAXPROCS(0)
 	var buffer []T
 
 	for {
@@ -369,82 +408,61 @@ func (e *Exporter[T]) start() {
 				// Ownership transferred to goroutine, get a new buffer
 				buffer = nil
 			}
-		case item := <-e.queue:
+		case item, ok := <-e.queue:
+			if !ok {
+				if len(buffer) > 0 {
+					e.prepareAndSendBatch(buffer)
+				}
+				return
+			}
 			buffer = append(buffer, item)
+			// Only this worker receives, so these reads cannot block.
+			for range min(burst-1, len(e.queue), e.settings.BatchSize-len(buffer)) {
+				buffer = append(buffer, <-e.queue)
+			}
 			if len(buffer) == e.settings.BatchSize {
-				e.logger.Debug("Buffer full, sending batch", zap.Int("batch_size", len(buffer)))
+				if entry := e.logger.Check(zap.DebugLevel, "Buffer full, sending batch"); entry != nil {
+					entry.Write(zap.Int("batch_size", len(buffer)))
+				}
 				e.prepareAndSendBatch(buffer)
 				// Ownership transferred to goroutine, get a new buffer
 				buffer = nil
 			}
-		case <-e.shutdownSignal:
-			e.logger.Debug("Shutdown signal received, draining queue")
-			e.drainQueue(buffer)
-			return
-		}
-	}
-}
-
-// drainQueue processes all remaining items in the queue during shutdown.
-func (e *Exporter[T]) drainQueue(buffer []T) {
-	e.logger.Debug("Draining queue")
-	drainedItems := 0
-	for {
-		select {
-		case item := <-e.queue:
-			drainedItems++
-			buffer = append(buffer, item)
-			if len(buffer) == e.settings.BatchSize {
-				e.prepareAndSendBatch(buffer)
-				// Ownership transferred to goroutine, get a new buffer
-				buffer = e.getBatchBuffer()
-			}
-		default:
-			if len(buffer) > 0 {
-				e.prepareAndSendBatch(buffer)
-				// Ownership transferred to goroutine
-			}
-			e.logger.Debug("Queue drained", zap.Int("drained_items", drainedItems))
-			return
 		}
 	}
 }
 
 // Shutdown gracefully shuts down the exporter.
 // It stops accepting new items, drains the queue, waits for in-flight batches to complete,
-// and closes the sink. If the context is cancelled, shutdown is forced.
+// and closes the sink once. Cancellation interrupts retries and returns without
+// waiting for a blocked Export. The last active task still closes the sink.
 func (e *Exporter[T]) Shutdown(ctx context.Context) error {
-	e.logger.Debug("Shutdown started")
+	e.stopOnce.Do(func() {
+		e.logger.Debug("Shutdown started")
+		e.closeCtx = ctx
+		e.stopping.Store(true)
+		// Any writer that saw an open queue under its lock must finish the
+		// send or register its synchronous export before we close the queue.
+		for i := range e.admission {
+			e.admission[i].Lock()
+		}
+		close(e.queue)
+		for i := range e.admission {
+			e.admission[i].Unlock()
+		}
+	})
 
-	ticker := time.NewTicker(time.Millisecond * 100)
-	defer func() {
-		ticker.Stop()
-		// Cancel all export requests
+	select {
+	case <-e.done:
+		return nil
+	case <-ctx.Done():
+		if e.active.Load() == 0 {
+			// The drain won the race. Wait for Close to finish.
+			<-e.done
+			return nil
+		}
 		e.cancelAllExportRequests()
-		// Close the sink
-		if err := e.sink.Close(ctx); err != nil {
-			e.logger.Error("Error closing sink", zap.Error(err))
-		}
-		e.logger.Debug("Shutdown complete")
-	}()
-
-	// First close the acceptTrafficSema to stop accepting new items
-	close(e.acceptTrafficSema)
-	// Then trigger the shutdown signal for the exporter goroutine to stop
-	// It will drain the queue and send the remaining items
-	close(e.shutdownSignal)
-
-	// Poll the inflightBatches to wait for all in-flight batches to finish or timeout
-	// We're not using a wait group here because you can't wait for a wait group with a timeout
-	for {
-		select {
-		case <-ctx.Done():
-			e.logger.Warn("Shutdown cancelled by context", zap.Error(ctx.Err()))
-			return ctx.Err()
-		case <-ticker.C:
-			if e.inflightBatches.Load() == 0 {
-				return nil
-			}
-		}
+		e.logger.Warn("Shutdown cancelled by context", zap.Error(ctx.Err()))
+		return ctx.Err()
 	}
 }
