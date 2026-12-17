@@ -2679,15 +2679,7 @@ export class FederationFactory {
         }
         const contribution = newAuthorizationData(interfaceData.name);
         contribution.requiredScopes = concreteAuthData.requiredScopes;
-        for (const [fieldName, field] of concreteAuthData.fieldAuthDataByFieldName) {
-          if (!field.inheritedData.requiredScopes.length || !interfaceData.fieldDataByName.has(fieldName)) {
-            continue;
-          }
-          const fieldScopes = newFieldAuthorizationData(fieldName);
-          fieldScopes.inheritedData.requiredScopes = field.inheritedData.requiredScopes;
-          fieldScopes.originalData.requiredScopes = field.originalData.requiredScopes;
-          contribution.fieldAuthDataByFieldName.set(fieldName, fieldScopes);
-        }
+        this.#collectImplementationFieldScopes(interfaceData, concreteAuthData, contribution);
         if (contribution.requiredScopes.length || contribution.fieldAuthDataByFieldName.size) {
           requirements.push(contribution);
         }
@@ -2696,6 +2688,22 @@ export class FederationFactory {
       if (requirements.length) {
         upsertAuthorizationData(this.authorizationDataByParentTypeName, requirements, this.invalidORScopesCoords);
       }
+    }
+  }
+
+  #collectImplementationFieldScopes(
+    interfaceData: InterfaceDefinitionData,
+    concreteAuthData: AuthorizationData,
+    contribution: AuthorizationData,
+  ) {
+    for (const [fieldName, field] of concreteAuthData.fieldAuthDataByFieldName) {
+      if (!field.inheritedData.requiredScopes.length || !interfaceData.fieldDataByName.has(fieldName)) {
+        continue;
+      }
+      const fieldScopes = newFieldAuthorizationData(fieldName);
+      fieldScopes.inheritedData.requiredScopes = field.inheritedData.requiredScopes;
+      fieldScopes.originalData.requiredScopes = field.originalData.requiredScopes;
+      contribution.fieldAuthDataByFieldName.set(fieldName, fieldScopes);
     }
   }
 
