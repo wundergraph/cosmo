@@ -392,12 +392,12 @@ github.com/vektah/gqlparser/v2 v2.5.30 h1:EqLwGAFLIzt1wpx1IPpY67DwUujF1OfzgEyDsL
 github.com/vektah/gqlparser/v2 v2.5.30/go.mod h1:D1/VCZtV3LPnQrcPBeR/q5jkSQIPti0uYCP/RI0gIeo=
 github.com/wk8/go-ordered-map/v2 v2.1.8 h1:5h/BUHu93oj4gIdvHHHGsScSTMijfx5PeYkE/fJgbpc=
 github.com/wk8/go-ordered-map/v2 v2.1.8/go.mod h1:5nJHM5DyteebpVlHnWMV0rPz6Zp7+xBAnxjb1X5vnTw=
-github.com/wundergraph/astjson v1.1.0 h1:xORDosrZ87zQFJwNGe/HIHXqzpdHOFmqWgykCLVL040=
-github.com/wundergraph/astjson v1.1.0/go.mod h1:h12D/dxxnedtLzsKyBLK7/Oe4TAoGpRVC9nDpDrZSWw=
+github.com/wundergraph/astjson v1.1.1-0.20261215021246-4e9bbd5c5134 h1:Y0GWda0oRbe8OTTNm5zNL0S8rRCJmZevvVTXRu/k+Go=
+github.com/wundergraph/astjson v1.1.1-0.20261215021246-4e9bbd5c5134/go.mod h1:62eHXQT9d4xWXiRSQsddXRE9qdiBueWf6hyNOrrXys0=
 github.com/wundergraph/go-arena v1.3.0 h1:n0ng5a1vbd8YGq1u3rMr0vPU5f6AZ1BXIiUhL1UIok8=
 github.com/wundergraph/go-arena v1.3.0/go.mod h1:ROOysEHWJjLQ8FSfNxZCziagb7Qw2nXY3/vgKRh7eWw=
-github.com/wundergraph/graphql-go-tools/v2 v2.36.1 h1:pPtzzvLRCR11q2grKg8J+/XFfitbC2np1tslNfZAcsE=
-github.com/wundergraph/graphql-go-tools/v2 v2.36.1/go.mod h1:YpJ22gqzHgShBuBY8kOGhZCOsr9Kof6AQM2wVjkezL8=
+github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261216060034-c710d8581efd h1:4KvnJoXkdItG+5emh1Zp1Mq8FN03Fgzl2yy4CHJcf5E=
+github.com/wundergraph/graphql-go-tools/v2 v2.36.4-0.20261216060034-c710d8581efd/go.mod h1:yS0VCQhZosVMWxdY2Qyh2jdZw+N8aeUPCy1EEWphYEA=
 github.com/xrash/smetrics v0.0.0-20250705151800-55b8f293f342 h1:FnBeRrxr7OU4VvAzt5X7s6266i6cSVkkFPS0TuXWbIg=
 github.com/xrash/smetrics v0.0.0-20250705151800-55b8f293f342/go.mod h1:Ohn+xnUBiLI6FVj/9LpzZWtj1/D6lUovWYBkxHVV3aM=
 github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=
