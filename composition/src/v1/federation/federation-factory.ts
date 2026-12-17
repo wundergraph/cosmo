@@ -2666,7 +2666,7 @@ export class FederationFactory {
    * scope requirements of all implementations. We do this after adding @interfaceObject fields to the
    * implementations and before fields that return the interface inherit its type scopes.
    */
-  pushImplementationAuthDataToInterfaces() {
+  deriveInterfaceAuthDataFromImplementations() {
     for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
       if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
         continue;
@@ -2702,7 +2702,7 @@ export class FederationFactory {
   federateSubgraphData() {
     this.federateInternalSubgraphData();
     this.handleEntityInterfaces();
-    this.pushImplementationAuthDataToInterfaces();
+    this.deriveInterfaceAuthDataFromImplementations();
     // generate the map of tag data that is used by contracts
     this.generateTagData();
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();
