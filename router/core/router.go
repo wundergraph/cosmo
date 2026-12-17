@@ -1149,7 +1149,7 @@ func (r *Router) setupTelemetry(ctx context.Context) error {
 	// Prometheus metrics rely on OTLP metrics
 	if r.metricConfig.IsEnabled() {
 		if r.metricConfig.Prometheus.Enabled {
-			mp, registry, err := rmetric.NewPrometheusMeterProvider(ctx, r.metricConfig, r.instanceID)
+			mp, registry, err := r.routerMeters.NewPrometheusMeterProvider(ctx, r.metricConfig, r.instanceID)
 			if err != nil {
 				return fmt.Errorf("failed to create Prometheus exporter: %w", err)
 			}

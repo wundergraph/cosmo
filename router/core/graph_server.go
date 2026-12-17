@@ -972,6 +972,7 @@ func (s *graphServer) buildGraphMux(
 			rmetric.WithProcessStartTime(s.processStartTime),
 			rmetric.WithCardinalityLimit(s.metricConfig.CardinalityLimit),
 			rmetric.WithRouterInfoAttributes(routerInfoBaseAttrs),
+			s.routerMeters.StoreOption(),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create metric handler: %w", err)
