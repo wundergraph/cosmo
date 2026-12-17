@@ -865,8 +865,8 @@ func TestPolicy(t *testing.T) {
 }
 
 // The second subscription on one router sometimes gets no event: the multipart response ends with EOF, and the
-// websocket read runs into its deadline. The cause is not known. The cases move back to the subscription cases of
-// TestPolicy when the cause is fixed.
+// websocket read runs into its deadline. The cases move back to the subscription cases of TestPolicy when the
+// cause is fixed.
 func TestFlakyPolicySubscription(t *testing.T) {
 	t.Parallel()
 
