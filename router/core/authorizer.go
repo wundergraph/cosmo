@@ -154,9 +154,6 @@ func (a *CosmoAuthorizer) validateAuthorization(ctx *resolve.Context, coordinate
 			return nil
 		}
 	} else if !needsToken {
-		// In post-fetch mode the engine asks for the runtime type, which has no rule when the rule is on the
-		// interface field. The engine does not name the rule that flagged the field, so the field needs a
-		// token only when a rule of the operation needs one.
 		if policyRulesOnly, _ := ctx.Context().Value(policyRulesOnlyKey{}).(bool); policyRulesOnly {
 			return nil
 		}
