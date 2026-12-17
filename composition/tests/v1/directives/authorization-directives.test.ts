@@ -1380,6 +1380,86 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      test.each([
+        {
+          excluded: 'the interface and its query field',
+          tag: 'interface',
+          clientSchema: `
+            type Engineer {
+              title: String!
+            }
+
+            type Marketer {
+              title: String!
+            }
+
+            type Query {
+              ping: String!
+            }
+          `,
+        },
+        {
+          excluded: 'the scoped implementation',
+          tag: 'implementation',
+          clientSchema: `
+            type Marketer implements RoleType {
+              title: String!
+            }
+
+            type Query {
+              ping: String!
+              roles: [RoleType!]!
+            }
+
+            interface RoleType {
+              title: String!
+            }
+          `,
+        },
+      ])(
+        'The router keeps the eng scope on Query.roles when the contract excludes $excluded',
+        ({ tag, clientSchema }) => {
+          const roles = createSubgraph(
+            'roles',
+            `
+              type Query {
+                ping: String!
+                roles: [RoleType!]! @tag(name: "interface")
+              }
+
+              interface RoleType @tag(name: "interface") {
+                title: String!
+              }
+
+              type Engineer implements RoleType @tag(name: "implementation") @requiresScopes(scopes: [["eng"]]) {
+                title: String!
+              }
+
+              type Marketer implements RoleType {
+                title: String!
+              }
+            `,
+          );
+          const { federatedGraphClientSchema, fieldConfigurations } = federateSubgraphsContractSuccess(
+            [roles],
+            { tagNamesToExclude: new Set([tag]), tagNamesToInclude: new Set<string>() },
+            ROUTER_COMPATIBILITY_VERSION_ONE,
+          );
+          expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(
+            normalizeString(SCHEMA_QUERY_DEFINITION + clientSchema),
+          );
+          expect(fieldConfigurations).toStrictEqual([
+            {
+              argumentNames: [],
+              fieldName: 'roles',
+              requiredScopes: [['eng']],
+              requiresAuthentication: false,
+              typeName: 'Query',
+            },
+          ]);
+        },
+      );
+
       test('An interface return field has only the effective scopes from implementations in two subgraphs', () => {
         const subgraphs = ['a', 'b'].map((name) =>
           createSubgraph(
