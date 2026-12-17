@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -165,13 +166,17 @@ func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
 
 // DoDirect applies one timeout to admission, dialing and the whole response.
 func (t *DirectHTTP1Transport) DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration) ([]byte, bool, error) {
+	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, false)
+}
+
+func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, publish bool) ([]byte, bool, error) {
 	if t == nil || t.base.Proxy != nil || (!t.ownBase && t.base.DialContext != nil) || t.base.DisableKeepAlives ||
 		httptrace.ContextClientTrace(ctx) != nil ||
 		t.base.Dial != nil || //nolint:staticcheck // Legacy dial hooks must also run on the fallback path.
 		(t.base.Protocols != nil && (!t.base.Protocols.HTTP1() || t.base.Protocols.UnencryptedHTTP2())) {
 		return nil, false, nil
 	}
-	req, ok := buildDirectHTTPRequest(ctx, baseHeaders, rawURL, method, extraHeaders, body)
+	req, ok := prepareDirectHTTPRequest(ctx, baseHeaders, rawURL, method, extraHeaders, body, publish)
 	if !ok {
 		return nil, false, nil
 	}
@@ -198,6 +203,9 @@ func (t *DirectHTTP1Transport) DoDirect(ctx context.Context, baseHeaders http.He
 	}
 	if attempt.response != nil {
 		attempt.finish(ctx, err)
+	}
+	if publish && baseHeaders != nil {
+		maps.Copy(baseHeaders, req.Header)
 	}
 	return data, true, err
 }

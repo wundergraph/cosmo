@@ -97,7 +97,8 @@ func TestDirectHTTPMetadataForLoader(t *testing.T) {
 		require.Equal(t, "de", wire.Get("Accept-Language"))
 		require.Equal(t, "abc", wire.Get("X-Tenant"))
 		_, ok := responseCacheVary(responseCacheHeaders(got.res), got.res.sentHeaders, wire)
-		require.False(t, ok, "the additional varied header was absent from the lookup")
+		// Only the leader issued a request and applied the fetch headers.
+		require.Equal(t, got.res == first.res, ok)
 	}
 	require.Equal(t, "abc", first.info.Request.Header.Get("X-Tenant"))
 	require.Nil(t, shared.info.Request)

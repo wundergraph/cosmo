@@ -15,6 +15,8 @@ import (
 
 	"github.com/buger/jsonparser"
 	"github.com/stretchr/testify/require"
+
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 )
 
 type directStub struct {
@@ -30,7 +32,6 @@ func (d directStub) DoDirect(ctx context.Context, base http.Header, url, method,
 func TestDoDirectDispatch(t *testing.T) {
 	const input = `{"method":"\u0050OST","url":"http://example.test/\u0061","header":{"X-Key":["a\\b"]},"body":"say \"hi\""}`
 	ctx, rc := InjectResponseContext(t.Context())
-	headers := http.Header{"X-Key": {"first"}}
 	for _, tc := range []struct {
 		name          string
 		handled       bool
@@ -44,6 +45,17 @@ func TestDoDirectDispatch(t *testing.T) {
 		{"failed before handling", false, io.ErrClosedPipe, "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			headers := http.Header{"X-Key": {"first"}}
+			want := headers.Clone()
+			plain := roundTripFunc(func(*http.Request) (*http.Response, error) {
+				if tc.err != nil {
+					return nil, tc.err
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			_, err := Do(&http.Client{Transport: plain}, t.Context(), want, []byte(input))
+			require.ErrorIs(t, err, tc.err)
+
 			attempts, fallbacks := 0, 0
 			client := &http.Client{Timeout: 3 * time.Second, Transport: directStub{
 				attempt: func(got context.Context, base http.Header, url, method, extra, body []byte, timeout time.Duration) ([]byte, bool, error) {
@@ -58,6 +70,9 @@ func TestDoDirectDispatch(t *testing.T) {
 					if tc.err != nil {
 						return nil, tc.handled, tc.err
 					}
+					// Neither the map nor its values may leak wrapper changes.
+					base["X-Key"][0] = "wrapper"
+					base.Set("Traceparent", "attempt")
 					return []byte("direct"), tc.handled, nil
 				},
 				roundTripFunc: func(req *http.Request) (*http.Response, error) {
@@ -71,9 +86,156 @@ func TestDoDirectDispatch(t *testing.T) {
 			require.Equal(t, tc.want, string(got))
 			require.Equal(t, 1, attempts)
 			require.Equal(t, tc.fallbackCalls, fallbacks)
-			require.Equal(t, http.Header{"X-Key": {"first"}}, headers)
+			require.Equal(t, want, headers)
 		})
 	}
+}
+
+func TestDoDirectDelegatingWrapper(t *testing.T) {
+	input := []byte(`{"url":"http://example.test/","header":{"Authorization":["Bearer test"]}}`)
+	plain := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, []string{"Bearer test"}, req.Header.Values("Authorization"))
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+	})}
+	want := make(http.Header)
+	_, err := Do(plain, t.Context(), want, input)
+	require.NoError(t, err)
+
+	wrapper := directStub{
+		attempt: func(ctx context.Context, base http.Header, _, _, _, _ []byte, _ time.Duration) ([]byte, bool, error) {
+			data, err := Do(plain, ctx, base, input)
+			return data, true, err
+		},
+	}
+	got := make(http.Header)
+	ctx, rc := InjectResponseContext(t.Context())
+	_, err = Do(&http.Client{Transport: wrapper}, ctx, got, input)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	require.Equal(t, want, rc.Request.Header)
+}
+
+func TestDoDirectOverlappingHeaderValues(t *testing.T) {
+	plain := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+	})
+	run := func(transport http.RoundTripper) http.Header {
+		t.Helper()
+		// Header.Clone would remove the overlap between these two slices.
+		values := []string{"first", "old"}
+		headers := http.Header{"X-A": values[:1], "X-B": values[1:]}
+		input := []byte(`{"url":"http://example.test/","header":{"X-A":["new"]}}`)
+		_, err := Do(&http.Client{Transport: transport}, t.Context(), headers, input)
+		require.NoError(t, err)
+		return headers
+	}
+	want := run(plain)
+	require.Equal(t, "new", want.Get("X-B"))
+	tr := testTransport(t, DirectHTTP1Config{})
+	tr.base.RegisterProtocol("http", plain)
+	conn := &scriptedConn{src: strings.NewReader(okFrame)}
+	queuedConn(tr, "example.test:80", conn)
+	require.Equal(t, want, run(tr))
+	require.Empty(t, conn.dst.String())
+	// A wrapper must also fall back before cloning the header values.
+	require.Equal(t, want, run(directStub{roundTripFunc: plain}))
+}
+
+func TestDoDirectHeaderParity(t *testing.T) {
+	const auth = `{"Authorization":["Bearer test"]}`
+	for _, tc := range []struct {
+		name    string
+		base    http.Header
+		overlay string
+	}{
+		{"authorization", http.Header{}, auth},
+		{"append", http.Header{"X-Key": {"first"}}, `{"Authorization":["Bearer test"],"X-Key":["second","third"]}`},
+		{"nil", nil, auth},
+		{"defaults", http.Header{}, ""},
+		{"existing defaults", http.Header{"Accept": {"text/plain"}, "Accept-Encoding": {"br"}, "Content-Type": {"text/plain"}}, ""},
+	} {
+		for _, route := range []struct{ name, header, value string }{
+			{"accepted", "", ""},
+			{"declined trailer", "Trailer", "X-Checksum"},
+			{"declined upgrade", "Upgrade", "websocket"},
+			{"declined expect", "Expect", "100-continue"},
+		} {
+			t.Run(tc.name+"/"+route.name, func(t *testing.T) {
+				input := SetInputHeader([]byte(`{"url":"http://example.test/"}`), []byte(tc.overlay))
+				if route.header != "" {
+					var err error
+					input, err = jsonparser.Set(input, []byte(`["`+route.value+`"]`), "header", route.header)
+					require.NoError(t, err)
+				}
+				plain := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+				})
+				run := func(transport http.RoundTripper) (caller, recorded http.Header) {
+					t.Helper()
+					ctx, rc := InjectResponseContext(t.Context())
+					caller = tc.base.Clone()
+					_, err := Do(&http.Client{Transport: transport}, ctx, caller, input)
+					require.NoError(t, err)
+					return caller, rc.Response.Request.Header
+				}
+				want, plainRecorded := run(plain)
+				tr := testTransport(t, DirectHTTP1Config{})
+				conn := &scriptedConn{src: strings.NewReader(okFrame)}
+				queuedConn(tr, "example.test:80", conn)
+				// Route fallback through the same in-memory RoundTripper.
+				tr.base.RegisterProtocol("http", plain)
+				got, recorded := run(tr)
+				require.Equal(t, route.header == "", conn.dst.Len() > 0)
+				require.Equal(t, plainRecorded, recorded)
+				require.Equal(t, want, got)
+				if tc.overlay != "" {
+					require.Equal(t, "Bearer test", recorded.Get("Authorization"))
+				}
+
+				control := http.Header{"Cache-Control": {"max-age=60"}}
+				policy := caching.CachePolicyOf(control, got, 0)
+				require.Equal(t, caching.CachePolicyOf(control, want, 0), policy)
+				require.Equal(t, tc.base != nil && tc.overlay != "", policy.Private)
+				vary := []string{"accept-encoding", "x-key"}
+				require.Equal(t, caching.VaryDigest(vary, want), caching.VaryDigest(vary, got))
+				if tc.base != nil {
+					require.Equal(t, recorded, got)
+					require.Equal(t, []string{"gzip", "deflate"}, got.Values("Accept-Encoding"))
+					require.NotEqual(t, caching.VaryDigest(vary, tc.base), caching.VaryDigest(vary, want))
+				}
+			})
+		}
+	}
+}
+
+func TestDoDirectHeaderPublication(t *testing.T) {
+	base := http.Header{"X-Key": {"first"}}
+	original := base.Clone()
+	accept := false
+	tr := testTransport(t, DirectHTTP1Config{AttemptTracer: attemptTracerFunc(func(req *http.Request) (context.Context, DirectAttemptFinishHook, bool) {
+		require.Equal(t, original, base)
+		require.Equal(t, "Bearer test", req.Header.Get("Authorization"))
+		req.Header.Set("Traceparent", "attempt")
+		return req.Context(), nil, accept
+	})})
+	const overlay = `{"Authorization":["Bearer test"],"X-Key":["second"]}`
+	// A late decline must leave the entire input available for fallback.
+	_, handled, err := dispatchDirect(tr, t.Context(), base, []byte("http://example.test/"), nil, []byte(overlay), nil, 0)
+	require.NoError(t, err)
+	require.False(t, handled)
+	require.Equal(t, original, base)
+
+	accept = true
+	conn := &scriptedConn{src: strings.NewReader(okFrame)}
+	queuedConn(tr, "example.test:80", conn)
+	input := SetInputHeader([]byte(`{"url":"http://example.test/"}`), []byte(overlay))
+	_, err = Do(&http.Client{Transport: tr}, t.Context(), base, input)
+	require.NoError(t, err)
+	require.Contains(t, conn.dst.String(), "Authorization: Bearer test\r\n")
+	require.Contains(t, conn.dst.String(), "Traceparent: attempt\r\n")
+	require.Equal(t, []string{"Bearer test"}, base.Values("Authorization"))
+	require.Equal(t, []string{"first", "second"}, base.Values("X-Key"))
+	require.Empty(t, base.Values("Traceparent"))
 }
 
 func TestDoRequiresHTTPClient(t *testing.T) {
@@ -105,9 +267,11 @@ func TestDoRequiresHTTPClient(t *testing.T) {
 			case "redirects":
 				client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 			}
-			data, err := Do(client, ctx, nil, input)
+			headers := make(http.Header)
+			data, err := Do(client, ctx, headers, input)
 			require.NoError(t, err)
 			require.Equal(t, 1, calls)
+			require.Equal(t, rc.Request.Header, headers)
 			require.Equal(t, 200, rc.StatusCode)
 			require.Equal(t, "GET", rc.Request.Method)
 			require.Equal(t, http.Header{"X-Test": {"ok"}}, rc.Response.Header)
@@ -118,6 +282,11 @@ func TestDoRequiresHTTPClient(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Build a standalone direct attempt with borrowed headers.
+func buildDirectHTTPRequest(ctx context.Context, baseHeaders http.Header, url, method, headers, body []byte) (*http.Request, bool) {
+	return prepareDirectHTTPRequest(ctx, baseHeaders, url, method, headers, body, false)
 }
 
 func TestBuildDirectHTTPRequest(t *testing.T) {
@@ -289,8 +458,10 @@ func TestDoMultipartFormBypassesDirect(t *testing.T) {
 	}}}
 	ctx, rc := InjectResponseContext(t.Context())
 	files := []*FileUpload{NewFileUpload(path, "sample.txt", "variables.file")}
-	data, err := DoMultipartForm(client, ctx, nil, []byte(`{"url":"http://example.test/\u0061","method":"\u0050OST","body":{}}`), files)
+	headers := make(http.Header)
+	data, err := DoMultipartForm(client, ctx, headers, []byte(`{"url":"http://example.test/\u0061","method":"\u0050OST","body":{}}`), files)
 	require.NoError(t, err)
+	require.Equal(t, rc.Request.Header, headers)
 	require.Equal(t, []byte{}, data)
 	require.Equal(t, 201, rc.StatusCode)
 }

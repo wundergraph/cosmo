@@ -95,7 +95,13 @@ func TestDirectAttemptRetry(t *testing.T) {
 	clear(input)
 	require.Equal(t, "ok", string(got))
 	require.Equal(t, []string{"start 1", "finish 1 503 4", "retry", "start 2", "finish 2 200 -1"}, events)
-	require.Equal(t, http.Header{"X-Tenant": {"original"}}, headers)
+	require.Equal(t, http.Header{
+		"X-Tenant":        {"original"},
+		"X-Key":           {"extra"},
+		"Accept":          {"application/json"},
+		"Accept-Encoding": {"gzip", "deflate"},
+		"Content-Type":    {"application/json"},
+	}, headers)
 	require.Equal(t, 200, rc.StatusCode)
 	require.Same(t, rc.Response.Request, rc.Request)
 	require.Same(t, GetResponseContext(requests[1].Context()).Response, rc.Response)
