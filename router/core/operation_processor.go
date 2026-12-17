@@ -155,8 +155,16 @@ type OperationProcessor struct {
 	operationNameLengthLimit int
 }
 
+// Only directive-free documents qualify, so the normalization key for an
+// exact match is independent of request variables.
+type parseMemo struct {
+	query, name, operationType string
+}
+
 // parseKit is a helper struct to parse, normalize and validate operations
 type parseKit struct {
+	recentParses  [8]parseMemo
+	nextParse     int
 	numOperations int
 	parser        *astparser.Parser
 	doc           *ast.Document
@@ -212,6 +220,10 @@ type OperationKit struct {
 	introspectionEnabled     bool
 	pooled                   bool
 	validated                bool
+	rememberParse            bool
+	reusedParse              bool
+	deferIntermediateParse   bool
+	pendingParse             bool
 	variableProgram          *atomic.Pointer[variableProgram]
 
 	// pendingNormalizationCacheEntry holds the normalization cache entry of a non-persisted
@@ -671,6 +683,32 @@ func (o *OperationKit) isOperationNameLengthLimitExceeded(operationName string) 
 	return len(operationName) > o.operationProcessor.operationNameLengthLimit
 }
 
+// HTTP identification only needs the selected name and type. The parser
+// belongs to one processor, so its limits are the same as on the first parse.
+func (o *OperationKit) parseForNormalization() error {
+	if o.parsedOperation.IsPersistedOperation || o.cache == nil || o.cache.normalizationCache == nil {
+		return o.Parse()
+	}
+	o.deferIntermediateParse = true
+	req := &o.parsedOperation.Request
+	if req.OperationName == "" || len(req.Query)+len(req.OperationName) > 4096 {
+		return o.Parse()
+	}
+	for i := range o.kit.recentParses {
+		last := &o.kit.recentParses[i]
+		if req.OperationName == last.name && req.Query == last.query {
+			o.parsedOperation.Type = last.operationType
+			o.reusedParse = true
+			return nil
+		}
+	}
+	if err := o.Parse(); err != nil {
+		return err
+	}
+	o.rememberParse = len(o.kit.doc.Directives) == 0
+	return nil
+}
+
 // Parse parses the operation, populates the document and set the operation type.
 // UnmarshalOperationFromBody must be called before calling this method.
 func (o *OperationKit) Parse() error {
@@ -953,6 +991,17 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 	if o.cache != nil && o.cache.normalizationCache != nil {
 		entry, ok := o.cache.normalizationCache.Get(cacheKey)
 		if ok {
+			// Admit only on a hit so one-off operations cannot displace
+			// repeat requests. Each parser owns at most 32 KiB of text.
+			if o.rememberParse {
+				req := &o.parsedOperation.Request
+				o.kit.recentParses[o.kit.nextParse] = parseMemo{
+					query:         strings.Clone(req.Query),
+					name:          strings.Clone(req.OperationName),
+					operationType: o.parsedOperation.Type,
+				}
+				o.kit.nextParse = (o.kit.nextParse + 1) % len(o.kit.recentParses)
+			}
 			o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 			o.parsedOperation.Type = entry.operationType
 			o.parsedOperation.NormalizationCacheHit = true
@@ -966,11 +1015,18 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 				o.parsedOperation.Request.Variables = jsonparser.Delete(o.parsedOperation.Request.Variables, varName)
 			}
 
-			err = o.setAndParseOperationDoc()
+			err = o.setIntermediateDoc()
 			if err != nil {
 				return false, err
 			}
 			return true, nil
+		}
+	}
+
+	// The normalization entry can be evicted independently of the parser.
+	if o.reusedParse {
+		if err := o.Parse(); err != nil {
+			return false, err
 		}
 	}
 
@@ -1054,6 +1110,28 @@ func (o *OperationKit) setAndParseOperationDoc() error {
 			report: report,
 		}
 	}
+	// Cached text contains only the selected operation, even when it
+	// was the second or a later definition in the source document.
+	o.operationDefinitionRef = 0
+	o.pendingParse = false
+	return nil
+}
+
+// Cache lookups and scalar extraction only need the text and variables.
+// A remap hit replaces this document before any visitor needs it.
+func (o *OperationKit) setIntermediateDoc() error {
+	if !o.deferIntermediateParse || !o.parsedOperation.NormalizationCacheHit {
+		return o.setAndParseOperationDoc()
+	}
+	o.kit.doc.Input.Variables = o.parsedOperation.Request.Variables
+	o.pendingParse = true
+	return nil
+}
+
+func (o *OperationKit) ensureParsed() error {
+	if o.pendingParse {
+		return o.setAndParseOperationDoc()
+	}
 	return nil
 }
 
@@ -1073,7 +1151,7 @@ func (o *OperationKit) normalizeVariablesCacheKey() uint64 {
 func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.UploadPathMapping, err error) {
 	cacheKey := o.normalizeVariablesCacheKey()
 	input := o.kit.doc.Input.Variables
-	firstGenerated := -1
+	var buildProgram bool
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
 		entry, ok := o.cache.variablesNormalizationCache.Get(cacheKey)
 		if ok {
@@ -1089,7 +1167,7 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 			o.parsedOperation.VariablesHash = entry.variablesHash
 
 			if entry.reparse {
-				if err = o.setAndParseOperationDoc(); err != nil {
+				if err = o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
 			}
@@ -1100,12 +1178,12 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 		// still counts as a miss and fills the same cache entry.
 		if o.validated && o.variableProgram != nil {
 			if program := o.variableProgram.Load(); program == nil {
-				firstGenerated = len(o.kit.doc.VariableDefinitions)
+				buildProgram = true
 			} else if vars := program.apply(input); vars != nil {
 				o.parsedOperation.NormalizedRepresentation = program.normalized
 				o.parsedOperation.ID = program.id
 				o.parsedOperation.Request.Variables = vars
-				if err := o.setAndParseOperationDoc(); err != nil {
+				if err := o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
 				o.computeVariablesHash()
@@ -1115,6 +1193,10 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 		}
 	}
 
+	if err := o.ensureParsed(); err != nil {
+		return false, nil, err
+	}
+	firstGenerated := len(o.kit.doc.VariableDefinitions)
 	_, _ = o.kit.keyGen.Write(o.kit.doc.Input.Variables)
 	variablesBefore := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1127,13 +1209,6 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	uploadsMapping := o.kit.variablesNormalizer.NormalizeOperation(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
 	if report.HasErrors() {
 		return false, nil, &reportError{report: report}
-	}
-
-	// Assuming the user sends a multi-operation document
-	// During normalization, we removed the unused operations from the document
-	// This will always lead to operation definitions of a length of 1 even when multiple operations are sent
-	if o.parsedOperation.NormalizationCacheHit {
-		o.operationDefinitionRef = 0
 	}
 
 	// Print the operation without the operation name to get the pure normalized form
@@ -1192,7 +1267,7 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	o.parsedOperation.NormalizedRepresentation = o.kit.normalizedOperation.String()
 	o.parsedOperation.Request.Variables = o.kit.doc.Input.Variables
 
-	if firstGenerated >= 0 && len(uploadsMapping) == 0 {
+	if buildProgram && len(uploadsMapping) == 0 {
 		o.publishVariableProgram(firstGenerated, input)
 	}
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
@@ -1244,6 +1319,9 @@ func (o *OperationKit) RemapVariables(disabled bool) (cached bool, err error) {
 		}
 	}
 
+	if err := o.ensureParsed(); err != nil {
+		return false, err
+	}
 	report := &operationreport.Report{}
 
 	// even if the variables are disabled, we still need to execute rest of the method,
@@ -1341,9 +1419,6 @@ func (o *OperationKit) handleFoundPersistedOperationEntry(entry NormalizationCac
 	o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 	o.parsedOperation.Type = entry.operationType
 	o.parsedOperation.InlineArguments = entry.inlineArguments
-	// We will always only have a single operation definition in the document
-	// Because we removed the unused operations during normalization
-	o.operationDefinitionRef = 0
 	err := o.setAndParseOperationDoc()
 	if err != nil {
 		return err
@@ -1540,6 +1615,9 @@ func (o *OperationKit) ValidateOperation() (cacheHit bool, err error) {
 				return cacheHit, nil
 			}
 		}
+	}
+	if err := o.ensureParsed(); err != nil {
+		return cacheHit, err
 	}
 	report := &operationreport.Report{}
 	o.kit.operationValidator.Validate(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
