@@ -50,7 +50,7 @@ func TestPreparedInputsConcurrent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			for range 10 {
-				got := &graphqlmetrics.SchemaUsageInfo{ArgumentMetrics: args, InputMetrics: inputs.Collect(vars, tc.remap)}
+				got := &graphqlmetrics.SchemaUsageInfo{ArgumentMetrics: args, InputMetrics: inputs.CollectShared(vars, tc.remap)}
 				encoded, err := proto.Marshal(got)
 				require.NoError(t, err)
 				require.Equal(t, expected, encoded)
