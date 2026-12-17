@@ -60,3 +60,8 @@ func (p *PreparedInputs) CollectShared(vars *astjson.Value, remap map[string]str
 	}
 	return p.Collect(vars, remap)
 }
+
+// IsShared reports whether records are the immutable input template owned by this plan.
+func (p *PreparedInputs) IsShared(records []*graphqlmetrics.InputUsageInfo) bool {
+	return p.scalar != nil && len(records) > 0 && len(records) == len(p.scalar.usage) && &records[0] == &p.scalar.usage[0]
+}

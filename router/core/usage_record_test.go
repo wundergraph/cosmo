@@ -3,11 +3,13 @@ package core
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"unsafe"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wundergraph/astjson"
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
@@ -210,6 +212,107 @@ func TestConcurrentPrometheusRecordsWithNoFields(t *testing.T) {
 	cached := ctx.preparedPlan.prometheusUsage.Load()
 	require.NotNil(t, cached)
 	require.Same(t, cached, m.prometheusRecord(ctx))
+	for _, record := range records {
+		require.Equal(t, cached, record)
+	}
+}
+
+func TestGraphQLUsageTemplateIdentity(t *testing.T) {
+	planner, _ := newUsagePlanner(t)
+	m := routerMetrics{routerConfigVersion: "one"}
+	ctx := usageRecordContext()
+	ctx.preparedPlan = nil
+	ctx.variables = astjson.MustParse(`{"id":"7"}`)
+	require.NoError(t, planner.plan(ctx, PlanOptions{TrackSchemaUsageInfo: true}))
+	plan := ctx.preparedPlan
+	inputs := ctx.inputUsageInfo
+	ctx.inputUsageInfo = slices.Clone(inputs)
+	m.usageRecord(ctx, 200, false)
+	require.Nil(t, plan.graphQLUsage.Load(), "a private input slice must stay request-local")
+	ctx.inputUsageInfo = inputs
+	first := m.usageRecord(ctx, 200, false)
+	require.Same(t, first, &plan.graphQLUsage.Load().SchemaUsageInfo)
+	require.NotSame(t, unsafe.StringData(ctx.name), unsafe.StringData(first.OperationInfo.Name))
+	require.NotSame(t, unsafe.StringData(ctx.content), unsafe.StringData(first.RequestDocument))
+	require.NotSame(t, unsafe.StringData(ctx.clientInfo.Name), unsafe.StringData(first.ClientInfo.Name))
+	require.NotSame(t, unsafe.StringData(ctx.clientInfo.Version), unsafe.StringData(first.ClientInfo.Version))
+	require.Equal(t, "13679457532755275413", first.OperationInfo.Hash)
+	var hit *metrics.SchemaUsageInfo
+	require.Zero(t, testing.AllocsPerRun(100, func() { hit = m.usageRecord(ctx, 200, false) }))
+	require.Same(t, first, hit)
+	require.NotSame(t, first, m.usageRecord(ctx, 201, false))
+	require.NotSame(t, first, m.usageRecord(ctx, 200, true))
+
+	for _, tc := range []struct {
+		name   string
+		change func(*routerMetrics, *operationContext)
+	}{
+		{"hash", func(_ *routerMetrics, c *operationContext) { c.hash++ }},
+		{"operation", func(_ *routerMetrics, c *operationContext) { c.name = "Other" }},
+		{"type", func(_ *routerMetrics, c *operationContext) { c.opType = OperationTypeMutation }},
+		{"document", func(_ *routerMetrics, c *operationContext) { c.content += " " }},
+		{"client", func(_ *routerMetrics, c *operationContext) { c.clientInfo.Name = "web" }},
+		{"version", func(_ *routerMetrics, c *operationContext) { c.clientInfo.Version = "v2" }},
+		{"schema", func(m *routerMetrics, _ *operationContext) { m.routerConfigVersion = "two" }},
+		{"fields", func(_ *routerMetrics, c *operationContext) { c.typeFieldUsageInfo = slices.Clone(c.typeFieldUsageInfo) }},
+		{"arguments", func(_ *routerMetrics, c *operationContext) { c.argumentUsageInfo = slices.Clone(c.argumentUsageInfo) }},
+		{"inputs", func(_ *routerMetrics, c *operationContext) { c.inputUsageInfo = slices.Clone(c.inputUsageInfo) }},
+		{"shorter inputs", func(_ *routerMetrics, c *operationContext) { c.inputUsageInfo = c.inputUsageInfo[:0] }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := routerMetrics{routerConfigVersion: "one"}
+			other := usageRecordContext()
+			other.preparedPlan = plan
+			other.typeFieldUsageInfo = ctx.typeFieldUsageInfo
+			other.argumentUsageInfo = ctx.argumentUsageInfo
+			other.inputUsageInfo = inputs
+			require.Same(t, first, store.usageRecord(other, 200, false))
+			tc.change(&store, other)
+			got := store.usageRecord(other, 200, false)
+			require.NotSame(t, first, got)
+			other.preparedPlan = nil
+			require.Equal(t, store.usageRecord(other, 200, false), got)
+			require.Same(t, first, m.usageRecord(ctx, 200, false))
+		})
+	}
+}
+
+func TestGraphQLUsageTemplateBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*operationContext, int)
+	}{
+		{"document", func(c *operationContext, n int) { c.content = strings.Repeat("x", 8192+n) }},
+		{"operation", func(c *operationContext, n int) { c.name = strings.Repeat("x", 256+n) }},
+		{"client", func(c *operationContext, n int) { c.clientInfo.Name = strings.Repeat("x", 256+n) }},
+		{"version", func(c *operationContext, n int) { c.clientInfo.Version = strings.Repeat("x", 256+n) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := routerMetrics{}
+			ctx := usageRecordContext()
+			ctx.inputUsageInfo = nil
+			tc.set(ctx, 1)
+			m.usageRecord(ctx, 200, false)
+			require.Nil(t, ctx.preparedPlan.graphQLUsage.Load())
+			tc.set(ctx, 0)
+			first := m.usageRecord(ctx, 200, false)
+			require.Same(t, first, m.usageRecord(ctx, 200, false))
+		})
+	}
+}
+
+func TestConcurrentGraphQLUsageTemplate(t *testing.T) {
+	m := routerMetrics{}
+	ctx := usageRecordContext()
+	ctx.inputUsageInfo = nil
+	var wg sync.WaitGroup
+	var records [32]*metrics.SchemaUsageInfo
+	for i := range records {
+		wg.Go(func() { records[i] = m.usageRecord(ctx, 200, false) })
+	}
+	wg.Wait()
+	cached := &ctx.preparedPlan.graphQLUsage.Load().SchemaUsageInfo
+	require.Same(t, cached, m.usageRecord(ctx, 200, false))
 	for _, record := range records {
 		require.Equal(t, cached, record)
 	}

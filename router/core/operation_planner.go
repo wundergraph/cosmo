@@ -21,6 +21,7 @@ import (
 )
 
 type planWithMetaData struct {
+	graphQLUsage                      atomic.Pointer[usageTemplate]
 	prometheusUsage                   atomic.Pointer[graphqlmetricsv1.SchemaUsageInfo]
 	preparedPlan                      plan.Plan
 	operationDocument, schemaDocument *ast.Document
