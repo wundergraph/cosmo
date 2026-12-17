@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -20,6 +21,7 @@ import (
 )
 
 type planWithMetaData struct {
+	prometheusUsage                   atomic.Pointer[graphqlmetricsv1.SchemaUsageInfo]
 	preparedPlan                      plan.Plan
 	operationDocument, schemaDocument *ast.Document
 	typeFieldUsageInfo                []*graphqlmetricsv1.TypeFieldUsageInfo

@@ -12,7 +12,8 @@ import (
 // PrometheusMetricsExporter wraps the generic Exporter for Prometheus metrics.
 // It provides a cleaner API for exporting schema field usage to Prometheus.
 type PrometheusMetricsExporter struct {
-	exporter *exporter.Exporter[*graphqlmetrics.SchemaUsageInfo]
+	exporter     *exporter.Exporter[*graphqlmetrics.SchemaUsageInfo]
+	includeOpSha bool
 }
 
 // NewPrometheusMetricsExporter creates a new exporter specifically for Prometheus metrics.
@@ -49,8 +50,14 @@ func NewPrometheusMetricsExporter(
 	}
 
 	return &PrometheusMetricsExporter{
-		exporter: exporter,
+		exporter:     exporter,
+		includeOpSha: includeOpSha,
 	}, nil
+}
+
+// IncludesOperationSHA reports whether the sink uses the operation hash as a label.
+func (e *PrometheusMetricsExporter) IncludesOperationSHA() bool {
+	return e.includeOpSha
 }
 
 // RecordUsage records a schema usage info item for Prometheus export.
