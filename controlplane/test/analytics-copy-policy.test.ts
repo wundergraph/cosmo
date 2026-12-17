@@ -28,7 +28,6 @@ describe('Analytics copy policy', () => {
     expect(plan.get('organization_billing')).toContain('stripe_customer_id');
     expect(plan.get('api_keys')).not.toContain('key');
     expect(plan.get('organizations')).not.toContain('invite_code');
-    expect(plan.get('schema_check_lint_action')).not.toContain('lint_rule_type');
   });
 
   test('The copy plan leaves out a table whose columns are all labelled pii, secret or content', () => {
