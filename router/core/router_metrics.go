@@ -93,36 +93,68 @@ func (m *routerMetrics) ExportSchemaUsageInfo(operationContext *operationContext
 	m.gqlMetricsExporter.RecordUsage(m.usageRecord(operationContext, statusCode, hasError), exportSynchronous)
 }
 
-func (m *routerMetrics) usageRecord(operationContext *operationContext, statusCode int, hasError bool) *graphqlmetricsv1.SchemaUsageInfo {
-	// The exporters share read-only plan metadata. Only the envelope
-	// belongs to this request. All its records have the same lifetime.
-	item := new(struct {
-		graphqlmetricsv1.SchemaUsageInfo
-		op      graphqlmetricsv1.OperationInfo
-		schema  graphqlmetricsv1.SchemaInfo
-		client  graphqlmetricsv1.ClientInfo
-		request graphqlmetricsv1.RequestInfo
-	})
+type usageTemplate struct {
+	graphqlmetricsv1.SchemaUsageInfo
+	op      graphqlmetricsv1.OperationInfo
+	schema  graphqlmetricsv1.SchemaInfo
+	client  graphqlmetricsv1.ClientInfo
+	request graphqlmetricsv1.RequestInfo
+	hash    uint64
+}
+
+func sameUsageSlice[T any](a, b []T) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+func (m *routerMetrics) usageRecord(ctx *operationContext, statusCode int, hasError bool) *graphqlmetricsv1.SchemaUsageInfo {
+	plan := ctx.preparedPlan
+	keep := plan.keepsUsageRecords()
+	var cached *usageTemplate
+	if keep {
+		cached = plan.graphQLUsage.Load()
+		if cached != nil && cached.hash == ctx.hash &&
+			cached.request.Error == hasError && cached.request.StatusCode == int32(statusCode) &&
+			cached.op.Type == usageOperationType(ctx.opType) && cached.op.Name == ctx.name &&
+			cached.client.Name == ctx.clientInfo.Name && cached.client.Version == ctx.clientInfo.Version &&
+			cached.schema.Version == m.routerConfigVersion && cached.RequestDocument == ctx.content &&
+			sameUsageSlice(cached.TypeFieldMetrics, ctx.GetTypeFieldUsageInfoMetrics()) &&
+			sameUsageSlice(cached.ArgumentMetrics, ctx.argumentUsageInfo) &&
+			sameUsageSlice(cached.InputMetrics, ctx.inputUsageInfo) {
+			return &cached.SchemaUsageInfo
+		}
+	}
+	item := new(usageTemplate)
 	item.SchemaUsageInfo = graphqlmetricsv1.SchemaUsageInfo{
-		RequestDocument:  operationContext.content,
-		TypeFieldMetrics: operationContext.GetTypeFieldUsageInfoMetrics(),
-		ArgumentMetrics:  operationContext.argumentUsageInfo,
-		InputMetrics:     operationContext.inputUsageInfo,
+		RequestDocument:  ctx.content,
+		TypeFieldMetrics: ctx.GetTypeFieldUsageInfoMetrics(),
+		ArgumentMetrics:  ctx.argumentUsageInfo,
+		InputMetrics:     ctx.inputUsageInfo,
 		OperationInfo:    &item.op,
 		SchemaInfo:       &item.schema,
 		ClientInfo:       &item.client,
 		RequestInfo:      &item.request,
 	}
 
-	item.op.Type = usageOperationType(operationContext.opType)
-	item.op.Hash = operationContext.HashString()
+	item.op.Type = usageOperationType(ctx.opType)
+	item.op.Hash = ctx.HashString()
 	// Parsed operation names can alias request buffers.
-	item.op.Name = strings.Clone(operationContext.name)
+	item.op.Name = strings.Clone(ctx.name)
 	item.schema.Version = m.routerConfigVersion
-	item.client.Name = operationContext.clientInfo.Name
-	item.client.Version = operationContext.clientInfo.Version
+	item.client.Name = ctx.clientInfo.Name
+	item.client.Version = ctx.clientInfo.Version
 	item.request.Error = hasError
 	item.request.StatusCode = int32(statusCode)
+	// Keep at most one bounded record per plan. Only shared arguments and scalar
+	// inputs qualify. Other input records may contain request-specific values.
+	if keep && cached == nil && len(ctx.content) <= 8192 && len(ctx.name) <= 256 &&
+		len(item.client.Name) <= 256 && len(item.client.Version) <= 256 &&
+		plan.staticUsage.IsShared(item.ArgumentMetrics, item.InputMetrics) {
+		item.hash = ctx.hash
+		item.RequestDocument = strings.Clone(ctx.content)
+		item.client.Name = strings.Clone(item.client.Name)
+		item.client.Version = strings.Clone(item.client.Version)
+		plan.graphQLUsage.CompareAndSwap(nil, item)
+	}
 	return &item.SchemaUsageInfo
 }
 
@@ -147,8 +179,7 @@ func (m *routerMetrics) prometheusRecord(ctx *operationContext) *graphqlmetricsv
 		cached = plan.prometheusUsage.Load()
 		if cached != nil && cached.OperationInfo.Type == kind &&
 			cached.OperationInfo.Name == ctx.name && (!includeHash || cached.OperationInfo.Hash == ctx.sha256Hash) &&
-			cached.SchemaInfo.Version == m.routerConfigVersion && len(fields) == len(cached.TypeFieldMetrics) &&
-			(len(fields) == 0 || &fields[0] == &cached.TypeFieldMetrics[0]) {
+			cached.SchemaInfo.Version == m.routerConfigVersion && sameUsageSlice(fields, cached.TypeFieldMetrics) {
 			return cached
 		}
 	}

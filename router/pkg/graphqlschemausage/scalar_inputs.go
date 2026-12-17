@@ -103,3 +103,15 @@ func (p *StaticUsagePlan) sharedSizeBytes() int64 {
 	}
 	return size
 }
+
+// IsShared reports whether both lists are the ones that EvaluateSharedUsage keeps for other requests.
+func (p *StaticUsagePlan) IsShared(args []*graphqlmetrics.ArgumentUsageInfo, inputs []*graphqlmetrics.InputUsageInfo) bool {
+	shared := new(sharedUsage)
+	if p != nil {
+		if shared = p.shared.Load(); shared == nil {
+			return false
+		}
+	}
+	return len(args) == len(shared.args) && (len(args) == 0 || &args[0] == &shared.args[0]) &&
+		len(inputs) == len(shared.inputs) && (len(inputs) == 0 || &inputs[0] == &shared.inputs[0])
+}

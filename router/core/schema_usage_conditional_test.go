@@ -85,6 +85,8 @@ func TestSchemaUsageCountsOnlyTheFieldsThatTheConditionsOfEachRequestSelect(t *t
 	}
 	require.NoError(t, graph.Shutdown(context.Background()))
 	require.NoError(t, prometheusExporter.Shutdown(context.Background()))
+	assert.Nil(t, plan.graphQLUsage.Load())
+	assert.Nil(t, plan.prometheusUsage.Load())
 	assert.Equal(t, map[string]int64{"user": 6, "id": 5, "name": 4}, fields.counts)
 
 	type usage struct {
@@ -113,4 +115,8 @@ func TestPlansWithAByteBudgetKeepNoUsageRecords(t *testing.T) {
 	first := m.prometheusRecord(ctx)
 	require.NotSame(t, first, m.prometheusRecord(ctx))
 	require.Nil(t, ctx.preparedPlan.prometheusUsage.Load())
+
+	ctx.argumentUsageInfo, ctx.inputUsageInfo = nil, nil
+	m.usageRecord(ctx, 200, false)
+	require.Nil(t, ctx.preparedPlan.graphQLUsage.Load())
 }

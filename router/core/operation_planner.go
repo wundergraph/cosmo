@@ -31,6 +31,7 @@ type planWithMetaData struct {
 	planningDuration      time.Duration
 	estimatedBytes        int64
 	usageCompiled         bool
+	graphQLUsage          atomic.Pointer[usageTemplate]
 	prometheusUsage       atomic.Pointer[graphqlmetricsv1.SchemaUsageInfo]
 }
 
