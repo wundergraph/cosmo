@@ -277,8 +277,7 @@ type PlanOptions struct {
 func (p *OperationPlanner) applyUsageInfo(opContext *operationContext, prepared *planWithMetaData) {
 	opContext.compactTypeFieldUsage = prepared.compactTypeFieldUsage
 	if prepared.staticUsage != nil {
-		opContext.argumentUsageInfo = prepared.staticUsage.EvaluateArgumentUsage(opContext.variables, opContext.remapVariables)
-		opContext.inputUsageInfo = prepared.staticUsage.EvaluateInputUsage(p.executor.RouterSchema, opContext.variables, opContext.remapVariables)
+		opContext.argumentUsageInfo, opContext.inputUsageInfo = prepared.staticUsage.EvaluateSharedUsage(p.executor.RouterSchema, opContext.variables, opContext.remapVariables)
 	}
 }
 

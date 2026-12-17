@@ -26,6 +26,10 @@ type StaticUsagePlan struct {
 	ImplicitInputs []compactImplicitInput
 	StrRefs        []resolve.StrRef
 	Bytes          []byte
+
+	// scalarInputs is set when the input usage depends only on which variables are present and null.
+	scalarInputs bool
+	shared       atomic.Pointer[sharedUsage]
 }
 
 type compactVarDef struct {
@@ -452,6 +456,7 @@ func CompileStaticUsagePlan(operation, definition *ast.Document, operationPlan p
 		return nil, overflowErr
 	}
 
+	out.scalarInputs = hasOnlyScalarInputs(operation, definition)
 	out.Vars = shrinkUsageSlice(out.Vars)
 	out.Args = shrinkUsageSlice(out.Args)
 	out.ImplicitInputs = shrinkUsageSlice(out.ImplicitInputs)
@@ -579,7 +584,8 @@ func (p *StaticUsagePlan) EstimatedSizeBytes() int64 {
 		int64(cap(p.Args))*int64(unsafe.Sizeof(compactArgUsage{})) +
 		int64(cap(p.ImplicitInputs))*int64(unsafe.Sizeof(compactImplicitInput{})) +
 		int64(cap(p.StrRefs))*int64(unsafe.Sizeof(resolve.StrRef{})) +
-		int64(cap(p.Bytes))
+		int64(cap(p.Bytes)) +
+		p.sharedSizeBytes()
 }
 
 type rawStaticArg struct {

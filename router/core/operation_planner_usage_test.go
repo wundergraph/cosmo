@@ -84,7 +84,8 @@ func newUsagePlanner(t testing.TB) (*OperationPlanner, *ristretto.Cache[uint64, 
 	t.Helper()
 	const sdl = `
 		type Query { user(id: ID, filter: Filter): User }
-		input Filter { active: Boolean }
+		input Filter { active: Boolean, children: [Filter], roles: [Role], role: Role }
+		enum Role { USER ADMIN }
 		type User { id: ID! name: String! }
 	`
 	schema, report := astparser.ParseGraphqlDocumentString(sdl)
@@ -199,6 +200,9 @@ func TestPreparedSchemaUsage(t *testing.T) {
 		Path: []string{"Filter"}, NamedType: "Filter", IsNull: true, SubgraphIDs: []string{"users"},
 	}, first.inputUsageInfo[1])
 
+	same := planRequest("otherID", `{"otherID":null,"id":"unused"}`, false)
+	require.Same(t, &first.inputUsageInfo[0], &same.inputUsageInfo[0])
+
 	second := planRequest("key", `{"key":"7"}`, false)
 	require.Same(t, first.preparedPlan, second.preparedPlan)
 	require.True(t, first.argumentUsageInfo[0].IsNull)
@@ -248,6 +252,39 @@ func TestPlanFieldMetricsSharedAcrossRequests(t *testing.T) {
 			encoded, err := proto.Marshal(&metrics.SchemaUsageInfo{TypeFieldMetrics: got})
 			require.NoError(t, err)
 			require.Equal(t, want, encoded)
+		})
+	}
+}
+
+func BenchmarkCollectPlanInputs(b *testing.B) {
+	for _, tc := range []struct {
+		name, query, first, second string
+	}{
+		{"scalar", usageQuery, `{"key":"7"}`, `{"key":42}`},
+		{"changingNull", usageQuery, `{"key":"7"}`, `{"key":null}`},
+		{"nested", `query Lookup($filter:Filter){alias:user(filter:$filter){id name}}`,
+			`{"input":{"children":[{"role":"USER","roles":[]},{"active":null}],"active":true}}`,
+			`{"input":{"active":false,"children":[{"roles":["USER","ADMIN"]},{"children":null}]}}`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			planner, _ := newUsagePlanner(b)
+			variables := [2]*astjson.Value{astjson.MustParse(tc.first), astjson.MustParse(tc.second)}
+			ctx := &operationContext{content: tc.query, name: "Lookup", variables: variables[0], remapVariables: map[string]string{"id": "key", "filter": "input"}}
+			prepared, err := planner.preparePlan(ctx, operationPlannerOpts{trackUsage: true})
+			require.NoError(b, err)
+			for _, vars := range variables {
+				ctx.variables = vars
+				planner.applyUsageInfo(ctx, prepared)
+				require.NotEmpty(b, ctx.inputUsageInfo)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			i := 0
+			for b.Loop() {
+				ctx.variables = variables[i]
+				planner.applyUsageInfo(ctx, prepared)
+				i ^= 1
+			}
 		})
 	}
 }
