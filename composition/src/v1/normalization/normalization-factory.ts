@@ -3132,8 +3132,7 @@ export class NormalizationFactory {
     requirements,
   }: ExtractAuthorizationRequirementsParams) {
     const alternatives: Array<Set<string>> = [];
-    for (const alternative of requirementNodes) {
-      const { values } = alternative as ListValueNode;
+    for (const { values } of requirementNodes) {
       // An empty set is a subset of every alternative. Reduction would discard all other alternatives in this directive.
       if (values.length === 0) {
         continue;
