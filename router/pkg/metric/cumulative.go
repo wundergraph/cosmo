@@ -3,6 +3,8 @@ package metric
 import (
 	"context"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +35,7 @@ func allowCumulative(filter ExemplarFilter) bool {
 const (
 	requests = iota
 	failures
+	latency
 	requestBytes
 	responseBytes
 	inFlight
@@ -42,6 +45,7 @@ const (
 var requestInstruments = [streamCount]metricdata.Metrics{
 	requests:      {Name: RequestCounter, Description: RequestCounterDescription},
 	failures:      {Name: RequestError, Description: RequestErrorCounterDescription},
+	latency:       {Name: ServerLatencyHistogram, Description: ServerLatencyHistogramDescription, Unit: unitMilliseconds},
 	requestBytes:  {Name: RequestContentLengthCounter, Description: RequestContentLengthCounterDescription, Unit: unitBytes},
 	responseBytes: {Name: ResponseContentLengthCounter, Description: ResponseContentLengthCounterDescription, Unit: unitBytes},
 	inFlight:      {Name: InFlightRequestsUpDownCounter, Description: InFlightRequestsUpDownCounterDescription},
@@ -61,6 +65,7 @@ type requestSeries struct {
 type seriesPoint struct {
 	attrs attribute.Set
 	value atomic.Int64
+	hist  *latencyHistogram
 }
 
 func (s *requestSeries) bind(m *Measurements) {
@@ -81,6 +86,9 @@ func (s *requestSeries) bind(m *Measurements) {
 	}
 	if m.upDownCounters[InFlightRequestsUpDownCounter].Enabled(ctx) {
 		m.upDownCounters[InFlightRequestsUpDownCounter] = &seriesCounter{series: s, index: inFlight}
+	}
+	if m.histograms[ServerLatencyHistogram].Enabled(ctx) {
+		m.histograms[ServerLatencyHistogram] = &seriesLatency{series: s}
 	}
 }
 
@@ -138,6 +146,10 @@ func (s *requestSeries) lookup(i int, set attribute.Set) *seriesPoint {
 		set = overflowLabels
 	}
 	p := &seriesPoint{attrs: set}
+	if i == latency {
+		p.hist = &latencyHistogram{}
+		p.hist.data.BucketCounts = make([]uint64, len(prometheusMsBuckets)+1)
+	}
 	points[set.Equivalent()] = p
 	return p
 }
@@ -149,9 +161,11 @@ type seriesOption struct {
 	points [streamCount]atomic.Pointer[seriesPoint]
 }
 
-func (s *requestSeries) resolve(i int, opts []api.AddOption) *seriesPoint {
+func resolvePoint[T any, C interface{ Attributes() attribute.Set }](
+	s *requestSeries, i int, opts []T, config func([]T) C,
+) *seriesPoint {
 	if len(opts) == 1 {
-		if o, ok := opts[0].(*seriesOption); ok && o.owner == s {
+		if o, ok := any(opts[0]).(*seriesOption); ok && o.owner == s {
 			if p := o.points[i].Load(); p != nil {
 				return p
 			}
@@ -162,9 +176,9 @@ func (s *requestSeries) resolve(i int, opts []api.AddOption) *seriesPoint {
 	}
 	// The SDK applies experimental raw attributes last. Copy them before
 	// NewSet sorts and deduplicates the keys.
-	set := api.NewAddConfig(opts).Attributes()
+	set := config(opts).Attributes()
 	for _, opt := range opts {
-		if raw, ok := opt.(interface {
+		if raw, ok := any(opt).(interface {
 			Experimental()
 			RawAttributes() []attribute.KeyValue
 		}); ok {
@@ -185,11 +199,62 @@ func (*seriesCounter) Enabled(context.Context) bool { return true }
 
 func (c *seriesCounter) Add(_ context.Context, n int64, opts ...api.AddOption) {
 	if n >= 0 || c.index == inFlight {
-		c.series.resolve(c.index, opts).value.Add(n)
+		resolvePoint(c.series, c.index, opts, api.NewAddConfig).value.Add(n)
 	}
 }
 
-// Produce snapshots cumulative counters into scrape-owned storage.
+type seriesLatency struct {
+	embedded.Float64Histogram
+	series *requestSeries
+}
+
+func (*seriesLatency) Enabled(context.Context) bool { return true }
+
+func (l *seriesLatency) Record(_ context.Context, n float64, opts ...api.RecordOption) {
+	h := resolvePoint(l.series, latency, opts, api.NewRecordConfig).hist
+	index := sort.SearchFloat64s(prometheusMsBuckets, n)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := &h.data
+	if v, ok := d.Min.Value(); !ok || n < v {
+		d.Min = metricdata.NewExtrema(n)
+	}
+	if v, ok := d.Max.Value(); !ok || n > v {
+		d.Max = metricdata.NewExtrema(n)
+	}
+	d.Count++
+	d.BucketCounts[index]++
+	h.add(n)
+}
+
+type latencyHistogram struct {
+	mu    sync.Mutex
+	whole int64
+	data  metricdata.HistogramDataPoint[float64]
+}
+
+// Match the SDK's rounding. It sums whole and fractional observations
+// separately and carries the combined sum into the next collection.
+func (h *latencyHistogram) add(n float64) {
+	if i := int64(n); float64(i) == n {
+		h.whole += i
+	} else {
+		h.data.Sum += n
+	}
+}
+
+func (h *latencyHistogram) snapshot() metricdata.HistogramDataPoint[float64] {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := h.data
+	d.BucketCounts = slices.Clone(d.BucketCounts)
+	d.Sum += float64(h.whole)
+	h.whole, h.data.Sum = 0, 0
+	h.add(d.Sum)
+	return d
+}
+
+// Produce snapshots cumulative measurements into scrape-owned storage.
 func (s *requestSeries) Produce(context.Context) ([]metricdata.ScopeMetrics, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,16 +265,36 @@ func (s *requestSeries) Produce(context.Context) ([]metricdata.ScopeMetrics, err
 			continue
 		}
 		m := requestInstruments[i]
-		data := metricdata.Sum[int64]{
-			Temporality: metricdata.CumulativeTemporality, IsMonotonic: i != inFlight,
-			DataPoints: make([]metricdata.DataPoint[int64], 0, len(points)),
+		if i == latency {
+			data := metricdata.Histogram[float64]{
+				Temporality: metricdata.CumulativeTemporality,
+				DataPoints:  make([]metricdata.HistogramDataPoint[float64], 0, len(points)),
+			}
+			bounds := slices.Clone(prometheusMsBuckets)
+			for _, p := range points {
+				d := p.hist.snapshot()
+				// A concurrent first write may have reserved the series but not recorded yet.
+				if d.Count > 0 {
+					d.Attributes, d.StartTime, d.Time, d.Bounds = p.attrs, s.start, now, bounds
+					data.DataPoints = append(data.DataPoints, d)
+				}
+			}
+			if len(data.DataPoints) == 0 {
+				continue
+			}
+			m.Data = data
+		} else {
+			data := metricdata.Sum[int64]{
+				Temporality: metricdata.CumulativeTemporality, IsMonotonic: i != inFlight,
+				DataPoints: make([]metricdata.DataPoint[int64], 0, len(points)),
+			}
+			for _, p := range points {
+				data.DataPoints = append(data.DataPoints, metricdata.DataPoint[int64]{
+					Attributes: p.attrs, StartTime: s.start, Time: now, Value: p.value.Load(),
+				})
+			}
+			m.Data = data
 		}
-		for _, p := range points {
-			data.DataPoints = append(data.DataPoints, metricdata.DataPoint[int64]{
-				Attributes: p.attrs, StartTime: s.start, Time: now, Value: p.value.Load(),
-			})
-		}
-		m.Data = data
 		out.Metrics = append(out.Metrics, m)
 	}
 	if len(out.Metrics) == 0 {

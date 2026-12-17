@@ -267,14 +267,17 @@ func TestCumulativePrometheusExport(t *testing.T) {
 					opt := RequestOption(s.Metrics, attrs)
 					end = append(end, recordCounters(t.Context(), s.Metrics, opt, nil))
 					s.MeasureOperationPlanningTime(t.Context(), time.Millisecond, nil, opt)
+					s.MeasureLatency(t.Context(), 10001*time.Millisecond, nil, opt)
 					if i == 5 {
 						recordCounters(t.Context(), s.Metrics, opt, labels)()
+						s.MeasureLatency(t.Context(), 10*time.Millisecond, labels, opt)
 					}
 					var wg sync.WaitGroup
 					for range 4 {
 						wg.Go(func() {
 							for range 20 {
 								recordCounters(t.Context(), s.Metrics, opt, nil)()
+								s.MeasureLatency(t.Context(), 1500*time.Microsecond, nil, opt)
 							}
 						})
 					}
@@ -319,6 +322,7 @@ func TestCumulativeRawOverflow(t *testing.T) {
 						opt = RequestOption(s.Metrics, attribute.NewSet(attribute.Int("id", i)))
 					}
 					recordCounters(t.Context(), s.Metrics, opt, nil)()
+					s.MeasureLatency(t.Context(), 1500*time.Microsecond, nil, opt)
 				}
 				require.Equal(t, before, raw)
 				require.Equal(t, sdk.scrape(t), bound.scrape(t))
@@ -359,7 +363,8 @@ func TestCumulativeCounterBindings(t *testing.T) {
 		require.Nil(t, empty)
 		time.Sleep(time.Second)
 		done := recordCounters(t.Context(), bound.Metrics, opt, nil)
-		for i := range streamCount {
+		counters := []int{requests, failures, requestBytes, responseBytes, inFlight}
+		for _, i := range counters {
 			require.Len(t, s.streams[i], 1)
 			require.Same(t, s.streams[i][want.Equivalent()], binding.points[i].Load())
 		}
@@ -378,15 +383,16 @@ func TestCumulativeCounterBindings(t *testing.T) {
 		last, err := s.Produce(t.Context())
 		require.NoError(t, err)
 		require.Len(t, last, 1)
-		require.Len(t, last[0].Metrics, streamCount)
+		require.Len(t, last[0].Metrics, len(counters))
 		require.Len(t, bound.requestCache.slots[:], 64)
-		for i, n := range []int64{1, 1, 37, 1024, 1} {
-			data := first[0].Metrics[i].Data.(metricdata.Sum[int64])
+		for index, n := range []int64{1, 1, 37, 1024, 1} {
+			i := counters[index]
+			data := first[0].Metrics[index].Data.(metricdata.Sum[int64])
 			require.Equal(t, metricdata.CumulativeTemporality, data.Temporality)
 			require.Equal(t, i != inFlight, data.IsMonotonic)
 			require.Equal(t, []metricdata.DataPoint[int64]{{Attributes: want, StartTime: start, Time: start.Add(time.Second), Value: n}}, data.DataPoints)
 			require.Len(t, s.streams[i], 3)
-			require.Len(t, last[0].Metrics[i].Data.(metricdata.Sum[int64]).DataPoints, 3)
+			require.Len(t, last[0].Metrics[index].Data.(metricdata.Sum[int64]).DataPoints, 3)
 			expected := 2 * n
 			if i == inFlight {
 				expected = 0
@@ -422,4 +428,117 @@ func TestCumulativePrometheusFallback(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestCumulativeLatencySnapshots(t *testing.T) {
+	t.Setenv("OTEL_GO_X_PER_SERIES_START_TIMESTAMPS", "false")
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		store := newPromSeriesTest(t, &Config{CardinalityLimit: 2}, &RouterMeters{})
+		s := store.meters.prom
+		ctx := t.Context()
+		labels := attribute.NewSet(attribute.String("route", "products"))
+		opt := RequestOption(store.Metrics, labels)
+		hist := store.promRequestMetrics.(*PromMetricStore).measurements.histograms[ServerLatencyHistogram]
+		require.True(t, hist.Enabled(ctx))
+		// Collection can run between resolving the point and recording the first latency.
+		pending := s.lookup(latency, labels)
+		empty, err := s.Produce(ctx)
+		require.NoError(t, err)
+		require.Nil(t, empty)
+		time.Sleep(time.Second)
+		store.MeasureLatency(ctx, 10*time.Millisecond, nil, opt)
+		binding := store.requestRecordOptions(opt)[0].(*seriesOption)
+		require.Same(t, pending, binding.points[latency].Load())
+		snap := func() metricdata.HistogramDataPoint[float64] {
+			t.Helper()
+			out, err := s.Produce(ctx)
+			require.NoError(t, err)
+			require.Len(t, out, 1)
+			require.Len(t, out[0].Metrics, 1)
+			m := out[0].Metrics[0]
+			require.Equal(t, ServerLatencyHistogram, m.Name)
+			require.Equal(t, ServerLatencyHistogramDescription, m.Description)
+			require.Equal(t, "ms", m.Unit)
+			data := m.Data.(metricdata.Histogram[float64])
+			require.Equal(t, metricdata.CumulativeTemporality, data.Temporality)
+			require.Len(t, data.DataPoints, 1)
+			return data.DataPoints[0]
+		}
+		first := snap()
+		expected := metricdata.HistogramDataPoint[float64]{
+			Attributes: labels, StartTime: start, Time: start.Add(time.Second),
+			Count: 1, Sum: 10, Min: metricdata.NewExtrema(10.0), Max: metricdata.NewExtrema(10.0),
+			Bounds:       []float64{10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000},
+			BucketCounts: []uint64{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		}
+		require.Equal(t, expected, first)
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				for range 256 {
+					store.MeasureLatency(ctx, 10*time.Millisecond, nil, opt)
+				}
+			})
+		}
+		defer wg.Wait()
+		for range 16 {
+			d := snap()
+			require.Equal(t, d.Count, d.BucketCounts[0])
+			require.Equal(t, float64(d.Count)*10, d.Sum)
+		}
+		wg.Wait()
+		require.Equal(t, expected, first)
+		first.Bounds[0] = 0
+		clear(first.BucketCounts)
+		store.MeasureLatency(ctx, 500*time.Microsecond, nil, opt)
+		store.MeasureLatency(ctx, 11*time.Second, nil, opt)
+		time.Sleep(time.Second)
+		expected.Time = start.Add(2 * time.Second)
+		expected.Count = 1027
+		expected.Sum = 21250.5
+		expected.Min = metricdata.NewExtrema(0.5)
+		expected.Max = metricdata.NewExtrema(11000.0)
+		expected.BucketCounts[0], expected.BucketCounts[10] = 1026, 1
+		require.Equal(t, expected, snap())
+		for i := range 1024 {
+			store.MeasureLatency(ctx, time.Millisecond, nil, RequestOption(store.Metrics, attribute.NewSet(attribute.Int("id", i))))
+		}
+		points := s.streams[latency]
+		require.Len(t, points, 2)
+		require.Equal(t, uint64(1024), points[overflowLabels.Equivalent()].hist.snapshot().Count)
+	})
+}
+
+func TestCumulativeLatencyRounding(t *testing.T) {
+	t.Setenv("OTEL_GO_X_PER_SERIES_START_TIMESTAMPS", "false")
+	cfg := &Config{}
+	sdk := newPromSeriesTest(t, cfg, nil)
+	bound := newPromSeriesTest(t, cfg, &RouterMeters{})
+	for range 3 {
+		for _, s := range []promSeriesTest{sdk, bound} {
+			opt := RequestOption(s.Metrics, attribute.NewSet())
+			for _, d := range []time.Duration{10 * time.Second, 100 * time.Microsecond, 200 * time.Microsecond, 300 * time.Microsecond} {
+				s.MeasureLatency(t.Context(), d, nil, opt)
+			}
+		}
+		require.Equal(t, sdk.scrape(t), bound.scrape(t))
+	}
+}
+
+func TestCumulativePrometheusExcludesLatency(t *testing.T) {
+	t.Setenv("OTEL_GO_X_PER_SERIES_START_TIMESTAMPS", "false")
+	cfg := &Config{Prometheus: PrometheusConfig{
+		ExcludeMetrics: []*regexp.Regexp{regexp.MustCompile("^router_http_request_duration_milliseconds$")},
+	}}
+	sdk := newPromSeriesTest(t, cfg, nil)
+	bound := newPromSeriesTest(t, cfg, &RouterMeters{})
+	for _, s := range []promSeriesTest{sdk, bound} {
+		opt := RequestOption(s.Metrics, attribute.NewSet(attribute.String("client", "web")))
+		s.MeasureRequestCount(t.Context(), nil, opt)
+		s.MeasureLatency(t.Context(), time.Millisecond, nil, opt)
+	}
+	require.Equal(t, sdk.scrape(t), bound.scrape(t))
+	require.Len(t, bound.meters.prom.streams[requests], 1)
+	require.Empty(t, bound.meters.prom.streams[latency])
 }
