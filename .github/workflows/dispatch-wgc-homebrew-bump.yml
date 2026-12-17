@@ -65,8 +65,7 @@ jobs:
 
           echo "target=$target tap=$tap_version"
 
-          # The first native formula needs bottles even if the version already matches.
-          if [ "$target" = "$tap_version" ] && grep -q '^  bottle do$' <<< "$formula"; then
+          if [ "$target" = "$tap_version" ]; then
             echo "Tap already on $target, nothing to do."
             exit 0
           fi
