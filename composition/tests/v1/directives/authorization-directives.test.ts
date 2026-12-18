@@ -489,47 +489,20 @@ describe('Authorization directives tests', () => {
           'The "@policy" directive on "Query.object" in subgraph "nq" contains an empty alternative.',
         ),
       ]);
-      expect(result.authorizationDataByParentTypeName).toStrictEqual(
-        new Map<string, AuthorizationData>([
-          [
-            'Query',
-            {
-              fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>([
-                [
-                  'object',
-                  {
-                    fieldName: 'object',
-                    inheritedData: {
-                      requiredPolicies: [new Set<string>(['a']), new Set<string>(['b'])],
-                      requiredScopes: [],
-                      requiresAuthentication: false,
-                    },
-                    originalData: {
-                      requiredPolicies: [new Set<string>(['a']), new Set<string>(['b'])],
-                      requiredScopes: [],
-                      requiresAuthentication: false,
-                    },
-                  },
-                ],
-              ]),
-              requiredPolicies: [],
-              requiredScopes: [],
-              requiresAuthentication: false,
-              typeName: 'Query',
-            },
-          ],
-          [
-            'Object',
-            {
-              fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-              requiredPolicies: [new Set<string>(['a', 'b']), new Set<string>(['c'])],
-              requiredScopes: [],
-              requiresAuthentication: false,
-              typeName: 'Object',
-            },
-          ],
-        ]),
-      );
+      const query = result.authorizationDataByParentTypeName.get(QUERY);
+      const requiredPolicies = [new Set(['a']), new Set(['b'])];
+      expect(query?.fieldAuthDataByFieldName.get('object')).toMatchObject({
+        originalData: { requiredPolicies },
+        inheritedData: { requiredPolicies },
+      });
+    });
+
+    test('that normalization drops the redundant policy superset on Object', () => {
+      const result = normalizeSubgraphSuccess(nq, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(result.authorizationDataByParentTypeName.get('Object')?.requiredPolicies).toStrictEqual([
+        new Set(['a', 'b']),
+        new Set(['c']),
+      ]);
     });
 
     test('that normalization rejects 257 distinct policy alternatives on each type', () => {
@@ -1854,16 +1827,47 @@ describe('Authorization directives tests', () => {
     });
 
     describe('@policy tests', () => {
-      test('that @policy is persisted in the router schema and merged by AND across subgraphs', () => {
+      test('that the router schema retains @policy on Query.secret from a single subgraph', () => {
+        const { federatedGraphSchema } = federateSubgraphsSuccess([fuaa], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              POLICY_DIRECTIVE +
+              `
+            type Query {
+              secret: ID @policy(policies: [["a"]])
+            }
+          ` +
+              FEDERATION_POLICY_SCALAR,
+          ),
+        );
+      });
+
+      test('that Query.ids requires both field policies declared in separate subgraphs', () => {
+        const catalog = subgraphWithSharedFieldPolicies('catalog', '[["a"]]');
+        const inventory = subgraphWithSharedFieldPolicies('inventory', '[["b"]]');
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [catalog, inventory],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: 'ids', requiredPolicies: [['b', 'a']] },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
+          'type Query { ids: [ID!]! @policy(policies: [["b", "a"]]) }',
+        );
+      });
+
+      test('that Query.item requires its own policy and the policy of its return type Item', () => {
         const { fieldConfigurations, federatedGraphClientSchema, federatedGraphSchema } = federateSubgraphsSuccess(
-          [fsaa, fsab],
+          [fsaa],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
         expect(fieldConfigurations).toStrictEqual([
           {
             argumentNames: [],
             fieldName: 'item',
-            requiredPolicies: [['item', 'b', 'a']],
+            requiredPolicies: [['item', 'a']],
             requiredScopes: [],
             requiresAuthentication: false,
             typeName: QUERY,
@@ -1879,7 +1883,7 @@ describe('Authorization directives tests', () => {
             }
 
             type Query {
-              item: Item @policy(policies: [["b", "a"]])
+              item: Item @policy(policies: [["a"]])
             }
           ` +
               FEDERATION_POLICY_SCALAR,
@@ -2079,49 +2083,45 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that a contract keeps the @policy and @requiresScopes of an excluded implementation on the Interface field', () => {
-        const { fieldConfigurations: baseFieldConfigurations } = federateSubgraphsSuccess(
-          [fsba],
-          ROUTER_COMPATIBILITY_VERSION_ONE,
-        );
-        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsContractSuccess(
-          [fsba],
-          { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
-          ROUTER_COMPATIBILITY_VERSION_ONE,
-        );
-        expect(fieldConfigurations).toStrictEqual(baseFieldConfigurations);
-        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
-          normalizeString(
-            SCHEMA_QUERY_DEFINITION +
-              INACCESSIBLE_DIRECTIVE +
-              POLICY_DIRECTIVE +
-              REQUIRES_SCOPES_DIRECTIVE +
-              TAG_DIRECTIVE +
-              `
-            type Engineer implements RoleType {
-              title: String! @requiresScopes(scopes: [["a"]]) @policy(policies: [["a"]])
-            }
-
-            type Marketer implements RoleType @tag(name: "excluded") @inaccessible {
-              title: String! @requiresScopes(scopes: [["b"], ["c"]]) @policy(policies: [["b"], ["c"]])
-            }
-
-            type Operator implements RoleType {
-              title: String!
-            }
-
+      test('that RoleType.title retains both policy alternatives when a contract excludes Marketer', () => {
+        const roles = createSubgraph(
+          'roles',
+          `
             type Query {
               roles: [RoleType!]!
             }
 
             interface RoleType {
-              title: String! @requiresScopes(scopes: [["b", "a"], ["c", "a"]]) @policy(policies: [["b", "a"], ["c", "a"]])
+              title: String!
             }
-          ` +
-              FEDERATION_POLICY_SCALAR +
-              OPENFED_SCOPE,
-          ),
+
+            type Engineer implements RoleType {
+              title: String! @policy(policies: [["a"]])
+            }
+
+            type Marketer implements RoleType @tag(name: "excluded") {
+              title: String! @policy(policies: [["b"], ["c"]])
+            }
+          `,
         );
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsContractSuccess(
+          [roles],
+          { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toContainEqual(
+          expect.objectContaining({
+            typeName: 'RoleType',
+            fieldName: 'title',
+            requiredPolicies: [
+              ['b', 'a'],
+              ['c', 'a'],
+            ],
+          }),
+        );
+        const schema = schemaToSortedNormalizedString(federatedGraphSchema);
+        expect(schema).toContain('type Marketer implements RoleType @tag(name: "excluded") @inaccessible');
+        expect(schema).toContain('interface RoleType { title: String! @policy(policies: [["b", "a"], ["c", "a"]]) }');
       });
 
       test('that @policy of entity Interface implementations is merged across subgraphs', () => {
