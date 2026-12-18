@@ -856,9 +856,18 @@ func (s *handlerScope) unmarshalOperation(operationKit *OperationKit, prepared *
 				return nil
 			}
 
-			// The body buffer can be reused while a variables cache entry is live.
+			// Keep editable variable bytes separate from the HTTP body.
 			req.Variables = bytes.Clone(variables)
-			if err := operationKit.unmarshalOperation(); err == nil {
+			// The envelope check already verified a JSON object and the
+			// operation has no extensions. Share this request's first
+			// decode with setRequestVariables until normalization.
+			if prepared.operation != nil {
+				if value, err := astjson.ParseBytes(req.Variables); err == nil {
+					operationKit.requestVariables = value
+					operationKit.parsedOperation.Variables = value.GetObject()
+					return nil
+				}
+			} else if err := operationKit.unmarshalOperation(); err == nil {
 				return nil
 			}
 			// Fall back to preserve the full decoder's error for deeply nested envelopes.
@@ -946,7 +955,10 @@ func (s *handlerScope) setRequestVariables(operationKit *OperationKit) error {
 	var err error
 	requestContext.operation.extensions = operationKit.parsedOperation.Request.Extensions
 	requestContext.operation.variablesHash = operationKit.parsedOperation.VariablesHash
-	requestContext.operation.variables, err = astjson.ParseBytes(operationKit.parsedOperation.Request.Variables)
+	requestContext.operation.variables = operationKit.requestVariables
+	if requestContext.operation.variables == nil {
+		requestContext.operation.variables, err = astjson.ParseBytes(operationKit.parsedOperation.Request.Variables)
+	}
 	// Expose the variables JSON to expressions as early as possible so it is available for access logs
 	// even if a later stage fails. It is only serialized when an expression references
 	// request.operation.variables, to avoid the (potentially large) serialization cost on every request.

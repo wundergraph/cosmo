@@ -204,6 +204,7 @@ type OperationCache struct {
 // After each step, the operation is available as a ParsedOperation.
 // It must be created for each request and freed after the request is done.
 type OperationKit struct {
+	requestVariables         *fastjson.Value
 	prepared                 *preparedOperation
 	cache                    *OperationCache
 	operationDefinitionRef   int
