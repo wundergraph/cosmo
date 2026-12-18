@@ -20,6 +20,7 @@ const (
 // and normalization can change the name or rewrite the variables. All fields
 // own their storage and stay immutable across concurrent hits and eviction.
 type preparedBody struct {
+	operation                             *preparedOperation
 	body, query, operationName, variables string
 }
 
