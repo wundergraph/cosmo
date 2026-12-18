@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { and, eq } from 'drizzle-orm';
 import { afterAllSetup, beforeAllSetup, genID } from '../src/core/test-util.js';
@@ -190,9 +190,9 @@ describe('RouterConfigMapperUpdater', () => {
     { order: 'after', foreignFirst: false },
   ])(
     "that the mapper uses the hash of the graph's own feature flag when a hash for a feature flag with the same name in another namespace is saved $order it",
-    async ({ foreignFirst }, testContext) => {
+    async ({ foreignFirst }) => {
       const setup = await SetupTest({ dbname, chClient });
-      testContext.onTestFinished(() => setup.server.close());
+      onTestFinished(() => setup.server.close());
 
       const graph = await createGraph(setup);
       const featureFlagName = genID('flag');
