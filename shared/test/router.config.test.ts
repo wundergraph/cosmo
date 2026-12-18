@@ -31,7 +31,7 @@ import {
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 describe('Router Config Builder', () => {
-  test('Only effective scopes appear in the router configuration for a legacy field', () => {
+  test('that the router configuration includes only effective scopes for a legacy field', () => {
     const legacyField = {
       typeName: 'Query',
       fieldName: 'item',

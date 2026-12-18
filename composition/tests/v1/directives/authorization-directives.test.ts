@@ -335,7 +335,7 @@ describe('Authorization directives tests', () => {
       );
     });
 
-    test('Normalization rejects 257 distinct alternatives on each type', () => {
+    test('that normalization rejects 257 distinct alternatives on each type', () => {
       const result = normalizeSubgraphFailure(subgraphOverScopeLimit(), ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]).toStrictEqual(
@@ -350,7 +350,7 @@ describe('Authorization directives tests', () => {
       expect(errors).toStrictEqual([orScopesLimitError(MAX_OR_SCOPES, ['Query.item'])]);
     });
 
-    test('A final subset can reduce an oversized list to a single alternative', () => {
+    test('that a final subset reduces an oversized list to one alternative', () => {
       const alternatives = Array.from({ length: MAX_OR_SCOPES + 1 }, (_, i) => ['read', String(i)]);
       alternatives.push(['read']);
       const subgraph = createSubgraph(
@@ -1065,7 +1065,7 @@ describe('Authorization directives tests', () => {
         expect(result.errors[0]).toStrictEqual(orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface.enum']));
       });
 
-      test('An empty alternative does not cancel the other scopes from the same subgraph', () => {
+      test('that an empty alternative leaves the other scopes from the same subgraph in effect', () => {
         const result = federateSubgraphsSuccess([ftaa, ftab], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.fieldConfigurations).toStrictEqual([
           {
@@ -1090,7 +1090,7 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('Composition warns once when a directive contains several empty alternatives', () => {
+      test('that composition warns once when a directive contains several empty alternatives', () => {
         const subgraph = subgraphWithScopes('[[], ["b"], []]');
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraph],
@@ -1103,7 +1103,7 @@ describe('Authorization directives tests', () => {
         expect(warnings[0].message).toContain('Composition ignores empty alternatives.');
       });
 
-      test('A single empty alternative adds no authentication requirement and produces one warning', () => {
+      test('that a single empty alternative adds no authentication requirement and produces one warning', () => {
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraphWithScopes('[[]]')],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -1115,7 +1115,7 @@ describe('Authorization directives tests', () => {
         expect(warnings).toHaveLength(1);
       });
 
-      test('An empty outer list adds no authentication requirement and produces no warning', () => {
+      test('that an empty outer list adds no authentication requirement and produces no warning', () => {
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraphWithScopes('[]')],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -1282,7 +1282,7 @@ describe('Authorization directives tests', () => {
       { fields: 1, types: 127, count: 127, warns: false },
       { fields: 8, types: 16, count: 128, warns: true },
       { fields: 16, types: 16, count: 256, warns: true },
-    ])('Base graphs and contracts retain $count alternatives per field', ({ fields, types, count, warns }) => {
+    ])('that base graphs and contracts retain $count alternatives per field', ({ fields, types, count, warns }) => {
       const subgraphs = [scopeSubgraph(scopeAlternatives('field', fields), scopeAlternatives('type', types))];
       const base = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
       const contract = federateSubgraphsContractSuccess(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -1303,7 +1303,7 @@ describe('Authorization directives tests', () => {
       }
     });
 
-    test('Base graphs and contracts reject 257 alternatives even on excluded fields', () => {
+    test('that base graphs and contracts reject 257 alternatives even on excluded fields', () => {
       // The shared scope satisfies both rules on its own, leaving it and 16 × 16 distinct pairs.
       const fields = scopeAlternatives('field', 16, ['shared']);
       const types = scopeAlternatives('type', 16, ['shared']);
@@ -1342,7 +1342,7 @@ describe('Authorization directives tests', () => {
           [subgraphC, subgraphB, subgraphA],
         ].map((subgraphs) => ({ order: subgraphs.map(({ name }) => name).join(', '), subgraphs })),
       )(
-        'Base graphs and contracts retain exactly the 91 matching scope pairs for Query.shared in subgraph order $order',
+        'that base graphs and contracts retain 91 matching scope pairs for Query.shared in subgraph order $order',
         ({ subgraphs }) => {
           const base = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
           const contract = federateSubgraphsContractSuccess(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -1353,7 +1353,7 @@ describe('Authorization directives tests', () => {
         },
       );
 
-      test('Base graphs and contracts reject 8281 distinct scope pairs for Query.shared from subgraphs A and B', () => {
+      test('that base graphs and contracts reject 8281 distinct scope pairs for Query.shared from A and B', () => {
         const subgraphs = [subgraphA, subgraphB];
         const base = federateSubgraphsFailure(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
         const contract = federateSubgraphsContractFailure(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -1363,7 +1363,7 @@ describe('Authorization directives tests', () => {
       });
     });
 
-    test('Base graphs and contracts reject an intermediate merge above 256 even if the final rule would fit', () => {
+    test('that base graphs and contracts reject an intermediate merge above 256 even if the final rule fits', () => {
       const common = Array.from({ length: MAX_OR_SCOPES - 4 }, (_, i) => [`shared${i}`]);
       const subgraphs = [
         [['f'], ['a'], ['h']],
@@ -1389,7 +1389,7 @@ describe('Authorization directives tests', () => {
       }
     });
 
-    test('A mandatory scope on a shared field keeps the effective alternatives at the limit', () => {
+    test('that a mandatory scope on a shared field keeps the number of alternatives at 256', () => {
       const subgraphs = [scopeAlternatives('scope', MAX_OR_SCOPES), '[["mandatory"]]'].map((scopes, i) =>
         createSubgraph(
           `subgraph${i}`,
@@ -1408,7 +1408,7 @@ describe('Authorization directives tests', () => {
       expect(result.warnings).toHaveLength(1);
     });
 
-    test.each([7, 8])('A shared field across %i subgraphs produces one warning', (count) => {
+    test.each([7, 8])('that a shared field across %i subgraphs produces one warning', (count) => {
       const subgraphs = Array.from({ length: count }, (_, i) =>
         createSubgraph(
           `subgraph${i}`,
@@ -1425,7 +1425,7 @@ describe('Authorization directives tests', () => {
       expect(result.warnings[0].message).toContain('Query.shared');
     });
 
-    test('Overlapping scope lists retain only the nonredundant alternatives in order', () => {
+    test('that overlapping scope lists retain only the nonredundant alternatives in order', () => {
       const shared = Array.from({ length: 99 }, (_, i) => [`shared${i}`]);
       const subgraphs = ['a', 'b'].map((scope) =>
         createSubgraph(
