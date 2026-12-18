@@ -242,6 +242,8 @@ func (m *MyModule) Middleware(ctx core.RequestContext, next http.Handler) {
 
 In every handler, you can add/remove, or modify response headers. We also provide a convenient, safe way to share data across handlers.
 
+Request headers set with `ctx.Request().Header.Set` in `RouterOnRequest` or `Middleware` can be read in [router access logs](/router/access-logs#logging-values-from-custom-modules).
+
 ```go
 // ctx core.RequestContext
 
