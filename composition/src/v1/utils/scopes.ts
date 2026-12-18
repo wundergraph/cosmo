@@ -2,6 +2,7 @@ import { addIterableToSet, addSets } from '../../utils/utils';
 
 type Alternative = { scopes: Set<string>; index: number };
 type Requirement = Array<Set<string>>;
+type ScopesResult = { success: true; scopes: Requirement } | { success: false };
 
 function scopeKey(scopes: Set<string>): string {
   return JSON.stringify([...scopes].sort());
@@ -9,7 +10,7 @@ function scopeKey(scopes: Set<string>): string {
 
 // Smaller alternatives come first so the count cannot decrease after we reach the limit.
 // Restore the original order to keep the router configuration stable.
-function reduceBySize(alternatives: Iterable<Alternative>, limit: number): Array<Set<string>> | undefined {
+function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): ScopesResult {
   const retained: Alternative[] = [];
   const keys = new Set<string>();
   let currentSize = -1;
@@ -36,18 +37,19 @@ function reduceBySize(alternatives: Iterable<Alternative>, limit: number): Array
       continue;
     }
     if (retained.length === limit) {
-      return undefined;
+      return { success: false };
     }
     keys.add(key);
     retained.push(alternative);
   }
-  return retained.sort((a, b) => a.index - b.index).map(({ scopes }) => scopes);
+  return { success: true, scopes: retained.sort((a, b) => a.index - b.index).map(({ scopes }) => scopes) };
 }
 
 export function reduceScopes(groups: Array<Set<string>>, limit: number): Array<Set<string>> | undefined {
   const alternatives = groups.map((scopes, index) => ({ scopes, index }));
   alternatives.sort((a, b) => a.scopes.size - b.scopes.size);
-  return reduceBySize(alternatives, limit);
+  const result = deduplicateScopes(alternatives, limit);
+  return result.success ? result.scopes : undefined;
 }
 
 function firstSubsetIndices(sets: Array<Set<string>>, candidates: Array<Set<string>>): number[] {
@@ -226,7 +228,8 @@ export function mergeRequiredScopesByAND(
     addIterableToSet({ source: scopes, target: targetNames });
   }
   if (!reduced || source.some((scopes) => !scopes.isDisjointFrom(targetNames))) {
-    return reduceBySize(scopeProductsBySize(target, source, reduced), limit);
+    const result = deduplicateScopes(scopeProductsBySize(target, source, reduced), limit);
+    return result.success ? result.scopes : undefined;
   }
   // Disjoint, reduced inputs produce distinct alternatives with no redundant supersets.
   if (target.length * source.length > limit) {
