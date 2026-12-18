@@ -30,7 +30,7 @@ import {
   UNION,
 } from '../../utils/string-constants';
 import { addIterableToSet, getValueOrDefault } from '../../utils/utils';
-import { mergeRequiredScopesByAND as mergeScopesByAND, mergeScopeRequirements, reduceScopes } from './scopes';
+import { mergeRequiredScopesByAND as mergeScopesByAND, mergeScopeRequirements } from './scopes';
 import { type Warning } from '../../warnings/types';
 import { highScopeCountWarning } from '../warnings/warnings';
 import type { KeyFieldSetData } from '../normalization/types/types';
@@ -305,16 +305,6 @@ export function mergeRequiredScopesByAND(target: Array<Set<string>>, source: Arr
     throw new Error('An unbounded scope merge exceeded its limit.');
   }
   return result.scopes;
-}
-
-export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
-  const result = reduceScopes([...targetScopes, ...sourceScopes], MAX_OR_SCOPES);
-  if (!result.success) {
-    return false;
-  }
-  targetScopes.length = 0;
-  targetScopes.push(...result.scopes);
-  return true;
 }
 
 export function upsertFieldAuthorizationData(
