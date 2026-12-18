@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -949,8 +950,31 @@ type EventsConfiguration struct {
 	// connect keeps a resilient client that reconnects in the background, so the affected
 	// fields are only temporarily unavailable and recover without a restart once the broker
 	// becomes reachable again. The rest of the graph keeps serving traffic throughout.
-	SkipUnavailableProviders bool                        `yaml:"skip_unavailable_providers" envDefault:"true" env:"EVENTS_SKIP_UNAVAILABLE_PROVIDERS"`
-	Handlers                 StreamsHandlerConfiguration `yaml:"handlers,omitempty"`
+	SkipUnavailableProviders bool                            `yaml:"skip_unavailable_providers" envDefault:"true" env:"EVENTS_SKIP_UNAVAILABLE_PROVIDERS"`
+	Handlers                 StreamsHandlerConfiguration     `yaml:"handlers,omitempty"`
+	DeliveryGuarantees       DeliveryGuaranteesConfiguration `yaml:"delivery_guarantees,omitempty"`
+}
+
+// DeliveryGuaranteesConfiguration configures the delivery guarantees subscriptions can negotiate.
+// Which fields serve a guarantee is declared in the schema, not here.
+type DeliveryGuaranteesConfiguration struct {
+	CursorResume CursorResumeConfiguration `yaml:"cursor_resume,omitempty"`
+}
+
+type CursorResumeConfiguration struct {
+	// IdentityClaim is the claim of an authenticated request that cursors are bound to.
+	IdentityClaim string `yaml:"identity_claim,omitempty" envDefault:"sub"`
+	// Keys is the keyring cursors are signed with. The router signs with the key with the highest id.
+	Keys []CursorKeyConfiguration `yaml:"keys,omitempty"`
+	// MaxResumeWindow is how long after it was issued a cursor may still be resumed.
+	MaxResumeWindow time.Duration `yaml:"max_resume_window,omitempty" envDefault:"3h"`
+}
+
+type CursorKeyConfiguration struct {
+	ID     uint8  `yaml:"id"`
+	Secret string `yaml:"secret"`
+	// ExpiresAt stops the key from signing new cursors. It keeps verifying cursors for as long as it is configured.
+	ExpiresAt time.Time `yaml:"expires_at,omitempty"`
 }
 
 type StreamsHandlerConfiguration struct {
@@ -1613,6 +1637,40 @@ type MCPConfiguration struct {
 	ResourceDocumentation string `yaml:"resource_documentation,omitempty" env:"MCP_RESOURCE_DOCUMENTATION"`
 	// OutputSchema configures MCP structured tool output (outputSchema + structuredContent).
 	OutputSchema MCPOutputSchemaConfiguration `yaml:"output_schema,omitempty"`
+	// Servers adds MCP servers by name. The router serves each server on the path /mcp/<name>
+	// of the shared listener, next to the server of the options above on /mcp.
+	Servers map[string]MCPServerEntry `yaml:"servers,omitempty"`
+	// ServersOnly removes the server of the options above from /mcp. The router then serves
+	// only the servers in Servers.
+	ServersOnly bool `yaml:"servers_only" envDefault:"false" env:"MCP_SERVERS_ONLY"`
+}
+
+// MCPServerEntry holds the options that a server in mcp.servers sets for itself. The server
+// takes all other options from the top-level mcp options.
+type MCPServerEntry struct {
+	Storage MCPStorageConfig      `yaml:"storage,omitempty"`
+	OAuth   MCPOAuthConfiguration `yaml:"oauth,omitempty"`
+}
+
+// ServersByPath returns the configuration of each MCP server that the router starts, by the
+// path of the server. The server of the top-level options is on /mcp, unless ServersOnly is set.
+func (c MCPConfiguration) ServersByPath() map[string]MCPConfiguration {
+	servers := map[string]MCPConfiguration{}
+	if !c.ServersOnly {
+		servers["/mcp"] = c
+	}
+	for name, entry := range c.Servers {
+		server := c
+		server.Servers = nil
+		server.GraphName = name
+		server.Storage = entry.Storage
+		server.OAuth = entry.OAuth
+		// Environment defaults do not reach a map entry, so take them from the top level.
+		server.Storage.PollInterval = cmp.Or(entry.Storage.PollInterval, c.Storage.PollInterval)
+		server.OAuth.MaxScopeCombinations = cmp.Or(entry.OAuth.MaxScopeCombinations, c.OAuth.MaxScopeCombinations)
+		servers["/mcp/"+name] = server
+	}
+	return servers
 }
 
 // MCPOutputSchemaConfiguration configures MCP structured tool output (spec revision 2025-06-18):

@@ -303,7 +303,6 @@ export default async function build(opts: BuildConfig) {
   });
 
   const organizationRepository = new OrganizationRepository(logger, fastify.db, opts.stripe?.defaultPlanId);
-  const staffAccess = new StaffAccess(new OrganizationGroupRepository(fastify.db), opts.staffAccessGroupId);
   const orgInvitationRepository = new OrganizationInvitationRepository(logger, fastify.db, opts.stripe?.defaultPlanId);
   const apiKeyAuth = new ApiKeyAuthenticator(fastify.db, organizationRepository);
   const userRepo = new UserRepository(logger, fastify.db);
@@ -313,12 +312,22 @@ export default async function build(opts: BuildConfig) {
   const oidcRepository = new OidcRepository(fastify.db);
   const namespaceLoginMethodRepository = new NamespaceLoginMethodRepository(fastify.db);
   const organizationLoginMethodRepository = new OrganizationLoginMethodRepository(fastify.db);
+  const staffAccess = new StaffAccess(
+    {
+      groupRepo: new OrganizationGroupRepository(fastify.db),
+      orgRepo: organizationRepository,
+      oidcRepo: oidcRepository,
+      orgLoginMethodRepo: organizationLoginMethodRepository,
+    },
+    opts.staffAccessGroupId,
+  );
   const accessTokenAuth = new AccessTokenAuthenticator(
     organizationRepository,
     authUtils,
     oidcRepository,
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
+    staffAccess,
   );
   const authenticator = new Authentication(
     webAuth,
@@ -329,6 +338,7 @@ export default async function build(opts: BuildConfig) {
     oidcRepository,
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
+    staffAccess,
     logger,
   );
 
@@ -687,7 +697,6 @@ export default async function build(opts: BuildConfig) {
       cdnBaseUrl: opts.cdnBaseUrl,
       lockAdapter: fastify.lockAdapter,
       promptToQueryClient,
-      staffAccess,
     }),
     contextValues(req) {
       const values = createContextValues().set<FastifyBaseLogger>(

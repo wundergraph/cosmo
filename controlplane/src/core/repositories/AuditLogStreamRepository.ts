@@ -14,8 +14,8 @@ const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 export const SETTLE_DELAY = '30 seconds';
 
 export async function isAuditLogStreamingEnabled(orgRepo: OrganizationRepository, organizationId: string) {
-  const feature = await orgRepo.getFeature({ organizationId, featureId: 'audit-log-streaming' });
-  return !!feature?.enabled;
+  const feature = await orgRepo.getEffectiveFeature({ organizationId, featureId: 'audit-log-streaming' });
+  return feature.enabled;
 }
 
 export type AuditLogStreamConfig = typeof auditLogStreamConfigs.$inferSelect & AuditLogStreamDestination;

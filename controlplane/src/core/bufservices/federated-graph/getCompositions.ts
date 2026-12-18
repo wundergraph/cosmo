@@ -47,13 +47,13 @@ export function getCompositions(
       throw new UnauthorizedError();
     }
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
 
     const { dateRange } = validateDateRanges({
-      limit: analyticsRetention?.limit ?? 7,
+      limit: analyticsRetention.limit,
       dateRange: {
         start: req.startDate,
         end: req.endDate,

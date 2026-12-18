@@ -164,7 +164,7 @@ describe('Create organization', () => {
 
     expect(org).toBeDefined();
 
-    const isEnabled = await orgRepo.isFeatureEnabled(org!.id, 'split-config-loading');
-    expect(isEnabled).toBe(true);
+    const feature = await orgRepo.getEffectiveFeature({ organizationId: org!.id, featureId: 'split-config-loading' });
+    expect(feature.enabled).toBe(true);
   });
 });
