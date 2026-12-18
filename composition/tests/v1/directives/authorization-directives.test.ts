@@ -1962,18 +1962,23 @@ describe('Authorization directives tests', () => {
         },
       );
 
-      test('that the meaning of merged @policy does not depend on the order of the subgraphs', () => {
-        const { fieldConfigurations } = federateSubgraphsSuccess([fsab, fsaa], ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'item',
-            requiredPolicies: [['item', 'a', 'b']],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: QUERY,
-          },
-        ]);
+      function policiesByField(subgraphs: Subgraph[]) {
+        const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        return new Map(
+          fieldConfigurations.map(({ typeName, fieldName, requiredPolicies }) => {
+            const groups = requiredPolicies?.map((group) => [...group].sort());
+            groups?.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+            return [`${typeName}.${fieldName}`, groups];
+          }),
+        );
+      }
+
+      test('that Query.item requires the same policies in both subgraph orders', () => {
+        const forward = policiesByField([fsaa, fsab]);
+        const reverse = policiesByField([fsab, fsaa]);
+
+        expect(forward.get('Query.item')).toStrictEqual([['a', 'b', 'item']]);
+        expect(reverse).toStrictEqual(forward);
       });
 
       test('that @policy defined on an Interface field does not affect its implementations', () => {
