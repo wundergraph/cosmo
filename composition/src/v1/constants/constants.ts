@@ -181,5 +181,6 @@ export const CACHE_TAG_PLACEHOLDER_REGEXP =
 // Matches an opening or closing brace.
 export const CACHE_TAG_BRACE_REGEXP = /[{}]/;
 
-export const MAX_OR_SCOPES = 16;
+export const OR_SCOPES_WARNING_THRESHOLD = 128;
+export const MAX_OR_SCOPES = 256;
 export const MAX_OR_POLICIES = 16;

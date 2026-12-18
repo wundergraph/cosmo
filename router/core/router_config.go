@@ -35,6 +35,7 @@ import (
 type subscriptionHooks struct {
 	onCreate             onCreateHooks
 	onStart              onStartHooks
+	onEnd                onEndHooks
 	onPublishEvents      onPublishEventsHooks
 	onReceiveEvents      onReceiveEventsHooks
 	beforeEventsDispatch beforeEventsDispatchHooks
@@ -46,6 +47,10 @@ type onCreateHooks struct {
 
 type onStartHooks struct {
 	handlers []func(ctx SubscriptionOnStartHandlerContext) error
+}
+
+type onEndHooks struct {
+	handlers []func(ctx SubscriptionOnEndHandlerContext)
 }
 
 type onPublishEventsHooks struct {
@@ -109,8 +114,7 @@ type Config struct {
 	cdnConfig                       config.CDNConfiguration
 	persistedOperationClient        *persistedoperation.Client
 	pqlPoller                       *operationmanifest.Poller
-	mcpManifestStore                *operationmanifest.Store
-	mcpManifestPoller               *operationmanifest.Poller
+	mcpManifestPollers              []*operationmanifest.Poller
 	persistedOperationsConfig       config.PersistedOperationsConfig
 	automaticPersistedQueriesConfig config.AutomaticPersistedQueriesConfig
 	apolloCompatibilityFlags        config.ApolloCompatibilityFlags
@@ -143,7 +147,7 @@ type Config struct {
 	responseCache                   ResponseCache
 	responseCacheMetrics            rmetric.ResponseCacheMetricStore
 	responseCacheInvalidationServer *http.Server
-	mcpServer                       *mcpserver.GraphQLSchemaServer
+	mcpHost                         *mcpserver.Host
 	connectRPCServer                *connectrpc.Server
 	processStartTime                time.Time
 	developmentMode                 bool

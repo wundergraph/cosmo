@@ -227,7 +227,12 @@ pin-engine:
 	cd router && go get $(GRAPHQL_GO_TOOLS)@$(COMMIT) && go mod tidy
 	cd router-tests && go get $(GRAPHQL_GO_TOOLS)@$(COMMIT) && go mod tidy
 
-.PHONY: update-engine
-update-engine:
-	cd router && go get $(GRAPHQL_GO_TOOLS)@latest && go mod tidy
-	cd router-tests && go get $(GRAPHQL_GO_TOOLS)@latest && go mod tidy
+
+# use = instead of := to only evaluate the command when the variable is used
+LATEST_VERSION=$(shell go list -m -f '{{.Version}}' $(GRAPHQL_GO_TOOLS)@latest)
+
+.PHONY: update-engine-to-latest
+update-engine-to-latest:
+	@echo "Updating engine to latest version: $(LATEST_VERSION)" && \
+	(cd router && go get $(GRAPHQL_GO_TOOLS)@$(LATEST_VERSION) && go mod tidy) && \
+	(cd router-tests && go get $(GRAPHQL_GO_TOOLS)@$(LATEST_VERSION) && go mod tidy)
