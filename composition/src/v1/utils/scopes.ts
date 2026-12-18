@@ -28,6 +28,7 @@ function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): 
       continue;
     }
     let redundant = false;
+    // A superset adds no access because anyone who satisfies it also satisfies the smaller alternative.
     for (let i = 0; i < smallerCount; i++) {
       if (retained[i].scopes.isSubsetOf(scopes)) {
         redundant = true;
