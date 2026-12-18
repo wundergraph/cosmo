@@ -65,6 +65,19 @@ describe('TraceView', () => {
     await cleanup();
   });
 
+  test.each([
+    ['no trace header', '{}'],
+    ['no header editor content', ''],
+    ['conflicting header spellings', '{"x-wg-trace":"","X-WG-TRACE":"true"}'],
+    ['an invalid header editor value', '{'],
+  ])('renders the returned trace with %s', async (_description, headers) => {
+    const { container, cleanup } = await renderTraceView(headers, traceResponse);
+
+    expect(container.textContent).toContain('Plan');
+    expect(container.textContent).not.toContain('No trace found');
+    await cleanup();
+  });
+
   test('shows the empty state when the response has no trace', async () => {
     const responseWithoutTrace = JSON.stringify({ data: { employees: [{ id: '1' }] } });
     const { container, cleanup } = await renderTraceView('{"X-WG-TRACE":"true"}', responseWithoutTrace);
@@ -73,19 +86,22 @@ describe('TraceView', () => {
     await cleanup();
   });
 
-  test('shows the waterfall message for a mixed-case header name', async () => {
-    const headers = JSON.stringify({ 'X-Wg-Trace': 'exclude_load_stats' });
-    const { container, cleanup } = await renderTraceView(headers, traceResponse);
-    const waterfallTab = Array.from(container.querySelectorAll('[role="tab"]')).find((tab) =>
-      tab.textContent?.includes('Waterfall View'),
-    );
+  test.each(['x-wg-trace', 'X-WG-TRACE', 'X-Wg-Trace'])(
+    'shows the waterfall message when %s requests no load stats',
+    async (name) => {
+      const headers = JSON.stringify({ [name]: 'exclude_load_stats' });
+      const { container, cleanup } = await renderTraceView(headers, traceResponse);
+      const waterfallTab = Array.from(container.querySelectorAll('[role="tab"]')).find((tab) =>
+        tab.textContent?.includes('Waterfall View'),
+      );
 
-    expect(waterfallTab).toBeDefined();
-    await act(async () => {
-      waterfallTab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-    });
+      expect(waterfallTab).toBeDefined();
+      await act(async () => {
+        waterfallTab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      });
 
-    expect(container.textContent).toContain('Cannot show waterfall view');
-    await cleanup();
-  });
+      expect(container.textContent).toContain('Cannot show waterfall view');
+      await cleanup();
+    },
+  );
 });

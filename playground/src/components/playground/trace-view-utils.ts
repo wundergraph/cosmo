@@ -1,16 +1,10 @@
-export function getHeaderValue(headers: Record<string, unknown>, name: string): unknown {
-  const exactValue = headers[name];
-  if (exactValue !== undefined) return exactValue;
-
-  const normalizedName = name.toLowerCase();
-  return Object.entries(headers).find(([headerName]) => headerName.toLowerCase() === normalizedName)?.[1];
-}
-
-export function hasTraceResponse(headers: string | undefined, response: string | undefined): boolean {
+export function excludesLoadStats(headers: string): boolean {
   try {
-    const parsedHeaders = JSON.parse(headers || '{}');
-    const parsedResponse = JSON.parse(response || '{}');
-    return !!getHeaderValue(parsedHeaders, 'X-WG-TRACE') && !!parsedResponse?.extensions?.trace;
+    return Object.entries(JSON.parse(headers)).some(
+      ([name, value]) =>
+        name.toLowerCase() === 'x-wg-trace' &&
+        (Array.isArray(value) ? value.includes('exclude_load_stats') : value === 'exclude_load_stats'),
+    );
   } catch {
     return false;
   }

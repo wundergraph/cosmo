@@ -12,7 +12,7 @@ import { CLI, CLISteps } from '../ui/cli';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { ARTCustomEdge, FetchFlow, ReactFlowARTFetchNode, ReactFlowARTMultiFetchNode } from './fetch-flow';
 import { FetchWaterfall } from './fetch-waterfall';
-import { getHeaderValue, hasTraceResponse } from './trace-view-utils';
+import { excludesLoadStats } from './trace-view-utils';
 import {
   collectCachedFetches,
   parseResponseCacheRequestTrace,
@@ -48,12 +48,12 @@ export const TraceContext = createContext<{
 
 const Trace = ({
   view,
-  headers,
+  excludeLoadStats,
   response,
   subgraphs,
 }: {
-  headers: any;
-  response: any;
+  excludeLoadStats: boolean;
+  response: string;
   view: 'tree' | 'waterfall';
   subgraphs: { id: string; name: string }[];
 }) => {
@@ -511,23 +511,14 @@ const Trace = ({
   const edgeTypes = useMemo<any>(() => ({ fetch: ARTCustomEdge }), []);
 
   if (view === 'waterfall' && tree) {
-    try {
-      const wgTraceHeader = getHeaderValue(JSON.parse(headers), 'X-WG-TRACE');
-      if (
-        (typeof wgTraceHeader === 'string' || Array.isArray(wgTraceHeader)) &&
-        wgTraceHeader.includes('exclude_load_stats')
-      ) {
-        return (
-          <EmptyState
-            icon={<LuNetwork />}
-            title="Cannot show waterfall view"
-            description="Please omit exclude_load_stats from the header and retry"
-          />
-        );
-      }
-    } catch (e) {
-      console.error(e);
-      return null;
+    if (excludeLoadStats) {
+      return (
+        <EmptyState
+          icon={<LuNetwork />}
+          title="Cannot show waterfall view"
+          description="Please omit exclude_load_stats from the header and retry"
+        />
+      );
     }
 
     return (
@@ -594,31 +585,25 @@ const Trace = ({
 export const TraceView = () => {
   const { query, response: activeResponse, subgraphs, headers: activeHeader } = useContext(TraceContext);
 
-  const [headers, setHeaders] = useState<string>();
-  const [response, setResponse] = useState<string>();
-
-  const [isNotIntrospection, setIsNotIntrospection] = useState(false);
+  const [excludeLoadStats, setExcludeLoadStats] = useState(false);
 
   useEffect(() => {
-    try {
-      const res = JSON.parse(activeResponse);
-      if (!res.data || !res.data?.__schema) {
-        setResponse(activeResponse);
-        setIsNotIntrospection(true);
-      }
-    } catch {
-      return;
-    }
-  }, [activeResponse]);
-
-  useEffect(() => {
-    if (!activeResponse) return;
-    setHeaders(activeHeader);
+    // Keep the waterfall option with the result, not with later edits to the headers.
+    setExcludeLoadStats(excludesLoadStats(activeHeader));
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeResponse]);
 
-  const hasTrace = useMemo(() => hasTraceResponse(headers, activeResponse), [headers, activeResponse]);
+  const traceStatus = useMemo(() => {
+    try {
+      const response = JSON.parse(activeResponse);
+      // The Router can return a trace without a header in the editor, for example with a URL option.
+      if (!response?.extensions?.trace) return 'missing';
+      return response.data?.__schema ? 'introspection' : 'available';
+    } catch {
+      return 'missing';
+    }
+  }, [activeResponse]);
 
   const [view, setView] = useState<'tree' | 'waterfall'>('tree');
 
@@ -646,7 +631,7 @@ export const TraceView = () => {
     );
   }
 
-  if (!hasTrace) {
+  if (traceStatus === 'missing') {
     return (
       <EmptyState
         icon={<LuNetwork />}
@@ -670,7 +655,7 @@ export const TraceView = () => {
     );
   }
 
-  if (!isNotIntrospection) {
+  if (traceStatus === 'introspection') {
     return (
       <EmptyState
         icon={<LuNetwork />}
@@ -699,7 +684,7 @@ export const TraceView = () => {
           </TabsTrigger>
         </TabsList>
       </Tabs>
-      {response && headers && <Trace headers={headers} response={response} view={view} subgraphs={subgraphs} />}
+      <Trace excludeLoadStats={excludeLoadStats} response={activeResponse} view={view} subgraphs={subgraphs} />
     </div>
   );
 };

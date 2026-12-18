@@ -33,7 +33,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "copy-html": "cp dist/index.html ../router/internal/graphiql/graphiql.html",
-    "build:router": "VITE_SINGLE_FILE_OUTPUT=true pnpm build && pnpm copy-html",
+    "build:router": "NODE_ENV=production VITE_SINGLE_FILE_OUTPUT=true pnpm build && pnpm copy-html",
     "format": "prettier -w -c .",
     "test": "vitest run"
   },

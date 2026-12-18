@@ -4,6 +4,7 @@ on:
     paths:
       - 'pnpm-lock.yaml'
       - 'playground/**/*'
+      - 'router-tests/operations/testdata/fixtures/query_plans/query_plan_with_trace_no_data.json'
       - '.github/workflows/playground-ci.yaml'
       - 'mise.toml'
       - 'mise.lock'
@@ -38,6 +39,9 @@ jobs:
       - uses: ./.github/actions/git-dirty-check
         with:
           package-name: playground
+
+      - name: Test
+        run: pnpm run --filter ./playground test
 
       - name: Build as plugin
         run: pnpm run --filter ./playground build
