@@ -99,7 +99,7 @@ import {
   SUBSCRIPTION_FILTER_INPUT_NAMES,
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
-import { newAuthorizationData, newFieldAuthorizationData } from '../utils/authorization';
+import { newAuthorizationData, newFieldAuthorizationData, upsertAuthorizationDataBatch } from '../utils/authorization';
 import { mergeRequiredScopesByAND } from '../utils/scopes';
 import {
   isNodeLeaf,
@@ -2659,9 +2659,55 @@ export class FederationFactory {
     }
   }
 
+  /* A query can select an interface field without knowing which object will supply it, so we combine the
+   * scope requirements of all implementations. We do this after adding @interfaceObject fields to the
+   * implementations and before fields that return the interface inherit its type scopes.
+   */
+  deriveInterfaceAuthDataFromImplementations() {
+    for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
+      if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
+        continue;
+      }
+      const requirements: AuthorizationData[] = [];
+      for (const concreteTypeName of this.concreteTypeNamesByAbstractTypeName.get(interfaceData.name) ?? []) {
+        const concreteAuthData = this.authorizationDataByParentTypeName.get(concreteTypeName);
+        if (!concreteAuthData) {
+          continue;
+        }
+        const contribution = newAuthorizationData(interfaceData.name);
+        contribution.requiredScopes = concreteAuthData.requiredScopes;
+        this.collectImplementationFieldScopes(interfaceData, concreteAuthData, contribution);
+        if (contribution.requiredScopes.length || contribution.fieldAuthDataByFieldName.size) {
+          requirements.push(contribution);
+        }
+      }
+      // A later implementation can reduce an earlier product below the limit.
+      if (requirements.length) {
+        upsertAuthorizationDataBatch(this.authorizationDataByParentTypeName, requirements, this.invalidORScopesCoords);
+      }
+    }
+  }
+
+  private collectImplementationFieldScopes(
+    interfaceData: InterfaceDefinitionData,
+    concreteAuthData: AuthorizationData,
+    contribution: AuthorizationData,
+  ) {
+    for (const [fieldName, field] of concreteAuthData.fieldAuthDataByFieldName) {
+      if (!field.inheritedData.requiredScopes.length || !interfaceData.fieldDataByName.has(fieldName)) {
+        continue;
+      }
+      const fieldScopes = newFieldAuthorizationData(fieldName);
+      fieldScopes.inheritedData.requiredScopes = field.inheritedData.requiredScopes;
+      fieldScopes.originalData.requiredScopes = field.originalData.requiredScopes;
+      contribution.fieldAuthDataByFieldName.set(fieldName, fieldScopes);
+    }
+  }
+
   federateSubgraphData() {
     this.federateInternalSubgraphData();
     this.handleEntityInterfaces();
+    this.deriveInterfaceAuthDataFromImplementations();
     // generate the map of tag data that is used by contracts
     this.generateTagData();
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();

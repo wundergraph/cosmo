@@ -397,8 +397,8 @@ describe('FederationFactory tests', () => {
         unixTime: Int!
       }
       
-      interface TopSecretFact @authenticated {
-        description: FactContent!
+      interface TopSecretFact @authenticated @requiresScopes(scopes: [["read:entity"]]) {
+        description: FactContent! @requiresScopes(scopes: [["read:miscellaneous"]])
         factType: TopSecretFactType
       }
       

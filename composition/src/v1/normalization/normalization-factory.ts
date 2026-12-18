@@ -422,12 +422,12 @@ import {
   type ComposeDirectiveNode,
   type ConditionalFieldSetValidationResult,
   type EntityCacheDirectiveNode,
+  type ExtractAuthorizationRequirementsParams,
   type ExtractDirectiveArgumentDataResult,
   type FieldSetData,
   type HandleCostDirectiveParams,
   type HandleListSizeDirectiveParams,
   type HandleOverrideDirectiveParams,
-  type HandleRequiresScopesDirectiveParams,
   type HandleSemanticNonNullDirectiveParams,
   type KeyFieldSetData,
   type LinkImportData,
@@ -738,7 +738,7 @@ export class NormalizationFactory {
     const definedArgumentNames = new Set<ArgumentName>();
     const duplicateArgumentNames = new Set<ArgumentName>();
     const unexpectedArgumentNames = new Set<ArgumentName>();
-    let requiredScopes: Array<Set<string>> = [];
+    let requirements: Array<Set<string>> = [];
     for (const argumentNode of directiveNode.arguments) {
       const argumentName = argumentNode.name.value;
       if (definedArgumentNames.has(argumentName)) {
@@ -802,12 +802,12 @@ export class NormalizationFactory {
       if (!isRequiresScopes || argumentName !== SCOPES) {
         continue;
       }
-      const result = this.extractRequiredScopes({
+      const result = this.extractAuthorizationRequirements({
         directiveCoords,
-        orScopes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
+        requirementNodes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
       });
       if (result.success) {
-        requiredScopes = result.scopes;
+        requirements = result.scopes;
       } else {
         this.invalidORScopesCoords.add(directiveCoords);
       }
@@ -841,13 +841,13 @@ export class NormalizationFactory {
     );
     if (data.kind !== Kind.FIELD_DEFINITION) {
       this.parentTypeNamesWithAuthDirectives.add(parentTypeName);
-      parentAuthorizationData.requiredScopes.push(...requiredScopes);
+      parentAuthorizationData.requiredScopes.push(...requirements);
     } else {
       const fieldAuthData = getValueOrDefault(parentAuthorizationData.fieldAuthDataByFieldName, data.name, () =>
         newFieldAuthorizationData(data.name),
       );
-      fieldAuthData.inheritedData.requiredScopes.push(...requiredScopes);
-      fieldAuthData.originalData.requiredScopes.push(...requiredScopes);
+      fieldAuthData.inheritedData.requiredScopes.push(...requirements);
+      fieldAuthData.originalData.requiredScopes.push(...requirements);
     }
     return errorMessages;
   }
@@ -3141,13 +3141,12 @@ export class NormalizationFactory {
     return (coerced ?? groups) as ReadonlyArray<ListValueNode>;
   }
 
-  extractRequiredScopes({
+  extractAuthorizationRequirements({
     directiveCoords,
-    orScopes,
-  }: Omit<HandleRequiresScopesDirectiveParams, 'requiredScopes'>): ScopesResult {
+    requirementNodes,
+  }: ExtractAuthorizationRequirementsParams): ScopesResult {
     const alternatives: Array<Set<string>> = [];
-    for (const alternative of orScopes) {
-      const { values } = alternative as ListValueNode;
+    for (const { values } of requirementNodes) {
       // An empty set is a subset of every alternative. Reduction would discard all other alternatives in this directive.
       if (values.length === 0) {
         continue;
@@ -3158,7 +3157,7 @@ export class NormalizationFactory {
       }
       alternatives.push(scopes);
     }
-    if (alternatives.length < orScopes.length) {
+    if (alternatives.length < requirementNodes.length) {
       this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
     }
     return reduceScopes(alternatives, MAX_OR_SCOPES);
