@@ -322,6 +322,13 @@ describe('Authorization directives tests', () => {
       );
     });
 
+    test('that 257 distinct alternatives on a field report its coordinate after coercion', () => {
+      const groups = Array.from({ length: MAX_OR_SCOPES }, (_, i) => [String(i)]);
+      const subgraph = subgraphWithScopes(JSON.stringify([...groups, 'extra']));
+      const { errors } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([orScopesLimitError(MAX_OR_SCOPES, ['Query.item'])]);
+    });
+
     test('A final subset can reduce an oversized list to a single alternative', () => {
       const alternatives = Array.from({ length: MAX_OR_SCOPES + 1 }, (_, i) => ['read', String(i)]);
       alternatives.push(['read']);

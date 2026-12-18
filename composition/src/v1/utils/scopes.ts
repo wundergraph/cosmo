@@ -3,7 +3,7 @@ import { MAX_OR_SCOPES } from '../constants/constants';
 
 type Alternative = { scopes: Set<string>; index: number };
 type Requirement = Array<Set<string>>;
-type ScopesResult = { success: true; scopes: Requirement } | { success: false };
+export type ScopesResult = { success: true; scopes: Requirement } | { success: false };
 
 function scopeKey(scopes: Set<string>): string {
   return JSON.stringify([...scopes].sort());

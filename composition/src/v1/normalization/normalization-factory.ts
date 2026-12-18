@@ -58,6 +58,7 @@ import {
   MAX_OR_SCOPES,
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
+import { reduceScopes, type ScopesResult } from '../utils/scopes';
 import {
   fieldDatasToSimpleFieldDatas,
   isCompositeOutputNodeKind,
@@ -66,7 +67,6 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
-  mergeRequiredScopesByOR,
   newAuthorizationData,
   newFieldAuthorizationData,
 } from '../utils/utils';
@@ -733,7 +733,7 @@ export class NormalizationFactory {
     const definedArgumentNames = new Set<ArgumentName>();
     const duplicateArgumentNames = new Set<ArgumentName>();
     const unexpectedArgumentNames = new Set<ArgumentName>();
-    const requiredScopes: Array<Set<string>> = [];
+    let requiredScopes: Array<Set<string>> = [];
     for (const argumentNode of directiveNode.arguments) {
       const argumentName = argumentNode.name.value;
       if (definedArgumentNames.has(argumentName)) {
@@ -797,11 +797,15 @@ export class NormalizationFactory {
       if (!isRequiresScopes || argumentName !== SCOPES) {
         continue;
       }
-      this.extractRequiredScopes({
+      const result = this.extractRequiredScopes({
         directiveCoords,
         orScopes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
-        requiredScopes,
       });
+      if (result.success) {
+        requiredScopes = result.scopes;
+      } else {
+        this.invalidORScopesCoords.add(directiveCoords);
+      }
     }
     if (isCost) {
       this.handleCostDirective({ data, directiveCoords, directiveNode, errorMessages });
@@ -3126,7 +3130,10 @@ export class NormalizationFactory {
     return coerced;
   }
 
-  extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {
+  extractRequiredScopes({
+    directiveCoords,
+    orScopes,
+  }: Omit<HandleRequiresScopesDirectiveParams, 'requiredScopes'>): ScopesResult {
     const alternatives: Array<Set<string>> = [];
     for (const alternative of orScopes) {
       const { values } = alternative as ListValueNode;
@@ -3143,9 +3150,7 @@ export class NormalizationFactory {
     if (alternatives.length < orScopes.length) {
       this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
     }
-    if (!mergeRequiredScopesByOR(requiredScopes, alternatives)) {
-      this.invalidORScopesCoords.add(directiveCoords);
-    }
+    return reduceScopes(alternatives, MAX_OR_SCOPES);
   }
 
   getKafkaPublishConfiguration(
