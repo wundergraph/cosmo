@@ -71,8 +71,8 @@ func TestDeferAcceptHeader(t *testing.T) {
 
 				assert.Equal(t, http.StatusOK, res.StatusCode)
 				assert.Equal(t, `multipart/mixed; boundary="graphql"; incrementalSpec=v0.2`, res.Header.Get("Content-Type"))
-				assert.True(t, strings.HasPrefix(body, "--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), body)
-				assert.True(t, strings.HasSuffix(body, "\"hasNext\":false}\r\n--graphql--"), body)
+				assert.True(t, strings.HasPrefix(body, "\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), body)
+				assert.True(t, strings.HasSuffix(body, "\"hasNext\":false}\r\n--graphql--\r\n"), body)
 			})
 		})
 	}
@@ -136,7 +136,7 @@ func TestDeferErrorAfterStreamStarted(t *testing.T) {
 		require.NoError(t, err)
 
 		require.Equal(t, http.StatusOK, res.StatusCode)
-		assert.True(t, strings.HasPrefix(string(body), "--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), string(body))
+		assert.True(t, strings.HasPrefix(string(body), "\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":"), string(body))
 		assert.True(t, strings.HasSuffix(string(body), "\"hasNext\":true}\r\n--graphql\r\n"), string(body))
 		assert.NotContains(t, string(body), "--graphql--")
 		assert.NotContains(t, string(body), "\"errors\"")
@@ -223,9 +223,9 @@ func TestDeferWithoutFetchIsNotAnnounced(t *testing.T) {
 				res, body := send(t, xEnv, tc.query)
 				require.Equal(t, http.StatusOK, res.StatusCode)
 				assert.Equal(t, `multipart/mixed; boundary="graphql"; incrementalSpec=v0.2`, res.Header.Get("Content-Type"))
-				assert.True(t, strings.HasPrefix(body, "--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"employee\":{\"id\":1,\"__typename\":\"Employee\"}},\"pending\":[{\"id\":"), body)
+				assert.True(t, strings.HasPrefix(body, "\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"employee\":{\"id\":1,\"__typename\":\"Employee\"}},\"pending\":[{\"id\":"), body)
 				assert.Equal(t, 1, strings.Count(body, `"path":`), "only the defer with a fetch may be announced: %s", body)
-				assert.True(t, strings.HasSuffix(body, "\"hasNext\":false}\r\n--graphql--"), body)
+				assert.True(t, strings.HasSuffix(body, "\"hasNext\":false}\r\n--graphql--\r\n"), body)
 			})
 		})
 	}
