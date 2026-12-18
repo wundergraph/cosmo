@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { hasTraceResponse } from '../src/components/playground/trace-view-utils';
+import { getHeaderValue, hasTraceResponse } from '../src/components/playground/trace-view-utils';
 
 const responseWithTrace = JSON.stringify({
   data: { employees: [{ id: '1' }] },
@@ -14,5 +14,20 @@ describe('hasTraceResponse', () => {
   test('returns false when the response has no trace', () => {
     const responseWithoutTrace = JSON.stringify({ data: { employees: [{ id: '1' }] } });
     expect(hasTraceResponse('{"X-WG-TRACE":"true"}', responseWithoutTrace)).toBe(false);
+  });
+
+  test('keeps the exact header value when keys differ only by case', () => {
+    const headers = { 'x-wg-trace': '', 'X-WG-TRACE': 'true' };
+
+    expect(getHeaderValue(headers, 'X-WG-TRACE')).toBe('true');
+  });
+
+  test('keeps the existing truthiness rule for string values', () => {
+    expect(hasTraceResponse('{"x-wg-trace":"false"}', responseWithTrace)).toBe(true);
+  });
+
+  test('does not treat false or an empty string as a trace header', () => {
+    expect(hasTraceResponse('{"x-wg-trace":false}', responseWithTrace)).toBe(false);
+    expect(hasTraceResponse('{"x-wg-trace":""}', responseWithTrace)).toBe(false);
   });
 });

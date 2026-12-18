@@ -1,4 +1,7 @@
 export function getHeaderValue(headers: Record<string, unknown>, name: string): unknown {
+  const exactValue = headers[name];
+  if (exactValue !== undefined) return exactValue;
+
   const normalizedName = name.toLowerCase();
   return Object.entries(headers).find(([headerName]) => headerName.toLowerCase() === normalizedName)?.[1];
 }
