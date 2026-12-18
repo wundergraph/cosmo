@@ -1160,7 +1160,7 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('A contract keeps interface scopes when it excludes a field but keeps the implementing type', () => {
+      test('that a contract keeps the scopes of Marketer.title on RoleType.title when both fields are excluded', () => {
         const roles = createSubgraph(
           'roles',
           `
@@ -1220,7 +1220,7 @@ describe('Authorization directives tests', () => {
         ]);
       });
 
-      test('An interface field drops duplicate and redundant scope alternatives from its implementations', () => {
+      test('that RoleType.title drops duplicate scope groups and supersets from implementation fields', () => {
         const roles = createSubgraph(
           'roles',
           `
@@ -1506,7 +1506,7 @@ describe('Authorization directives tests', () => {
         },
       );
 
-      test('An interface return field has only the effective scopes from implementations in two subgraphs', () => {
+      test('that Query.nodes inherits the scopes of Book and Film from both subgraphs', () => {
         const subgraphs = ['a', 'b'].map((name) =>
           createSubgraph(
             name,
