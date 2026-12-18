@@ -1,9 +1,9 @@
 import { addIterableToSet, addSets } from '../../utils/utils';
+import { MAX_OR_SCOPES } from '../constants/constants';
 
 type Alternative = { scopes: Set<string>; index: number };
 type Requirement = Array<Set<string>>;
-type ScopesSuccess = { success: true; scopes: Requirement };
-type ScopesResult = ScopesSuccess | { success: false };
+type ScopesResult = { success: true; scopes: Requirement } | { success: false };
 
 function scopeKey(scopes: Set<string>): string {
   return JSON.stringify([...scopes].sort());
@@ -108,7 +108,7 @@ export function mergeScopeRequirements(groups: Requirement[], limit: number): Sc
 
   let merged = requirements[0];
   for (let i = 1; i < requirements.length; i++) {
-    const next = mergeRequiredScopesByAND(merged, requirements[i], limit);
+    const next = mergeRequiredScopesByAND(merged, requirements[i], { limit });
     if (!next.success) {
       // A later requirement could reduce this result below the limit.
       // Trying other merge orders can repeat the same expensive work for every starting pair, so we stop here.
@@ -205,9 +205,11 @@ function* scopeProductsBySize(
   }
 }
 
-export function mergeRequiredScopesByAND(target: Requirement, source: Requirement): ScopesSuccess;
-export function mergeRequiredScopesByAND(target: Requirement, source: Requirement, limit: number): ScopesResult;
-export function mergeRequiredScopesByAND(target: Requirement, source: Requirement, limit = Infinity): ScopesResult {
+export function mergeRequiredScopesByAND(
+  target: Requirement,
+  source: Requirement,
+  { limit = MAX_OR_SCOPES }: { limit?: number } = {},
+): ScopesResult {
   if (!target.length || !source.length) {
     if (target.length + source.length > limit) {
       return { success: false };

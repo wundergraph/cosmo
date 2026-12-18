@@ -2644,7 +2644,6 @@ export class FederationFactory {
             const result = mergeRequiredScopesByAND(
               fieldAuthData.inheritedData.requiredScopes,
               namedTypeAuthData.requiredScopes,
-              MAX_OR_SCOPES,
             );
             if (!result.success) {
               this.invalidORScopesCoords.add(coords);

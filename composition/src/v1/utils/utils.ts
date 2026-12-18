@@ -300,7 +300,11 @@ export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: S
 
 // The public two-argument merge has no composition limit.
 export function mergeRequiredScopesByAND(target: Array<Set<string>>, source: Array<Set<string>>): Array<Set<string>> {
-  return mergeScopesByAND(target, source).scopes;
+  const result = mergeScopesByAND(target, source, { limit: Infinity });
+  if (!result.success) {
+    throw new Error('An unbounded scope merge exceeded its limit.');
+  }
+  return result.scopes;
 }
 
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
@@ -328,13 +332,8 @@ export function upsertFieldAuthorizationData(
   const inherited = mergeScopesByAND(
     existingData.inheritedData.requiredScopes,
     incomingData.inheritedData.requiredScopes,
-    MAX_OR_SCOPES,
   );
-  const original = mergeScopesByAND(
-    existingData.originalData.requiredScopes,
-    incomingData.originalData.requiredScopes,
-    MAX_OR_SCOPES,
-  );
+  const original = mergeScopesByAND(existingData.originalData.requiredScopes, incomingData.originalData.requiredScopes);
   if (!inherited.success || !original.success) {
     return false;
   }

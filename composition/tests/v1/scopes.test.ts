@@ -149,9 +149,18 @@ describe('mergeScopeRequirements', () => {
 });
 
 describe('mergeRequiredScopesByAND', () => {
+  test('that the default limit accepts 256 alternatives and rejects 257', () => {
+    const target = Array.from({ length: 256 }, (_, i) => new Set([String(i)]));
+    const source = [new Set(['shared'])];
+    const result = mergeRequiredScopesByAND(target, source);
+    assert.isTrue(result.success);
+    expect(result.scopes).toHaveLength(256);
+    expect(mergeRequiredScopesByAND([...target, new Set(['extra'])], source)).toEqual({ success: false });
+  });
+
   test('that a zero limit accepts empty inputs and rejects a single alternative', () => {
-    expect(mergeRequiredScopesByAND([], [], 0)).toEqual({ success: true, scopes: [] });
-    expect(mergeRequiredScopesByAND([], [new Set(['a'])], 0)).toEqual({ success: false });
+    expect(mergeRequiredScopesByAND([], [], { limit: 0 })).toEqual({ success: true, scopes: [] });
+    expect(mergeRequiredScopesByAND([], [new Set(['a'])], { limit: 0 })).toEqual({ success: false });
   });
 
   test('that the public two-argument merge returns an array above the composition limit', () => {
@@ -163,15 +172,17 @@ describe('mergeRequiredScopesByAND', () => {
   test('The first equivalent pair determines scope order even when an input contains a redundant set', () => {
     const target = [new Set(['a', 'b', 'c']), new Set(['c', 'a'])];
     const source = [new Set(['b'])];
-    const result = mergeRequiredScopesByAND(target, source);
+    const result = mergeRequiredScopesByAND(target, source, { limit: 1 });
+    assert.isTrue(result.success);
     expect(result.scopes.map((scopes) => [...scopes])).toEqual([['b', 'a', 'c']]);
   });
 
   test('A field keeps the first matching scope order when a return type already satisfies its alternatives', () => {
     const field = [new Set(['a']), new Set(['b'])];
     const type = [new Set(['b', 'a']), new Set(['a', 'c'])];
-    expect(mergeRequiredScopesByAND(field, type, 2)).toEqual({ success: true, scopes: type });
-    const reversed = mergeRequiredScopesByAND(type, field);
+    expect(mergeRequiredScopesByAND(field, type, { limit: 2 })).toEqual({ success: true, scopes: type });
+    const reversed = mergeRequiredScopesByAND(type, field, { limit: 2 });
+    assert.isTrue(reversed.success);
     expect(reversed.scopes.map((scopes) => [...scopes])).toEqual([
       ['a', 'b'],
       ['a', 'c'],
@@ -181,7 +192,7 @@ describe('mergeRequiredScopesByAND', () => {
   test('Disjoint alternatives produce every pair in source order up to the limit', () => {
     const target = [new Set(['a']), new Set(['b'])];
     const source = [new Set(['c']), new Set(['d'])];
-    const result = mergeRequiredScopesByAND(target, source, 4);
+    const result = mergeRequiredScopesByAND(target, source, { limit: 4 });
     assert.isTrue(result.success);
     expect(result.scopes.map((group) => [...group])).toEqual([
       ['c', 'a'],
@@ -189,24 +200,24 @@ describe('mergeRequiredScopesByAND', () => {
       ['d', 'a'],
       ['d', 'b'],
     ]);
-    expect(mergeRequiredScopesByAND(target, source, 3)).toEqual({ success: false });
+    expect(mergeRequiredScopesByAND(target, source, { limit: 3 })).toEqual({ success: false });
   });
 
   test('Identical lists count each shared alternative once', () => {
     const scopes = [new Set(['a']), new Set(['b'])];
-    expect(mergeRequiredScopesByAND(scopes, scopes, 2)).toEqual({ success: true, scopes });
+    expect(mergeRequiredScopesByAND(scopes, scopes, { limit: 2 })).toEqual({ success: true, scopes });
   });
 
   test('Overlapping lists keep the original pair order across different group sizes', () => {
     const target = [new Set(['b', 'a']), new Set(['c'])];
     const source = [new Set(['d', 'e']), new Set(['a'])];
-    const result = mergeRequiredScopesByAND(target, source, 3);
+    const result = mergeRequiredScopesByAND(target, source, { limit: 3 });
     assert.isTrue(result.success);
     expect(result.scopes.map((group) => [...group])).toEqual([
       ['d', 'e', 'c'],
       ['a', 'b'],
       ['a', 'c'],
     ]);
-    expect(mergeRequiredScopesByAND(target, source, 2)).toEqual({ success: false });
+    expect(mergeRequiredScopesByAND(target, source, { limit: 2 })).toEqual({ success: false });
   });
 });
