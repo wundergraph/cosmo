@@ -326,6 +326,12 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 		r.routerTrafficConfig = DefaultRouterTrafficConfig()
 	}
 
+	var err error
+	r.maxRequestBodyBytes, err = cmp.Or(r.routerTrafficConfig.MaxRequestBodyBytes, defaultMaxRequestBodyBytes).Int64()
+	if err != nil {
+		return nil, fmt.Errorf("traffic_shaping.router.max_request_body_size: %w", err)
+	}
+
 	if r.fileUploadConfig == nil {
 		r.fileUploadConfig = DefaultFileUploadConfig()
 	}
@@ -356,7 +362,6 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 	}
 
 	postRules := CreateCacheControlPolicyHeaderRules(r.cacheControlPolicy)
-	var err error
 	r.headerPropagation, err = NewHeaderPropagation(ctx, r.logger, r.headerRules, postRules)
 	if err != nil {
 		return nil, err
@@ -2683,10 +2688,15 @@ func WithDisableUsageTracking() Option {
 	}
 }
 
+const (
+	defaultMaxRequestBodyBytes        = 5_000_000 // 5 MB
+	defaultResponseCompressionMinSize = 4 * 1024  // 4 KiB
+)
+
 func DefaultRouterTrafficConfig() *config.RouterTrafficConfiguration {
 	return &config.RouterTrafficConfiguration{
-		MaxRequestBodyBytes:        1000 * 1000 * 5, // 5 MB
-		ResponseCompressionMinSize: 1024 * 4,        // 4 KiB
+		MaxRequestBodyBytes:        defaultMaxRequestBodyBytes,
+		ResponseCompressionMinSize: defaultResponseCompressionMinSize,
 		RequestReadTimeout:         defaultServerReadTimeout,
 	}
 }

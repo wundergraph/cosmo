@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"testing"
@@ -256,6 +257,17 @@ router_config_path: "config.json"
 	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
 	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.IdleTimeout)
 	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.WriteTimeout)
+}
+
+func TestBytesStringInt64AtAndAboveMaxInt64(t *testing.T) {
+	t.Parallel()
+
+	size, err := BytesString(math.MaxInt64).Int64()
+	assert.NoError(t, err)
+	assert.Equal(t, int64(math.MaxInt64), size)
+
+	_, err = BytesString(math.MaxInt64 + 1).Int64()
+	assert.Error(t, err)
 }
 
 func TestCustomBytesExtension(t *testing.T) {
