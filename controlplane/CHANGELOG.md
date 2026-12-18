@@ -4,6 +4,12 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.276.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.1...controlplane@0.276.2) (2026-12-18)
+
+### Bug Fixes
+
+* build the router config mapper only from flags in the graph's namespace ([#3821](https://github.com/wundergraph/cosmo/issues/3821)) ([7bc50c1](https://github.com/wundergraph/cosmo/commit/7bc50c136c43d43c8970db54259f29ffe59c5b42)) (@wilsonrivera)
+
 ## [0.276.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.0...controlplane@0.276.1) (2026-12-18)
 
 ### Bug Fixes
