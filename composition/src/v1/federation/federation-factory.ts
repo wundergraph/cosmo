@@ -101,7 +101,7 @@ import {
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
 import {
-  mergeRequiredPoliciesByAND,
+  AUTHORIZATION_REQUIREMENTS,
   newAuthorizationData,
   newFieldAuthorizationData,
   upsertAuthorizationDataBatch,
@@ -2658,23 +2658,13 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            const result = mergeRequiredScopesByAND(
-              fieldAuthData.inheritedData.requiredScopes,
-              namedTypeAuthData.requiredScopes,
-            );
-            if (!result.success) {
-              this.invalidORScopesCoords.add(coords);
-            } else {
-              fieldAuthData.inheritedData.requiredScopes = result.scopes;
-            }
-            const policies = mergeRequiredPoliciesByAND(
-              fieldAuthData.inheritedData.requiredPolicies,
-              namedTypeAuthData.requiredPolicies,
-            );
-            if (policies.success) {
-              fieldAuthData.inheritedData.requiredPolicies = policies.scopes;
-            } else {
-              this.invalidORPoliciesCoords.add(coords);
+            for (const { key } of AUTHORIZATION_REQUIREMENTS) {
+              const result = mergeRequiredScopesByAND(fieldAuthData.inheritedData[key], namedTypeAuthData[key]);
+              if (result.success) {
+                fieldAuthData.inheritedData[key] = result.scopes;
+              } else {
+                (key === 'requiredScopes' ? this.invalidORScopesCoords : this.invalidORPoliciesCoords).add(coords);
+              }
             }
             break;
           }
@@ -2702,8 +2692,9 @@ export class FederationFactory {
           continue;
         }
         const contribution = newAuthorizationData(interfaceData.name);
-        contribution.requiredScopes = concreteAuthData.requiredScopes;
-        contribution.requiredPolicies = concreteAuthData.requiredPolicies;
+        for (const { key } of AUTHORIZATION_REQUIREMENTS) {
+          contribution[key] = concreteAuthData[key];
+        }
         this.collectImplementationFieldRequirements(interfaceData, concreteAuthData, contribution);
         if (
           contribution.requiredScopes.length ||
@@ -2738,10 +2729,10 @@ export class FederationFactory {
         continue;
       }
       const fieldRequirements = newFieldAuthorizationData(fieldName);
-      fieldRequirements.inheritedData.requiredScopes = field.inheritedData.requiredScopes;
-      fieldRequirements.originalData.requiredScopes = field.originalData.requiredScopes;
-      fieldRequirements.inheritedData.requiredPolicies = field.inheritedData.requiredPolicies;
-      fieldRequirements.originalData.requiredPolicies = field.originalData.requiredPolicies;
+      for (const { key } of AUTHORIZATION_REQUIREMENTS) {
+        fieldRequirements.inheritedData[key] = field.inheritedData[key];
+        fieldRequirements.originalData[key] = field.originalData[key];
+      }
       contribution.fieldAuthDataByFieldName.set(fieldName, fieldRequirements);
     }
   }

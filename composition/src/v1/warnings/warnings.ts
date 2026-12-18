@@ -1,5 +1,5 @@
 import { Warning } from '../../warnings/types';
-import { QUOTATION_JOIN } from '../../utils/string-constants';
+import { POLICIES, POLICY, QUOTATION_JOIN, REQUIRES_SCOPES, SCOPES } from '../../utils/string-constants';
 import type {
   CoercedScopesArgumentWarningParams,
   InconsistentCacheTagFormatsWarningParams,
@@ -12,37 +12,47 @@ import type {
   UnsupportedCacheTagLocationWarningParams,
   UnsupportedDirectiveWarningParams,
 } from './params';
-import { type SubgraphName } from '../../types/types';
+import { type DirectiveName, type SubgraphName } from '../../types/types';
 import { MAX_OR_SCOPES } from '../constants/constants';
 
 export function coercedScopesArgumentWarning({
   coords,
+  directiveName = REQUIRES_SCOPES,
   subgraphName,
   originalValue,
   coercedValue,
 }: CoercedScopesArgumentWarningParams): Warning {
+  const argumentName = directiveName === POLICY ? POLICIES : SCOPES;
   return new Warning({
     message:
-      `For the "@requiresScopes" directive on "${coords}" in subgraph "${subgraphName}", composition coerced` +
-      ` the "scopes" argument from ${originalValue} to ${coercedValue}. ` +
+      `For the "@${directiveName}" directive on "${coords}" in subgraph "${subgraphName}", composition coerced` +
+      ` the "${argumentName}" argument from ${originalValue} to ${coercedValue}. ` +
       'If you intended a different grouping, consider specifying it explicitly with nested lists.',
     subgraph: { name: subgraphName },
   });
 }
 
-export function emptyScopeAlternativeWarning(coords: string, subgraphName: SubgraphName): Warning {
+export function emptyScopeAlternativeWarning(
+  coords: string,
+  subgraphName: SubgraphName,
+  directiveName: DirectiveName = REQUIRES_SCOPES,
+): Warning {
   return new Warning({
     message:
-      `The "@requiresScopes" directive on "${coords}" in subgraph "${subgraphName}" contains an empty alternative. ` +
+      `The "@${directiveName}" directive on "${coords}" in subgraph "${subgraphName}" contains an empty alternative. ` +
       'Composition ignores empty alternatives.',
     subgraph: { name: subgraphName },
   });
 }
 
-export function highScopeCountWarning(fieldCoords: string, count: number): Warning {
+export function highScopeCountWarning(
+  fieldCoords: string,
+  count: number,
+  directiveName: DirectiveName = REQUIRES_SCOPES,
+): Warning {
   return new Warning({
     message:
-      `Field "${fieldCoords}" has ${count} alternatives for @requiresScopes. ` +
+      `Field "${fieldCoords}" has ${count} alternatives for @${directiveName}. ` +
       `Consider reducing the number of alternatives. Composition allows up to ${MAX_OR_SCOPES} per field.`,
     subgraph: { name: '' },
   });

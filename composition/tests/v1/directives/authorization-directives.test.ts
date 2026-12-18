@@ -356,7 +356,7 @@ describe('Authorization directives tests', () => {
 
     test('that 257 distinct alternatives on a field report its coordinate after coercion', () => {
       const groups = Array.from({ length: MAX_OR_SCOPES }, (_, i) => [String(i)]);
-      const subgraph = subgraphWithScopes(JSON.stringify([...groups, 'extra']));
+      const subgraph = subgraphWithAuthorization(JSON.stringify([...groups, 'extra']));
       const { errors } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(errors).toStrictEqual([orScopesLimitError(MAX_OR_SCOPES, ['Query.item'])]);
     });
@@ -377,51 +377,59 @@ describe('Authorization directives tests', () => {
       expect(result.warnings).toHaveLength(0);
     });
 
-    describe('@requiresScopes coercion', () => {
-      function expectCoercedScopes(input: string, expected: string) {
-        const subgraph = subgraphWithScopes(input);
+    describe.each([
+      { directive: REQUIRES_SCOPES, argument: SCOPES, scalar: 'openfed__Scope' },
+      { directive: POLICY, argument: POLICIES, scalar: 'federation__Policy' },
+    ] as const)('@$directive coercion', ({ directive, argument, scalar }) => {
+      const configurationKey = directive === POLICY ? 'requiredPolicies' : 'requiredScopes';
+
+      function expectCoercedAlternatives(input: string, expected: string) {
+        const subgraph = subgraphWithAuthorization(input, directive);
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraph],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(fieldConfigurations[0].requiredScopes).toEqual(JSON.parse(expected));
-        expect(warnings).toHaveLength(1);
-        expect(warnings[0].subgraph.name).toBe('catalog');
-        expect(warnings[0].message).toContain(
-          'For the "@requiresScopes" directive on "Query.item" in subgraph "catalog"',
+        expect(fieldConfigurations[0][configurationKey]).toEqual(JSON.parse(expected));
+        const coercionWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
+        expect(coercionWarnings).toHaveLength(1);
+        expect(coercionWarnings[0].subgraph.name).toBe('catalog');
+        expect(coercionWarnings[0].message).toContain(
+          `For the "@${directive}" directive on "Query.item" in subgraph "catalog"`,
         );
-        expect(warnings[0].message).toContain(`coerced the "scopes" argument from ${input} to ${expected}.`);
-        expect(warnings[0].message).toContain(
+        expect(coercionWarnings[0].message).toContain(
+          `coerced the "${argument}" argument from ${input} to ${expected}.`,
+        );
+        expect(coercionWarnings[0].message).toContain(
           'If you intended a different grouping, consider specifying it explicitly with nested lists.',
         );
       }
 
-      test('that a single scope becomes one group', () => {
-        expectCoercedScopes('"a"', '[["a"]]');
+      test('that a single string becomes one group', () => {
+        expectCoercedAlternatives('"a"', '[["a"]]');
       });
 
-      test('that a list with one scope becomes one group', () => {
-        expectCoercedScopes('["a"]', '[["a"]]');
+      test('that a list with one string becomes one group', () => {
+        expectCoercedAlternatives('["a"]', '[["a"]]');
       });
 
-      test('that two scopes in a flat list become separate alternatives', () => {
-        expectCoercedScopes('["a", "b"]', '[["a"], ["b"]]');
+      test('that two strings in a flat list become separate alternatives', () => {
+        expectCoercedAlternatives('["a", "b"]', '[["a"], ["b"]]');
       });
 
-      test('that a scope after an explicit group becomes the last alternative', () => {
-        expectCoercedScopes('[["a", "b"], "c"]', '[["a", "b"], ["c"]]');
+      test('that a string after an explicit group becomes the last alternative', () => {
+        expectCoercedAlternatives('[["a", "b"], "c"]', '[["a", "b"], ["c"]]');
       });
 
-      test('that a scope before an explicit group becomes the first alternative', () => {
-        expectCoercedScopes('["a", ["b", "c"]]', '[["a"], ["b", "c"]]');
+      test('that a string before an explicit group becomes the first alternative', () => {
+        expectCoercedAlternatives('["a", ["b", "c"]]', '[["a"], ["b", "c"]]');
       });
 
-      test('that scopes between and after explicit groups keep their positions and produce one warning', () => {
-        expectCoercedScopes('[["a"], ["b"], "c", ["d"], "e"]', '[["a"], ["b"], ["c"], ["d"], ["e"]]');
+      test('that strings between and after explicit groups keep their positions and produce one warning', () => {
+        expectCoercedAlternatives('[["a"], ["b"], "c", ["d"], "e"]', '[["a"], ["b"], ["c"], ["d"], ["e"]]');
       });
 
-      test('that explicit scope groups stay unchanged without a warning', () => {
-        const subgraph = subgraphWithScopes('[["a", "b"], ["c"]]');
+      test('that explicit groups stay unchanged without a coercion warning', () => {
+        const subgraph = subgraphWithAuthorization('[["a", "b"], ["c"]]', directive);
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraph],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -429,56 +437,41 @@ describe('Authorization directives tests', () => {
         expect(fieldConfigurations[0]).toMatchObject({
           typeName: 'Query',
           fieldName: 'item',
-          requiredScopes: [['a', 'b'], ['c']],
+          [configurationKey]: [['a', 'b'], ['c']],
         });
-        expect(warnings).toHaveLength(0);
+        expect(warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
       });
 
-      function expectInvalidScopes(input: string) {
-        const subgraph = subgraphWithScopes(input);
+      function expectInvalidAlternatives(input: string) {
+        const subgraph = subgraphWithAuthorization(input, directive);
         const { errors, warnings } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(errors).toStrictEqual([
-          invalidDirectiveError(REQUIRES_SCOPES, 'Query.item', FIRST_ORDINAL, [
-            invalidArgumentValueErrorMessage(input, `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+          invalidDirectiveError(directive, 'Query.item', FIRST_ORDINAL, [
+            invalidArgumentValueErrorMessage(input, `@${directive}`, argument, `[[${scalar}!]!]!`),
           ]),
         ]);
-        expect(warnings).toHaveLength(0);
+        expect(warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
       }
 
-      test('that normalization rejects a null scopes argument', () => {
-        expectInvalidScopes('null');
+      test('that normalization rejects a null directive argument', () => {
+        expectInvalidAlternatives('null');
       });
 
-      test('that normalization rejects a number as the scopes argument', () => {
-        expectInvalidScopes('1');
+      test('that normalization rejects a number as the directive argument', () => {
+        expectInvalidAlternatives('1');
       });
 
       test('that normalization rejects a null element in the outer list', () => {
-        expectInvalidScopes('["a", null]');
+        expectInvalidAlternatives('["a", null]');
       });
 
-      test('that normalization rejects a number inside a scope group', () => {
-        expectInvalidScopes('[["a", 1]]');
+      test('that normalization rejects a number inside a group', () => {
+        expectInvalidAlternatives('[["a", 1]]');
       });
 
       test('that normalization rejects a third level of nested lists', () => {
-        expectInvalidScopes('[[["a"]]]');
+        expectInvalidAlternatives('[[["a"]]]');
       });
-    });
-
-    test('that an error is returned if @policy policies are not a list of lists', () => {
-      const { errors } = normalizeSubgraphFailure(nl, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toStrictEqual([
-        invalidDirectiveError(POLICY, 'Query.a', FIRST_ORDINAL, [
-          invalidArgumentValueErrorMessage('"a"', `@${POLICY}`, POLICIES, '[[federation__Policy!]!]!'),
-        ]),
-        invalidDirectiveError(POLICY, 'Query.b', FIRST_ORDINAL, [
-          invalidArgumentValueErrorMessage('["a", "b"]', `@${POLICY}`, POLICIES, '[[federation__Policy!]!]!'),
-        ]),
-        invalidDirectiveError(POLICY, 'Query.c', FIRST_ORDINAL, [
-          invalidArgumentValueErrorMessage('[["a"], "b"]', `@${POLICY}`, POLICIES, '[[federation__Policy!]!]!'),
-        ]),
-      ]);
     });
 
     test('that an error is returned if @policy is defined on an Interface but not on an Interface field', () => {
@@ -488,8 +481,14 @@ describe('Authorization directives tests', () => {
       ]);
     });
 
-    test('that required policies are merged correctly and an empty alternative satisfies its directive', () => {
+    test('that normalization ignores the empty policy alternative on Query.object and keeps its other alternatives', () => {
       const result = normalizeSubgraphSuccess(nq, ROUTER_COMPATIBILITY_VERSION_ONE);
+      const emptyAlternativeWarnings = result.warnings.filter(({ message }) => message.includes('"Query.object"'));
+      expect(emptyAlternativeWarnings.map(({ message }) => message)).toStrictEqual([
+        expect.stringContaining(
+          'The "@policy" directive on "Query.object" in subgraph "nq" contains an empty alternative.',
+        ),
+      ]);
       expect(result.authorizationDataByParentTypeName).toStrictEqual(
         new Map<string, AuthorizationData>([
           [
@@ -501,12 +500,12 @@ describe('Authorization directives tests', () => {
                   {
                     fieldName: 'object',
                     inheritedData: {
-                      requiredPolicies: [new Set<string>()],
+                      requiredPolicies: [new Set<string>(['a']), new Set<string>(['b'])],
                       requiredScopes: [],
                       requiresAuthentication: false,
                     },
                     originalData: {
-                      requiredPolicies: [new Set<string>()],
+                      requiredPolicies: [new Set<string>(['a']), new Set<string>(['b'])],
                       requiredScopes: [],
                       requiresAuthentication: false,
                     },
@@ -533,10 +532,19 @@ describe('Authorization directives tests', () => {
       );
     });
 
-    test('that an error is returned if the limit of @policy policies is exceeded', () => {
-      const result = normalizeSubgraphFailure(nr, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toStrictEqual(orPoliciesLimitError(MAX_OR_POLICIES, ['Query', 'Enum', 'Scalar']));
+    test('that normalization rejects 257 distinct policy alternatives on each type', () => {
+      const result = normalizeSubgraphFailure(subgraphOverPolicyLimit(), ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(MAX_OR_POLICIES).toBe(MAX_OR_SCOPES);
+      expect(result.errors).toStrictEqual([orPoliciesLimitError(MAX_OR_POLICIES, ['Query', 'Enum', 'Scalar'])]);
+    });
+
+    test('that a final subset reduces 258 policy alternatives on Query.item to one alternative', () => {
+      const alternatives = Array.from({ length: MAX_OR_SCOPES + 1 }, (_, i) => ['read', String(i)]);
+      alternatives.push(['read']);
+      const subgraph = subgraphWithAuthorization(JSON.stringify(alternatives), POLICY);
+      const result = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(result.fieldConfigurations[0].requiredPolicies).toEqual([['read']]);
+      expect(result.warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
     });
 
     test('that an error is returned if @policy is defined on an @interfaceObject type', () => {
@@ -1758,7 +1766,7 @@ describe('Authorization directives tests', () => {
       });
 
       test('that composition warns once when a directive contains several empty alternatives', () => {
-        const subgraph = subgraphWithScopes('[[], ["b"], []]');
+        const subgraph = subgraphWithAuthorization('[[], ["b"], []]');
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraph],
           ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -1772,7 +1780,7 @@ describe('Authorization directives tests', () => {
 
       test('that a single empty alternative adds no authentication requirement and produces one warning', () => {
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
-          [subgraphWithScopes('[[]]')],
+          [subgraphWithAuthorization('[[]]')],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
         expect(fieldConfigurations[0]).toMatchObject({
@@ -1784,7 +1792,7 @@ describe('Authorization directives tests', () => {
 
       test('that an empty outer list adds no authentication requirement and produces no warning', () => {
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
-          [subgraphWithScopes('[]')],
+          [subgraphWithAuthorization('[]')],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
         expect(fieldConfigurations[0]).toMatchObject({
@@ -1893,8 +1901,8 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that an empty alternative satisfies its @policy when policies are merged across subgraphs', () => {
-        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+      test('that @policy on Query.secret ignores an empty alternative before combining both subgraphs', () => {
+        const { fieldConfigurations, federatedGraphSchema, warnings } = federateSubgraphsSuccess(
           [fuaa, fuab],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
@@ -1902,7 +1910,7 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'secret',
-            requiredPolicies: [['a']],
+            requiredPolicies: [['b', 'a']],
             requiredScopes: [],
             requiresAuthentication: false,
             typeName: QUERY,
@@ -1914,13 +1922,41 @@ describe('Authorization directives tests', () => {
               POLICY_DIRECTIVE +
               `
             type Query {
-              secret: ID @policy(policies: [["a"]])
+              secret: ID @policy(policies: [["b", "a"]])
             }
           ` +
               FEDERATION_POLICY_SCALAR,
           ),
         );
+        const emptyAlternativeWarnings = warnings.filter(({ message }) => message.includes('"Query.secret"'));
+        expect(emptyAlternativeWarnings).toHaveLength(1);
+        expect(emptyAlternativeWarnings[0].subgraph.name).toBe('fuab');
+        expect(emptyAlternativeWarnings[0].message).toContain(
+          'The "@policy" directive on "Query.secret" in subgraph "fuab" contains an empty alternative.',
+        );
+        expect(emptyAlternativeWarnings[0].message).toContain('Composition ignores empty alternatives.');
       });
+
+      test.each([
+        { input: '[[], ["b"], []]', expected: [['b']], warningCount: 1 },
+        { input: '[[]]', expected: [], warningCount: 1 },
+        { input: '[]', expected: [], warningCount: 0 },
+      ])(
+        'that @policy on Query.item with $input produces $warningCount empty alternative warnings',
+        ({ input, expected, warningCount }) => {
+          const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+            [subgraphWithAuthorization(input, POLICY)],
+            ROUTER_COMPATIBILITY_VERSION_ONE,
+          );
+          expect(fieldConfigurations[0]?.requiredPolicies ?? []).toEqual(expected);
+          const emptyAlternativeWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
+          expect(emptyAlternativeWarnings).toHaveLength(warningCount);
+          for (const { message } of emptyAlternativeWarnings) {
+            expect(message).toContain('The "@policy" directive on "Query.item" in subgraph "catalog"');
+            expect(message).toContain('Composition ignores empty alternatives.');
+          }
+        },
+      );
 
       test('that the meaning of merged @policy does not depend on the order of the subgraphs', () => {
         const { fieldConfigurations } = federateSubgraphsSuccess([fsab, fsaa], ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -2295,26 +2331,110 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that an error is returned if the limit of @policy policies is exceeded by named type auth data', () => {
-        const result = federateSubgraphsFailure([fsea], ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(result.errors).toHaveLength(1);
-        expect(result.errors[0]).toStrictEqual(orPoliciesLimitError(MAX_OR_POLICIES, ['Query.enum', 'Query.scalar']));
+      test('that an @interfaceObject field keeps the same 17 policy alternatives on Node.secret and User.secret', () => {
+        const alternatives = authorizationAlternatives('policy', 17);
+        const entity = createSubgraph(
+          'entity',
+          `
+            type Query {
+              node: Node
+            }
+
+            interface Node @key(fields: "id") {
+              id: ID!
+              secret: String
+            }
+
+            type User implements Node @key(fields: "id") {
+              id: ID!
+              secret: String @shareable
+            }
+          `,
+        );
+        const interfaceObject = createSubgraph(
+          'interfaceObject',
+          `
+            type Node @key(fields: "id") @interfaceObject {
+              id: ID!
+              secret: String @shareable @policy(policies: ${alternatives})
+            }
+          `,
+        );
+        const { fieldConfigurations } = federateSubgraphsSuccess(
+          [entity, interfaceObject],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        for (const typeName of ['Node', 'User']) {
+          const configuration = fieldConfigurations.find(
+            (field) => field.typeName === typeName && field.fieldName === 'secret',
+          );
+          expect(configuration?.requiredPolicies).toStrictEqual(JSON.parse(alternatives));
+        }
       });
 
-      test('that a contract graph returns the OR limit error if a type @policy merges into a field @policy', () => {
+      test.each([127, 128, 256])(
+        'that Query.item retains %i policy alternatives with warnings starting at 128',
+        (count) => {
+          const subgraph = subgraphWithAuthorization(authorizationAlternatives('policy', count), POLICY);
+          const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+            [subgraph],
+            ROUTER_COMPATIBILITY_VERSION_ONE,
+          );
+          expect(fieldConfigurations[0].requiredPolicies).toHaveLength(count);
+          const policyCountWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
+          expect(policyCountWarnings.map(({ message }) => message)).toStrictEqual(
+            count >= 128 ? [expect.stringContaining(`"Query.item" has ${count} alternatives for @policy`)] : [],
+          );
+        },
+      );
+
+      test('that a base graph rejects 272 alternatives inherited from @policy on return types', () => {
+        const result = federateSubgraphsFailure([subgraphWithReturnTypePolicies()], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(result.errors).toStrictEqual([orPoliciesLimitError(MAX_OR_POLICIES, ['Query.enum', 'Query.scalar'])]);
+      });
+
+      test('that a contract rejects 272 alternatives inherited from @policy on return types', () => {
         const result = federateSubgraphsContractFailure(
-          [fsea],
+          [subgraphWithReturnTypePolicies()],
           { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(result.errors).toHaveLength(1);
-        expect(result.errors[0]).toStrictEqual(orPoliciesLimitError(MAX_OR_POLICIES, ['Query.enum', 'Query.scalar']));
+        expect(result.errors).toStrictEqual([orPoliciesLimitError(MAX_OR_POLICIES, ['Query.enum', 'Query.scalar'])]);
       });
 
-      test('that the limit of @policy policies applies before the merge removes superfluous policies', () => {
-        const result = federateSubgraphsFailure([fsfa, fsfb], ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(result.errors).toHaveLength(1);
-        expect(result.errors[0]).toStrictEqual(orPoliciesLimitError(MAX_OR_POLICIES, ['Query.ids']));
+      test('that the same 16 policy alternatives on a shareable field satisfy both subgraphs', () => {
+        const matching = authorizationAlternatives('policy', 16);
+        const subgraphs = [
+          subgraphWithSharedFieldPolicies('catalog', matching),
+          subgraphWithSharedFieldPolicies('inventory', authorizationAlternatives('policy', 17)),
+        ];
+        const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations[0].requiredPolicies).toStrictEqual(JSON.parse(matching));
+      });
+
+      test('that a third subgraph reduces 289 policy combinations to 17 matching pairs in either order', () => {
+        const pairs = Array.from({ length: 17 }, (_, i) => [`a${i}`, `b${i}`]);
+        const a = subgraphWithSharedFieldPolicies('a', authorizationAlternatives('a', pairs.length));
+        const b = subgraphWithSharedFieldPolicies('b', authorizationAlternatives('b', pairs.length));
+        const c = subgraphWithSharedFieldPolicies('c', JSON.stringify(pairs));
+        for (const subgraphs of [
+          [a, b, c],
+          [c, b, a],
+        ]) {
+          const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+          expect(fieldConfigurations[0].requiredPolicies?.map((pair) => [...pair].sort())).toStrictEqual(pairs);
+        }
+      });
+
+      test('that composition rejects 272 independent policy alternatives on a shareable field', () => {
+        const result = federateSubgraphsFailure(
+          [
+            subgraphWithSharedFieldPolicies('catalog', authorizationAlternatives('catalog', 16)),
+            subgraphWithSharedFieldPolicies('inventory', authorizationAlternatives('inventory', 17)),
+          ],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(result.errors).toStrictEqual([orPoliciesLimitError(MAX_OR_POLICIES, ['Query.ids'])]);
       });
     });
 
@@ -2423,7 +2543,9 @@ describe('Authorization directives tests', () => {
       { fields: 8, types: 16, count: 128, warns: true },
       { fields: 16, types: 16, count: 256, warns: true },
     ])('that base graphs and contracts retain $count alternatives per field', ({ fields, types, count, warns }) => {
-      const subgraphs = [scopeSubgraph(scopeAlternatives('field', fields), scopeAlternatives('type', types))];
+      const subgraphs = [
+        scopeSubgraph(authorizationAlternatives('field', fields), authorizationAlternatives('type', types)),
+      ];
       const base = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
       const contract = federateSubgraphsContractSuccess(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(Object.keys(contract.federatedGraphClientSchema.getQueryType()!.getFields())).toEqual(['ping']);
@@ -2445,8 +2567,8 @@ describe('Authorization directives tests', () => {
 
     test('that base graphs and contracts reject 257 alternatives even on excluded fields', () => {
       // The shared scope satisfies both rules on its own, leaving it and 16 × 16 distinct pairs.
-      const fields = scopeAlternatives('field', 16, ['shared']);
-      const types = scopeAlternatives('type', 16, ['shared']);
+      const fields = authorizationAlternatives('field', 16, ['shared']);
+      const types = authorizationAlternatives('type', 16, ['shared']);
       const subgraphs = [scopeSubgraph(fields, types)];
       const base = federateSubgraphsFailure(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
       const contract = federateSubgraphsContractFailure(subgraphs, excludeTagged, ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -2458,8 +2580,8 @@ describe('Authorization directives tests', () => {
     describe('Scope limits for a shareable field with overlapping requirements', () => {
       const matchingPairs = Array.from({ length: 91 }, (_, i) => [`a${i}`, `b${i}`]);
       const [subgraphA, subgraphB, subgraphC] = [
-        { name: 'A', scopes: scopeAlternatives('a', matchingPairs.length) },
-        { name: 'B', scopes: scopeAlternatives('b', matchingPairs.length) },
+        { name: 'A', scopes: authorizationAlternatives('a', matchingPairs.length) },
+        { name: 'B', scopes: authorizationAlternatives('b', matchingPairs.length) },
         { name: 'C', scopes: JSON.stringify(matchingPairs) },
       ].map(({ name, scopes }) =>
         createSubgraph(
@@ -2530,7 +2652,7 @@ describe('Authorization directives tests', () => {
     });
 
     test('that a mandatory scope on a shared field keeps the number of alternatives at 256', () => {
-      const subgraphs = [scopeAlternatives('scope', MAX_OR_SCOPES), '[["mandatory"]]'].map((scopes, i) =>
+      const subgraphs = [authorizationAlternatives('scope', MAX_OR_SCOPES), '[["mandatory"]]'].map((scopes, i) =>
         createSubgraph(
           `subgraph${i}`,
           `
@@ -3283,19 +3405,23 @@ const ne: Subgraph = {
   `),
 };
 
-function subgraphWithScopes(input: string): Subgraph {
+function subgraphWithAuthorization(
+  input: string,
+  directive: typeof REQUIRES_SCOPES | typeof POLICY = REQUIRES_SCOPES,
+): Subgraph {
+  const argument = directive === POLICY ? POLICIES : SCOPES;
   return createSubgraph(
     'catalog',
     `
       type Query {
-        item: ID @requiresScopes(scopes: ${input})
+        item: ID @${directive}(${argument}: ${input})
       }
     `,
   );
 }
 
 function subgraphOverScopeLimit(): Subgraph {
-  const scopesOverLimit = scopeAlternatives('scope', 257);
+  const scopesOverLimit = authorizationAlternatives('scope', 257);
   return createSubgraph(
     'catalog',
     `
@@ -3354,18 +3480,6 @@ const nj: Subgraph = {
     }
     
     scalar Scalar @requiresScopes(scopes: [["a", "b"], ["a"]])
-  `),
-};
-
-const nl: Subgraph = {
-  name: 'nl',
-  url: '',
-  definitions: parse(`
-    type Query {
-      a: ID @policy(policies: "a")
-      b: ID @policy(policies: ["a", "b"])
-      c: ID @policy(policies: [["a"], "b"])
-    }
   `),
 };
 
@@ -3455,22 +3569,24 @@ const nq: Subgraph = {
   `),
 };
 
-const nr: Subgraph = {
-  name: 'nr',
-  url: '',
-  definitions: parse(`
-    type Query @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      enum: Enum!
-      scalar: Scalar!
-    }
+function subgraphOverPolicyLimit(): Subgraph {
+  const policies = authorizationAlternatives('policy', 257);
+  return createSubgraph(
+    'catalog',
+    `
+      type Query @policy(policies: ${policies}) {
+        enum: Enum!
+        scalar: Scalar!
+      }
 
-    enum Enum @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      VALUE
-    }
+      enum Enum @policy(policies: ${policies}) {
+        VALUE
+      }
 
-    scalar Scalar @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"], ["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]])
-  `),
-};
+      scalar Scalar @policy(policies: ${policies})
+    `,
+  );
+}
 
 const faa: Subgraph = {
   name: 'faa',
@@ -3564,7 +3680,7 @@ const fcb: Subgraph = {
   `),
 };
 
-function scopeAlternatives(prefix: string, count: number, ...extra: string[][]): string {
+function authorizationAlternatives(prefix: string, count: number, ...extra: string[][]): string {
   return JSON.stringify([...Array.from({ length: count }, (_, i) => [`${prefix}${i}`]), ...extra]);
 }
 
@@ -3679,10 +3795,10 @@ const fba: Subgraph = {
   url: '',
   definitions: parse(`
     type Query {
-      entity: Entity! @shareable @requiresScopes(scopes: ${scopeAlternatives('a', 91)})
+      entity: Entity! @shareable @requiresScopes(scopes: ${authorizationAlternatives('a', 91)})
     }
     
-    interface Interface @requiresScopes(scopes: ${scopeAlternatives('a', 91)}) {
+    interface Interface @requiresScopes(scopes: ${authorizationAlternatives('a', 91)}) {
       id: ID! 
     }
     
@@ -3691,7 +3807,7 @@ const fba: Subgraph = {
       enum: Enum! @shareable
     }
     
-    enum Enum @requiresScopes(scopes: ${scopeAlternatives('a', 91)}) {
+    enum Enum @requiresScopes(scopes: ${authorizationAlternatives('a', 91)}) {
       VALUE
     }
   `),
@@ -3701,15 +3817,15 @@ const fbb: Subgraph = {
   name: 'fbb',
   url: '',
   definitions: parse(`
-    type Query @requiresScopes(scopes: ${scopeAlternatives('b', 91)}) {
+    type Query @requiresScopes(scopes: ${authorizationAlternatives('b', 91)}) {
       entity: Entity! @shareable
     }
 
     interface Interface {
-      enum: Enum! @requiresScopes(scopes: ${scopeAlternatives('b', 91)})
+      enum: Enum! @requiresScopes(scopes: ${authorizationAlternatives('b', 91)})
     }
     
-    type Entity implements Interface @key(fields: "id")  @requiresScopes(scopes: ${scopeAlternatives('b', 91)}) {
+    type Entity implements Interface @key(fields: "id")  @requiresScopes(scopes: ${authorizationAlternatives('b', 91)}) {
       id: ID!
       enum: Enum! @shareable
     }
@@ -4354,42 +4470,36 @@ const fsdb: Subgraph = {
   `),
 };
 
-const fsea: Subgraph = {
-  name: 'fsea',
-  url: '',
-  definitions: parse(`
-    type Query {
-      enum: Enum! @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]])
-      scalar: Scalar! @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]])
-    }
+function subgraphWithReturnTypePolicies(): Subgraph {
+  const fields = authorizationAlternatives('field', 16);
+  const types = authorizationAlternatives('type', 17);
+  return createSubgraph(
+    'catalog',
+    `
+      type Query {
+        enum: Enum! @policy(policies: ${fields})
+        scalar: Scalar! @policy(policies: ${fields})
+      }
 
-    enum Enum @policy(policies: [["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]]) {
-      VALUE
-    }
+      enum Enum @policy(policies: ${types}) {
+        VALUE
+      }
 
-    scalar Scalar @policy(policies: [["i"], ["j"], ["k"], ["l"], ["m"], ["n"], ["o"], ["p"], ["q"]])
-  `),
-};
+      scalar Scalar @policy(policies: ${types})
+    `,
+  );
+}
 
-const fsfa: Subgraph = {
-  name: 'fsfa',
-  url: '',
-  definitions: parse(`
-    type Query @shareable {
-      ids: [ID!]! @policy(policies: [["a"], ["b"], ["c"], ["d"], ["e"]])
-    }
-  `),
-};
-
-const fsfb: Subgraph = {
-  name: 'fsfb',
-  url: '',
-  definitions: parse(`
-    type Query @shareable {
-      ids: [ID!]! @policy(policies: [["a"], ["b"], ["c"], ["d"]])
-    }
-  `),
-};
+function subgraphWithSharedFieldPolicies(name: string, policies: string): Subgraph {
+  return createSubgraph(
+    name,
+    `
+      type Query {
+        ids: [ID!]! @shareable @policy(policies: ${policies})
+      }
+    `,
+  );
+}
 
 const fuaa: Subgraph = {
   name: 'fuaa',

@@ -811,26 +811,11 @@ export class NormalizationFactory {
       if (!(isRequiresScopes && argumentName === SCOPES) && !(isPolicy && argumentName === POLICIES)) {
         continue;
       }
-      let requirementNodes: ReadonlyArray<ListValueNode>;
-      if (isPolicy) {
-        // Coercing a flat policy list would turn a possible AND requirement into OR alternatives.
-        const value = argumentNode.value;
-        if (value.kind !== Kind.LIST || !value.values.every((node) => node.kind === Kind.LIST)) {
-          errorMessages.push(
-            invalidArgumentValueErrorMessage(
-              print(value),
-              `@${directiveName}`,
-              argumentName,
-              printTypeNode(argumentData.type),
-            ),
-          );
-          continue;
-        }
-        requirementNodes = value.values;
-      } else {
-        requirementNodes = this.#coerceScopesArgument(argumentNode.value, directiveCoords);
-      }
-      const result = this.extractAuthorizationRequirements({ directiveCoords, isPolicy, requirementNodes });
+      const result = this.extractAuthorizationRequirements({
+        directiveCoords,
+        directiveName,
+        requirementNodes: this.#coerceAuthorizationArgument(argumentNode.value, directiveCoords, directiveName),
+      });
       if (result.success) {
         requirements = result.scopes;
       } else {
@@ -3160,7 +3145,11 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
-  #coerceScopesArgument(value: ConstValueNode, directiveCoords: string): ReadonlyArray<ListValueNode> {
+  #coerceAuthorizationArgument(
+    value: ConstValueNode,
+    directiveCoords: string,
+    directiveName: DirectiveName,
+  ): ReadonlyArray<ListValueNode> {
     const groups = value.kind === Kind.LIST ? value.values : [value];
     let coerced: ConstValueNode[] | undefined;
     for (let i = 0; i < groups.length; i++) {
@@ -3176,6 +3165,7 @@ export class NormalizationFactory {
       this.warnings.push(
         coercedScopesArgumentWarning({
           coords: directiveCoords,
+          directiveName,
           subgraphName: this.subgraphName,
           originalValue: print(value),
           coercedValue: print({ kind: Kind.LIST, values: coerced }),
@@ -3187,16 +3177,13 @@ export class NormalizationFactory {
 
   extractAuthorizationRequirements({
     directiveCoords,
-    isPolicy,
+    directiveName,
     requirementNodes,
   }: ExtractAuthorizationRequirementsParams): ScopesResult {
-    if (isPolicy && requirementNodes.length > MAX_OR_POLICIES) {
-      return { success: false };
-    }
     const alternatives: Array<Set<string>> = [];
     for (const { values } of requirementNodes) {
-      // An empty alternative satisfies a policy, but scopes ignore it and warn.
-      if (!isPolicy && values.length === 0) {
+      // An empty set would discard every other alternative during reduction.
+      if (values.length === 0) {
         continue;
       }
       const scopes = new Set<string>();
@@ -3206,9 +3193,9 @@ export class NormalizationFactory {
       alternatives.push(scopes);
     }
     if (alternatives.length < requirementNodes.length) {
-      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName, directiveName));
     }
-    return reduceScopes(alternatives, isPolicy ? MAX_OR_POLICIES : MAX_OR_SCOPES);
+    return reduceScopes(alternatives, MAX_OR_SCOPES);
   }
 
   getKafkaPublishConfiguration(
