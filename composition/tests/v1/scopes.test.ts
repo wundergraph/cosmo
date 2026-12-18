@@ -17,17 +17,46 @@ describe('reduceScopes', () => {
     expect(reduceScopes([], 0)).toEqual({ success: true, scopes: [] });
   });
 
-  test('Equivalent alternatives keep the scope order of the first occurrence', () => {
+  test('that equivalent alternatives keep the scope order of the first occurrence', () => {
     const scopes = [new Set(['b', 'a']), new Set(['a', 'b'])];
     const result = reduceScopes(scopes, 1);
     assert.isTrue(result.success);
     expect(result.scopes.map((group) => [...group])).toEqual([['b', 'a']]);
   });
 
-  test('A later subset removes supersets before the limit applies', () => {
+  test('that a later subset removes supersets before the limit applies', () => {
     const scopes = [new Set(['a', 'b']), new Set(['c', 'd']), new Set(['b', 'e']), new Set(['b'])];
-    expect(reduceScopes(scopes, 2)).toEqual({ success: true, scopes: [scopes[1], scopes[3]] });
+    expect(reduceScopes(scopes, 2)).toMatchObject({
+      success: true,
+      scopes: [new Set(['c', 'd']), new Set(['b'])],
+    });
     expect(reduceScopes(scopes, 1)).toEqual({ success: false });
+  });
+
+  const alternativesAtLimit = Array.from({ length: 256 }, (_, i) => [`scope${i}`, 'shared']);
+
+  function expectAlternativesAtLimit(groups: string[][]) {
+    const scopes = groups.map((group) => new Set(group));
+    const result = reduceScopes(scopes, MAX_OR_SCOPES);
+    assert.isTrue(result.success);
+    expect(result.scopes.map((group) => [...group])).toEqual(alternativesAtLimit);
+  }
+
+  test('that 256 distinct alternatives retain their original order', () => {
+    expectAlternativesAtLimit(alternativesAtLimit);
+  });
+
+  test('that a duplicate at the limit keeps the scope order of the first occurrence', () => {
+    expectAlternativesAtLimit([...alternativesAtLimit, ['shared', 'scope0']]);
+  });
+
+  test('that a redundant superset at the limit leaves all 256 alternatives unchanged', () => {
+    expectAlternativesAtLimit([...alternativesAtLimit, ['scope0', 'shared', 'extra']]);
+  });
+
+  test('that a 257th distinct alternative exceeds the limit', () => {
+    const scopes = alternativesAtLimit.map((group) => new Set(group));
+    expect(reduceScopes([...scopes, new Set(['extra', 'shared'])], MAX_OR_SCOPES)).toEqual({ success: false });
   });
 });
 
@@ -43,7 +72,7 @@ describe('mergeScopeRequirements', () => {
   test.each([
     { kind: 'duplicate', rule: alternatives('a', 'b') },
     { kind: 'wider', rule: alternatives('a', 'b', 'extra') },
-  ])('A $kind declaration leaves the same eight alternatives and the same overflow boundary', ({ rule }) => {
+  ])('that a $kind declaration keeps the same eight alternatives and overflow boundary', ({ rule }) => {
     const requirements = [
       alternatives('a', 'b'),
       alternatives('a', 'c'),
@@ -66,7 +95,7 @@ describe('mergeScopeRequirements', () => {
     ]);
   });
 
-  test('Equal-length declarations use scope names to break ties in every input order', () => {
+  test('that equal-length declarations use scope names to break ties in every input order', () => {
     const requirements = [
       alternatives('a', 'd'),
       alternatives('b', 'e'),
@@ -82,7 +111,7 @@ describe('mergeScopeRequirements', () => {
     }
   });
 
-  test('A duplicate declaration leaves eight independent pairs at the limit and nine above it', () => {
+  test('that a duplicate declaration leaves eight independent pairs at the limit and nine above it', () => {
     const pairs = Array.from({ length: 9 }, (_, i) => [new Set([`a${i}`]), new Set([`b${i}`])]);
     const duplicate = pairs[0].map((scopes) => new Set(scopes));
     const result = mergeScopeRequirements([...pairs.slice(0, 8), duplicate], MAX_OR_SCOPES);
@@ -91,7 +120,7 @@ describe('mergeScopeRequirements', () => {
     expect(mergeScopeRequirements([...pairs, duplicate], MAX_OR_SCOPES)).toEqual({ success: false });
   });
 
-  test('The shortest declaration is merged first even when another pair would fit the limit', () => {
+  test('that the shortest declaration merges first even when another pair would fit the limit', () => {
     const first = [new Set(['a']), new Set(['b'])];
     const second = [new Set(['b', 'f']), new Set(['c']), new Set(['e'])];
     const third = [new Set(['e']), new Set(['c', 'a']), new Set(['d', 'f'])];
@@ -100,7 +129,7 @@ describe('mergeScopeRequirements', () => {
     }
   });
 
-  test('Small products keep the original scope and alternative order even with an implied declaration', () => {
+  test('that an implied declaration preserves the order of scopes and alternatives', () => {
     const pairs = [new Set(['a1', 'b1']), new Set(['a2', 'b2'])];
     const a = [new Set(['a1']), new Set(['a2'])];
     const b = [new Set(['b2']), new Set(['b1'])];
@@ -112,7 +141,7 @@ describe('mergeScopeRequirements', () => {
     ]);
   });
 
-  describe.each(['i', 'a'])('Overlapping declarations with scope %s', (scope) => {
+  describe.each(['i', 'a'])('overlapping declarations with scope %s', (scope) => {
     const declarations = {
       A: [['f'], [scope], ['h']],
       B: [['f', 'e', 'g'], ['c'], ['h']],
@@ -136,7 +165,7 @@ describe('mergeScopeRequirements', () => {
         requirements: order.map((name) => declarations[name].map((group) => new Set(group))),
       })),
     )(
-      'An intermediate merge exceeds four alternatives before the final rule reduces them to four in order $order',
+      'that an intermediate merge exceeds four alternatives before the final rule reduces them to four in order $order',
       ({ requirements }) => {
         expect(mergeScopeRequirements(requirements, 4)).toEqual({ success: false });
         const merged = mergeScopeRequirements(requirements, 9);
@@ -169,7 +198,7 @@ describe('mergeRequiredScopesByAND', () => {
     expect(result).toEqual(target.map((group) => new Set(['shared', ...group])));
   });
 
-  test('The first equivalent pair determines scope order even when an input contains a redundant set', () => {
+  test('that the first equivalent pair determines scope order when an input contains a redundant set', () => {
     const target = [new Set(['a', 'b', 'c']), new Set(['c', 'a'])];
     const source = [new Set(['b'])];
     const result = mergeRequiredScopesByAND(target, source, { limit: 1 });
@@ -177,7 +206,7 @@ describe('mergeRequiredScopesByAND', () => {
     expect(result.scopes.map((scopes) => [...scopes])).toEqual([['b', 'a', 'c']]);
   });
 
-  test('A field keeps the first matching scope order when a return type already satisfies its alternatives', () => {
+  test('that a field keeps the first matching scope order when its return type satisfies its alternatives', () => {
     const field = [new Set(['a']), new Set(['b'])];
     const type = [new Set(['b', 'a']), new Set(['a', 'c'])];
     expect(mergeRequiredScopesByAND(field, type, { limit: 2 })).toEqual({ success: true, scopes: type });
@@ -189,7 +218,7 @@ describe('mergeRequiredScopesByAND', () => {
     ]);
   });
 
-  test('Disjoint alternatives produce every pair in source order up to the limit', () => {
+  test('that disjoint alternatives produce every pair in source order up to the limit', () => {
     const target = [new Set(['a']), new Set(['b'])];
     const source = [new Set(['c']), new Set(['d'])];
     const result = mergeRequiredScopesByAND(target, source, { limit: 4 });
@@ -203,12 +232,12 @@ describe('mergeRequiredScopesByAND', () => {
     expect(mergeRequiredScopesByAND(target, source, { limit: 3 })).toEqual({ success: false });
   });
 
-  test('Identical lists count each shared alternative once', () => {
+  test('that identical lists count each shared alternative once', () => {
     const scopes = [new Set(['a']), new Set(['b'])];
     expect(mergeRequiredScopesByAND(scopes, scopes, { limit: 2 })).toEqual({ success: true, scopes });
   });
 
-  test('Overlapping lists keep the original pair order across different group sizes', () => {
+  test('that overlapping lists keep the original pair order across different group sizes', () => {
     const target = [new Set(['b', 'a']), new Set(['c'])];
     const source = [new Set(['d', 'e']), new Set(['a'])];
     const result = mergeRequiredScopesByAND(target, source, { limit: 3 });
