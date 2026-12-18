@@ -45,11 +45,15 @@ function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): 
   return { success: true, scopes: retained.sort((a, b) => a.index - b.index).map(({ scopes }) => scopes) };
 }
 
-export function reduceScopes(groups: Array<Set<string>>, limit: number): Array<Set<string>> | undefined {
+export function reduceScopes(groups: Requirement, limit: number): ScopesResult {
   const alternatives = groups.map((scopes, index) => ({ scopes, index }));
   alternatives.sort((a, b) => a.scopes.size - b.scopes.size);
-  const result = deduplicateScopes(alternatives, limit);
-  return result.success ? result.scopes : undefined;
+  return deduplicateScopes(alternatives, limit);
+}
+
+function isReduced(groups: Requirement): boolean {
+  const result = reduceScopes(groups, groups.length);
+  return result.success && result.scopes.length === groups.length;
 }
 
 function firstSubsetIndices(sets: Array<Set<string>>, candidates: Array<Set<string>>): number[] {
@@ -220,9 +224,7 @@ export function mergeRequiredScopesByAND(
     }
     return target;
   }
-  const reduced =
-    reduceScopes(target, target.length)?.length === target.length &&
-    reduceScopes(source, source.length)?.length === source.length;
+  const reduced = isReduced(target) && isReduced(source);
   const targetNames = new Set<string>();
   for (const scopes of target) {
     addIterableToSet({ source: scopes, target: targetNames });

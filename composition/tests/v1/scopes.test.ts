@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { MAX_OR_SCOPES, mergeRequiredScopesByAND } from '../../src';
 import { mergeScopeRequirements, reduceScopes } from '../../src/v1/utils/scopes';
 
@@ -13,16 +13,21 @@ function permutations<T>(items: readonly T[]): T[][] {
 }
 
 describe('reduceScopes', () => {
+  test('that an empty list succeeds at a limit of zero', () => {
+    expect(reduceScopes([], 0)).toEqual({ success: true, scopes: [] });
+  });
+
   test('Equivalent alternatives keep the scope order of the first occurrence', () => {
     const scopes = [new Set(['b', 'a']), new Set(['a', 'b'])];
     const result = reduceScopes(scopes, 1);
-    expect(result?.map((group) => [...group])).toEqual([['b', 'a']]);
+    assert.isTrue(result.success);
+    expect(result.scopes.map((group) => [...group])).toEqual([['b', 'a']]);
   });
 
   test('A later subset removes supersets before the limit applies', () => {
     const scopes = [new Set(['a', 'b']), new Set(['c', 'd']), new Set(['b', 'e']), new Set(['b'])];
-    expect(reduceScopes(scopes, 2)).toEqual([scopes[1], scopes[3]]);
-    expect(reduceScopes(scopes, 1)).toBeUndefined();
+    expect(reduceScopes(scopes, 2)).toEqual({ success: true, scopes: [scopes[1], scopes[3]] });
+    expect(reduceScopes(scopes, 1)).toEqual({ success: false });
   });
 });
 

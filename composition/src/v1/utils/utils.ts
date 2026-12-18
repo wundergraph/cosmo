@@ -301,12 +301,12 @@ export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: S
 export { mergeRequiredScopesByAND };
 
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
-  const alternatives = reduceScopes([...targetScopes, ...sourceScopes], MAX_OR_SCOPES);
-  if (!alternatives) {
+  const result = reduceScopes([...targetScopes, ...sourceScopes], MAX_OR_SCOPES);
+  if (!result.success) {
     return false;
   }
   targetScopes.length = 0;
-  targetScopes.push(...alternatives);
+  targetScopes.push(...result.scopes);
   return true;
 }
 
