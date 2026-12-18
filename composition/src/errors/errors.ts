@@ -1184,7 +1184,7 @@ export function orScopesLimitError(maxOrScopes: number, directiveCoords: string[
 
 export function orPoliciesLimitError(maxOrPolicies: number, directiveCoords: string[]): Error {
   return new Error(
-    `The maximum number of OR policies that can be defined by @policy on a single field is ${maxOrPolicies}.` +
+    `The maximum number of OR policies that can be defined by @policy at a single schema coordinate is ${maxOrPolicies}.` +
       ` However, the following coordinates attempt to define more:\n "` +
       directiveCoords.join(QUOTATION_JOIN) +
       `"\nIf you require more, please contact support.`,
