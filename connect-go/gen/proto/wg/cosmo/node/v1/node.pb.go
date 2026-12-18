@@ -1887,9 +1887,12 @@ type AuthorizationConfiguration struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	RequiresAuthentication bool                   `protobuf:"varint,1,opt,name=requires_authentication,json=requiresAuthentication,proto3" json:"requires_authentication,omitempty"`
 	RequiredOrScopes       []*Scopes              `protobuf:"bytes,2,rep,name=required_or_scopes,json=requiredOrScopes,proto3" json:"required_or_scopes,omitempty"`
-	RequiredOrScopesByOr   []*Scopes              `protobuf:"bytes,3,rep,name=required_or_scopes_by_or,json=requiredOrScopesByOr,proto3" json:"required_or_scopes_by_or,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Older router configurations can contain this field. Use required_or_scopes instead.
+	//
+	// Deprecated: Marked as deprecated in wg/cosmo/node/v1/node.proto.
+	RequiredOrScopesByOr []*Scopes `protobuf:"bytes,3,rep,name=required_or_scopes_by_or,json=requiredOrScopesByOr,proto3" json:"required_or_scopes_by_or,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *AuthorizationConfiguration) Reset() {
@@ -1936,6 +1939,7 @@ func (x *AuthorizationConfiguration) GetRequiredOrScopes() []*Scopes {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in wg/cosmo/node/v1/node.proto.
 func (x *AuthorizationConfiguration) GetRequiredOrScopesByOr() []*Scopes {
 	if x != nil {
 		return x.RequiredOrScopesByOr
@@ -5152,11 +5156,11 @@ const file_wg_cosmo_node_v1_node_proto_rawDesc = "" +
 	"\vsource_type\x18\x02 \x01(\x0e2 .wg.cosmo.node.v1.ArgumentSourceR\n" +
 	"sourceType\"8\n" +
 	"\x06Scopes\x12.\n" +
-	"\x13required_and_scopes\x18\x01 \x03(\tR\x11requiredAndScopes\"\xef\x01\n" +
+	"\x13required_and_scopes\x18\x01 \x03(\tR\x11requiredAndScopes\"\xf3\x01\n" +
 	"\x1aAuthorizationConfiguration\x127\n" +
 	"\x17requires_authentication\x18\x01 \x01(\bR\x16requiresAuthentication\x12F\n" +
-	"\x12required_or_scopes\x18\x02 \x03(\v2\x18.wg.cosmo.node.v1.ScopesR\x10requiredOrScopes\x12P\n" +
-	"\x18required_or_scopes_by_or\x18\x03 \x03(\v2\x18.wg.cosmo.node.v1.ScopesR\x14requiredOrScopesByOr\"\xbb\x03\n" +
+	"\x12required_or_scopes\x18\x02 \x03(\v2\x18.wg.cosmo.node.v1.ScopesR\x10requiredOrScopes\x12T\n" +
+	"\x18required_or_scopes_by_or\x18\x03 \x03(\v2\x18.wg.cosmo.node.v1.ScopesB\x02\x18\x01R\x14requiredOrScopesByOr\"\xbb\x03\n" +
 	"\x12FieldConfiguration\x12\x1b\n" +
 	"\ttype_name\x18\x01 \x01(\tR\btypeName\x12\x1d\n" +
 	"\n" +
