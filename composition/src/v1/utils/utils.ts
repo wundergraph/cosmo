@@ -355,32 +355,37 @@ export function upsertAuthorizationConfiguration(
   const typeName = authorizationData.typeName;
   for (const [fieldName, fieldAuthData] of authorizationData.fieldAuthDataByFieldName) {
     const fieldCoords = `${typeName}.${fieldName}`;
-    const requiredPolicies = fieldAuthData.inheritedData.requiredPolicies.map((andPolicies) => [...andPolicies]);
+    const { inheritedData } = fieldAuthData;
+    const requiredScopes = inheritedData.requiredScopes.map((group) => [...group]);
+    const requiredPolicies = inheritedData.requiredPolicies.map((group) => [...group]);
     for (const { key, directive } of AUTHORIZATION_REQUIREMENTS) {
-      const count = fieldAuthData.inheritedData[key].length;
+      const count = inheritedData[key].length;
       if (count >= OR_SCOPES_WARNING_THRESHOLD) {
         warnings?.push(highScopeCountWarning(fieldCoords, count, directive));
       }
     }
     const existingConfig = fieldConfigurationByFieldCoords.get(fieldCoords);
     if (existingConfig) {
-      existingConfig.requiresAuthentication = fieldAuthData.inheritedData.requiresAuthentication;
-      existingConfig.requiredScopes = fieldAuthData.inheritedData.requiredScopes.map((orScopes) => [...orScopes]);
+      existingConfig.requiresAuthentication = inheritedData.requiresAuthentication;
+      if (requiredScopes.length > 0) {
+        existingConfig.requiredScopes = requiredScopes;
+      } else {
+        delete existingConfig.requiredScopes;
+      }
       if (requiredPolicies.length > 0) {
         existingConfig.requiredPolicies = requiredPolicies;
+      } else {
+        delete existingConfig.requiredPolicies;
       }
     } else {
-      const fieldConfiguration: FieldConfiguration = {
+      fieldConfigurationByFieldCoords.set(fieldCoords, {
         argumentNames: [],
         typeName,
         fieldName,
-        requiresAuthentication: fieldAuthData.inheritedData.requiresAuthentication,
-        requiredScopes: fieldAuthData.inheritedData.requiredScopes.map((orScopes) => [...orScopes]),
-      };
-      if (requiredPolicies.length > 0) {
-        fieldConfiguration.requiredPolicies = requiredPolicies;
-      }
-      fieldConfigurationByFieldCoords.set(fieldCoords, fieldConfiguration);
+        requiresAuthentication: inheritedData.requiresAuthentication,
+        ...(requiredScopes.length > 0 && { requiredScopes }),
+        ...(requiredPolicies.length > 0 && { requiredPolicies }),
+      });
     }
   }
 }

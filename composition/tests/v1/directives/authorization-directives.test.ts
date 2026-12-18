@@ -736,6 +736,28 @@ describe('Authorization directives tests', () => {
   });
 
   describe('Federation tests', () => {
+    const itemWithoutRequirements = {
+      typeName: QUERY,
+      fieldName: 'item',
+      argumentNames: [],
+      requiresAuthentication: false,
+    };
+
+    test('that Query.item keeps its argument and authentication when both requirement lists are empty', () => {
+      const catalog = createSubgraph(
+        'catalog',
+        `
+          type Query {
+            item(id: ID!): ID @authenticated @requiresScopes(scopes: []) @policy(policies: [])
+          }
+        `,
+      );
+      const { fieldConfigurations } = federateSubgraphsSuccess([catalog], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(fieldConfigurations).toStrictEqual([
+        { typeName: QUERY, fieldName: 'item', argumentNames: ['id'], requiresAuthentication: true },
+      ]);
+    });
+
     describe('@authenticated tests', () => {
       test('that @authenticated is persisted in the federated schema', () => {
         const { fieldConfigurations, federatedGraphClientSchema, federatedGraphSchema } = federateSubgraphsSuccess(
@@ -748,7 +770,6 @@ describe('Authorization directives tests', () => {
             fieldName: 'object',
             typeName: QUERY,
             requiresAuthentication: true,
-            requiredScopes: [],
           },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
@@ -795,21 +816,18 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'a',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'b',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'c',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -842,21 +860,18 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'a',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'b',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'd',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -895,21 +910,18 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'a',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'b',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'c',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -942,21 +954,18 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'a',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'b',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
           {
             argumentNames: [],
             fieldName: 'c',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: QUERY,
           },
@@ -987,7 +996,6 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'a',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: INTERFACE,
           },
@@ -1026,7 +1034,6 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'a',
-            requiredScopes: [],
             requiresAuthentication: true,
             typeName: OBJECT,
           },
@@ -1743,27 +1750,21 @@ describe('Authorization directives tests', () => {
         expect(warnings[0].message).toContain('Composition ignores empty alternatives.');
       });
 
-      test('that a single empty alternative adds no authentication requirement and produces one warning', () => {
+      test('that Query.item omits requiredScopes and warns once for a single empty alternative', () => {
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraphWithAuthorization('[[]]')],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(fieldConfigurations[0]).toMatchObject({
-          requiresAuthentication: false,
-          requiredScopes: [],
-        });
+        expect(fieldConfigurations).toStrictEqual([itemWithoutRequirements]);
         expect(warnings).toHaveLength(1);
       });
 
-      test('that an empty outer list adds no authentication requirement and produces no warning', () => {
+      test('that Query.item omits requiredScopes without a warning for an empty outer list', () => {
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraphWithAuthorization('[]')],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(fieldConfigurations[0]).toMatchObject({
-          requiresAuthentication: false,
-          requiredScopes: [],
-        });
+        expect(fieldConfigurations).toStrictEqual([itemWithoutRequirements]);
         expect(warnings).toHaveLength(0);
       });
 
@@ -1860,7 +1861,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'item',
             requiredPolicies: [['item', 'a']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: QUERY,
           },
@@ -1907,7 +1907,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'secret',
             requiredPolicies: [['b', 'a']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: QUERY,
           },
@@ -1944,13 +1943,6 @@ describe('Authorization directives tests', () => {
         return { fieldConfigurations, itemWarnings };
       }
 
-      const itemWithoutPolicies = {
-        typeName: QUERY,
-        fieldName: 'item',
-        argumentNames: [],
-        requiredScopes: [],
-        requiresAuthentication: false,
-      };
       const emptyAlternativeWarning =
         'The "@policy" directive on "Query.item" in subgraph "catalog" contains an empty alternative. ' +
         'Composition ignores empty alternatives.';
@@ -1963,13 +1955,13 @@ describe('Authorization directives tests', () => {
 
       test('that Query.item omits requiredPolicies and warns once for a single empty alternative', () => {
         const { fieldConfigurations, itemWarnings } = federateItemPolicies('[[]]');
-        expect(fieldConfigurations).toStrictEqual([itemWithoutPolicies]);
+        expect(fieldConfigurations).toStrictEqual([itemWithoutRequirements]);
         expect(itemWarnings).toStrictEqual([emptyAlternativeWarning]);
       });
 
       test('that Query.item omits requiredPolicies without a warning for an empty outer list', () => {
         const { fieldConfigurations, itemWarnings } = federateItemPolicies('[]');
-        expect(fieldConfigurations).toStrictEqual([itemWithoutPolicies]);
+        expect(fieldConfigurations).toStrictEqual([itemWithoutRequirements]);
         expect(itemWarnings).toHaveLength(0);
       });
 
@@ -2103,7 +2095,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'title',
             requiredPolicies: [['staff']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'RoleType',
           },
@@ -2251,7 +2242,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'name',
             requiredPolicies: [['book:name']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Book',
           },
@@ -2259,7 +2249,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'price',
             requiredPolicies: [['book:price']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Book',
           },
@@ -2267,7 +2256,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'price',
             requiredPolicies: [['film:price'], ['admin']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Film',
           },
@@ -2275,7 +2263,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'name',
             requiredPolicies: [['book:name']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Media',
           },
@@ -2286,7 +2273,6 @@ describe('Authorization directives tests', () => {
               ['film:price', 'book:price'],
               ['admin', 'book:price'],
             ],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Media',
           },
@@ -2294,7 +2280,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'media',
             requiredPolicies: [['book']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: QUERY,
           },
@@ -2353,7 +2338,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'secret',
             requiredPolicies: [['editor', 'admin']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'User',
           },
@@ -2361,7 +2345,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'secret',
             requiredPolicies: [['editor', 'admin']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Node',
           },
@@ -2369,7 +2352,6 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'secret',
             requiredPolicies: [['editor', 'admin']],
-            requiredScopes: [],
             requiresAuthentication: false,
             typeName: 'Other',
           },
@@ -2632,7 +2614,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'name',
           typeName: 'Object',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -2685,14 +2666,12 @@ describe('Authorization directives tests', () => {
           fieldName: 'scalar',
           typeName: 'Query',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
           fieldName: 'scalarTwo',
           typeName: 'Query',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
       ]);
       expect(schemaToSortedNormalizedString(result.federatedGraphSchema)).toBe(
@@ -3188,7 +3167,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'Interface',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3202,7 +3180,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'EntityOne',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3216,7 +3193,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'EntityTwo',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3230,7 +3206,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'id',
           typeName: 'EntityThree',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3244,7 +3219,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'EntityThree',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3313,7 +3287,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'Interface',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3327,7 +3300,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'EntityOne',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3341,7 +3313,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'EntityTwo',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3355,7 +3326,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'id',
           typeName: 'EntityThree',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
@@ -3369,7 +3339,6 @@ describe('Authorization directives tests', () => {
           fieldName: 'newField',
           typeName: 'EntityThree',
           requiresAuthentication: true,
-          requiredScopes: [],
         },
         {
           argumentNames: [],
