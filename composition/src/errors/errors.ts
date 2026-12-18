@@ -42,7 +42,6 @@ import {
   IN_UPPER,
   INPUT_FIELD,
   INTERFACE,
-  INTERFACE_OBJECT,
   LEVELS,
   LITERAL_NEW_LINE,
   LITERAL_PERIOD,
@@ -2202,10 +2201,6 @@ export function costOnInterfaceFieldErrorMessage(directiveCoords: DirectiveArgum
     ` The cost of an interface field is derived from the costs of the corresponding fields` +
     ` on the concrete types that implement the interface.`
   );
-}
-
-export function policyOnInterfaceObjectErrorMessage(): string {
-  return ` The "@${POLICY}" directive is not permitted on an "@${INTERFACE_OBJECT}" type.`;
 }
 
 export function policyOnExternalFieldErrorMessage(): string {

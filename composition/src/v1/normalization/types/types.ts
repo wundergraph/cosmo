@@ -92,11 +92,6 @@ export type HandleSemanticNonNullDirectiveParams = {
   errorMessages: Array<string>;
 };
 
-export type HandlePolicyDirectiveParams = {
-  data: NodeData | SchemaData;
-  errorMessages: Array<string>;
-};
-
 export type HandleCostDirectiveParams = {
   data: NodeData | SchemaData;
   directiveCoords: DirectiveArgumentCoords;

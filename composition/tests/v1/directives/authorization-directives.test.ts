@@ -15,7 +15,6 @@ import {
   POLICIES,
   POLICY,
   policyOnExternalFieldErrorMessage,
-  policyOnInterfaceObjectErrorMessage,
   QUERY,
   REQUIRES_SCOPES,
   ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -527,13 +526,6 @@ describe('Authorization directives tests', () => {
         { typeName: QUERY, fieldName: 'item', requiredPolicies: [['read']] },
       ]);
       expect(result.warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
-    });
-
-    test('that an error is returned if @policy is defined on an @interfaceObject type', () => {
-      const { errors } = normalizeSubgraphFailure(nn, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toStrictEqual([
-        invalidDirectiveError(POLICY, 'Interface', FIRST_ORDINAL, [policyOnInterfaceObjectErrorMessage()]),
-      ]);
     });
 
     test('that @policy is valid on an @interfaceObject field', () => {
@@ -2068,6 +2060,48 @@ describe('Authorization directives tests', () => {
         ]);
       });
 
+      test('that the @interfaceObject policy applies to Query.role and Query.roles while Query.engineer keeps its own policy', () => {
+        const roles = createSubgraph(
+          'roles',
+          `
+            type Query {
+              role: RoleType
+              roles: [RoleType!]!
+              engineer: Engineer
+            }
+
+            interface RoleType @key(fields: "id") {
+              id: ID!
+            }
+
+            type Engineer implements RoleType @key(fields: "id") @policy(policies: [["eng"]]) {
+              id: ID!
+            }
+          `,
+        );
+        const titles = createSubgraph(
+          'titles',
+          `
+            type RoleType @key(fields: "id") @interfaceObject @policy(policies: [["staff"]]) {
+              id: ID!
+              title: String!
+            }
+          `,
+        );
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [roles, titles],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
+          'interface RoleType @policy(policies: [["eng", "staff"]]) { id: ID! title: String! }',
+        );
+        expect([...fieldConfigurations].sort((a, b) => a.fieldName.localeCompare(b.fieldName))).toMatchObject([
+          { typeName: QUERY, fieldName: 'engineer', requiredPolicies: [['eng']] },
+          { typeName: QUERY, fieldName: 'role', requiredPolicies: [['eng', 'staff']] },
+          { typeName: QUERY, fieldName: 'roles', requiredPolicies: [['eng', 'staff']] },
+        ]);
+      });
+
       test('that @policy defined on an Interface field does not affect its implementations', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fvaa],
@@ -3562,20 +3596,6 @@ const nm: Subgraph = {
     type Object implements Interface {
       id: ID
       name: String
-    }
-  `),
-};
-
-const nn: Subgraph = {
-  name: 'nn',
-  url: '',
-  definitions: parse(`
-    type Query {
-      interface: Interface
-    }
-
-    type Interface @key(fields: "id") @interfaceObject @policy(policies: [["a"]]) {
-      id: ID!
     }
   `),
 };

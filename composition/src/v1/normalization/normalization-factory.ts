@@ -169,7 +169,6 @@ import {
   orPoliciesLimitError,
   orScopesLimitError,
   policyOnExternalFieldErrorMessage,
-  policyOnInterfaceObjectErrorMessage,
   selfImplementationError,
   semanticNonNullArgumentErrorMessage,
   semanticNonNullLevelsIndexOutOfBoundsErrorMessage,
@@ -434,7 +433,6 @@ import {
   type HandleCostDirectiveParams,
   type HandleListSizeDirectiveParams,
   type HandleOverrideDirectiveParams,
-  type HandlePolicyDirectiveParams,
   type HandleSemanticNonNullDirectiveParams,
   type KeyFieldSetData,
   type LinkImportData,
@@ -843,8 +841,8 @@ export class NormalizationFactory {
         undefinedRequiredArgumentsErrorMessage(directiveName, requiredArgumentNames, undefinedArgumentNames),
       );
     }
-    if (isPolicy) {
-      this.handlePolicyDirective({ data, errorMessages });
+    if (isPolicy && isField && data.externalFieldDataBySubgraphName.get(this.subgraphName)?.isDefinedExternal) {
+      errorMessages.push(policyOnExternalFieldErrorMessage());
     }
     if (errorMessages.length > 0 || (!isRequiresScopes && !isPolicy)) {
       return errorMessages;
@@ -864,18 +862,6 @@ export class NormalizationFactory {
       fieldAuthData.originalData[requirementsKey].push(...requirements);
     }
     return errorMessages;
-  }
-
-  handlePolicyDirective({ data, errorMessages }: HandlePolicyDirectiveParams) {
-    if (isFieldData(data)) {
-      if (data.externalFieldDataBySubgraphName.get(this.subgraphName)?.isDefinedExternal) {
-        errorMessages.push(policyOnExternalFieldErrorMessage());
-      }
-      return;
-    }
-    if (data.kind === Kind.OBJECT_TYPE_DEFINITION && data.directivesByName.has(INTERFACE_OBJECT)) {
-      errorMessages.push(policyOnInterfaceObjectErrorMessage());
-    }
   }
 
   handleComposeDirective(node: ComposeDirectiveNode): void {
