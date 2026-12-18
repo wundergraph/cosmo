@@ -2129,7 +2129,7 @@ describe('Authorization directives tests', () => {
         expect(schema).toContain('interface RoleType { title: String! @policy(policies: [["b", "a"], ["c", "a"]]) }');
       });
 
-      test('that @policy of entity Interface implementations is merged across subgraphs', () => {
+      test('that an entity interface derives @policy from its implementations across subgraphs', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fsca, fscb],
           ROUTER_COMPATIBILITY_VERSION_ONE,
