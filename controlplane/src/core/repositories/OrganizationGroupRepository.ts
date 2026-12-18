@@ -44,9 +44,15 @@ export class OrganizationGroupRepository {
     });
   }
 
-  public async isActiveMember(input: { groupId: string; userId: string }): Promise<boolean> {
+  /**
+   * The organization a user is an active member of through the given group, or undefined when they aren't one.
+   */
+  public async activeMembership(input: {
+    groupId: string;
+    userId: string;
+  }): Promise<{ organizationId: string } | undefined> {
     const memberships = await this.db
-      .select({ id: schema.organizationGroupMembers.id })
+      .select({ organizationId: schema.organizationGroups.organizationId })
       .from(schema.organizationGroupMembers)
       .innerJoin(
         schema.organizationsMembers,
@@ -69,7 +75,21 @@ export class OrganizationGroupRepository {
       .limit(1)
       .execute();
 
-    return memberships.length > 0;
+    return memberships[0];
+  }
+
+  /**
+   * The organization a group belongs to, or undefined when there is no such group.
+   */
+  public async organizationIdOf(groupId: string): Promise<string | undefined> {
+    const groups = await this.db
+      .select({ organizationId: schema.organizationGroups.organizationId })
+      .from(schema.organizationGroups)
+      .where(eq(schema.organizationGroups.id, groupId))
+      .limit(1)
+      .execute();
+
+    return groups[0]?.organizationId;
   }
 
   public async nameExists(input: { organizationId: string; name?: string }) {

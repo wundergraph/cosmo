@@ -1,0 +1,4 @@
+[test]
+# tsc compiles the tests into dist/, so without "dist/**" every test would run twice.
+# install.test.ts runs with Node (node --test e2e/install.test.ts), not with Bun.
+pathIgnorePatterns = ["dist/**", "e2e/install.test.ts"]

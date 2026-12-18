@@ -24,7 +24,8 @@ import {
   subgraphValidationError,
   unknownSubgraphNameError,
 } from '../../../errors/errors';
-import { subtractSet, upsertAuthorizationData, upsertEntityData } from '../../utils/utils';
+import { upsertAuthorizationDataBatch } from '../../utils/authorization';
+import { subtractSet, upsertEntityData } from '../../utils/utils';
 import { addIterableToSet, getOrThrowError, getValueOrDefault, mergeSetValueMap } from '../../../utils/utils';
 import { upsertFederatedDirectiveData } from '../utils';
 import { invalidOverrideTargetSubgraphNameWarning } from '../../warnings/warnings';
@@ -182,23 +183,26 @@ export class BatchNormalizer {
       }
 
       internalSubgraph.overriddenFieldNamesByParentTypeName = overriddenFieldNamesByParentTypeName;
-      for (const [parentTypeName, fieldNames] of overriddenFieldNamesByParentTypeName) {
+      for (const [parentTypeName, overriddenFieldNames] of overriddenFieldNamesByParentTypeName) {
         const configurationData = internalSubgraph.configurationDataByTypeName.get(parentTypeName);
         if (!configurationData) {
           continue;
         }
 
-        subtractSet(fieldNames, configurationData.fieldNames);
+        subtractSet(overriddenFieldNames, configurationData.fieldNames);
         if (configurationData.fieldNames.size < 1) {
           internalSubgraph.configurationDataByTypeName.delete(parentTypeName);
           continue;
         }
 
-        if (configurationData.entityCaching) {
-          configurationData.entityCaching.cacheTagConfigurations =
-            configurationData.entityCaching.cacheTagConfigurations.filter(
-              ({ fieldName }) => !fieldNames.has(fieldName),
-            );
+        const { entityCaching } = configurationData;
+        if (entityCaching) {
+          /* Drop the tags of fields that @override moved to another subgraph.
+           * An entity tag has no field name, so it always stays.
+           */
+          entityCaching.cacheTagConfigurations = entityCaching.cacheTagConfigurations.filter(
+            ({ fieldName }) => fieldName === undefined || !overriddenFieldNames.has(fieldName),
+          );
         }
       }
     }
@@ -268,7 +272,7 @@ export class BatchNormalizer {
         subgraphName,
       });
     }
-    upsertAuthorizationData(this.authorizationDataByParentTypeName, declarations, this.invalidORScopesCoords);
+    upsertAuthorizationDataBatch(this.authorizationDataByParentTypeName, declarations, this.invalidORScopesCoords);
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
     }

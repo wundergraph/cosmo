@@ -99,16 +99,16 @@ import {
   SUBSCRIPTION_FILTER_INPUT_NAMES,
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
+import { upsertAuthorizationDataBatch } from '../utils/authorization';
+import { mergeRequiredScopesByAND } from '../utils/scopes';
 import {
   isNodeLeaf,
   isObjectDefinitionData,
   mapToArrayOfValues,
-  mergeRequiredScopesByAND,
   newAuthorizationData,
   newEntityInterfaceFederationData,
   newFieldAuthorizationData,
   upsertAuthorizationConfiguration,
-  upsertAuthorizationData,
   upsertEntityInterfaceFederationData,
   upsertFieldAuthorizationData,
 } from '../utils/utils';
@@ -2642,15 +2642,14 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            const scopes = mergeRequiredScopesByAND(
+            const result = mergeRequiredScopesByAND(
               fieldAuthData.inheritedData.requiredScopes,
               namedTypeAuthData.requiredScopes,
-              MAX_OR_SCOPES,
             );
-            if (!scopes) {
+            if (!result.success) {
               this.invalidORScopesCoords.add(coords);
             } else {
-              fieldAuthData.inheritedData.requiredScopes = scopes;
+              fieldAuthData.inheritedData.requiredScopes = result.scopes;
             }
             break;
           }
@@ -2686,7 +2685,7 @@ export class FederationFactory {
       }
       // A later implementation can reduce an earlier product below the limit.
       if (requirements.length) {
-        upsertAuthorizationData(this.authorizationDataByParentTypeName, requirements, this.invalidORScopesCoords);
+        upsertAuthorizationDataBatch(this.authorizationDataByParentTypeName, requirements, this.invalidORScopesCoords);
       }
     }
   }

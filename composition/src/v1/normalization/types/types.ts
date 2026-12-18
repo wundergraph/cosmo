@@ -83,7 +83,6 @@ export type HandleOverrideDirectiveParams = {
 export type ExtractAuthorizationRequirementsParams = {
   directiveCoords: string;
   requirementNodes: ReadonlyArray<ListValueNode>;
-  requirements: Array<Set<string>>;
 };
 
 export type HandleSemanticNonNullDirectiveParams = {

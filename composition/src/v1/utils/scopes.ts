@@ -1,7 +1,9 @@
 import { addIterableToSet, addSets } from '../../utils/utils';
+import { MAX_OR_SCOPES } from '../constants/constants';
 
 type Alternative = { scopes: Set<string>; index: number };
 type Requirement = Array<Set<string>>;
+export type ScopesResult = { success: true; scopes: Requirement } | { success: false };
 
 function scopeKey(scopes: Set<string>): string {
   return JSON.stringify([...scopes].sort());
@@ -9,23 +11,24 @@ function scopeKey(scopes: Set<string>): string {
 
 // Smaller alternatives come first so the count cannot decrease after we reach the limit.
 // Restore the original order to keep the router configuration stable.
-function reduceBySize(alternatives: Iterable<Alternative>, limit: number): Array<Set<string>> | undefined {
+function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): ScopesResult {
   const retained: Alternative[] = [];
-  const keys = new Set<string>();
-  let currentSize = -1;
+  const visitedKeys = new Set<string>();
+  let currentScopeSize = -1;
   let smallerCount = 0;
   for (const alternative of alternatives) {
     const { scopes } = alternative;
-    if (scopes.size !== currentSize) {
-      currentSize = scopes.size;
+    if (scopes.size !== currentScopeSize) {
+      currentScopeSize = scopes.size;
       smallerCount = retained.length;
-      keys.clear();
+      visitedKeys.clear();
     }
     const key = scopeKey(scopes);
-    if (keys.has(key)) {
+    if (visitedKeys.has(key)) {
       continue;
     }
     let redundant = false;
+    // A superset adds no access because anyone who satisfies it also satisfies the smaller alternative.
     for (let i = 0; i < smallerCount; i++) {
       if (retained[i].scopes.isSubsetOf(scopes)) {
         redundant = true;
@@ -36,18 +39,31 @@ function reduceBySize(alternatives: Iterable<Alternative>, limit: number): Array
       continue;
     }
     if (retained.length === limit) {
-      return undefined;
+      return { success: false };
     }
-    keys.add(key);
+    visitedKeys.add(key);
     retained.push(alternative);
   }
-  return retained.sort((a, b) => a.index - b.index).map(({ scopes }) => scopes);
+  return { success: true, scopes: retained.sort((a, b) => a.index - b.index).map(({ scopes }) => scopes) };
 }
 
-export function reduceScopes(groups: Array<Set<string>>, limit: number): Array<Set<string>> | undefined {
+export function reduceScopes(groups: Requirement, limit: number): ScopesResult {
   const alternatives = groups.map((scopes, index) => ({ scopes, index }));
   alternatives.sort((a, b) => a.scopes.size - b.scopes.size);
-  return reduceBySize(alternatives, limit);
+  return deduplicateScopes(alternatives, limit);
+}
+
+function isReduced(groups: Requirement): boolean {
+  const result = reduceScopes(groups, groups.length);
+  return result.success && result.scopes.length === groups.length;
+}
+
+function hasOverlappingScopes(target: Requirement, source: Requirement): boolean {
+  const targetNames = new Set<string>();
+  for (const scopes of target) {
+    addIterableToSet({ source: scopes, target: targetNames });
+  }
+  return source.some((scopes) => !scopes.isDisjointFrom(targetNames));
 }
 
 function firstSubsetIndices(sets: Array<Set<string>>, candidates: Array<Set<string>>): number[] {
@@ -92,24 +108,24 @@ function orderRequirements(groups: Requirement[], limit: number): Requirement[] 
   return ordered;
 }
 
-export function mergeScopeRequirements(groups: Requirement[], limit: number): Requirement | undefined {
+export function mergeScopeRequirements(groups: Requirement[], limit: number): ScopesResult {
   const requirements = orderRequirements(groups, limit);
   if (requirements.length < 2) {
     const scopes = requirements[0] ?? [];
-    return scopes.length <= limit ? [...scopes] : undefined;
+    return scopes.length <= limit ? { success: true, scopes: [...scopes] } : { success: false };
   }
 
   let merged = requirements[0];
   for (let i = 1; i < requirements.length; i++) {
-    const next = mergeRequiredScopesByAND(merged, requirements[i], limit);
-    if (!next) {
+    const next = mergeRequiredScopesByAND(merged, requirements[i], { limit });
+    if (!next.success) {
       // A later requirement could reduce this result below the limit.
       // Trying other merge orders can repeat the same expensive work for every starting pair, so we stop here.
-      return undefined;
+      return next;
     }
-    merged = next;
+    merged = next.scopes;
   }
-  return merged;
+  return { success: true, scopes: merged };
 }
 
 function partitionScopeAlternatives(target: Array<Set<string>>, source: Array<Set<string>>, reduced: boolean) {
@@ -154,7 +170,7 @@ function unionSize(source: Set<string>, target: Set<string>): number {
   return size;
 }
 
-function* scopeProductsBySize(
+function* scopeCombinationsBySize(
   target: Array<Set<string>>,
   source: Array<Set<string>>,
   reduced: boolean,
@@ -164,10 +180,10 @@ function* scopeProductsBySize(
   const minSourceSize = unmatchedSource.reduce(minSize, Infinity);
   const minTargetSize = unmatchedTarget.reduce(minSize, Infinity);
   // After subset matching, each remaining pair adds at least one scope to the larger set.
-  const minProductSize = Math.max(minSourceSize, minTargetSize) + (reduced ? 1 : 0);
-  let size = Math.min(matched.reduce(minSize, Infinity), minProductSize);
+  const minCombinationSize = Math.max(minSourceSize, minTargetSize) + (reduced ? 1 : 0);
+  let size = Math.min(matched.reduce(minSize, Infinity), minCombinationSize);
 
-  // A pass per distinct size avoids storing the full product before reduction.
+  // A pass per distinct size avoids storing all scope combinations before reduction.
   while (size < Infinity) {
     let nextSize = Infinity;
     for (const alternative of matched) {
@@ -177,8 +193,8 @@ function* scopeProductsBySize(
         nextSize = Math.min(nextSize, alternative.scopes.size);
       }
     }
-    if (size < minProductSize) {
-      size = Math.min(nextSize, minProductSize);
+    if (size < minCombinationSize) {
+      size = Math.min(nextSize, minCombinationSize);
       continue;
     }
     for (const sourceGroup of unmatchedSource) {
@@ -198,45 +214,35 @@ function* scopeProductsBySize(
   }
 }
 
-export function mergeRequiredScopesByAND(target: Array<Set<string>>, source: Array<Set<string>>): Array<Set<string>>;
 export function mergeRequiredScopesByAND(
-  target: Array<Set<string>>,
-  source: Array<Set<string>>,
-  limit: number,
-): Array<Set<string>> | undefined;
-export function mergeRequiredScopesByAND(
-  target: Array<Set<string>>,
-  source: Array<Set<string>>,
-  limit = Infinity,
-): Array<Set<string>> | undefined {
+  target: Requirement,
+  source: Requirement,
+  { limit = MAX_OR_SCOPES }: { limit?: number } = {},
+): ScopesResult {
   if (!target.length || !source.length) {
     if (target.length + source.length > limit) {
-      return undefined;
+      return { success: false };
     }
     for (const scopes of source) {
       target.push(new Set(scopes));
     }
-    return target;
+    return { success: true, scopes: target };
   }
-  const reduced =
-    reduceScopes(target, target.length)?.length === target.length &&
-    reduceScopes(source, source.length)?.length === source.length;
-  const targetNames = new Set<string>();
-  for (const scopes of target) {
-    addIterableToSet({ source: scopes, target: targetNames });
-  }
-  if (!reduced || source.some((scopes) => !scopes.isDisjointFrom(targetNames))) {
-    return reduceBySize(scopeProductsBySize(target, source, reduced), limit);
+  // AND requires one alternative from each list.
+  // Each candidate combines the scopes from one pair in the Cartesian product of the two lists.
+  const reduced = isReduced(target) && isReduced(source);
+  if (!reduced || hasOverlappingScopes(target, source)) {
+    return deduplicateScopes(scopeCombinationsBySize(target, source, reduced), limit);
   }
   // Disjoint, reduced inputs produce distinct alternatives with no redundant supersets.
   if (target.length * source.length > limit) {
-    return undefined;
+    return { success: false };
   }
-  const products: Array<Set<string>> = [];
+  const scopeCombinations: Requirement = [];
   for (const sourceScopes of source) {
     for (const targetScopes of target) {
-      products.push(addSets(sourceScopes, targetScopes));
+      scopeCombinations.push(addSets(sourceScopes, targetScopes));
     }
   }
-  return products;
+  return { success: true, scopes: scopeCombinations };
 }
