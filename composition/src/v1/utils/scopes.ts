@@ -14,12 +14,12 @@ function scopeKey(scopes: Set<string>): string {
 function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): ScopesResult {
   const retained: Alternative[] = [];
   const visitedKeys = new Set<string>();
-  let currentSize = -1;
+  let currentScopeSize = -1;
   let smallerCount = 0;
   for (const alternative of alternatives) {
     const { scopes } = alternative;
-    if (scopes.size !== currentSize) {
-      currentSize = scopes.size;
+    if (scopes.size !== currentScopeSize) {
+      currentScopeSize = scopes.size;
       smallerCount = retained.length;
       visitedKeys.clear();
     }
