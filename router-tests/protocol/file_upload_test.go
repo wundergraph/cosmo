@@ -164,7 +164,7 @@ func TestSingleFileUpload(t *testing.T) {
 
 			// Requests without files whose normalization moves $file into an extracted variable.
 			// A fresh alias per request avoids the normalization cache.
-			for i := 0; i < 32; i++ {
+			for i := range 32 {
 				_, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 					Query:     fmt.Sprintf("mutation ($file: Upload!){a%d: singleUploadWithInput(arg: {nested: {file: $file}})}", i),
 					Variables: []byte(`{"file":null}`),
