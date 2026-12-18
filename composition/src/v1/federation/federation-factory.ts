@@ -99,11 +99,11 @@ import {
   SUBSCRIPTION_FILTER_INPUT_NAMES,
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
+import { mergeRequiredScopesByAND } from '../utils/scopes';
 import {
   isNodeLeaf,
   isObjectDefinitionData,
   mapToArrayOfValues,
-  mergeRequiredScopesByAND,
   newAuthorizationData,
   newEntityInterfaceFederationData,
   newFieldAuthorizationData,

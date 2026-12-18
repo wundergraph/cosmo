@@ -30,7 +30,7 @@ import {
   UNION,
 } from '../../utils/string-constants';
 import { addIterableToSet, getValueOrDefault } from '../../utils/utils';
-import { mergeRequiredScopesByAND, mergeScopeRequirements, reduceScopes } from './scopes';
+import { mergeRequiredScopesByAND as mergeScopesByAND, mergeScopeRequirements, reduceScopes } from './scopes';
 import { type Warning } from '../../warnings/types';
 import { highScopeCountWarning } from '../warnings/warnings';
 import type { KeyFieldSetData } from '../normalization/types/types';
@@ -298,7 +298,10 @@ export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: S
   targetORScopes.push(sourceANDScopes);
 }
 
-export { mergeRequiredScopesByAND };
+// The public two-argument merge has no composition limit.
+export function mergeRequiredScopesByAND(target: Array<Set<string>>, source: Array<Set<string>>): Array<Set<string>> {
+  return mergeScopesByAND(target, source);
+}
 
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
   const result = reduceScopes([...targetScopes, ...sourceScopes], MAX_OR_SCOPES);
@@ -322,12 +325,12 @@ export function upsertFieldAuthorizationData(
   }
   existingData.inheritedData.requiresAuthentication ||= incomingData.inheritedData.requiresAuthentication;
   existingData.originalData.requiresAuthentication ||= incomingData.originalData.requiresAuthentication;
-  const inherited = mergeRequiredScopesByAND(
+  const inherited = mergeScopesByAND(
     existingData.inheritedData.requiredScopes,
     incomingData.inheritedData.requiredScopes,
     MAX_OR_SCOPES,
   );
-  const original = mergeRequiredScopesByAND(
+  const original = mergeScopesByAND(
     existingData.originalData.requiredScopes,
     incomingData.originalData.requiredScopes,
     MAX_OR_SCOPES,

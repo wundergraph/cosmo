@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest';
-import { MAX_OR_SCOPES, mergeRequiredScopesByAND } from '../../src';
-import { mergeScopeRequirements, reduceScopes } from '../../src/v1/utils/scopes';
+import { MAX_OR_SCOPES, mergeRequiredScopesByAND as publicMergeRequiredScopesByAND } from '../../src';
+import { mergeRequiredScopesByAND, mergeScopeRequirements, reduceScopes } from '../../src/v1/utils/scopes';
 
 function permutations<T>(items: readonly T[]): T[][] {
   if (items.length === 0) {
@@ -139,6 +139,12 @@ describe('mergeScopeRequirements', () => {
 });
 
 describe('mergeRequiredScopesByAND', () => {
+  test('that the public two-argument merge returns an array above the composition limit', () => {
+    const target = Array.from({ length: MAX_OR_SCOPES + 1 }, (_, i) => new Set([String(i)]));
+    const result = publicMergeRequiredScopesByAND(target, [new Set(['shared'])]);
+    expect(result).toEqual(target.map((group) => new Set(['shared', ...group])));
+  });
+
   test('The first equivalent pair determines scope order even when an input contains a redundant set', () => {
     const target = [new Set(['a', 'b', 'c']), new Set(['c', 'a'])];
     const source = [new Set(['b'])];
