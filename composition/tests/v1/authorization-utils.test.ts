@@ -16,7 +16,7 @@ describe('upsertAuthorizationData', () => {
     const authorizationDataByParentTypeName = new Map<string, AuthorizationData>();
     const invalidORScopesCoords = new Set<string>();
 
-    upsertAuthorizationData(authorizationDataByParentTypeName, declaration, invalidORScopesCoords);
+    upsertAuthorizationData(authorizationDataByParentTypeName, declaration, invalidORScopesCoords, new Set());
 
     expect(invalidORScopesCoords.size).toBe(0);
     expect(authorizationDataByParentTypeName.get('Query')?.fieldAuthDataByFieldName.get('item')).toMatchObject({

@@ -39,6 +39,7 @@ export type UnsupportedDirectiveWarningParams = {
 
 export type CoercedScopesArgumentWarningParams = {
   coords: string;
+  directiveName?: DirectiveName;
   subgraphName: SubgraphName;
   originalValue: string;
   coercedValue: string;

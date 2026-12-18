@@ -20,6 +20,7 @@ import {
   nonEqualComposeDirectiveMajorVersionError,
   nonEqualCoreFeatureComposeDirectiveError,
   noSubgraphNameError,
+  orPoliciesLimitError,
   orScopesLimitError,
   subgraphValidationError,
   unknownSubgraphNameError,
@@ -29,7 +30,7 @@ import { subtractSet, upsertEntityData } from '../../utils/utils';
 import { addIterableToSet, getOrThrowError, getValueOrDefault, mergeSetValueMap } from '../../../utils/utils';
 import { upsertFederatedDirectiveData } from '../utils';
 import { invalidOverrideTargetSubgraphNameWarning } from '../../warnings/warnings';
-import { MAX_OR_SCOPES } from '../../constants/constants';
+import { MAX_OR_POLICIES, MAX_OR_SCOPES } from '../../constants/constants';
 import { normalizeSubgraph } from '../normalization-factory';
 import { type LinkImportData } from '../types/types';
 import { type HandleOverridesParams } from './types/params';
@@ -50,6 +51,7 @@ export class BatchNormalizer {
   overrideSourceSubgraphNamesByFieldCoords = new Map<string, Array<SubgraphName>>();
   duplicateOverriddenFieldCoords = new Set<string>();
   subgraphNames = new Set<SubgraphName>();
+  invalidORPoliciesCoords = new Set<string>();
   invalidORScopesCoords = new Set<string>();
   fieldCoordsByNamedTypeName = new Map<TypeName, Set<string>>();
   subgraphs: Array<Subgraph>;
@@ -272,9 +274,17 @@ export class BatchNormalizer {
         subgraphName,
       });
     }
-    upsertAuthorizationDataBatch(this.authorizationDataByParentTypeName, declarations, this.invalidORScopesCoords);
+    upsertAuthorizationDataBatch(
+      this.authorizationDataByParentTypeName,
+      declarations,
+      this.invalidORScopesCoords,
+      this.invalidORPoliciesCoords,
+    );
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
+    }
+    if (this.invalidORPoliciesCoords.size > 0) {
+      this.errors.push(orPoliciesLimitError(MAX_OR_POLICIES, [...this.invalidORPoliciesCoords]));
     }
     if (this.duplicateOverriddenFieldCoords.size > 0) {
       const duplicateOverriddenFieldErrorMessages: string[] = [];
