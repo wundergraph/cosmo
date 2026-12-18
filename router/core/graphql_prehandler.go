@@ -676,6 +676,9 @@ func (s *handlerScope) handleOperation() error {
 	// can do it because manifest cache entries are scoped to the captured revision.
 	// Operations outside a manifest must remain immutable within their storage scope.
 	if !skipParse {
+		if prepared != nil && prepared.operation.matches(s) {
+			operationKit.prepared = prepared.operation
+		}
 		if err := s.parseOperation(operationKit); err != nil {
 			return err
 		}
@@ -685,7 +688,7 @@ func (s *handlerScope) handleOperation() error {
 		return err
 	}
 
-	validation, err := s.normalizeOperation(operationKit, isApq)
+	validation, err := s.normalizeOperation(operationKit, isApq, pending)
 	if err != nil {
 		return err
 	}
@@ -710,6 +713,16 @@ func (s *handlerScope) handleOperation() error {
 		return err
 	}
 	if pending != nil {
+		if p := pending.operation; p != nil {
+			op := operationKit.parsedOperation
+			p.id = op.ID
+			p.introspection = operationKit.isIntrospectionOperation()
+			p.remapped = RemapVariablesCacheEntry{
+				internalID:               op.InternalID,
+				normalizedRepresentation: op.NormalizedRepresentation,
+				remapVariables:           op.RemapVariables,
+			}
+		}
 		slot.entry.Store(pending)
 		if group, _, raw := s.envelopeSlot(); group != nil && string(raw) == pending.variables {
 			group.envelope.Store(slot)
@@ -1136,11 +1149,13 @@ type operationValidation struct {
 }
 
 // normalizeOperation normalizes the operation and its variables, and remaps the variables.
-func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool) (operationValidation, error) {
+func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool, pending *preparedBody) (operationValidation, error) {
 	requestContext := s.requestContext
 
 	stage := s.startStage(stageNormalize)
 
+	// Normalization can erase conditional directives and unselected operations.
+	prepare := pending != nil && s.canPrepareOperation() && len(operationKit.kit.doc.Directives) == 0
 	cached, err := operationKit.NormalizeOperation(requestContext.operation.clientInfo.Name, isApq)
 	if err != nil {
 		stage.end(err)
@@ -1158,6 +1173,9 @@ func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool
 	// that the normalization span reflects only normalization.
 	var validation operationValidation
 	validation.cacheHit, validation.err = operationKit.ValidateOperation()
+	if prepare && validation.err == nil {
+		pending.operation = s.prepareOperation(operationKit)
+	}
 
 	cached, uploadsMapping, err := operationKit.NormalizeVariables()
 	if err != nil {
@@ -1348,7 +1366,7 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 	// coerced variable values). Its error is surfaced here so it appears on the
 	// validation span rather than the normalization span.
 	err := validation.err
-	if err == nil {
+	if err == nil && operationKit.prepared == nil {
 		err = operationKit.ValidateOperationVariables(requestContext.operation.executionOptions.SkipLoader, requestContext.operation.remapVariables, s.h.apolloCompatibilityFlags)
 	}
 	if err != nil {

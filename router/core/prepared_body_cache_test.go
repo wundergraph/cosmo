@@ -182,7 +182,7 @@ func (replayAuth) Authenticate(_ context.Context, p authentication.Provider) (au
 
 type replayInput struct {
 	body, subject, client, flag, upload string
-	skipLoader                          bool
+	skipLoader, includePlan, trace      bool
 }
 
 type replaySpan struct {
@@ -283,6 +283,12 @@ func (in replayInput) request(t *testing.T) *http.Request {
 	r.Header.Set("Graphql-Client-Name", in.client)
 	r.Header.Set("Graphql-Client-Version", "version-"+in.client)
 	r.Header.Set("X-Feature-Flag", in.flag)
+	if in.includePlan {
+		r.Header.Set("X-WG-Include-Query-Plan", "true")
+	}
+	if in.trace {
+		r.Header.Set(RequestTraceHeader, "enable_predictable_debug_timings")
+	}
 	if in.skipLoader {
 		r.Header.Set("X-WG-Skip-Loader", "true")
 	}
