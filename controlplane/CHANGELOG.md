@@ -4,6 +4,13 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.276.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.4...controlplane@0.276.0) (2026-12-18)
+
+### Features
+
+* **controlplane:** add analytics copy policy ([#3596](https://github.com/wundergraph/cosmo/issues/3596)) ([b159e50](https://github.com/wundergraph/cosmo/commit/b159e506065d6cfbda325956d52a75a803050aef)) (@pepol)
+* **controlplane:** sync a PII-free analytics DB ([#3595](https://github.com/wundergraph/cosmo/issues/3595)) ([61038d2](https://github.com/wundergraph/cosmo/commit/61038d2802ad8b2b071ecdbf4e62902cb06a77f9)) (@pepol)
+
 ## [0.275.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.3...controlplane@0.275.4) (2026-12-17)
 
 ### Bug Fixes
