@@ -185,9 +185,9 @@ func TestGraphQLOverHTTPStatusCodes(t *testing.T) {
 				requireStatus(t, xEnv,
 					testenv.GraphQLRequest{
 						Query:  deferQuery,
-						Header: http.Header{"Accept": []string{"multipart/mixed;deferSpec=20220824,application/graphql-response+json,application/json;q=0.9"}},
+						Header: http.Header{"Accept": []string{"multipart/mixed;deferSpec=20230101,application/graphql-response+json,application/json;q=0.9"}},
 					},
-					`{"errors":[{"message":"the router received a query with the @defer directive but the client requested the incremental delivery format 'deferSpec=20220824', while the router implements 'incrementalSpec=v0.2'. Use a client that supports this format, for example Apollo Client with GraphQL17Alpha9Handler","extensions":{"code":"DEFER_UNSUPPORTED_SPEC"}}]}`,
+					`{"errors":[{"message":"the router received a query with the @defer directive but the client requested the incremental delivery format 'deferSpec=20230101', while the router implements 'incrementalSpec=v0.2' and 'deferSpec=20220824'. Use a client that supports one of these formats","extensions":{"code":"DEFER_UNSUPPORTED_SPEC"}}]}`,
 					http.StatusNotAcceptable,
 				)
 			})

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -37,39 +38,13 @@ var plainJSONDeferQueries = map[string]struct{}{
 func TestDeferTestDataQueries(t *testing.T) {
 	t.Parallel()
 
-	testDir := filepath.Join("testdata", "queries_defer")
-	entries, err := os.ReadDir(testDir)
-	require.NoError(t, err)
-
-	groupQueries := map[string][]string{}
-
-	for _, entry := range entries {
-		name, ok := strings.CutSuffix(entry.Name(), ".graphql")
-		if !ok {
-			continue
-		}
-
-		// "full_defer_01_single_defer" → source = "full"
-		source, _, found := strings.Cut(name, "_defer_")
-		if !found {
-			continue
-		}
-
-		groupQueries[source] = append(groupQueries[source], name)
-	}
-
-	groups := make([]string, 0, len(groupQueries))
-	for k := range groupQueries {
-		groups = append(groups, k)
-	}
-	slices.Sort(groups)
-	require.Len(t, groups, 9)
+	groups, groupQueries := deferTestDataQueryGroups(t)
 
 	for _, group := range groups {
 		t.Run(group, func(t *testing.T) {
 			// Every defer variant must reconstruct the same response as the query
 			// without @defer.
-			expected, err := os.ReadFile(filepath.Join(testDir, group+"_original.json"))
+			expected, err := os.ReadFile(filepath.Join(deferTestDataDir, group+"_original.json"))
 			require.NoError(t, err)
 
 			for _, name := range groupQueries[group] {
@@ -77,7 +52,7 @@ func TestDeferTestDataQueries(t *testing.T) {
 					t.Parallel()
 
 					testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
-						query, err := os.ReadFile(filepath.Join(testDir, name+".graphql"))
+						query, err := os.ReadFile(filepath.Join(deferTestDataDir, name+".graphql"))
 						require.NoError(t, err)
 
 						payload, err := json.Marshal(map[string]any{"query": string(query)})
@@ -118,6 +93,199 @@ func TestDeferTestDataQueries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDeferSpec20220824TestDataQueries runs every query variant in testdata/queries_defer
+// with the deferSpec=20220824 Accept header of Apollo Client 3.
+// Each response must follow the deferSpec=20220824 format and rebuild to <source>_original.json.
+func TestDeferSpec20220824TestDataQueries(t *testing.T) {
+	t.Parallel()
+
+	groups, groupQueries := deferTestDataQueryGroups(t)
+
+	for _, group := range groups {
+		for _, name := range groupQueries[group] {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				expected, err := os.ReadFile(filepath.Join(deferTestDataDir, group+"_original.json"))
+				require.NoError(t, err)
+				query, err := os.ReadFile(filepath.Join(deferTestDataDir, name+".graphql"))
+				require.NoError(t, err)
+
+				testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
+					payload, err := json.Marshal(map[string]any{"query": string(query)})
+					require.NoError(t, err)
+
+					req := xEnv.MakeGraphQLDeferRequest(http.MethodPost, bytes.NewReader(payload))
+					req.Header.Set("Accept", "multipart/mixed;deferSpec=20220824,application/json")
+					res, err := xEnv.RouterClient.Do(req)
+					require.NoError(t, err)
+					defer func() { require.NoError(t, res.Body.Close()) }()
+					require.Equal(t, http.StatusOK, res.StatusCode)
+
+					body, err := io.ReadAll(res.Body)
+					require.NoError(t, err)
+
+					mediaType, params, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+					require.NoError(t, err)
+					if _, ok := plainJSONDeferQueries[name]; ok {
+						require.Equal(t, "application/json", mediaType)
+						require.JSONEq(t, string(expected), string(body))
+						return
+					}
+					require.Equal(t, "multipart/mixed", mediaType)
+					require.Equal(t, "20220824", params["deferspec"])
+
+					parts, err := parseMultipartParts(body, params["boundary"])
+					require.NoError(t, err, "body: %s", body)
+					require.Greater(t, len(parts), 1, "body: %s", body)
+
+					for i, part := range parts {
+						var frame map[string]json.RawMessage
+						require.NoError(t, json.Unmarshal(part, &frame))
+						require.NotContains(t, frame, "pending", "part %d: %s", i, part)
+						require.NotContains(t, frame, "completed", "part %d: %s", i, part)
+
+						morePartsFollow := i < len(parts)-1
+						expectedHasNext := strconv.FormatBool(morePartsFollow)
+						require.JSONEq(t, expectedHasNext, string(frame["hasNext"]), "part %d: %s", i, part)
+
+						if i == 0 {
+							require.Contains(t, frame, "data", "part %d: %s", i, part)
+							continue
+						}
+						var items []map[string]json.RawMessage
+						require.NoError(t, json.Unmarshal(frame["incremental"], &items), "part %d: %s", i, part)
+						for _, item := range items {
+							require.Contains(t, item, "data", "part %d: %s", i, part)
+							require.NotContains(t, item, "id", "part %d: %s", i, part)
+							require.NotContains(t, item, "subPath", "part %d: %s", i, part)
+							var path []any
+							require.NoError(t, json.Unmarshal(item["path"], &path), "part %d: %s", i, part)
+						}
+					}
+
+					require.NoError(t, validateDataWasDeferred(parts, expected), "body: %s", body)
+					reconstructed, err := reconstructDeferResponse(parts)
+					require.NoError(t, err)
+					require.JSONEq(t, string(expected), string(reconstructed), "body: %s", body)
+				})
+			})
+		}
+	}
+}
+
+// TestDeferSpec20220824Response verifies the deferSpec=20220824 format of a nested, labeled @defer.
+// No part has "pending" or "completed".
+// Each incremental item has the full "path" and the "label" of its defer, and no "id" or "subPath".
+func TestDeferSpec20220824Response(t *testing.T) {
+	t.Parallel()
+
+	const query = `query {
+  employees {
+    id
+    ... @defer(label: "products") {
+      products
+      ... @defer(label: "hobbies") { hobbies { __typename } }
+    }
+  }
+}`
+
+	testenv.Run(t, &testenv.Config{NoRetryClient: true}, func(t *testing.T, xEnv *testenv.Environment) {
+		payload, err := json.Marshal(map[string]any{"query": query})
+		require.NoError(t, err)
+
+		req := xEnv.MakeGraphQLDeferRequest(http.MethodPost, bytes.NewReader(payload))
+		req.Header.Set("Accept", "multipart/mixed;deferSpec=20220824,application/json")
+		res, err := xEnv.RouterClient.Do(req)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, res.Body.Close()) }()
+
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		require.Equal(t, `multipart/mixed; boundary="graphql"; deferSpec=20220824`, res.Header.Get("Content-Type"))
+
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		parts, err := parseMultipartParts(body, "graphql")
+		require.NoError(t, err, "body: %s", body)
+		require.Greater(t, len(parts), 1, "body: %s", body)
+
+		itemsPerLabel := map[string]int{}
+		for i, part := range parts {
+			var frame map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(part, &frame))
+			require.NotContains(t, frame, "pending", "part %d: %s", i, part)
+			require.NotContains(t, frame, "completed", "part %d: %s", i, part)
+			require.JSONEq(t, strconv.FormatBool(i < len(parts)-1), string(frame["hasNext"]), "part %d: %s", i, part)
+
+			if i == 0 {
+				require.JSONEq(t, `{"employees":[{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":7},{"id":8},{"id":10},{"id":11},{"id":12}]}`, string(frame["data"]))
+				require.NotContains(t, frame, "incremental")
+				continue
+			}
+
+			var items []map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(frame["incremental"], &items), "part %d: %s", i, part)
+			require.NotEmpty(t, items, "part %d: %s", i, part)
+			for _, item := range items {
+				require.Contains(t, item, "data", "part %d: %s", i, part)
+				require.NotContains(t, item, "id", "part %d: %s", i, part)
+				require.NotContains(t, item, "subPath", "part %d: %s", i, part)
+				require.Regexp(t, `^\["employees",\d+\]$`, string(item["path"]), "part %d: %s", i, part)
+
+				var label string
+				require.NoError(t, json.Unmarshal(item["label"], &label), "part %d: %s", i, part)
+				itemsPerLabel[label]++
+			}
+		}
+		require.Equal(t, map[string]int{"products": 10, "hobbies": 10}, itemsPerLabel)
+
+		reconstructed, err := reconstructDeferResponse(parts)
+		require.NoError(t, err)
+		expected := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+			Query: `query { employees { id products hobbies { __typename } } }`,
+		})
+		require.JSONEq(t, expected.Body, string(reconstructed))
+	})
+}
+
+// deferTestDataDir holds the query variants with @defer and the expected responses.
+var deferTestDataDir = filepath.Join("testdata", "queries_defer")
+
+// deferTestDataQueryGroups finds the query variants in deferTestDataDir.
+// It returns the sorted source names, and the variant names of each source.
+func deferTestDataQueryGroups(t *testing.T) ([]string, map[string][]string) {
+	t.Helper()
+
+	entries, err := os.ReadDir(deferTestDataDir)
+	require.NoError(t, err)
+
+	groupQueries := map[string][]string{}
+
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".graphql")
+		if !ok {
+			continue
+		}
+
+		// "full_defer_01_single_defer" → source = "full"
+		source, _, found := strings.Cut(name, "_defer_")
+		if !found {
+			continue
+		}
+
+		groupQueries[source] = append(groupQueries[source], name)
+	}
+
+	groups := make([]string, 0, len(groupQueries))
+	for k := range groupQueries {
+		groups = append(groups, k)
+	}
+	slices.Sort(groups)
+	require.Len(t, groups, 9)
+
+	return groups, groupQueries
 }
 
 // deferIncrementalSpec is the incremental delivery format the router announces.

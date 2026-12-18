@@ -5,11 +5,13 @@ import (
 	"context"
 	"io"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
 func newTestDeferWriter(t *testing.T) (*HttpDeferWriter, *httptest.ResponseRecorder) {
@@ -67,6 +69,31 @@ func TestHttpDeferWriterWritesWholeStreamWithOnlyAFinalPart(t *testing.T) {
 	assert.Equal(t,
 		"\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"a\":1},\"hasNext\":false}\r\n--graphql--\r\n",
 		rec.Body.String())
+}
+
+func TestGetDeferResponseWriterAnnouncesResponseFormat(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		format      resolve.DeferResponseFormat
+		contentType string
+	}{
+		{name: "incrementalSpec=v0.2", format: resolve.DeferResponseFormatV02, contentType: `multipart/mixed; boundary="graphql"; incrementalSpec=v0.2`},
+		{name: "deferSpec=20220824", format: resolve.DeferResponseFormatLegacy, contentType: `multipart/mixed; boundary="graphql"; deferSpec=20220824`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := resolve.NewContext(context.Background())
+			ctx.ExecutionOptions.DeferResponseFormat = tc.format
+			rec := httptest.NewRecorder()
+
+			_, _, ok := GetDeferResponseWriter(ctx, httptest.NewRequest(http.MethodPost, "http://router.local/graphql", nil), rec)
+			require.True(t, ok)
+			assert.Equal(t, tc.contentType, rec.Header().Get("Content-Type"))
+		})
+	}
 }
 
 func TestHttpDeferWriterCompleteWithoutParts(t *testing.T) {

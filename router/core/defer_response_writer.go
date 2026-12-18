@@ -96,8 +96,11 @@ func GetDeferResponseWriter(ctx *resolve.Context, r *http.Request, w http.Respon
 		return ctx, nil, false
 	}
 
-	// Standard headers for Apollo Client @defer support
-	w.Header().Set("Content-Type", multipartMime+"; boundary=\""+multipartBoundary+"\"; incrementalSpec="+deferIncrementalSpec)
+	contentType := deferContentTypeIncrementalSpec
+	if ctx.ExecutionOptions.DeferResponseFormat == resolve.DeferResponseFormatLegacy {
+		contentType = deferContentTypeLegacySpec
+	}
+	w.Header().Set("Content-Type", contentType)
 	// HTTP/2 forbids Transfer-Encoding and frames the stream itself, so only
 	// HTTP/1.1 responses announce chunked transfer.
 	if r.ProtoMajor == 1 {
@@ -122,31 +125,46 @@ func GetDeferResponseWriter(ctx *resolve.Context, r *http.Request, w http.Respon
 }
 
 // deferIncrementalSpec is the version of the incremental delivery format the
-// router implements. It is advertised in the response Content-Type and matched
+// router produces by default. It is advertised in the response Content-Type and matched
 // against the incrementalSpec parameter of the request Accept header.
 const deferIncrementalSpec = "v0.2"
+
+// deferLegacySpec is the version of the older format that Apollo Client 3 requests
+// with the deferSpec parameter of the Accept header.
+const deferLegacySpec = "20220824"
+
+const (
+	deferContentTypeIncrementalSpec = multipartMime + "; boundary=\"" + multipartBoundary + "\"; incrementalSpec=" + deferIncrementalSpec
+	deferContentTypeLegacySpec      = multipartMime + "; boundary=\"" + multipartBoundary + "\"; deferSpec=" + deferLegacySpec
+)
 
 type deferAcceptVerdict int
 
 const (
-	// deferAcceptCompatible: the client accepts multipart/mixed in the format
-	// the router produces, or accepts anything.
+	// deferAcceptCompatible: the client accepts multipart/mixed in the
+	// incrementalSpec=v0.2 format, or accepts anything.
 	deferAcceptCompatible deferAcceptVerdict = iota
+	// deferAcceptLegacy: a multipart/mixed element has deferSpec=20220824.
+	// No multipart/mixed element lacks a format parameter, and none has incrementalSpec=v0.2.
+	deferAcceptLegacy
 	// deferAcceptNoMultipart: the Accept header allows neither multipart/mixed
 	// nor a matching wildcard.
 	deferAcceptNoMultipart
-	// deferAcceptUnsupportedSpec: every multipart/mixed element names an
-	// incremental delivery format the router does not produce.
+	// deferAcceptUnsupportedSpec: the multipart/mixed elements name only
+	// incremental delivery formats the router does not produce.
 	deferAcceptUnsupportedSpec
 )
 
-// deferAccept inspects the Accept header of a request whose operation contains
-// @defer. A multipart/mixed element without a format parameter, or with
-// incrementalSpec set to the supported version, is compatible. An element with
-// deferSpec (the pre-2023 Apollo format) or another incrementalSpec version is
-// not, and wins over "multipart/*" and "*/*" wildcards: a client that names the
-// format it can parse is more specific than a wildcard next to it. A missing
-// Accept header means the client accepts anything (RFC 9110).
+// deferAccept inspects the Accept header of a request whose operation contains @defer.
+// It picks the newest format among those that the header names and the router produces.
+// A multipart/mixed element without a format parameter, or with
+// incrementalSpec set to the supported version, is compatible, wherever it stands in the list.
+// Otherwise an element with deferSpec=20220824 selects the legacy format.
+// An element with another deferSpec or incrementalSpec version is not supported.
+// Two format parameters in one element count like two elements.
+// Both a legacy and an unsupported element win over "multipart/*" and "*/*" wildcards:
+// a client that names the format it can parse is more specific than a wildcard next to it.
+// A missing Accept header means the client accepts anything (RFC 9110).
 // For an unsupported format the offending parameter is returned as "name=value".
 func deferAccept(r *http.Request) (deferAcceptVerdict, string) {
 	acceptHeader := r.Header.Get("Accept")
@@ -156,6 +174,7 @@ func deferAccept(r *http.Request) (deferAcceptVerdict, string) {
 
 	var (
 		wildcard    bool
+		legacy      bool
 		unsupported string
 	)
 	for element := range strings.SplitSeq(acceptHeader, ",") {
@@ -168,11 +187,18 @@ func deferAccept(r *http.Request) (deferAcceptVerdict, string) {
 			wildcard = true
 		case multipartMime:
 			// mime.ParseMediaType lowercases parameter names.
+			if v, ok := params["incrementalspec"]; ok && v == deferIncrementalSpec {
+				return deferAcceptCompatible, ""
+			}
 			if v, ok := params["deferspec"]; ok {
-				unsupported = "deferSpec=" + v
+				if v == deferLegacySpec {
+					legacy = true
+				} else {
+					unsupported = "deferSpec=" + v
+				}
 				continue
 			}
-			if v, ok := params["incrementalspec"]; ok && v != deferIncrementalSpec {
+			if v, ok := params["incrementalspec"]; ok {
 				unsupported = "incrementalSpec=" + v
 				continue
 			}
@@ -181,6 +207,8 @@ func deferAccept(r *http.Request) (deferAcceptVerdict, string) {
 	}
 
 	switch {
+	case legacy:
+		return deferAcceptLegacy, ""
 	case unsupported != "":
 		return deferAcceptUnsupportedSpec, unsupported
 	case wildcard:
