@@ -13,6 +13,7 @@ import {
   deleteFeatureFlag,
   featureFlagIntegrationTestSetUp,
   SetupTest,
+  readBlob,
   toggleFeatureFlag,
 } from '../test-util.js';
 
@@ -66,7 +67,7 @@ async function setupGraphsWithSameNamedFlags() {
       featureFlagId: original.featureFlagId,
       hash,
     });
-  return { client, db: server.db, blobStorage, name, namespace, original, target, addForeignHash };
+  return { client, db: server.db, blobStorage, name, labels, namespace, original, target, addForeignHash };
 }
 
 describe('Feature flags with the same name in two namespaces', () => {
@@ -128,4 +129,26 @@ describe('Feature flags with the same name in two namespaces', () => {
       await assertMapperContentIsCorrect(blobStorage, 2, -1);
     },
   );
+
+  test('Rebuilding the mapper without recomposing a feature flag keeps the hash of the flag in the graph’s own namespace', async () => {
+    const { client, blobStorage, name, labels, namespace, target, addForeignHash } =
+      await setupGraphsWithSameNamedFlags();
+
+    // A second flag on the same graph: deleting it rebuilds the graph's mapper without recomposing the first flag.
+    const otherName = genID('flag');
+    await createFeatureFlag(client, otherName, labels, ['users-feature', 'products-feature'], namespace, true);
+    const [ownHash] = await target
+      .flagHashes()
+      .then((hashes) => hashes.filter((hash) => hash.featureFlagId === target.featureFlagId));
+    expect(ownHash).toEqual({ featureFlagId: target.featureFlagId, hash: expect.any(String) });
+
+    // Saved last, so without the namespace filter the stale row would be read last and win.
+    await addForeignHash('stale');
+    await deleteFeatureFlag(client, otherName, namespace);
+
+    const mapperKey = blobStorage.keys().find((key) => key.endsWith(`/${target.graphId}/manifest/mapper.json`));
+    expect(mapperKey).toBeDefined();
+    const mapper = JSON.parse(await readBlob(blobStorage, mapperKey!));
+    expect(mapper).toStrictEqual({ '': expect.any(String), [name]: ownHash.hash });
+  });
 });
