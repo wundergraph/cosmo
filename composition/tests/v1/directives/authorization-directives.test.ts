@@ -1213,11 +1213,16 @@ describe('Authorization directives tests', () => {
           ),
         );
 
-        const title = fieldConfigurations.find((field) => field.typeName === 'RoleType' && field.fieldName === 'title');
-        expect(title?.requiredScopes).toStrictEqual([
-          ['b', 'a'],
-          ['c', 'a'],
-        ]);
+        expect(fieldConfigurations).toContainEqual(
+          expect.objectContaining({
+            typeName: 'RoleType',
+            fieldName: 'title',
+            requiredScopes: [
+              ['b', 'a'],
+              ['c', 'a'],
+            ],
+          }),
+        );
       });
 
       test('that RoleType.title drops duplicate scope groups and supersets from implementation fields', () => {
@@ -1245,8 +1250,13 @@ describe('Authorization directives tests', () => {
           [roles],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        const title = fieldConfigurations.find((field) => field.typeName === 'RoleType' && field.fieldName === 'title');
-        expect(title?.requiredScopes).toStrictEqual([['a', 'b'], ['z']]);
+        expect(fieldConfigurations).toContainEqual(
+          expect.objectContaining({
+            typeName: 'RoleType',
+            fieldName: 'title',
+            requiredScopes: [['a', 'b'], ['z']],
+          }),
+        );
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
           'interface RoleType { title: String! @requiresScopes(scopes: [["a", "b"], ["z"]]) }',
         );
