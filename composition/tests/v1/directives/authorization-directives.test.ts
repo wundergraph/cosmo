@@ -367,14 +367,7 @@ describe('Authorization directives tests', () => {
     });
 
     describe('@requiresScopes coercion', () => {
-      test.each([
-        { input: '"a"', expected: '[["a"]]' },
-        { input: '["a"]', expected: '[["a"]]' },
-        { input: '["a", "b"]', expected: '[["a"], ["b"]]' },
-        { input: '[["a", "b"], "c"]', expected: '[["a", "b"], ["c"]]' },
-        { input: '["a", ["b", "c"]]', expected: '[["a"], ["b", "c"]]' },
-        { input: '[["a"], ["b"], "c", ["d"], "e"]', expected: '[["a"], ["b"], ["c"], ["d"], ["e"]]' },
-      ])('Composition coerces @requiresScopes(scopes: $input) and warns once', ({ input, expected }) => {
+      function expectCoercedScopes(input: string, expected: string) {
         const subgraph = subgraphWithScopes(input);
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraph],
@@ -390,31 +383,76 @@ describe('Authorization directives tests', () => {
         expect(warnings[0].message).toContain(
           'If you intended a different grouping, consider specifying it explicitly with nested lists.',
         );
+      }
+
+      test('that a single scope becomes one group', () => {
+        expectCoercedScopes('"a"', '[["a"]]');
       });
 
-      test('Composition preserves explicit scope groups without a warning', () => {
+      test('that a list with one scope becomes one group', () => {
+        expectCoercedScopes('["a"]', '[["a"]]');
+      });
+
+      test('that two scopes in a flat list become separate alternatives', () => {
+        expectCoercedScopes('["a", "b"]', '[["a"], ["b"]]');
+      });
+
+      test('that a scope after an explicit group becomes the last alternative', () => {
+        expectCoercedScopes('[["a", "b"], "c"]', '[["a", "b"], ["c"]]');
+      });
+
+      test('that a scope before an explicit group becomes the first alternative', () => {
+        expectCoercedScopes('["a", ["b", "c"]]', '[["a"], ["b", "c"]]');
+      });
+
+      test('that scopes between and after explicit groups keep their positions and produce one warning', () => {
+        expectCoercedScopes('[["a"], ["b"], "c", ["d"], "e"]', '[["a"], ["b"], ["c"], ["d"], ["e"]]');
+      });
+
+      test('that explicit scope groups stay unchanged without a warning', () => {
         const subgraph = subgraphWithScopes('[["a", "b"], ["c"]]');
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
           [subgraph],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(fieldConfigurations[0].requiredScopes).toEqual([['a', 'b'], ['c']]);
+        expect(fieldConfigurations[0]).toMatchObject({
+          typeName: 'Query',
+          fieldName: 'item',
+          requiredScopes: [['a', 'b'], ['c']],
+        });
         expect(warnings).toHaveLength(0);
       });
 
-      test.each(['null', '1', '["a", null]', '[["a", 1]]', '[[["a"]]]'])(
-        'Normalization rejects @requiresScopes(scopes: %s) without a coercion warning',
-        (input) => {
-          const subgraph = subgraphWithScopes(input);
-          const { errors, warnings } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-          expect(errors).toStrictEqual([
-            invalidDirectiveError(REQUIRES_SCOPES, 'Query.item', FIRST_ORDINAL, [
-              invalidArgumentValueErrorMessage(input, `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
-            ]),
-          ]);
-          expect(warnings).toHaveLength(0);
-        },
-      );
+      function expectInvalidScopes(input: string) {
+        const subgraph = subgraphWithScopes(input);
+        const { errors, warnings } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(errors).toStrictEqual([
+          invalidDirectiveError(REQUIRES_SCOPES, 'Query.item', FIRST_ORDINAL, [
+            invalidArgumentValueErrorMessage(input, `@${REQUIRES_SCOPES}`, SCOPES, '[[openfed__Scope!]!]!'),
+          ]),
+        ]);
+        expect(warnings).toHaveLength(0);
+      }
+
+      test('that normalization rejects a null scopes argument', () => {
+        expectInvalidScopes('null');
+      });
+
+      test('that normalization rejects a number as the scopes argument', () => {
+        expectInvalidScopes('1');
+      });
+
+      test('that normalization rejects a null element in the outer list', () => {
+        expectInvalidScopes('["a", null]');
+      });
+
+      test('that normalization rejects a number inside a scope group', () => {
+        expectInvalidScopes('[["a", 1]]');
+      });
+
+      test('that normalization rejects a third level of nested lists', () => {
+        expectInvalidScopes('[[["a"]]]');
+      });
     });
 
     test('that merged scopes remove any superfluous scopes #1', () => {
