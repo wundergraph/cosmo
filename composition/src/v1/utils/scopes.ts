@@ -169,7 +169,7 @@ function unionSize(source: Set<string>, target: Set<string>): number {
   return size;
 }
 
-function* scopeProductsBySize(
+function* scopeCombinationsBySize(
   target: Array<Set<string>>,
   source: Array<Set<string>>,
   reduced: boolean,
@@ -179,10 +179,10 @@ function* scopeProductsBySize(
   const minSourceSize = unmatchedSource.reduce(minSize, Infinity);
   const minTargetSize = unmatchedTarget.reduce(minSize, Infinity);
   // After subset matching, each remaining pair adds at least one scope to the larger set.
-  const minProductSize = Math.max(minSourceSize, minTargetSize) + (reduced ? 1 : 0);
-  let size = Math.min(matched.reduce(minSize, Infinity), minProductSize);
+  const minCombinationSize = Math.max(minSourceSize, minTargetSize) + (reduced ? 1 : 0);
+  let size = Math.min(matched.reduce(minSize, Infinity), minCombinationSize);
 
-  // A pass per distinct size avoids storing the full product before reduction.
+  // A pass per distinct size avoids storing all scope combinations before reduction.
   while (size < Infinity) {
     let nextSize = Infinity;
     for (const alternative of matched) {
@@ -192,8 +192,8 @@ function* scopeProductsBySize(
         nextSize = Math.min(nextSize, alternative.scopes.size);
       }
     }
-    if (size < minProductSize) {
-      size = Math.min(nextSize, minProductSize);
+    if (size < minCombinationSize) {
+      size = Math.min(nextSize, minCombinationSize);
       continue;
     }
     for (const sourceGroup of unmatchedSource) {
@@ -227,19 +227,21 @@ export function mergeRequiredScopesByAND(
     }
     return { success: true, scopes: target };
   }
+  // AND requires one alternative from each list.
+  // Each candidate combines the scopes from one pair in the Cartesian product of the two lists.
   const reduced = isReduced(target) && isReduced(source);
   if (!reduced || hasOverlappingScopes(target, source)) {
-    return deduplicateScopes(scopeProductsBySize(target, source, reduced), limit);
+    return deduplicateScopes(scopeCombinationsBySize(target, source, reduced), limit);
   }
   // Disjoint, reduced inputs produce distinct alternatives with no redundant supersets.
   if (target.length * source.length > limit) {
     return { success: false };
   }
-  const products: Array<Set<string>> = [];
+  const scopeCombinations: Requirement = [];
   for (const sourceScopes of source) {
     for (const targetScopes of target) {
-      products.push(addSets(sourceScopes, targetScopes));
+      scopeCombinations.push(addSets(sourceScopes, targetScopes));
     }
   }
-  return { success: true, scopes: products };
+  return { success: true, scopes: scopeCombinations };
 }
