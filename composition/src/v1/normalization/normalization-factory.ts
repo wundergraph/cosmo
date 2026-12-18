@@ -168,7 +168,6 @@ import {
   operationDefinitionError,
   orPoliciesLimitError,
   orScopesLimitError,
-  policyOnExternalFieldErrorMessage,
   selfImplementationError,
   semanticNonNullArgumentErrorMessage,
   semanticNonNullLevelsIndexOutOfBoundsErrorMessage,
@@ -840,9 +839,6 @@ export class NormalizationFactory {
       errorMessages.push(
         undefinedRequiredArgumentsErrorMessage(directiveName, requiredArgumentNames, undefinedArgumentNames),
       );
-    }
-    if (isPolicy && isField && data.externalFieldDataBySubgraphName.get(this.subgraphName)?.isDefinedExternal) {
-      errorMessages.push(policyOnExternalFieldErrorMessage());
     }
     if (errorMessages.length > 0 || (!isRequiresScopes && !isPolicy)) {
       return errorMessages;

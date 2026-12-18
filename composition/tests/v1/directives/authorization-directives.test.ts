@@ -14,7 +14,6 @@ import {
   parse,
   POLICIES,
   POLICY,
-  policyOnExternalFieldErrorMessage,
   QUERY,
   REQUIRES_SCOPES,
   ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -551,14 +550,6 @@ describe('Authorization directives tests', () => {
             OPENFED_FIELD_SET,
         ),
       );
-    });
-
-    test('that an error is returned if @policy is defined on an @external field', () => {
-      const { errors } = normalizeSubgraphFailure(np, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toStrictEqual([
-        invalidDirectiveError(POLICY, 'Object.name', FIRST_ORDINAL, [policyOnExternalFieldErrorMessage()]),
-        invalidDirectiveError(POLICY, 'Object.age', FIRST_ORDINAL, [policyOnExternalFieldErrorMessage()]),
-      ]);
     });
 
     test('that merged scopes remove any superfluous scopes #1', () => {
@@ -2532,6 +2523,83 @@ describe('Authorization directives tests', () => {
       });
     });
 
+    test('that User.name requires scopes and policies from both subgraphs when only Query.featured provides it', () => {
+      const users = createSubgraph(
+        'users',
+        `
+          type Query {
+            user: User
+          }
+
+          type User @key(fields: "id") {
+            id: ID!
+            name: String @shareable @requiresScopes(scopes: [["read"]]) @policy(policies: [["member"]])
+          }
+        `,
+      );
+      const catalog = createSubgraph(
+        'catalog',
+        `
+          type Query {
+            featured: User @provides(fields: "name")
+          }
+
+          type User @key(fields: "id") {
+            id: ID!
+            name: String @external @requiresScopes(scopes: [["view"]]) @policy(policies: [["subscriber"]])
+          }
+        `,
+      );
+      const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+        [users, catalog],
+        ROUTER_COMPATIBILITY_VERSION_ONE,
+      );
+      expect(fieldConfigurations).toMatchObject([
+        {
+          typeName: 'User',
+          fieldName: 'name',
+          requiredScopes: [['view', 'read']],
+          requiredPolicies: [['subscriber', 'member']],
+        },
+      ]);
+      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
+        'name: String @requiresScopes(scopes: [["view", "read"]]) @policy(policies: [["subscriber", "member"]])',
+      );
+    });
+
+    test('that User.age inherits scopes and policies from an @external type extension used by @requires', () => {
+      const users = createSubgraph(
+        'users',
+        `
+          type Query {
+            user: User
+          }
+
+          type User @key(fields: "id") {
+            id: ID!
+            age: Int
+          }
+        `,
+      );
+      const profiles = createSubgraph(
+        'profiles',
+        `
+          type User @key(fields: "id") {
+            id: ID!
+            isAdult: Boolean @requires(fields: "age")
+          }
+
+          extend type User @external {
+            age: Int @requiresScopes(scopes: [["read"]]) @policy(policies: [["member"]])
+          }
+        `,
+      );
+      const { fieldConfigurations } = federateSubgraphsSuccess([users, profiles], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(fieldConfigurations).toMatchObject([
+        { typeName: 'User', fieldName: 'age', requiredScopes: [['read']], requiredPolicies: [['member']] },
+      ]);
+    });
+
     test('that authorization directives generate the correct router configuration', () => {
       const result = federateSubgraphsSuccess([fab, fad], ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.fieldConfigurations).toStrictEqual([
@@ -3611,26 +3679,6 @@ const no: Subgraph = {
     type Interface @key(fields: "id") @interfaceObject {
       id: ID!
       secret: String @policy(policies: [["a"]])
-    }
-  `),
-};
-
-const np: Subgraph = {
-  name: 'np',
-  url: '',
-  definitions: parse(`
-    type Query {
-      object: Object
-    }
-
-    type Object @key(fields: "id") {
-      id: ID!
-      name: String @external @policy(policies: [["a"]])
-      greeting: String @requires(fields: "name age")
-    }
-
-    extend type Object @external {
-      age: Int @policy(policies: [["a"]])
     }
   `),
 };
