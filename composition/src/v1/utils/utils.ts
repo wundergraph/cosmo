@@ -8,7 +8,6 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
-  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -29,12 +28,13 @@ import {
   STRING_SCALAR,
   UNION,
 } from '../../utils/string-constants';
-import { addIterableToSet, getValueOrDefault } from '../../utils/utils';
-import { mergeRequiredScopesByAND as mergeScopesByAND, mergeScopeRequirements } from './scopes';
+import { addIterableToSet } from '../../utils/utils';
+import { upsertAuthorizationDataBatch } from './authorization';
+import { mergeRequiredScopesByAND as mergeScopesByAND } from './scopes';
 import { type Warning } from '../../warnings/types';
 import { highScopeCountWarning } from '../warnings/warnings';
 import type { KeyFieldSetData } from '../normalization/types/types';
-import { MAX_OR_SCOPES, OR_SCOPES_WARNING_THRESHOLD } from '../constants/constants';
+import { OR_SCOPES_WARNING_THRESHOLD } from '../constants/constants';
 import 'core-js/modules/esnext.set.is-subset-of.v2';
 import 'core-js/modules/esnext.set.is-superset-of.v2';
 import type { CompositeOutputNodeKind } from '../../ast/utils';
@@ -263,28 +263,7 @@ export function updateEntityData({ entityData, keyFieldSetDataByFieldSet, subgra
   }
 }
 
-export function newFieldAuthorizationData(fieldName: string): FieldAuthorizationData {
-  return {
-    fieldName,
-    inheritedData: {
-      requiredScopes: [],
-      requiresAuthentication: false,
-    },
-    originalData: {
-      requiredScopes: [],
-      requiresAuthentication: false,
-    },
-  };
-}
-
-export function newAuthorizationData(typeName: string): AuthorizationData {
-  return {
-    fieldAuthDataByFieldName: new Map<string, FieldAuthorizationData>(),
-    requiredScopes: [],
-    requiresAuthentication: false,
-    typeName,
-  };
-}
+export { newAuthorizationData, newFieldAuthorizationData } from './authorization';
 
 export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: Set<string>) {
   for (let i = targetORScopes.length - 1; i > -1; i--) {
@@ -348,42 +327,10 @@ function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthoriz
 
 export function upsertAuthorizationData(
   authorizationDataByParentTypeName: Map<string, AuthorizationData>,
-  incomingData: AuthorizationData | AuthorizationData[],
+  incomingData: AuthorizationData,
   invalidORScopesCoords: Set<string>,
 ) {
-  // Original and inherited scopes share a coordinate but must be merged independently.
-  const pending = new Map<OriginalAuthorizationData, { coords: string; requirements: Set<string>[][] }>();
-  function collect(target: OriginalAuthorizationData, source: OriginalAuthorizationData, coords: string) {
-    target.requiresAuthentication ||= source.requiresAuthentication;
-    if (!source.requiredScopes.length) {
-      return;
-    }
-    const data = getValueOrDefault(pending, target, () => ({ coords, requirements: [target.requiredScopes] }));
-    data.requirements.push(source.requiredScopes);
-  }
-
-  for (const source of Array.isArray(incomingData) ? incomingData : [incomingData]) {
-    const { typeName } = source;
-    const target = getValueOrDefault(authorizationDataByParentTypeName, typeName, () => newAuthorizationData(typeName));
-    collect(target, source, typeName);
-    for (const [fieldName, field] of source.fieldAuthDataByFieldName) {
-      const existing = getValueOrDefault(target.fieldAuthDataByFieldName, fieldName, () =>
-        newFieldAuthorizationData(fieldName),
-      );
-      const coords = `${typeName}.${fieldName}`;
-      collect(existing.inheritedData, field.inheritedData, coords);
-      collect(existing.originalData, field.originalData, coords);
-    }
-  }
-
-  for (const [target, { coords, requirements }] of pending) {
-    const result = mergeScopeRequirements(requirements, MAX_OR_SCOPES);
-    if (result.success) {
-      target.requiredScopes = result.scopes;
-    } else {
-      invalidORScopesCoords.add(coords);
-    }
-  }
+  upsertAuthorizationDataBatch(authorizationDataByParentTypeName, [incomingData], invalidORScopesCoords);
 }
 
 export function upsertAuthorizationConfiguration(

@@ -24,7 +24,8 @@ import {
   subgraphValidationError,
   unknownSubgraphNameError,
 } from '../../../errors/errors';
-import { subtractSet, upsertAuthorizationData, upsertEntityData } from '../../utils/utils';
+import { upsertAuthorizationDataBatch } from '../../utils/authorization';
+import { subtractSet, upsertEntityData } from '../../utils/utils';
 import { addIterableToSet, getOrThrowError, getValueOrDefault, mergeSetValueMap } from '../../../utils/utils';
 import { upsertFederatedDirectiveData } from '../utils';
 import { invalidOverrideTargetSubgraphNameWarning } from '../../warnings/warnings';
@@ -268,7 +269,7 @@ export class BatchNormalizer {
         subgraphName,
       });
     }
-    upsertAuthorizationData(this.authorizationDataByParentTypeName, declarations, this.invalidORScopesCoords);
+    upsertAuthorizationDataBatch(this.authorizationDataByParentTypeName, declarations, this.invalidORScopesCoords);
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
     }
