@@ -352,6 +352,7 @@ describe('Authorization directives tests', () => {
         { input: '["a", "b"]', expected: '[["a"], ["b"]]' },
         { input: '[["a", "b"], "c"]', expected: '[["a", "b"], ["c"]]' },
         { input: '["a", ["b", "c"]]', expected: '[["a"], ["b", "c"]]' },
+        { input: '[["a"], ["b"], "c", ["d"], "e"]', expected: '[["a"], ["b"], ["c"], ["d"], ["e"]]' },
       ])('Composition coerces @requiresScopes(scopes: $input) and warns once', ({ input, expected }) => {
         const subgraph = subgraphWithScopes(input);
         const { fieldConfigurations, warnings } = federateSubgraphsSuccess(

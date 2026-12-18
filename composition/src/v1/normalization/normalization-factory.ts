@@ -3113,21 +3113,27 @@ export class NormalizationFactory {
 
   #coerceScopesArgument(value: ConstValueNode, directiveCoords: string): ReadonlyArray<ListValueNode> {
     const groups = value.kind === Kind.LIST ? value.values : [value];
-    if (groups.every((group) => group.kind === Kind.LIST)) {
-      return groups;
+    let coerced: ConstValueNode[] | undefined;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      if (group.kind === Kind.LIST) {
+        coerced?.push(group);
+        continue;
+      }
+      coerced ??= groups.slice(0, i);
+      coerced.push({ kind: Kind.LIST, values: [group] });
     }
-    const coerced = groups.map<ListValueNode>((group) =>
-      group.kind === Kind.LIST ? group : { kind: Kind.LIST, values: [group] },
-    );
-    this.warnings.push(
-      coercedScopesArgumentWarning({
-        coords: directiveCoords,
-        subgraphName: this.subgraphName,
-        originalValue: print(value),
-        coercedValue: print({ kind: Kind.LIST, values: coerced }),
-      }),
-    );
-    return coerced;
+    if (coerced) {
+      this.warnings.push(
+        coercedScopesArgumentWarning({
+          coords: directiveCoords,
+          subgraphName: this.subgraphName,
+          originalValue: print(value),
+          coercedValue: print({ kind: Kind.LIST, values: coerced }),
+        }),
+      );
+    }
+    return (coerced ?? groups) as ReadonlyArray<ListValueNode>;
   }
 
   extractRequiredScopes({
