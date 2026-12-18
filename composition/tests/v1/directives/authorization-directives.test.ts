@@ -15,7 +15,7 @@ import {
   POLICIES,
   POLICY,
   policyOnExternalFieldErrorMessage,
-  policyOnInterfaceErrorMessage,
+  policyOnInterfaceObjectErrorMessage,
   QUERY,
   REQUIRES_SCOPES,
   ROUTER_COMPATIBILITY_VERSION_ONE,
@@ -476,11 +476,16 @@ describe('Authorization directives tests', () => {
       });
     });
 
-    test('that an error is returned if @policy is defined on an Interface but not on an Interface field', () => {
-      const { errors } = normalizeSubgraphFailure(nm, ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(errors).toStrictEqual([
-        invalidDirectiveError(POLICY, 'Interface', FIRST_ORDINAL, [policyOnInterfaceErrorMessage()]),
-      ]);
+    test('that normalization accepts @policy on an interface and its declared and extended fields', () => {
+      const { schema } = normalizeSubgraphSuccess(nm, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(schemaToSortedNormalizedString(schema)).toContain(
+        normalizeString(`
+          interface Interface @policy(policies: [["a"]]) {
+            id: ID @policy(policies: [["a"]])
+            name: String @policy(policies: [["a"]])
+          }
+        `),
+      );
     });
 
     test('that normalization ignores the empty policy alternative on Query.object and keeps its other alternatives', () => {
@@ -527,7 +532,7 @@ describe('Authorization directives tests', () => {
     test('that an error is returned if @policy is defined on an @interfaceObject type', () => {
       const { errors } = normalizeSubgraphFailure(nn, ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(errors).toStrictEqual([
-        invalidDirectiveError(POLICY, 'Interface', FIRST_ORDINAL, [policyOnInterfaceErrorMessage()]),
+        invalidDirectiveError(POLICY, 'Interface', FIRST_ORDINAL, [policyOnInterfaceObjectErrorMessage()]),
       ]);
     });
 
@@ -2002,6 +2007,65 @@ describe('Authorization directives tests', () => {
 
         expect(forward.get('Query.item')).toStrictEqual([['a', 'b', 'item']]);
         expect(reverse).toStrictEqual(forward);
+      });
+
+      const roleInterface = `
+        type Query {
+          role: RoleType
+          roles: [RoleType!]!
+          engineer: Engineer
+        }
+
+        interface RoleType @policy(policies: [["staff"]]) {
+          title: String!
+        }
+      `;
+
+      test('that the RoleType policy applies to Query.role and Query.roles but leaves Query.engineer unrestricted', () => {
+        const roles = createSubgraph(
+          'roles',
+          `
+            ${roleInterface}
+            type Engineer implements RoleType {
+              title: String!
+            }
+          `,
+        );
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [roles],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
+          'interface RoleType @policy(policies: [["staff"]]) { title: String! }',
+        );
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: 'role', requiredPolicies: [['staff']] },
+          { typeName: QUERY, fieldName: 'roles', requiredPolicies: [['staff']] },
+        ]);
+      });
+
+      test('that RoleType combines its own policy with the policy from Engineer', () => {
+        const roles = createSubgraph(
+          'roles',
+          `
+            ${roleInterface}
+            type Engineer implements RoleType @policy(policies: [["eng"]]) {
+              title: String!
+            }
+          `,
+        );
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [roles],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(
+          'interface RoleType @policy(policies: [["eng", "staff"]]) { title: String! }',
+        );
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: 'role', requiredPolicies: [['eng', 'staff']] },
+          { typeName: QUERY, fieldName: 'roles', requiredPolicies: [['eng', 'staff']] },
+          { typeName: QUERY, fieldName: 'engineer', requiredPolicies: [['eng']] },
+        ]);
       });
 
       test('that @policy defined on an Interface field does not affect its implementations', () => {

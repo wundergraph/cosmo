@@ -169,7 +169,7 @@ import {
   orPoliciesLimitError,
   orScopesLimitError,
   policyOnExternalFieldErrorMessage,
-  policyOnInterfaceErrorMessage,
+  policyOnInterfaceObjectErrorMessage,
   selfImplementationError,
   semanticNonNullArgumentErrorMessage,
   semanticNonNullLevelsIndexOutOfBoundsErrorMessage,
@@ -873,11 +873,8 @@ export class NormalizationFactory {
       }
       return;
     }
-    if (
-      data.kind === Kind.INTERFACE_TYPE_DEFINITION ||
-      (data.kind === Kind.OBJECT_TYPE_DEFINITION && data.directivesByName.has(INTERFACE_OBJECT))
-    ) {
-      errorMessages.push(policyOnInterfaceErrorMessage());
+    if (data.kind === Kind.OBJECT_TYPE_DEFINITION && data.directivesByName.has(INTERFACE_OBJECT)) {
+      errorMessages.push(policyOnInterfaceObjectErrorMessage());
     }
   }
 

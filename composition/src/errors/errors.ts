@@ -2204,11 +2204,8 @@ export function costOnInterfaceFieldErrorMessage(directiveCoords: DirectiveArgum
   );
 }
 
-export function policyOnInterfaceErrorMessage(): string {
-  return (
-    ` The "@${POLICY}" directive is not permitted on an Interface or an "@${INTERFACE_OBJECT}" type.` +
-    ` An Interface inherits the requirements of the concrete types that implement it.`
-  );
+export function policyOnInterfaceObjectErrorMessage(): string {
+  return ` The "@${POLICY}" directive is not permitted on an "@${INTERFACE_OBJECT}" type.`;
 }
 
 export function policyOnExternalFieldErrorMessage(): string {
