@@ -150,13 +150,15 @@ When OAuth is enabled and at least one authorization server is configured (`auth
 GET /.well-known/oauth-protected-resource/mcp
 ```
 
+With [multiple MCP servers](/router/mcp/configuration#multiple-mcp-servers), each server has its own endpoint. The path of the server follows the prefix, for example `/.well-known/oauth-protected-resource/mcp/billing` for the server on `/mcp/billing`. The `resource` field is `server.base_url` plus the path of the server.
+
 This follows the [RFC 9728](https://datatracker.ietf.org/doc/rfc9728/) path-aware format. MCP clients use this endpoint to automatically discover the authorization server and all supported scopes.
 
 **Example response:**
 
 ```json
 {
-  "resource": "https://mcp.example.com",
+  "resource": "https://mcp.example.com/mcp",
   "authorization_servers": ["https://auth.example.com"],
   "bearer_methods_supported": ["header"],
   "resource_documentation": "https://mcp.example.com/mcp",

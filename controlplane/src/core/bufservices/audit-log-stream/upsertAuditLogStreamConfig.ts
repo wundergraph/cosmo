@@ -13,7 +13,7 @@ import {
   isValidHecToken,
   normalizeHecEndpoint,
 } from '../../audit-log-stream/splunk-hec.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { AuditLogStreamRepository, isAuditLogStreamingEnabled } from '../../repositories/AuditLogStreamRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
@@ -108,7 +108,7 @@ export function upsertAuditLogStreamConfig(
         auditableDisplayName: destinationDisplayName(destination),
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
       return true;
     });

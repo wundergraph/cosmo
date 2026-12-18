@@ -27,8 +27,6 @@ import { createBlobStoragePath, formatPersistedOperationIdForError, isValidPersi
 
 const MAX_PERSISTED_OPERATIONS = 100;
 const PARALLEL_PERSISTED_OPERATIONS_LIMIT = 25;
-// Fallback used when no `persisted-operations` limit is configured for the organization's plan.
-const DEFAULT_MAX_MANIFEST_OPERATIONS = 3000;
 
 /**
  * Adds directives to a schema if they are not already present.
@@ -211,11 +209,11 @@ export function publishPersistedOperations(
     }).length;
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const operationsFeature = await orgRepo.getFeature({
+    const operationsFeature = await orgRepo.getEffectiveFeature({
       organizationId,
       featureId: 'persisted-operations',
     });
-    const maxManifestOperations = operationsFeature?.limit ?? DEFAULT_MAX_MANIFEST_OPERATIONS;
+    const maxManifestOperations = operationsFeature.limit;
 
     if (allExistingOperations.length + newOperationCount > maxManifestOperations) {
       return {

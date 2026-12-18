@@ -31,6 +31,11 @@
                 </select>
             </div>
 
+            <div class="${properties.kcFormGroupClass!} flex items-center gap-2">
+                <input type="checkbox" id="marketing_opt_in" name="marketing_opt_in" value="true" class="!m-0 shrink-0"/>
+                <label for="marketing_opt_in" class="!m-0 !p-0 text-sm text-gray-300">${msg("completeAccountMarketingOptIn")}</label>
+            </div>
+
             <div class="col-span-full space-y-8">
                 <div id="kc-form-buttons">
                     <input class="flex h-10 w-full text-base justify-center items-center space-x-3 rounded-md border font-semibold focus:outline-none focus:ring-2 focus:ring-pink-900 transition disabled:cursor-not-allowed text-white bg-pink-600 border-pink-500 hover:bg-pink-500 hover:border-pink-400"

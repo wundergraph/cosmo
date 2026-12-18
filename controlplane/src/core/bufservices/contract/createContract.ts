@@ -4,7 +4,7 @@ import { CreateContractRequest, CreateContractResponse } from '@wundergraph/cosm
 import { isValidUrl } from '@wundergraph/cosmo-shared';
 import { COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID, PlainMessage } from '../../../types/index.js';
 import { PublicError, UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
@@ -94,17 +94,16 @@ export function createContract(
       }
 
       const count = await fedGraphRepo.count();
-      const feature = await orgRepo.getFeature({
+      const { limit: federatedGraphLimit } = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'federated-graphs',
       });
-      const ignoreExternalKeysFeature = await orgRepo.getFeature({
+      const ignoreExternalKeysFeature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
       });
 
-      const limit = feature?.limit === -1 ? undefined : feature?.limit;
-      if (limit && count >= limit) {
+      if (federatedGraphLimit !== undefined && count >= federatedGraphLimit) {
         throw new PublicError(
           EnumStatusCode.ERR_LIMIT_REACHED,
           `The organization reached the limit of federated graphs and monographs`,
@@ -177,7 +176,7 @@ export function createContract(
         auditableDisplayName: contractGraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: contractGraph.namespaceId,
         targetNamespaceDisplayName: contractGraph.namespace,
       });
@@ -191,8 +190,6 @@ export function createContract(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

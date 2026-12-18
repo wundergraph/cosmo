@@ -44,6 +44,54 @@ export class OrganizationGroupRepository {
     });
   }
 
+  /**
+   * The organization a user is an active member of through the given group, or undefined when they aren't one.
+   */
+  public async activeMembership(input: {
+    groupId: string;
+    userId: string;
+  }): Promise<{ organizationId: string } | undefined> {
+    const memberships = await this.db
+      .select({ organizationId: schema.organizationGroups.organizationId })
+      .from(schema.organizationGroupMembers)
+      .innerJoin(
+        schema.organizationsMembers,
+        eq(schema.organizationsMembers.id, schema.organizationGroupMembers.organizationMemberId),
+      )
+      .innerJoin(
+        schema.organizationGroups,
+        and(
+          eq(schema.organizationGroups.id, schema.organizationGroupMembers.groupId),
+          eq(schema.organizationGroups.organizationId, schema.organizationsMembers.organizationId),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.organizationGroupMembers.groupId, input.groupId),
+          eq(schema.organizationsMembers.userId, input.userId),
+          eq(schema.organizationsMembers.active, true),
+        ),
+      )
+      .limit(1)
+      .execute();
+
+    return memberships[0];
+  }
+
+  /**
+   * The organization a group belongs to, or undefined when there is no such group.
+   */
+  public async organizationIdOf(groupId: string): Promise<string | undefined> {
+    const groups = await this.db
+      .select({ organizationId: schema.organizationGroups.organizationId })
+      .from(schema.organizationGroups)
+      .where(eq(schema.organizationGroups.id, groupId))
+      .limit(1)
+      .execute();
+
+    return groups[0]?.organizationId;
+  }
+
   public async nameExists(input: { organizationId: string; name?: string }) {
     if (!input.name) {
       return false;
