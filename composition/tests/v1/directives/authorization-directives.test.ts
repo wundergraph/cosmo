@@ -2231,7 +2231,7 @@ describe('Authorization directives tests', () => {
         expect(reverse).toStrictEqual(forward);
       });
 
-      test('that @policy on an @interfaceObject field protects the other Interfaces of its implementations', () => {
+      test('that an @interfaceObject field adds its policy to another interface through a shared implementation', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fsda, fsdb],
           ROUTER_COMPATIBILITY_VERSION_ONE,
