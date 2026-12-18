@@ -2121,76 +2121,6 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that @policy and @requiresScopes of implementation fields are merged by AND onto the Interface field', () => {
-        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
-          [fsba],
-          ROUTER_COMPATIBILITY_VERSION_ONE,
-        );
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'title',
-            requiredPolicies: [['a']],
-            requiredScopes: [['a']],
-            requiresAuthentication: false,
-            typeName: 'Engineer',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'title',
-            requiredPolicies: [['b'], ['c']],
-            requiredScopes: [['b'], ['c']],
-            requiresAuthentication: false,
-            typeName: 'Marketer',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'title',
-            requiredPolicies: [
-              ['b', 'a'],
-              ['c', 'a'],
-            ],
-            requiredScopes: [
-              ['b', 'a'],
-              ['c', 'a'],
-            ],
-            requiresAuthentication: false,
-            typeName: 'RoleType',
-          },
-        ]);
-        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
-          normalizeString(
-            SCHEMA_QUERY_DEFINITION +
-              POLICY_DIRECTIVE +
-              REQUIRES_SCOPES_DIRECTIVE +
-              TAG_DIRECTIVE +
-              `
-            type Engineer implements RoleType {
-              title: String! @requiresScopes(scopes: [["a"]]) @policy(policies: [["a"]])
-            }
-
-            type Marketer implements RoleType @tag(name: "excluded") {
-              title: String! @requiresScopes(scopes: [["b"], ["c"]]) @policy(policies: [["b"], ["c"]])
-            }
-
-            type Operator implements RoleType {
-              title: String!
-            }
-
-            type Query {
-              roles: [RoleType!]!
-            }
-
-            interface RoleType {
-              title: String! @requiresScopes(scopes: [["b", "a"], ["c", "a"]]) @policy(policies: [["b", "a"], ["c", "a"]])
-            }
-          ` +
-              FEDERATION_POLICY_SCALAR +
-              OPENFED_SCOPE,
-          ),
-        );
-      });
-
       test('that RoleType.title retains both policy alternatives when a contract excludes Marketer', () => {
         const roles = createSubgraph(
           'roles',
@@ -2527,6 +2457,76 @@ describe('Authorization directives tests', () => {
         );
         expect(result.errors).toStrictEqual([orPoliciesLimitError(MAX_OR_POLICIES, ['Query.ids'])]);
       });
+    });
+
+    test('that RoleType.title combines scopes and policies independently across implementations', () => {
+      const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+        [fsba],
+        ROUTER_COMPATIBILITY_VERSION_ONE,
+      );
+      expect(fieldConfigurations).toStrictEqual([
+        {
+          argumentNames: [],
+          fieldName: 'title',
+          requiredPolicies: [['engineer']],
+          requiredScopes: [['a']],
+          requiresAuthentication: false,
+          typeName: 'Engineer',
+        },
+        {
+          argumentNames: [],
+          fieldName: 'title',
+          requiredPolicies: [['marketer'], ['admin']],
+          requiredScopes: [['b'], ['c']],
+          requiresAuthentication: false,
+          typeName: 'Marketer',
+        },
+        {
+          argumentNames: [],
+          fieldName: 'title',
+          requiredPolicies: [
+            ['marketer', 'engineer'],
+            ['admin', 'engineer'],
+          ],
+          requiredScopes: [
+            ['b', 'a'],
+            ['c', 'a'],
+          ],
+          requiresAuthentication: false,
+          typeName: 'RoleType',
+        },
+      ]);
+      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+        normalizeString(
+          SCHEMA_QUERY_DEFINITION +
+            POLICY_DIRECTIVE +
+            REQUIRES_SCOPES_DIRECTIVE +
+            TAG_DIRECTIVE +
+            `
+          type Engineer implements RoleType {
+            title: String! @requiresScopes(scopes: [["a"]]) @policy(policies: [["engineer"]])
+          }
+
+          type Marketer implements RoleType @tag(name: "excluded") {
+            title: String! @requiresScopes(scopes: [["b"], ["c"]]) @policy(policies: [["marketer"], ["admin"]])
+          }
+
+          type Operator implements RoleType {
+            title: String!
+          }
+
+          type Query {
+            roles: [RoleType!]!
+          }
+
+          interface RoleType {
+            title: String! @requiresScopes(scopes: [["b", "a"], ["c", "a"]]) @policy(policies: [["marketer", "engineer"], ["admin", "engineer"]])
+          }
+        ` +
+            FEDERATION_POLICY_SCALAR +
+            OPENFED_SCOPE,
+        ),
+      );
     });
 
     test('that User.name requires scopes and policies from both subgraphs when only Query.featured provides it', () => {
@@ -4497,11 +4497,11 @@ const fsba: Subgraph = {
     }
 
     type Engineer implements RoleType {
-      title: String! @requiresScopes(scopes: [["a"]]) @policy(policies: [["a"]])
+      title: String! @requiresScopes(scopes: [["a"]]) @policy(policies: [["engineer"]])
     }
 
     type Marketer implements RoleType @tag(name: "excluded") {
-      title: String! @requiresScopes(scopes: [["b"], ["c"]]) @policy(policies: [["b"], ["c"]])
+      title: String! @requiresScopes(scopes: [["b"], ["c"]]) @policy(policies: [["marketer"], ["admin"]])
     }
 
     type Operator implements RoleType {
