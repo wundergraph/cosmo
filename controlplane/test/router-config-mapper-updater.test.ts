@@ -53,9 +53,19 @@ async function createGraph({ client, users }: TestSetup) {
   };
 }
 
-async function createFeatureFlagRow({ server, users }: TestSetup, name: string) {
-  const organizationId = users.adminAliceCompanyA.organizationId;
+async function createNamespaceRow({ server, users }: TestSetup) {
   const [namespace] = await server.db
+    .insert(schema.namespaces)
+    .values({ name: genID('namespace'), organizationId: users.adminAliceCompanyA.organizationId })
+    .returning({ id: schema.namespaces.id })
+    .execute();
+
+  return namespace.id;
+}
+
+async function createFeatureFlagRow({ server, users }: TestSetup, name: string, namespaceId?: string) {
+  const organizationId = users.adminAliceCompanyA.organizationId;
+  const [defaultNamespace] = await server.db
     .select({ id: schema.namespaces.id })
     .from(schema.namespaces)
     .where(and(eq(schema.namespaces.organizationId, organizationId), eq(schema.namespaces.name, DEFAULT_NAMESPACE)))
@@ -63,7 +73,7 @@ async function createFeatureFlagRow({ server, users }: TestSetup, name: string) 
 
   const [featureFlag] = await server.db
     .insert(schema.featureFlags)
-    .values({ name, organizationId, namespaceId: namespace.id })
+    .values({ name, organizationId, namespaceId: namespaceId ?? defaultNamespace.id })
     .returning({ id: schema.featureFlags.id })
     .execute();
 
@@ -173,6 +183,67 @@ describe('RouterConfigMapperUpdater', () => {
     const { version, 'signature-sha256': signature } = uploads[0].metadata;
     expect(version).toBeTruthy();
     expect(signature).toBe(createHash('sha256').update(version).update(mapperContent).digest('hex'));
+  });
+
+  test.each([
+    { order: 'before', foreignFirst: true },
+    { order: 'after', foreignFirst: false },
+  ])(
+    "that the mapper uses the hash of the graph's own feature flag when a hash for a feature flag with the same name in another namespace is saved $order it",
+    async ({ foreignFirst }, testContext) => {
+      const setup = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => setup.server.close());
+
+      const graph = await createGraph(setup);
+      const featureFlagName = genID('flag');
+      const otherNamespaceId = await createNamespaceRow(setup);
+      const otherNamespaceFeatureFlagId = await createFeatureFlagRow(setup, featureFlagName, otherNamespaceId);
+      await setRouterConfigHash(setup, graph.id, 'base-hash');
+
+      const saveOwnHash = async () => {
+        const featureFlagId = await createFeatureFlagRow(setup, featureFlagName);
+        await setRouterConfigHash(setup, graph.id, 'own-flag-hash', featureFlagId);
+      };
+      const saveOtherNamespaceHash = () =>
+        setRouterConfigHash(setup, graph.id, 'other-namespace-flag-hash', otherNamespaceFeatureFlagId);
+
+      if (foreignFirst) {
+        await saveOtherNamespaceHash();
+        await saveOwnHash();
+      } else {
+        await saveOwnHash();
+        await saveOtherNamespaceHash();
+      }
+
+      const updater = createUpdater(setup);
+      updater.schedule(graph);
+      expect(await updater.flush()).toHaveLength(0);
+
+      const mapperContent = await readBlob(setup.blobStorage, graph.mapperKey);
+      expect(JSON.parse(mapperContent)).toStrictEqual({ '': 'base-hash', [featureFlagName]: 'own-flag-hash' });
+    },
+  );
+
+  test('that the mapper leaves out a hash saved only under a feature flag from another namespace', async (testContext) => {
+    const setup = await SetupTest({ dbname, chClient });
+    testContext.onTestFinished(() => setup.server.close());
+
+    const graph = await createGraph(setup);
+    const featureFlagName = genID('flag');
+    const otherNamespaceFeatureFlagId = await createFeatureFlagRow(
+      setup,
+      featureFlagName,
+      await createNamespaceRow(setup),
+    );
+    await setRouterConfigHash(setup, graph.id, 'base-hash');
+    await setRouterConfigHash(setup, graph.id, 'other-namespace-flag-hash', otherNamespaceFeatureFlagId);
+
+    const updater = createUpdater(setup);
+    updater.schedule(graph);
+    expect(await updater.flush()).toHaveLength(0);
+
+    const mapperContent = await readBlob(setup.blobStorage, graph.mapperKey);
+    expect(JSON.parse(mapperContent)).toStrictEqual({ '': 'base-hash' });
   });
 
   test('that flush uploads an empty mapper when the graph has no router config hashes', async (testContext) => {
