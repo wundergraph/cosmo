@@ -16,11 +16,15 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 )
 
-var catalogSchema = strings.Replace(preparedSchema, "type Query {", "type Query { available(id: ID!): Boolean!", 1)
+var catalogSchema = strings.Replace(preparedSchema, "type Query { product(id: ID!)", "type Query { available(id: ID!): Boolean! product(id: ID!, filter: Filter)", 1) + `
+	enum Status { READY PENDING }
+	input Filter { tags: [String!]! status: Status prices: [[Int!]] child: Filter }
+`
 
 const (
-	stockQuery   = "query Stock($id: ID!) { product(id: $id) { name } available(id: $id) }"
-	detailsQuery = `query Details($id: ID!, $count: Int!) {
+	filteredQuery = "query Filtered($id: ID!, $filter: Filter!) { product(id: $id, filter:$filter) { name } available(id: $id) }"
+	stockQuery    = "query Stock($id: ID!) { product(id: $id) { name } available(id: $id) }"
+	detailsQuery  = `query Details($id: ID!, $count: Int!) {
 		item: product(id: $id) {
 			id name price description
 			seller { ...Profile }
@@ -62,7 +66,13 @@ func configureCatalog(tb testing.TB, h *PreHandler, client *http.Client) {
 			}),
 			source("stock", plan.TypeFields{{TypeName: "Query", FieldNames: []string{"available"}}}, nil),
 		},
-		Fields: plan.FieldConfigurations{field("Query", "product", "id"), field("Query", "available", "id"), field("Product", "reviews", "first")},
+		Fields: plan.FieldConfigurations{
+			{TypeName: "Query", FieldName: "product", Arguments: []plan.ArgumentConfiguration{
+				{Name: "id", SourceType: plan.FieldArgumentSource},
+				{Name: "filter", SourceType: plan.FieldArgumentSource},
+			}},
+			field("Query", "available", "id"), field("Product", "reviews", "first"),
+		},
 	}
 	caches := h.operationProcessor.caches
 	caches.Plan = newPreparedTestCache[*planWithMetaData](tb)
@@ -73,6 +83,7 @@ func configureCatalog(tb testing.TB, h *PreHandler, client *http.Client) {
 // the plan. Stop before dispatch so no network latency enters the sample.
 func BenchmarkPreparedOperation(b *testing.B) {
 	for _, tc := range []struct{ name, query, variables string }{
+		{"Nested", filteredQuery, `{"filter":{"tags":["fresh","local"],"status":"READY","prices":[[20,30],[99]],"child":{"tags":[]}},"id":"`},
 		{"Small", stockQuery, `{"id":"`},
 		{"Medium", detailsQuery, `{"count":20,"id":"`},
 	} {
