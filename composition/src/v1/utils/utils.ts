@@ -300,7 +300,7 @@ export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: S
 
 // The public two-argument merge has no composition limit.
 export function mergeRequiredScopesByAND(target: Array<Set<string>>, source: Array<Set<string>>): Array<Set<string>> {
-  return mergeScopesByAND(target, source);
+  return mergeScopesByAND(target, source).scopes;
 }
 
 export function mergeRequiredScopesByOR(targetScopes: Array<Set<string>>, sourceScopes: Array<Set<string>>): boolean {
@@ -335,11 +335,11 @@ export function upsertFieldAuthorizationData(
     incomingData.originalData.requiredScopes,
     MAX_OR_SCOPES,
   );
-  if (!inherited || !original) {
+  if (!inherited.success || !original.success) {
     return false;
   }
-  existingData.inheritedData.requiredScopes = inherited;
-  existingData.originalData.requiredScopes = original;
+  existingData.inheritedData.requiredScopes = inherited.scopes;
+  existingData.originalData.requiredScopes = original.scopes;
   return true;
 }
 
@@ -388,9 +388,9 @@ export function upsertAuthorizationData(
   }
 
   for (const [target, { coords, requirements }] of pending) {
-    const scopes = mergeScopeRequirements(requirements, MAX_OR_SCOPES);
-    if (scopes) {
-      target.requiredScopes = scopes;
+    const result = mergeScopeRequirements(requirements, MAX_OR_SCOPES);
+    if (result.success) {
+      target.requiredScopes = result.scopes;
     } else {
       invalidORScopesCoords.add(coords);
     }

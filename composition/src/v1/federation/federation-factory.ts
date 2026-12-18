@@ -2641,15 +2641,15 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            const scopes = mergeRequiredScopesByAND(
+            const result = mergeRequiredScopesByAND(
               fieldAuthData.inheritedData.requiredScopes,
               namedTypeAuthData.requiredScopes,
               MAX_OR_SCOPES,
             );
-            if (!scopes) {
+            if (!result.success) {
               this.invalidORScopesCoords.add(coords);
             } else {
-              fieldAuthData.inheritedData.requiredScopes = scopes;
+              fieldAuthData.inheritedData.requiredScopes = result.scopes;
             }
             break;
           }

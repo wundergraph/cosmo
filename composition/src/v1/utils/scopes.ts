@@ -2,7 +2,8 @@ import { addIterableToSet, addSets } from '../../utils/utils';
 
 type Alternative = { scopes: Set<string>; index: number };
 type Requirement = Array<Set<string>>;
-type ScopesResult = { success: true; scopes: Requirement } | { success: false };
+type ScopesSuccess = { success: true; scopes: Requirement };
+type ScopesResult = ScopesSuccess | { success: false };
 
 function scopeKey(scopes: Set<string>): string {
   return JSON.stringify([...scopes].sort());
@@ -98,24 +99,24 @@ function orderRequirements(groups: Requirement[], limit: number): Requirement[] 
   return ordered;
 }
 
-export function mergeScopeRequirements(groups: Requirement[], limit: number): Requirement | undefined {
+export function mergeScopeRequirements(groups: Requirement[], limit: number): ScopesResult {
   const requirements = orderRequirements(groups, limit);
   if (requirements.length < 2) {
     const scopes = requirements[0] ?? [];
-    return scopes.length <= limit ? [...scopes] : undefined;
+    return scopes.length <= limit ? { success: true, scopes: [...scopes] } : { success: false };
   }
 
   let merged = requirements[0];
   for (let i = 1; i < requirements.length; i++) {
     const next = mergeRequiredScopesByAND(merged, requirements[i], limit);
-    if (!next) {
+    if (!next.success) {
       // A later requirement could reduce this result below the limit.
       // Trying other merge orders can repeat the same expensive work for every starting pair, so we stop here.
-      return undefined;
+      return next;
     }
-    merged = next;
+    merged = next.scopes;
   }
-  return merged;
+  return { success: true, scopes: merged };
 }
 
 function partitionScopeAlternatives(target: Array<Set<string>>, source: Array<Set<string>>, reduced: boolean) {
@@ -204,25 +205,17 @@ function* scopeProductsBySize(
   }
 }
 
-export function mergeRequiredScopesByAND(target: Array<Set<string>>, source: Array<Set<string>>): Array<Set<string>>;
-export function mergeRequiredScopesByAND(
-  target: Array<Set<string>>,
-  source: Array<Set<string>>,
-  limit: number,
-): Array<Set<string>> | undefined;
-export function mergeRequiredScopesByAND(
-  target: Array<Set<string>>,
-  source: Array<Set<string>>,
-  limit = Infinity,
-): Array<Set<string>> | undefined {
+export function mergeRequiredScopesByAND(target: Requirement, source: Requirement): ScopesSuccess;
+export function mergeRequiredScopesByAND(target: Requirement, source: Requirement, limit: number): ScopesResult;
+export function mergeRequiredScopesByAND(target: Requirement, source: Requirement, limit = Infinity): ScopesResult {
   if (!target.length || !source.length) {
     if (target.length + source.length > limit) {
-      return undefined;
+      return { success: false };
     }
     for (const scopes of source) {
       target.push(new Set(scopes));
     }
-    return target;
+    return { success: true, scopes: target };
   }
   const reduced = isReduced(target) && isReduced(source);
   const targetNames = new Set<string>();
@@ -230,12 +223,11 @@ export function mergeRequiredScopesByAND(
     addIterableToSet({ source: scopes, target: targetNames });
   }
   if (!reduced || source.some((scopes) => !scopes.isDisjointFrom(targetNames))) {
-    const result = deduplicateScopes(scopeProductsBySize(target, source, reduced), limit);
-    return result.success ? result.scopes : undefined;
+    return deduplicateScopes(scopeProductsBySize(target, source, reduced), limit);
   }
   // Disjoint, reduced inputs produce distinct alternatives with no redundant supersets.
   if (target.length * source.length > limit) {
-    return undefined;
+    return { success: false };
   }
   const products: Array<Set<string>> = [];
   for (const sourceScopes of source) {
@@ -243,5 +235,5 @@ export function mergeRequiredScopesByAND(
       products.push(addSets(sourceScopes, targetScopes));
     }
   }
-  return products;
+  return { success: true, scopes: products };
 }
