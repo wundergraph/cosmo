@@ -389,7 +389,9 @@ describe('Authorization directives tests', () => {
           [subgraph],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(fieldConfigurations[0][configurationKey]).toEqual(JSON.parse(expected));
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: 'item', [configurationKey]: JSON.parse(expected) },
+        ]);
         const coercionWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
         expect(coercionWarnings).toHaveLength(1);
         expect(coercionWarnings[0].subgraph.name).toBe('catalog');
@@ -516,7 +518,9 @@ describe('Authorization directives tests', () => {
       alternatives.push(['read']);
       const subgraph = subgraphWithAuthorization(JSON.stringify(alternatives), POLICY);
       const result = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-      expect(result.fieldConfigurations[0].requiredPolicies).toEqual([['read']]);
+      expect(result.fieldConfigurations).toMatchObject([
+        { typeName: QUERY, fieldName: 'item', requiredPolicies: [['read']] },
+      ]);
       expect(result.warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
     });
 
@@ -1941,26 +1945,45 @@ describe('Authorization directives tests', () => {
         expect(emptyAlternativeWarnings[0].message).toContain('Composition ignores empty alternatives.');
       });
 
-      test.each([
-        { input: '[[], ["b"], []]', expected: [['b']], warningCount: 1 },
-        { input: '[[]]', expected: [], warningCount: 1 },
-        { input: '[]', expected: [], warningCount: 0 },
-      ])(
-        'that @policy on Query.item with $input produces $warningCount empty alternative warnings',
-        ({ input, expected, warningCount }) => {
-          const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
-            [subgraphWithAuthorization(input, POLICY)],
-            ROUTER_COMPATIBILITY_VERSION_ONE,
-          );
-          expect(fieldConfigurations[0]?.requiredPolicies ?? []).toEqual(expected);
-          const emptyAlternativeWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
-          expect(emptyAlternativeWarnings).toHaveLength(warningCount);
-          for (const { message } of emptyAlternativeWarnings) {
-            expect(message).toContain('The "@policy" directive on "Query.item" in subgraph "catalog"');
-            expect(message).toContain('Composition ignores empty alternatives.');
-          }
-        },
-      );
+      function federateItemPolicies(input: string) {
+        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
+          [subgraphWithAuthorization(input, POLICY)],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        const itemWarnings = warnings
+          .map(({ message }) => message)
+          .filter((message) => message.includes('"Query.item"'));
+        return { fieldConfigurations, itemWarnings };
+      }
+
+      const itemWithoutPolicies = {
+        typeName: QUERY,
+        fieldName: 'item',
+        argumentNames: [],
+        requiredScopes: [],
+        requiresAuthentication: false,
+      };
+      const emptyAlternativeWarning =
+        'The "@policy" directive on "Query.item" in subgraph "catalog" contains an empty alternative. ' +
+        'Composition ignores empty alternatives.';
+
+      test('that Query.item keeps policy b and warns once for two empty alternatives', () => {
+        const { fieldConfigurations, itemWarnings } = federateItemPolicies('[[], ["b"], []]');
+        expect(fieldConfigurations).toMatchObject([{ typeName: QUERY, fieldName: 'item', requiredPolicies: [['b']] }]);
+        expect(itemWarnings).toStrictEqual([emptyAlternativeWarning]);
+      });
+
+      test('that Query.item omits requiredPolicies and warns once for a single empty alternative', () => {
+        const { fieldConfigurations, itemWarnings } = federateItemPolicies('[[]]');
+        expect(fieldConfigurations).toStrictEqual([itemWithoutPolicies]);
+        expect(itemWarnings).toStrictEqual([emptyAlternativeWarning]);
+      });
+
+      test('that Query.item omits requiredPolicies without a warning for an empty outer list', () => {
+        const { fieldConfigurations, itemWarnings } = federateItemPolicies('[]');
+        expect(fieldConfigurations).toStrictEqual([itemWithoutPolicies]);
+        expect(itemWarnings).toHaveLength(0);
+      });
 
       function policiesByField(subgraphs: Subgraph[]) {
         const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -2324,29 +2347,35 @@ describe('Authorization directives tests', () => {
           [entity, interfaceObject],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        for (const typeName of ['Node', 'User']) {
-          const configuration = fieldConfigurations.find(
-            (field) => field.typeName === typeName && field.fieldName === 'secret',
-          );
-          expect(configuration?.requiredPolicies).toStrictEqual(JSON.parse(alternatives));
-        }
+        const requiredPolicies = JSON.parse(alternatives);
+        expect(fieldConfigurations).toContainEqual(
+          expect.objectContaining({ typeName: 'Node', fieldName: 'secret', requiredPolicies }),
+        );
+        expect(fieldConfigurations).toContainEqual(
+          expect.objectContaining({ typeName: 'User', fieldName: 'secret', requiredPolicies }),
+        );
       });
 
-      test.each([127, 128, 256])(
-        'that Query.item retains %i policy alternatives with warnings starting at 128',
-        (count) => {
-          const subgraph = subgraphWithAuthorization(authorizationAlternatives('policy', count), POLICY);
-          const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
-            [subgraph],
-            ROUTER_COMPATIBILITY_VERSION_ONE,
-          );
-          expect(fieldConfigurations[0].requiredPolicies).toHaveLength(count);
-          const policyCountWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
-          expect(policyCountWarnings.map(({ message }) => message)).toStrictEqual(
-            count >= 128 ? [expect.stringContaining(`"Query.item" has ${count} alternatives for @policy`)] : [],
-          );
-        },
-      );
+      function expectItemPolicyAlternatives(count: number, expectedWarnings: string[]) {
+        const alternatives = authorizationAlternatives('policy', count);
+        const { fieldConfigurations, itemWarnings } = federateItemPolicies(alternatives);
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: 'item', requiredPolicies: JSON.parse(alternatives) },
+        ]);
+        expect(itemWarnings).toStrictEqual(expectedWarnings);
+      }
+
+      test('that Query.item retains 127 policy alternatives without a warning', () => {
+        expectItemPolicyAlternatives(127, []);
+      });
+
+      test('that Query.item retains 128 policy alternatives and warns at the threshold', () => {
+        expectItemPolicyAlternatives(128, [expect.stringContaining('"Query.item" has 128 alternatives for @policy')]);
+      });
+
+      test('that Query.item retains the maximum of 256 policy alternatives and warns once', () => {
+        expectItemPolicyAlternatives(256, [expect.stringContaining('"Query.item" has 256 alternatives for @policy')]);
+      });
 
       test('that a base graph rejects 272 alternatives inherited from @policy on return types', () => {
         const result = federateSubgraphsFailure([subgraphWithReturnTypePolicies()], ROUTER_COMPATIBILITY_VERSION_ONE);
@@ -2369,7 +2398,9 @@ describe('Authorization directives tests', () => {
           subgraphWithSharedFieldPolicies('inventory', authorizationAlternatives('policy', 17)),
         ];
         const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(fieldConfigurations[0].requiredPolicies).toStrictEqual(JSON.parse(matching));
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: 'ids', requiredPolicies: JSON.parse(matching) },
+        ]);
       });
 
       test('that a third subgraph reduces 289 policy combinations to 17 matching pairs in either order', () => {
@@ -2382,7 +2413,12 @@ describe('Authorization directives tests', () => {
           [c, b, a],
         ]) {
           const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
-          expect(fieldConfigurations[0].requiredPolicies?.map((pair) => [...pair].sort())).toStrictEqual(pairs);
+          const fields = fieldConfigurations.map(({ typeName, fieldName, requiredPolicies }) => ({
+            typeName,
+            fieldName,
+            requiredPolicies: requiredPolicies?.map((pair) => [...pair].sort()),
+          }));
+          expect(fields).toMatchObject([{ typeName: QUERY, fieldName: 'ids', requiredPolicies: pairs }]);
         }
       });
 
