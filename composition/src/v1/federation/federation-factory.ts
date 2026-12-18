@@ -99,14 +99,13 @@ import {
   SUBSCRIPTION_FILTER_INPUT_NAMES,
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
+import { newAuthorizationData, newFieldAuthorizationData } from '../utils/authorization';
+import { mergeRequiredScopesByAND } from '../utils/scopes';
 import {
   isNodeLeaf,
   isObjectDefinitionData,
   mapToArrayOfValues,
-  mergeRequiredScopesByAND,
-  newAuthorizationData,
   newEntityInterfaceFederationData,
-  newFieldAuthorizationData,
   upsertAuthorizationConfiguration,
   upsertEntityInterfaceFederationData,
   upsertFieldAuthorizationData,
@@ -2641,20 +2640,14 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            if (
-              fieldAuthData.inheritedData.requiredScopes.length * namedTypeAuthData.requiredScopes.length >
-              MAX_OR_SCOPES
-            ) {
+            const result = mergeRequiredScopesByAND(
+              fieldAuthData.inheritedData.requiredScopes,
+              namedTypeAuthData.requiredScopes,
+            );
+            if (!result.success) {
               this.invalidORScopesCoords.add(coords);
             } else {
-              fieldAuthData.inheritedData.requiredScopesByOR = mergeRequiredScopesByAND(
-                fieldAuthData.inheritedData.requiredScopesByOR,
-                namedTypeAuthData.requiredScopesByOR,
-              );
-              fieldAuthData.inheritedData.requiredScopes = mergeRequiredScopesByAND(
-                fieldAuthData.inheritedData.requiredScopes,
-                namedTypeAuthData.requiredScopes,
-              );
+              fieldAuthData.inheritedData.requiredScopes = result.scopes;
             }
             break;
           }
@@ -3325,13 +3318,18 @@ export class FederationFactory {
     return { condition: firstCondition, success: true };
   }
 
+  // Lodash clones the factory for each contract. The clones cannot call native private methods.
+  private reportORScopesLimitErrorIfDetected() {
+    if (this.invalidORScopesCoords.size > 0) {
+      this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
+    }
+  }
+
   buildFederationResult(): FederationResult {
     if (this.subscriptionFilterDataByFieldPath.size > 0) {
       this.validateSubscriptionFiltersAndGenerateConfiguration();
     }
-    if (this.invalidORScopesCoords.size > 0) {
-      this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
-    }
+    this.reportORScopesLimitErrorIfDetected();
     this.handleCustomDirectiveDefinitionNodes();
     const definitionsWithInterfaces: Array<InterfaceImplementationData> = [];
     this.pushParentDefinitionDataToDocumentDefinitions(definitionsWithInterfaces);
@@ -3394,7 +3392,7 @@ export class FederationFactory {
       });
     }
     for (const authorizationData of this.authorizationDataByParentTypeName.values()) {
-      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData);
+      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData, this.warnings);
     }
     return {
       directiveDefinitionByName: this.directiveDefinitionByName,
@@ -3680,6 +3678,7 @@ export class FederationFactory {
     if (this.subscriptionFilterDataByFieldPath.size > 0) {
       this.validateSubscriptionFiltersAndGenerateConfiguration();
     }
+    this.reportORScopesLimitErrorIfDetected();
     this.handleCustomDirectiveDefinitionNodes();
     const interfaceImplementations: InterfaceImplementationData[] = [];
     this.pushParentDefinitionDataToDocumentDefinitions(interfaceImplementations);
@@ -3721,7 +3720,7 @@ export class FederationFactory {
       });
     }
     for (const authorizationData of this.authorizationDataByParentTypeName.values()) {
-      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData);
+      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData, this.warnings);
     }
     return {
       directiveDefinitionByName: this.directiveDefinitionByName,

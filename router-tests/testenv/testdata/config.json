@@ -2246,18 +2246,6 @@
                 "write:all"
               ]
             }
-          ],
-          "requiredOrScopesByOr": [
-            {
-              "requiredAndScopes": [
-                "write:fact"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "write:all"
-              ]
-            }
           ]
         }
       },
@@ -2426,19 +2414,6 @@
                 "read:all"
               ]
             }
-          ],
-          "requiredOrScopesByOr": [
-            {
-              "requiredAndScopes": [
-                "read:employee",
-                "read:private"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "read:all"
-              ]
-            }
           ]
         }
       },
@@ -2458,18 +2433,6 @@
                 "read:all"
               ]
             }
-          ],
-          "requiredOrScopesByOr": [
-            {
-              "requiredAndScopes": [
-                "read:fact"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "read:all"
-              ]
-            }
           ]
         }
       },
@@ -2479,13 +2442,6 @@
         "authorizationConfiguration": {
           "requiresAuthentication": true,
           "requiredOrScopes": [
-            {
-              "requiredAndScopes": [
-                "read:secret"
-              ]
-            }
-          ],
-          "requiredOrScopesByOr": [
             {
               "requiredAndScopes": [
                 "read:secret"
@@ -2524,18 +2480,6 @@
                 "read:all"
               ]
             }
-          ],
-          "requiredOrScopesByOr": [
-            {
-              "requiredAndScopes": [
-                "read:scalar"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "read:all"
-              ]
-            }
           ]
         }
       },
@@ -2562,18 +2506,6 @@
                 "read:all"
               ]
             }
-          ],
-          "requiredOrScopesByOr": [
-            {
-              "requiredAndScopes": [
-                "read:scalar"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "read:all"
-              ]
-            }
           ]
         }
       },
@@ -2590,18 +2522,6 @@
         "authorizationConfiguration": {
           "requiresAuthentication": true,
           "requiredOrScopes": [
-            {
-              "requiredAndScopes": [
-                "read:scalar"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "read:all"
-              ]
-            }
-          ],
-          "requiredOrScopesByOr": [
             {
               "requiredAndScopes": [
                 "read:scalar"
@@ -2621,20 +2541,6 @@
         "authorizationConfiguration": {
           "requiresAuthentication": true,
           "requiredOrScopes": [
-            {
-              "requiredAndScopes": [
-                "read:scalar",
-                "read:miscellaneous"
-              ]
-            },
-            {
-              "requiredAndScopes": [
-                "read:all",
-                "read:miscellaneous"
-              ]
-            }
-          ],
-          "requiredOrScopesByOr": [
             {
               "requiredAndScopes": [
                 "read:scalar",
@@ -4893,18 +4799,6 @@
                       "write:all"
                     ]
                   }
-                ],
-                "requiredOrScopesByOr": [
-                  {
-                    "requiredAndScopes": [
-                      "write:fact"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "write:all"
-                    ]
-                  }
                 ]
               }
             },
@@ -5073,19 +4967,6 @@
                       "read:all"
                     ]
                   }
-                ],
-                "requiredOrScopesByOr": [
-                  {
-                    "requiredAndScopes": [
-                      "read:employee",
-                      "read:private"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "read:all"
-                    ]
-                  }
                 ]
               }
             },
@@ -5105,18 +4986,6 @@
                       "read:all"
                     ]
                   }
-                ],
-                "requiredOrScopesByOr": [
-                  {
-                    "requiredAndScopes": [
-                      "read:fact"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "read:all"
-                    ]
-                  }
                 ]
               }
             },
@@ -5126,13 +4995,6 @@
               "authorizationConfiguration": {
                 "requiresAuthentication": true,
                 "requiredOrScopes": [
-                  {
-                    "requiredAndScopes": [
-                      "read:secret"
-                    ]
-                  }
-                ],
-                "requiredOrScopesByOr": [
                   {
                     "requiredAndScopes": [
                       "read:secret"
@@ -5171,18 +5033,6 @@
                       "read:all"
                     ]
                   }
-                ],
-                "requiredOrScopesByOr": [
-                  {
-                    "requiredAndScopes": [
-                      "read:scalar"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "read:all"
-                    ]
-                  }
                 ]
               }
             },
@@ -5209,18 +5059,6 @@
                       "read:all"
                     ]
                   }
-                ],
-                "requiredOrScopesByOr": [
-                  {
-                    "requiredAndScopes": [
-                      "read:scalar"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "read:all"
-                    ]
-                  }
                 ]
               }
             },
@@ -5237,18 +5075,6 @@
               "authorizationConfiguration": {
                 "requiresAuthentication": true,
                 "requiredOrScopes": [
-                  {
-                    "requiredAndScopes": [
-                      "read:scalar"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "read:all"
-                    ]
-                  }
-                ],
-                "requiredOrScopesByOr": [
                   {
                     "requiredAndScopes": [
                       "read:scalar"
@@ -5268,20 +5094,6 @@
               "authorizationConfiguration": {
                 "requiresAuthentication": true,
                 "requiredOrScopes": [
-                  {
-                    "requiredAndScopes": [
-                      "read:scalar",
-                      "read:miscellaneous"
-                    ]
-                  },
-                  {
-                    "requiredAndScopes": [
-                      "read:all",
-                      "read:miscellaneous"
-                    ]
-                  }
-                ],
-                "requiredOrScopesByOr": [
                   {
                     "requiredAndScopes": [
                       "read:scalar",

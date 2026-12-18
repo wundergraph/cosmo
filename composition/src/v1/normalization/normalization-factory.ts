@@ -59,8 +59,9 @@ import {
   MAX_OR_SCOPES,
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
+import { newAuthorizationData, newFieldAuthorizationData } from '../utils/authorization';
+import { reduceScopes, type ScopesResult } from '../utils/scopes';
 import {
-  addScopes,
   fieldDatasToSimpleFieldDatas,
   isCompositeOutputNodeKind,
   isObjectDefinitionData,
@@ -68,8 +69,6 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
-  newAuthorizationData,
-  newFieldAuthorizationData,
 } from '../utils/utils';
 import {
   blankCacheTagFormatErrorMessage,
@@ -219,8 +218,10 @@ import {
 } from '../../router-configuration/types';
 import { printTypeNode } from '@graphql-tools/merge';
 import {
+  coercedScopesArgumentWarning,
   composedOneOfDirectiveWarning,
   consumerInactiveThresholdInvalidValueWarning,
+  emptyScopeAlternativeWarning,
   externalEntityExtensionKeyFieldWarning,
   externalInterfaceFieldsWarning,
   fieldAlreadyProvidedWarning,
@@ -737,7 +738,7 @@ export class NormalizationFactory {
     const definedArgumentNames = new Set<ArgumentName>();
     const duplicateArgumentNames = new Set<ArgumentName>();
     const unexpectedArgumentNames = new Set<ArgumentName>();
-    const requiredScopes: Array<Set<string>> = [];
+    let requiredScopes: Array<Set<string>> = [];
     for (const argumentNode of directiveNode.arguments) {
       const argumentName = argumentNode.name.value;
       if (definedArgumentNames.has(argumentName)) {
@@ -801,12 +802,15 @@ export class NormalizationFactory {
       if (!isRequiresScopes || argumentName !== SCOPES) {
         continue;
       }
-      this.extractRequiredScopes({
+      const result = this.extractRequiredScopes({
         directiveCoords,
-        // Casts are safe because invalid arguments would short circuit
-        orScopes: (argumentNode.value as ListValueNode).values,
-        requiredScopes,
+        orScopes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
       });
+      if (result.success) {
+        requiredScopes = result.scopes;
+      } else {
+        this.invalidORScopesCoords.add(directiveCoords);
+      }
     }
     if (isCost) {
       this.handleCostDirective({ data, directiveCoords, directiveNode, errorMessages });
@@ -3112,21 +3116,52 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
-  extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {
-    if (orScopes.length > MAX_OR_SCOPES) {
-      this.invalidORScopesCoords.add(directiveCoords);
-      return;
-    }
-    for (const scopes of orScopes) {
-      const newANDScopes = new Set<string>();
-      for (const scope of (scopes as ListValueNode).values) {
-        newANDScopes.add((scope as StringValueNode).value);
-      }
-      if (newANDScopes.size < 1) {
+  #coerceScopesArgument(value: ConstValueNode, directiveCoords: string): ReadonlyArray<ListValueNode> {
+    const groups = value.kind === Kind.LIST ? value.values : [value];
+    let coerced: ConstValueNode[] | undefined;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      if (group.kind === Kind.LIST) {
+        coerced?.push(group);
         continue;
       }
-      addScopes(requiredScopes, newANDScopes);
+      coerced ??= groups.slice(0, i);
+      coerced.push({ kind: Kind.LIST, values: [group] });
     }
+    if (coerced) {
+      this.warnings.push(
+        coercedScopesArgumentWarning({
+          coords: directiveCoords,
+          subgraphName: this.subgraphName,
+          originalValue: print(value),
+          coercedValue: print({ kind: Kind.LIST, values: coerced }),
+        }),
+      );
+    }
+    return (coerced ?? groups) as ReadonlyArray<ListValueNode>;
+  }
+
+  extractRequiredScopes({
+    directiveCoords,
+    orScopes,
+  }: Omit<HandleRequiresScopesDirectiveParams, 'requiredScopes'>): ScopesResult {
+    const alternatives: Array<Set<string>> = [];
+    for (const alternative of orScopes) {
+      const { values } = alternative as ListValueNode;
+      // An empty set is a subset of every alternative. Reduction would discard all other alternatives in this directive.
+      if (values.length === 0) {
+        continue;
+      }
+      const scopes = new Set<string>();
+      for (const scope of values) {
+        scopes.add((scope as StringValueNode).value);
+      }
+      alternatives.push(scopes);
+    }
+    if (alternatives.length < orScopes.length) {
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
+    }
+    return reduceScopes(alternatives, MAX_OR_SCOPES);
   }
 
   getKafkaPublishConfiguration(

@@ -188,7 +188,8 @@ message Scopes {
 message AuthorizationConfiguration {
   bool requires_authentication = 1;
   repeated Scopes required_or_scopes = 2;
-  repeated Scopes required_or_scopes_by_or = 3;
+  // Older router configurations can contain this field. Use required_or_scopes instead.
+  repeated Scopes required_or_scopes_by_or = 3 [deprecated = true];
 }
 
 message FieldConfiguration {
