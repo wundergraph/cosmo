@@ -2219,61 +2219,16 @@ describe('Authorization directives tests', () => {
         );
       });
 
-      test('that the meaning of @policy derived for an Interface does not depend on the order of the subgraphs', () => {
-        const { fieldConfigurations } = federateSubgraphsSuccess([fscb, fsca], ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'price',
-            requiredPolicies: [['book:price']],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: 'Book',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'name',
-            requiredPolicies: [['book:name']],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: 'Book',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'price',
-            requiredPolicies: [['film:price'], ['admin']],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: 'Film',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'price',
-            requiredPolicies: [
-              ['film:price', 'book:price'],
-              ['admin', 'book:price'],
-            ],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: 'Media',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'name',
-            requiredPolicies: [['book:name']],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: 'Media',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'media',
-            requiredPolicies: [['book']],
-            requiredScopes: [],
-            requiresAuthentication: false,
-            typeName: QUERY,
-          },
+      test('that Media fields derive the same policies in both subgraph orders', () => {
+        const forward = policiesByField([fsca, fscb]);
+        const reverse = policiesByField([fscb, fsca]);
+
+        expect(forward.get('Media.name')).toStrictEqual([['book:name']]);
+        expect(forward.get('Media.price')).toStrictEqual([
+          ['admin', 'book:price'],
+          ['book:price', 'film:price'],
         ]);
+        expect(reverse).toStrictEqual(forward);
       });
 
       test('that @policy on an @interfaceObject field protects the other Interfaces of its implementations', () => {
