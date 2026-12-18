@@ -1439,9 +1439,26 @@ func (h *WebsocketHandler) HandleMessage(handler *WebSocketConnectionHandler, ms
 				zap.ByteString("stack", debug.Stack()),
 			)
 			if msg.Type == wsproto.MessageTypeSubscribe {
-				handler.subscriptions.Delete(msg.ID)
+				// The panic can occur after the engine registered the subscription. Remove
+				// it there too, because the client cannot complete an ID we no longer track.
+				if value, ok := handler.subscriptions.LoadAndDelete(msg.ID); ok {
+					if subscriptionID, ok := value.(int64); ok {
+						uErr := handler.graphqlHandler.executor.Resolver.UnsubscribeSubscription(resolve.SubscriptionIdentifier{
+							ConnectionID:   handler.connectionID,
+							SubscriptionID: subscriptionID,
+						})
+						if uErr != nil {
+							h.logger.Warn("unsubscribing after websocket panic", zap.Error(uErr))
+						}
+					}
+				}
 				if wErr := handler.writeErrorMessage(msg.ID, errors.New("internal server error")); wErr != nil {
 					h.logger.Warn("writing error message", zap.Error(wErr))
+				} else if handler.protocol.Subprotocol() == wsproto.SubscriptionsTransportWSSubprotocol {
+					// subscriptions-transport-ws sends errors in a non-terminal data frame.
+					if cErr := handler.protocol.Complete(msg.ID); cErr != nil {
+						h.logger.Warn("writing complete message", zap.Error(cErr))
+					}
 				}
 			}
 			err = nil
