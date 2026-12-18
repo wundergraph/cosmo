@@ -2676,7 +2676,7 @@ export class FederationFactory {
         }
         const contribution = newAuthorizationData(interfaceData.name);
         contribution.requiredScopes = concreteAuthData.requiredScopes;
-        this.#collectImplementationFieldScopes(interfaceData, concreteAuthData, contribution);
+        this.collectImplementationFieldScopes(interfaceData, concreteAuthData, contribution);
         if (contribution.requiredScopes.length || contribution.fieldAuthDataByFieldName.size) {
           requirements.push(contribution);
         }
@@ -2688,7 +2688,7 @@ export class FederationFactory {
     }
   }
 
-  #collectImplementationFieldScopes(
+  private collectImplementationFieldScopes(
     interfaceData: InterfaceDefinitionData,
     concreteAuthData: AuthorizationData,
     contribution: AuthorizationData,
