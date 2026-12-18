@@ -840,7 +840,10 @@ export class NormalizationFactory {
         undefinedRequiredArgumentsErrorMessage(directiveName, requiredArgumentNames, undefinedArgumentNames),
       );
     }
-    if (errorMessages.length > 0 || (!isRequiresScopes && !isPolicy)) {
+    if (!isRequiresScopes && !isPolicy) {
+      return errorMessages;
+    }
+    if (errorMessages.length > 0) {
       return errorMessages;
     }
     const requirementsKey = isPolicy ? 'requiredPolicies' : 'requiredScopes';
