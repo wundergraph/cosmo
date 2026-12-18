@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,15 +16,40 @@ import (
 
 // The subgraphs echo the current variable so that a stale value is visible
 // in the response even if all of the operation metadata is correct.
-type catalogTransport struct{}
+type catalogTransport struct {
+	mu    sync.Mutex
+	calls []subgraphVariables
+}
 
-func (catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+type subgraphVariables struct {
+	host      string
+	variables string
+}
+
+func (tr *catalogTransport) takeCalls() []subgraphVariables {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	calls := tr.calls
+	tr.calls = nil
+	return calls
+}
+
+func (tr *catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	defer r.Body.Close()
-	var input struct{ Variables map[string]string }
+	var input struct{ Variables json.RawMessage }
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		return nil, err
 	}
-	id := input.Variables["a"]
+	tr.mu.Lock()
+	tr.calls = append(tr.calls, subgraphVariables{r.Host, string(input.Variables)})
+	tr.mu.Unlock()
+	var variables struct {
+		ID string `json:"a"`
+	}
+	if err := json.Unmarshal(input.Variables, &variables); err != nil {
+		return nil, err
+	}
+	id := variables.ID
 	if id == "" {
 		return nil, fmt.Errorf("missing remapped variable in %v", input.Variables)
 	}
@@ -34,38 +60,40 @@ func (catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{"Content-Type": {"application/json"}}}, nil
 }
 
+type catalogResult struct {
+	Status  int
+	Headers http.Header
+	Body    string
+}
+
+func executeCatalog(t *testing.T, server *replayServer, in replayInput) catalogResult {
+	t.Helper()
+	h := server.h
+	r := in.request(t)
+	w := httptest.NewRecorder()
+	rc := buildRequestContext(requestContextOptions{r: r, w: w, requestLogger: h.log})
+	handler := NewGraphQLHandler(HandlerOptions{Executor: h.executor, Log: h.log, TracerProvider: h.tracerProvider, EnableCacheResponseHeaders: true})
+	h.Handler(handler).ServeHTTP(w, r.WithContext(withRequestContext(t.Context(), rc)))
+	h.operationProcessor.caches.Wait()
+	return catalogResult{w.Code, w.Header(), w.Body.String()}
+}
+
 func TestPreparedOperationFederatedExecution(t *testing.T) {
 	newServer := func(cached bool) *replayServer {
 		s := newReplayServer(t, catalogSchema, cached)
-		configureCatalog(t, s.h, &http.Client{Transport: catalogTransport{}})
+		configureCatalog(t, s.h, &http.Client{Transport: &catalogTransport{}})
 		s.h.queryPlansEnabled = true
 		s.h.executor.Resolver = resolve.New(t.Context(), resolve.ResolverOptions{})
 		return s
 	}
 	cached, ordinary := newServer(true), newServer(false)
-	type result struct {
-		Status  int
-		Headers http.Header
-		Body    string
-	}
-	run := func(server *replayServer, in replayInput) result {
-		t.Helper()
-		h := server.h
-		r := in.request(t)
-		w := httptest.NewRecorder()
-		rc := buildRequestContext(requestContextOptions{r: r, w: w, requestLogger: h.log})
-		handler := NewGraphQLHandler(HandlerOptions{Executor: h.executor, Log: h.log, TracerProvider: h.tracerProvider, EnableCacheResponseHeaders: true})
-		h.Handler(handler).ServeHTTP(w, r.WithContext(withRequestContext(t.Context(), rc)))
-		h.operationProcessor.caches.Wait()
-		return result{w.Code, w.Header(), w.Body.String()}
-	}
 	in := replayInput{subject: "alice", client: "web", flag: "blue"}
 	for i, id := range []string{"one", "two", "one", "three", "two", "one", "three"} {
 		in.body = operationBody(stockQuery, fmt.Sprintf(`{"id":%q}`, id))
 		in.subject = fmt.Sprintf("subject%d", i)
 		in.includePlan = i == 4
-		got := run(cached, in)
-		require.Equal(t, run(ordinary, in), got)
+		got := executeCatalog(t, cached, in)
+		require.Equal(t, executeCatalog(t, ordinary, in), got)
 		require.Equal(t, http.StatusOK, got.Status)
 		if in.includePlan {
 			var out struct {
@@ -104,4 +132,51 @@ func TestPreparedOperationIntrospectionIdentity(t *testing.T) {
 	require.True(t, (&OperationKit{prepared: p}).isIntrospectionOperation())
 	in.subject = ""
 	require.Equal(t, ordinary.replay(t, in), cached.replay(t, in))
+}
+
+func TestPreparedOperationForwardsCurrentNestedInput(t *testing.T) {
+	type catalog struct {
+		server    *replayServer
+		transport *catalogTransport
+	}
+	newCatalog := func(cached bool) catalog {
+		s := newReplayServer(t, catalogSchema, cached)
+		tr := &catalogTransport{}
+		configureCatalog(t, s.h, &http.Client{Transport: tr})
+		s.h.executor.Resolver = resolve.New(t.Context(), resolve.ResolverOptions{})
+		return catalog{s, tr}
+	}
+	cached, ordinary := newCatalog(true), newCatalog(false)
+	in := replayInput{subject: "alice", client: "web"}
+	run := func(c catalog) (catalogResult, map[string]string) {
+		t.Helper()
+		got := executeCatalog(t, c.server, in)
+		require.Equal(t, http.StatusOK, got.Status)
+		require.Equal(t, `{"data":{"product":{"name":"one"},"available":true}}`, got.Body)
+		calls := c.transport.takeCalls()
+		require.Len(t, calls, 2)
+		inputs := make(map[string]string)
+		for _, call := range calls {
+			inputs[call.host] = call.variables
+		}
+		return got, inputs
+	}
+	const first = `{"tags":["a"],"status":"READY","prices":[[12]],"child":{"tags":["old"]}}`
+	const next = `{"tags":["b","c"],"status":"PENDING","prices":[[42,20],[]],"child":{"tags":[]}}`
+	for i, filter := range []string{first, first, next, next, first} {
+		in.body = operationBody(filteredQuery, `{"id":"one","filter":`+filter+`}`)
+		if i == 2 {
+			require.NotNil(t, preparedFor(t, cached.server.h, in))
+			// A fallback would have to parse the document.
+			for _, k := range cached.server.h.operationProcessor.parseKits {
+				k.parser = nil
+			}
+		}
+		want, wantVars := run(ordinary)
+		got, gotVars := run(cached)
+		require.Equal(t, want, got)
+		require.Equal(t, wantVars, gotVars)
+		require.JSONEq(t, `{"a":"one","b":`+filter+`}`, gotVars["products"])
+		require.JSONEq(t, `{"a":"one"}`, gotVars["stock"])
+	}
 }

@@ -74,12 +74,13 @@ func (s *handlerScope) prepareOperation(o *OperationKit) *preparedOperation {
 		version:       strings.Clone(client.Version),
 		flag:          strings.Clone(flag),
 	}
+	compiler := inputCompiler{schema: o.operationProcessor.executor.ClientSchema, objects: make(map[int]inputCheck)}
 	for _, ref := range doc.OperationDefinitions[o.operationDefinitionRef].VariableDefinitions.Refs {
 		t := doc.VariableDefinitions[ref].Type
-		if doc.VariableDefinitionHasDefaultValue(ref) || doc.TypeIsList(t) {
+		if doc.VariableDefinitionHasDefaultValue(ref) {
 			return nil
 		}
-		check := scalarCheck(doc.ResolveTypeNameString(t))
+		check := compiler.compile(doc, t)
 		if check == nil {
 			return nil
 		}
@@ -119,22 +120,36 @@ func (p *preparedOperation) matches(s *handlerScope) bool {
 		op.clientInfo.Version != p.version || s.r.Header.Get(featureFlagHeader) != p.flag {
 		return false
 	}
-	// Count supplied variables to reject duplicates and undeclared keys.
+	return checkFields(p.variables, op.variables) && !bytes.Contains(s.body, []byte(`\u`)) && utf8.Valid(s.body)
+}
+
+// A formatter can edit string bytes after matches checked the inputs.
+// Recheck the JSON only on edits, since an enum may no longer be valid.
+func (b *preparedBody) acceptsFormatterEdits(original, current []byte) bool {
+	if (original == nil && b.variables == string(current)) || bytes.Equal(original, current) {
+		return true
+	}
+	value, err := astjson.ParseBytes(current)
+	return err == nil && utf8.Valid(current) && !bytes.Contains(current, []byte(`\u`)) && checkFields(b.operation.variables, value)
+}
+
+func checkFields(fields []preparedVariable, object *astjson.Value) bool {
+	// Counting matches rejects both duplicates and undeclared keys.
 	matched := 0
-	for _, variable := range p.variables {
-		value := op.variables.Get(variable.name)
+	for _, field := range fields {
+		value := object.Get(field.name)
 		if value != nil {
 			matched++
 		}
 		if value == nil || value.Type() == astjson.TypeNull {
-			if variable.required {
+			if field.required {
 				return false
 			}
-		} else if !variable.check(value) {
+		} else if !field.check(value) {
 			return false
 		}
 	}
-	return matched == op.variables.GetObject().Len() && !bytes.Contains(s.body, []byte(`\u`)) && utf8.Valid(s.body)
+	return matched == object.GetObject().Len()
 }
 
 // Each underlying cache can evict independently. Keep the same reads,
