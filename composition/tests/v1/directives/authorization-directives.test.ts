@@ -2466,6 +2466,30 @@ describe('Authorization directives tests', () => {
         expectItemPolicyAlternatives(256, [expect.stringContaining('"Query.item" has 256 alternatives for @policy')]);
       });
 
+      test.each([
+        { field: 'status', returnType: 'Status!', definition: 'enum Status @policy(policies: [["type"]]) { ACTIVE }' },
+        { field: 'dates', returnType: '[Date!]!', definition: 'scalar Date @policy(policies: [["type"]])' },
+      ])('that Query.$field combines field and return type policies', ({ field, returnType, definition }) => {
+        const catalog = createSubgraph(
+          'catalog',
+          `
+            type Query {
+              ${field}: ${returnType} @policy(policies: [["field"]])
+            }
+
+            ${definition}
+          `,
+        );
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [catalog],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toMatchObject([
+          { typeName: QUERY, fieldName: field, requiredPolicies: [['type', 'field']] },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(definition);
+      });
+
       test('that a base graph rejects 272 alternatives inherited from @policy on return types', () => {
         const result = federateSubgraphsFailure([subgraphWithReturnTypePolicies()], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toStrictEqual([orPoliciesLimitError(MAX_OR_POLICIES, ['Query.enum', 'Query.scalar'])]);
