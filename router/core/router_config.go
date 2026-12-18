@@ -384,6 +384,7 @@ func (c *Config) Usage() map[string]any {
 
 	usage["mcp"] = c.mcp.Enabled
 	usage["mcp_enable_arbitrary_operations"] = c.mcp.EnableArbitraryOperations
+	usage["mcp_split_arbitrary_operations"] = c.mcp.SplitArbitraryOperations
 	usage["mcp_exclude_mutations"] = c.mcp.ExcludeMutations
 	usage["mcp_expose_schema"] = c.mcp.ExposeSchema
 

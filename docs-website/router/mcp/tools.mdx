@@ -11,12 +11,14 @@ The MCP server gives AI models a set of tools they can discover and execute. It 
 
 ## Built-in Tools
 
-| Tool                 | Description                                                                                                                         |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `get_operation_info` | Returns instructions for executing the operation behind one of your tools directly via HTTP and integrating it into an application. |
-| `get_schema`         | Returns the full GraphQL schema of the API, helping AI models understand the entire API structure.                                  |
-| `execute_graphql`    | Executes an arbitrary GraphQL query or mutation, letting AI models craft operations beyond the tools you have created.              |
-| `generate_query`     | Uses Cosmo Cloud Prompt to Query to generate a GraphQL operation from a natural-language prompt.                                    |
+| Tool                       | Description                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_operation_info`       | Returns instructions for executing the operation behind one of your tools directly via HTTP and integrating it into an application.             |
+| `get_schema`               | Returns the full GraphQL schema of the API, helping AI models understand the entire API structure.                                              |
+| `execute_graphql`          | Executes an arbitrary GraphQL query or mutation, letting AI models craft operations beyond the tools you have created.                          |
+| `execute_graphql_query`    | Executes an arbitrary GraphQL query. Replaces `execute_graphql` when arbitrary operations are [split](#separate-tools-for-reads-and-writes).    |
+| `execute_graphql_mutation` | Executes an arbitrary GraphQL mutation. Replaces `execute_graphql` when arbitrary operations are [split](#separate-tools-for-reads-and-writes). |
+| `generate_query`           | Uses Cosmo Cloud Prompt to Query to generate a GraphQL operation from a natural-language prompt.                                                |
 
 <Warning>
     `get_schema` and `execute_graphql` are disabled by default because they expose your full API surface to AI models.
@@ -24,6 +26,24 @@ The MCP server gives AI models a set of tools they can discover and execute. It 
     [`enable_arbitrary_operations: true`](/router/mcp/configuration) respectively, and only when arbitrary access is
     intended. Prefer creating focused tools.
 </Warning>
+
+### Separate Tools for Reads and Writes
+
+`execute_graphql` runs both queries and mutations, so an MCP client can't tell a read from a write by the tool alone. Some clients and app directories need that distinction. For example, a client might run reads without asking and ask the user before each write. Set `split_arbitrary_operations: true` to register two tools in place of `execute_graphql`:
+
+- `execute_graphql_query` runs only queries. It's annotated with `readOnlyHint: true` and `destructiveHint: false`.
+- `execute_graphql_mutation` runs only mutations. It's annotated with `destructiveHint: true`. The router lists it only when `exclude_mutations` is `false`.
+
+```yaml config.yaml
+mcp:
+  enabled: true
+  enable_arbitrary_operations: true
+  split_arbitrary_operations: true
+```
+
+After the scope check, each tool returns a tool error for an operation of the other type and names the tool to use instead. If `exclude_mutations` is `true`, there is no mutation tool to name, so the query tool just rejects mutations. Both tools return a tool error for subscriptions and for a document that can't be parsed, without sending it to the router.
+
+To require different OAuth scopes for reads and writes, set [`oauth.scopes.execute_graphql_query` and `oauth.scopes.execute_graphql_mutation`](/router/mcp/oauth/scopes#built-in-tool-scopes). A tool without its own scopes requires the scopes of `execute_graphql`.
 
 ### Generate a GraphQL Operation with Cosmo Cloud
 
