@@ -57,6 +57,14 @@ function isReduced(groups: Requirement): boolean {
   return result.success && result.scopes.length === groups.length;
 }
 
+function hasOverlappingScopes(target: Requirement, source: Requirement): boolean {
+  const targetNames = new Set<string>();
+  for (const scopes of target) {
+    addIterableToSet({ source: scopes, target: targetNames });
+  }
+  return source.some((scopes) => !scopes.isDisjointFrom(targetNames));
+}
+
 function firstSubsetIndices(sets: Array<Set<string>>, candidates: Array<Set<string>>): number[] {
   const indices = new Map<string, number>();
   let smallestSize = Infinity;
@@ -220,11 +228,7 @@ export function mergeRequiredScopesByAND(
     return { success: true, scopes: target };
   }
   const reduced = isReduced(target) && isReduced(source);
-  const targetNames = new Set<string>();
-  for (const scopes of target) {
-    addIterableToSet({ source: scopes, target: targetNames });
-  }
-  if (!reduced || source.some((scopes) => !scopes.isDisjointFrom(targetNames))) {
+  if (!reduced || hasOverlappingScopes(target, source)) {
     return deduplicateScopes(scopeProductsBySize(target, source, reduced), limit);
   }
   // Disjoint, reduced inputs produce distinct alternatives with no redundant supersets.
