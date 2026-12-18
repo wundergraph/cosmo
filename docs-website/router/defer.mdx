@@ -103,12 +103,13 @@ The router accepts these forms:
 
 The `Accept` header also selects the response format:
 
-- A `multipart/mixed` element without a format version, or with `incrementalSpec=v0.2`, selects the `incrementalSpec=v0.2` format.
-  Its position in the header does not matter.
-- Otherwise, a `multipart/mixed;deferSpec=20220824` element selects the older format.
-  A wildcard next to that element does not change the choice.
-- A wildcard without a `multipart/mixed` element selects the `incrementalSpec=v0.2` format.
-  So does a request without an `Accept` header.
+- A `multipart/mixed` element without a format version, or with
+  `incrementalSpec=v0.2`, selects the `incrementalSpec=v0.2` format. Its
+  position in the header does not matter.
+- Otherwise, a `multipart/mixed;deferSpec=20220824` element selects the older
+  format. A wildcard next to that element does not change the choice.
+- A wildcard without a `multipart/mixed` element selects the
+  `incrementalSpec=v0.2` format. So does a request without an `Accept` header.
 
 The `Accept` header can allow none of these forms.
 If the operation contains an active `@defer`, the router answers with a GraphQL error.

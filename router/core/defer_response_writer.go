@@ -145,22 +145,23 @@ const (
 	// incrementalSpec=v0.2 format, or accepts anything.
 	deferAcceptCompatible deferAcceptVerdict = iota
 	// deferAcceptLegacy: a multipart/mixed element has deferSpec=20220824.
-	// No multipart/mixed element lacks a format parameter,
-	// and none has incrementalSpec=v0.2 without deferSpec.
+	// No multipart/mixed element lacks a format parameter, and none has incrementalSpec=v0.2.
 	deferAcceptLegacy
 	// deferAcceptNoMultipart: the Accept header allows neither multipart/mixed
 	// nor a matching wildcard.
 	deferAcceptNoMultipart
-	// deferAcceptUnsupportedSpec: every multipart/mixed element names an
-	// incremental delivery format the router does not produce.
+	// deferAcceptUnsupportedSpec: the multipart/mixed elements name only
+	// incremental delivery formats the router does not produce.
 	deferAcceptUnsupportedSpec
 )
 
-// deferAccept inspects the Accept header of a request whose operation contains
-// @defer. A multipart/mixed element without a format parameter, or with
+// deferAccept inspects the Accept header of a request whose operation contains @defer.
+// It picks the newest format among those that the header names and the router produces.
+// A multipart/mixed element without a format parameter, or with
 // incrementalSpec set to the supported version, is compatible, wherever it stands in the list.
 // Otherwise an element with deferSpec=20220824 selects the legacy format.
 // An element with another deferSpec or incrementalSpec version is not supported.
+// Two format parameters in one element count like two elements.
 // Both a legacy and an unsupported element win over "multipart/*" and "*/*" wildcards:
 // a client that names the format it can parse is more specific than a wildcard next to it.
 // A missing Accept header means the client accepts anything (RFC 9110).
@@ -186,6 +187,9 @@ func deferAccept(r *http.Request) (deferAcceptVerdict, string) {
 			wildcard = true
 		case multipartMime:
 			// mime.ParseMediaType lowercases parameter names.
+			if v, ok := params["incrementalspec"]; ok && v == deferIncrementalSpec {
+				return deferAcceptCompatible, ""
+			}
 			if v, ok := params["deferspec"]; ok {
 				if v == deferLegacySpec {
 					legacy = true
@@ -194,7 +198,7 @@ func deferAccept(r *http.Request) (deferAcceptVerdict, string) {
 				}
 				continue
 			}
-			if v, ok := params["incrementalspec"]; ok && v != deferIncrementalSpec {
+			if v, ok := params["incrementalspec"]; ok {
 				unsupported = "incrementalSpec=" + v
 				continue
 			}
