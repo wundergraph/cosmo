@@ -12,6 +12,7 @@ import { CLI, CLISteps } from '../ui/cli';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { ARTCustomEdge, FetchFlow, ReactFlowARTFetchNode, ReactFlowARTMultiFetchNode } from './fetch-flow';
 import { FetchWaterfall } from './fetch-waterfall';
+import { getHeaderValue, hasTraceResponse } from './trace-view-utils';
 import {
   collectCachedFetches,
   parseResponseCacheRequestTrace,
@@ -511,7 +512,7 @@ const Trace = ({
 
   if (view === 'waterfall' && tree) {
     try {
-      const wgTraceHeader = JSON.parse(headers)['X-WG-TRACE'];
+      const wgTraceHeader = getHeaderValue(JSON.parse(headers), 'X-WG-TRACE');
       if (
         (typeof wgTraceHeader === 'string' || Array.isArray(wgTraceHeader)) &&
         wgTraceHeader.includes('exclude_load_stats')
@@ -617,21 +618,7 @@ export const TraceView = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeResponse]);
 
-  const { hasTraceHeader, hasTraceInResponse } = useMemo(() => {
-    try {
-      const parsedHeaders = JSON.parse(headers || '{}');
-      const parsedResponse = JSON.parse(activeResponse || '{}');
-
-      return {
-        hasTraceHeader: !!parsedHeaders['X-WG-TRACE'],
-        hasTraceInResponse: !!parsedResponse?.extensions?.trace,
-      };
-    } catch {
-      return { hasTraceHeader: false, hasTraceInResponse: false };
-    }
-  }, [headers, activeResponse]);
-
-  const hasTrace = hasTraceHeader && hasTraceInResponse;
+  const hasTrace = useMemo(() => hasTraceResponse(headers, activeResponse), [headers, activeResponse]);
 
   const [view, setView] = useState<'tree' | 'waterfall'>('tree');
 
