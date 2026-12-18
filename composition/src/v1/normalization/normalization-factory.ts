@@ -59,6 +59,7 @@ import {
   MAX_OR_SCOPES,
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
+import { newAuthorizationData, newFieldAuthorizationData } from '../utils/authorization';
 import { reduceScopes, type ScopesResult } from '../utils/scopes';
 import {
   fieldDatasToSimpleFieldDatas,
@@ -68,8 +69,6 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
-  newAuthorizationData,
-  newFieldAuthorizationData,
 } from '../utils/utils';
 import {
   blankCacheTagFormatErrorMessage,
