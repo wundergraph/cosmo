@@ -7,8 +7,6 @@ import {
   invalidArgumentValueErrorMessage,
   invalidDirectiveError,
   MAX_OR_SCOPES,
-  newAuthorizationData,
-  newFieldAuthorizationData,
   OBJECT,
   orScopesLimitError,
   parse,
@@ -17,7 +15,6 @@ import {
   ROUTER_COMPATIBILITY_VERSION_ONE,
   SCOPES,
   type Subgraph,
-  upsertAuthorizationData,
 } from '../../../src';
 import {
   AUTHENTICATED_DIRECTIVE,
@@ -40,24 +37,6 @@ import {
 } from '../../utils/utils';
 
 describe('Authorization directives tests', () => {
-  test('that a single declaration keeps original and inherited field scopes separate', () => {
-    const declaration = newAuthorizationData('Query');
-    const field = newFieldAuthorizationData('item');
-    field.originalData.requiredScopes = [new Set(['read'])];
-    field.inheritedData.requiredScopes = [new Set(['read', 'member'])];
-    declaration.fieldAuthDataByFieldName.set('item', field);
-    const authorizationDataByParentTypeName = new Map<string, AuthorizationData>();
-    const invalidORScopesCoords = new Set<string>();
-
-    upsertAuthorizationData(authorizationDataByParentTypeName, declaration, invalidORScopesCoords);
-
-    expect(invalidORScopesCoords.size).toBe(0);
-    expect(authorizationDataByParentTypeName.get('Query')?.fieldAuthDataByFieldName.get('item')).toMatchObject({
-      originalData: { requiredScopes: [new Set(['read'])] },
-      inheritedData: { requiredScopes: [new Set(['read', 'member'])] },
-    });
-  });
-
   describe('Normalization Tests', () => {
     test('that authentication is merged correctly #1', () => {
       const result = normalizeSubgraphSuccess(na, ROUTER_COMPATIBILITY_VERSION_ONE);

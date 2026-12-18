@@ -263,8 +263,6 @@ export function updateEntityData({ entityData, keyFieldSetDataByFieldSet, subgra
   }
 }
 
-export { newAuthorizationData, newFieldAuthorizationData } from './authorization';
-
 export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: Set<string>) {
   for (let i = targetORScopes.length - 1; i > -1; i--) {
     if (targetORScopes[i].isSubsetOf(sourceANDScopes)) {
