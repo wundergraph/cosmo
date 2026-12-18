@@ -13,7 +13,7 @@ function scopeKey(scopes: Set<string>): string {
 // Restore the original order to keep the router configuration stable.
 function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): ScopesResult {
   const retained: Alternative[] = [];
-  const keys = new Set<string>();
+  const visitedKeys = new Set<string>();
   let currentSize = -1;
   let smallerCount = 0;
   for (const alternative of alternatives) {
@@ -21,10 +21,10 @@ function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): 
     if (scopes.size !== currentSize) {
       currentSize = scopes.size;
       smallerCount = retained.length;
-      keys.clear();
+      visitedKeys.clear();
     }
     const key = scopeKey(scopes);
-    if (keys.has(key)) {
+    if (visitedKeys.has(key)) {
       continue;
     }
     let redundant = false;
@@ -40,7 +40,7 @@ function deduplicateScopes(alternatives: Iterable<Alternative>, limit: number): 
     if (retained.length === limit) {
       return { success: false };
     }
-    keys.add(key);
+    visitedKeys.add(key);
     retained.push(alternative);
   }
   return { success: true, scopes: retained.sort((a, b) => a.index - b.index).map(({ scopes }) => scopes) };
