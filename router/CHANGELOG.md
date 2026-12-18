@@ -4,6 +4,28 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.386.2](https://github.com/wundergraph/cosmo/compare/router@0.386.1...router@0.386.2) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** bump graphql-go-tools to v2.37.1 ([#3802](https://github.com/wundergraph/cosmo/issues/3802)) ([eb386c1](https://github.com/wundergraph/cosmo/commit/eb386c1132c07561540357520b2e39506c26f12c)) (@Noroth)
+
+## [0.386.1](https://github.com/wundergraph/cosmo/compare/router@0.386.0...router@0.386.1) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** enforce limits on saturated costs ([#3719](https://github.com/wundergraph/cosmo/issues/3719)) ([d7e6ff1](https://github.com/wundergraph/cosmo/commit/d7e6ff1c571ed48b9b057b33c9c9b6b92c9b72ce)) (@fiam)
+
+## [0.386.0](https://github.com/wundergraph/cosmo/compare/router@0.385.0...router@0.386.0) (2026-12-14)
+
+### Features
+
+* add total variations of query and complexity metrics to query planner ([#3623](https://github.com/wundergraph/cosmo/issues/3623)) ([62a0533](https://github.com/wundergraph/cosmo/commit/62a05331a67804581a0592afd91b062f9481c38c)) (@alepane21)
+
+### Bug Fixes
+
+* **router:** decide introspection authentication on the normalized operation ([#3738](https://github.com/wundergraph/cosmo/issues/3738)) ([40c2912](https://github.com/wundergraph/cosmo/commit/40c2912627968cd5598482c74985d05d85ccf899)) (@endigma)
+
 ## [0.385.0](https://github.com/wundergraph/cosmo/compare/router@0.384.1...router@0.385.0) (2026-12-14)
 
 ### Features
