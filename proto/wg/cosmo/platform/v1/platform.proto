@@ -2454,11 +2454,23 @@ message GetGraphFieldUsageResponse {
     string subgraphName = 2;
     int64 requestCount = 3; // requests this subgraph resolved the field in
   }
+  enum UnresolvedSubgraphReason {
+    UNSPECIFIED = 0;
+    NON_UUID_ID = 1; // as in a router config composed with wgc, which numbers its subgraphs
+    SUBGRAPH_NOT_FOUND = 2; // no subgraph of the organization has the id, as when it was deleted since
+  }
+  message UnresolvedSubgraph {
+    string subgraphId = 1;
+    int64 requestCount = 2;
+    UnresolvedSubgraphReason reason = 3;
+  }
   message Field {
     string typeName = 1;
     string fieldName = 2;
     int64 requestCount = 3;
     repeated Subgraph subgraphs = 4; // a request resolved by several subgraphs counts for each of them, deleted or unresolvable subgraphs are left out but stay in requestCount
+    optional bool isSubgraphAttributionComplete = 5; // false when unresolvedSubgraphs is not empty
+    repeated UnresolvedSubgraph unresolvedSubgraphs = 6; // the subgraphs left out of subgraphs, as they have no name
   }
   Response response = 1;
   repeated Field fields = 2; // only fields that were used in the window, in no defined order

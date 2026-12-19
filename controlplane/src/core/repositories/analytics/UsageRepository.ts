@@ -3,6 +3,7 @@ import {
   FieldUsageMeta,
   RequestSeriesItem,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import { validate as isValidUuid } from 'uuid';
 import { ClickHouseClient } from '../../clickhouse/index.js';
 import { DateRange, GraphFieldUsage, TimeFilters } from '../../../types/index.js';
 import { flipDateRangeValuesIfNeeded } from '../../util.js';
@@ -272,7 +273,11 @@ export class UsageRepository {
       const count = BigInt(row.requestCount);
       field.requestCount += count;
       // Every subgraph that resolved the field gets the full count, as the subgraph filter of schema checks does.
-      for (const subgraphId of row.subgraphIds) {
+      // Postgres stores subgraph UUIDs in lowercase, whatever case the router reported them in.
+      const subgraphIds = new Set(
+        row.subgraphIds.map((subgraphId) => (isValidUuid(subgraphId) ? subgraphId.toLowerCase() : subgraphId)),
+      );
+      for (const subgraphId of subgraphIds) {
         field.subgraphs.set(subgraphId, (field.subgraphs.get(subgraphId) ?? 0n) + count);
       }
     }

@@ -4,6 +4,7 @@ import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb
 import {
   GetGraphFieldUsageRequest,
   GetGraphFieldUsageResponse,
+  GetGraphFieldUsageResponse_UnresolvedSubgraphReason,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -102,18 +103,44 @@ export function getGraphFieldUsage(
       ),
     );
 
-    const fields = fieldsData.map((field) => ({
-      typeName: field.typeName,
-      fieldName: field.fieldName,
-      requestCount: field.requestCount,
-      // A subgraph deleted since the requests, or reported by a non-UUID id, has no name, so its counts are left out.
-      subgraphs: field.subgraphs.flatMap((subgraph) => {
-        const subgraphName = subgraphNames[subgraph.subgraphId];
-        return subgraphName === undefined
-          ? []
-          : [{ subgraphId: subgraph.subgraphId, subgraphName, requestCount: subgraph.requestCount }];
-      }),
-    }));
+    const fields = fieldsData.map((field) => {
+      const subgraphs: { subgraphId: string; subgraphName: string; requestCount: bigint }[] = [];
+      const unresolvedSubgraphs: {
+        subgraphId: string;
+        requestCount: bigint;
+        reason: GetGraphFieldUsageResponse_UnresolvedSubgraphReason;
+      }[] = [];
+      // A subgraph deleted since the requests, or reported by a non-UUID id, has no name, so its counts are listed apart.
+      for (const { subgraphId, requestCount } of field.subgraphs) {
+        if (!isValidUuid(subgraphId)) {
+          unresolvedSubgraphs.push({
+            subgraphId,
+            requestCount,
+            reason: GetGraphFieldUsageResponse_UnresolvedSubgraphReason.NON_UUID_ID,
+          });
+          continue;
+        }
+        const subgraphName = subgraphNames[subgraphId];
+        if (subgraphName === undefined) {
+          unresolvedSubgraphs.push({
+            subgraphId,
+            requestCount,
+            reason: GetGraphFieldUsageResponse_UnresolvedSubgraphReason.SUBGRAPH_NOT_FOUND,
+          });
+          continue;
+        }
+        subgraphs.push({ subgraphId, subgraphName, requestCount });
+      }
+
+      return {
+        typeName: field.typeName,
+        fieldName: field.fieldName,
+        requestCount: field.requestCount,
+        subgraphs,
+        isSubgraphAttributionComplete: unresolvedSubgraphs.length === 0,
+        unresolvedSubgraphs,
+      };
+    });
 
     return {
       response: {
