@@ -12,6 +12,7 @@ import { getFieldUsage } from './analytics/getFieldUsage.js';
 import { getGraphFieldUsage } from './analytics/getGraphFieldUsage.js';
 import { getGraphMetrics } from './analytics/getGraphMetrics.js';
 import { getMetricsErrorRate } from './analytics/getMetricsErrorRate.js';
+import { getGraphMetricsHealth } from './analytics/getGraphMetricsHealth.js';
 import { getOperationContent } from './analytics/getOperationContent.js';
 import { getOrganizationRequestsCount } from './analytics/getOrganizationRequestsCount.js';
 import { getSubgraphMetrics } from './analytics/getSubgraphMetrics.js';
@@ -693,6 +694,10 @@ function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     getMetricsErrorRate: (req, ctx) => {
       return getMetricsErrorRate(opts, req, ctx);
+    },
+
+    getGraphMetricsHealth: (req, ctx) => {
+      return getGraphMetricsHealth(opts, req, ctx);
     },
 
     getTrace: (req, ctx) => {

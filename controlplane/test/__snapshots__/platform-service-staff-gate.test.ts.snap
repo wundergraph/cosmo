@@ -49,6 +49,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "getGraphCollections",
   "getGraphFieldUsage",
   "getGraphMetrics",
+  "getGraphMetricsHealth",
   "getInvitations",
   "getLatestSubgraphSDL",
   "getMetricsErrorRate",

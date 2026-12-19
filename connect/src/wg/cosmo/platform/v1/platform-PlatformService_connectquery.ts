@@ -1020,6 +1020,11 @@ export const getGraphMetrics = PlatformService.method.getGraphMetrics;
 export const getMetricsErrorRate = PlatformService.method.getMetricsErrorRate;
 
 /**
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetGraphMetricsHealth
+ */
+export const getGraphMetricsHealth = PlatformService.method.getGraphMetricsHealth;
+
+/**
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetSubgraphMetrics
  */
 export const getSubgraphMetrics = PlatformService.method.getSubgraphMetrics;
