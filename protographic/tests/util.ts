@@ -11,8 +11,7 @@ export function validateProtoDefinition(protoText: string): void {
   // Create a root instance
   const root = new protobufjs.Root();
 
-  // Load the common wrappers into the root
-  root.loadSync('google/protobuf/wrappers.proto');
+  root.loadSync(['google/protobuf/wrappers.proto', 'google/protobuf/field_mask.proto']);
 
   // Use protobufjs to parse the text without writing to a file
   const parsedRoot = protobufjs.parse(protoText, root).root;
