@@ -673,6 +673,103 @@ describe('@interfaceObject tests', () => {
     );
   });
 
+  test('that the router configuration preserves @external key fields from an Interface Object on each implementation', () => {
+    const accounts = createSubgraph(
+      'accounts',
+      `
+        interface Account @key(fields: "id") @key(fields: "username") {
+          id: ID!
+          username: String!
+          displayName: String!
+        }
+
+        type User implements Account @key(fields: "id") @key(fields: "username") {
+          id: ID!
+          username: String!
+          displayName: String!
+        }
+
+        type Bot implements Account @key(fields: "id") @key(fields: "username") {
+          id: ID!
+          username: String!
+          displayName: String!
+        }
+      `,
+    );
+    const profiles = createSubgraph(
+      'profiles',
+      `
+        type Query {
+          accountByUsername(username: String!): Account
+        }
+
+        type Account @key(fields: "id") @key(fields: "username") @interfaceObject {
+          id: ID! @external
+          username: String!
+          avatarUrl: String!
+        }
+      `,
+    );
+
+    const { subgraphConfigBySubgraphName } = federateSubgraphsSuccess(
+      [accounts, profiles],
+      ROUTER_COMPATIBILITY_VERSION_ONE,
+    );
+    const profilesConfig = subgraphConfigBySubgraphName.get(profiles.name);
+
+    // For { accountByUsername(username: "ada") { avatarUrl displayName } }, profiles supplies avatarUrl
+    // and the username the router needs to fetch displayName from accounts.
+    for (const typeName of ['User', 'Bot']) {
+      const config = profilesConfig?.configurationDataByTypeName.get(typeName);
+      expect(config?.keys?.map((key) => key.selectionSet).sort(), typeName).toStrictEqual(['id', 'username']);
+      expect(config?.externalFieldNames, typeName).toStrictEqual(new Set(['id']));
+      expect(config?.fieldNames, typeName).toStrictEqual(new Set(['username', 'avatarUrl']));
+    }
+  });
+
+  test('that the router configuration retains the keys and @external fields from both Interface Objects', () => {
+    const catalog = createSubgraph(
+      'catalog',
+      `
+        type Query { book: Book }
+        interface Publication @key(fields: "isbn") { isbn: ID! }
+        interface Product @key(fields: "sku") { sku: ID! }
+
+        type Book implements Publication & Product @key(fields: "isbn") @key(fields: "sku") {
+          isbn: ID!
+          sku: ID!
+        }
+      `,
+    );
+    const details = createSubgraph(
+      'details',
+      `
+        type Publication @key(fields: "isbn") @interfaceObject {
+          isbn: ID! @external
+          pageCount: Int!
+        }
+
+        type Product @key(fields: "sku") @interfaceObject {
+          sku: ID! @external
+          inStock: Boolean!
+        }
+      `,
+    );
+
+    const { subgraphConfigBySubgraphName } = federateSubgraphsSuccess(
+      [catalog, details],
+      ROUTER_COMPATIBILITY_VERSION_ONE,
+    );
+    const configByTypeName = subgraphConfigBySubgraphName.get(details.name)?.configurationDataByTypeName;
+    const bookConfig = configByTypeName?.get('Book');
+
+    expect(bookConfig?.keys?.map((key) => key.selectionSet).sort()).toStrictEqual(['isbn', 'sku']);
+    expect(bookConfig?.externalFieldNames).toStrictEqual(new Set(['isbn', 'sku']));
+    expect(bookConfig?.fieldNames).toStrictEqual(new Set(['pageCount', 'inStock']));
+    expect(configByTypeName?.get('Publication')?.keys?.map((key) => key.selectionSet)).toStrictEqual(['isbn']);
+    expect(configByTypeName?.get('Product')?.keys?.map((key) => key.selectionSet)).toStrictEqual(['sku']);
+  });
+
   test('that @external fields to satisfy an entity Interface are propagated from Interface Object to implementations', () => {
     const { federatedGraphSchema } = federateSubgraphsSuccess([fda, fdb], ROUTER_COMPATIBILITY_VERSION_ONE);
     expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
