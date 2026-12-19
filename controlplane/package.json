@@ -1,6 +1,6 @@
 {
   "name": "controlplane",
-  "version": "0.276.2",
+  "version": "0.276.3",
   "private": true,
   "description": "WunderGraph Cosmo Controlplane",
   "type": "module",
