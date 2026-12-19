@@ -59,6 +59,11 @@ describe('Concurrent subgraph publish tests', () => {
         if (data.key.endsWith('/mapper.json')) {
           await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 50)));
         }
+        // Simulate latency for the router config upload too, so a request that saved its hash first
+        // can finish its upload last.
+        if (data.key.endsWith('/latest.json')) {
+          await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 100)));
+        }
 
         return originalPutObject(data);
       });
