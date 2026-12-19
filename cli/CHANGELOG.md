@@ -4,6 +4,16 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.137.1](https://github.com/wundergraph/cosmo/compare/wgc@0.137.0...wgc@0.137.1) (2026-12-19)
+
+**Note:** Version bump only for package wgc
+
+## [0.137.0](https://github.com/wundergraph/cosmo/compare/wgc@0.136.6...wgc@0.137.0) (2026-12-17)
+
+### Features
+
+* **cli:** installation script for macOS + Linux ([#3750](https://github.com/wundergraph/cosmo/issues/3750)) ([2fae73c](https://github.com/wundergraph/cosmo/commit/2fae73ce267fe0c0d1d666ad3c92c53c8cf57cd8)) (@comatory)
+
 ## [0.136.6](https://github.com/wundergraph/cosmo/compare/wgc@0.136.5...wgc@0.136.6) (2026-12-11)
 
 **Note:** Version bump only for package wgc

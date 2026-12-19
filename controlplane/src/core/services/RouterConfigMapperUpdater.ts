@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { DeploymentError } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import pLimit from 'p-limit';
@@ -133,8 +133,23 @@ export class RouterConfigMapperUpdater {
                 featureFlagName: schema.featureFlags.name,
               })
               .from(schema.routerConfigHash)
+              .innerJoin(
+                schema.federatedGraphs,
+                eq(schema.federatedGraphs.id, schema.routerConfigHash.federatedGraphId),
+              )
+              .innerJoin(schema.targets, eq(schema.targets.id, schema.federatedGraphs.targetId))
               .leftJoin(schema.featureFlags, eq(schema.featureFlags.id, schema.routerConfigHash.featureFlagId))
-              .where(eq(schema.routerConfigHash.federatedGraphId, federatedGraphId))
+              .where(
+                and(
+                  eq(schema.routerConfigHash.federatedGraphId, federatedGraphId),
+                  // The mapper has one entry per flag name. A hash saved under a same-named flag
+                  // from another namespace must not take the place of this graph's own flag.
+                  or(
+                    isNull(schema.routerConfigHash.featureFlagId),
+                    eq(schema.featureFlags.namespaceId, schema.targets.namespaceId),
+                  ),
+                ),
+              )
               .execute();
 
             if (signal?.aborted) {

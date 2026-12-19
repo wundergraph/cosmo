@@ -4,6 +4,30 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.387.0](https://github.com/wundergraph/cosmo/compare/router@0.386.3...router@0.387.0) (2026-12-18)
+
+### Features
+
+* **router:** add cursor keyring config and client binding ([#3458](https://github.com/wundergraph/cosmo/issues/3458)) ([90b08d4](https://github.com/wundergraph/cosmo/commit/90b08d432d77f75ce12268154fa7b2d0160d30ea)) (@dkorittki)
+
+## [0.386.3](https://github.com/wundergraph/cosmo/compare/router@0.386.2...router@0.386.3) (2026-12-18)
+
+### Bug Fixes
+
+* start and end defer stream with newlines ([#3803](https://github.com/wundergraph/cosmo/issues/3803)) ([0d7372f](https://github.com/wundergraph/cosmo/commit/0d7372fcfc018ff415210e3f9474e2aa99c54835)) (@ysmolski)
+
+## [0.386.2](https://github.com/wundergraph/cosmo/compare/router@0.386.1...router@0.386.2) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** bump graphql-go-tools to v2.37.1 ([#3802](https://github.com/wundergraph/cosmo/issues/3802)) ([eb386c1](https://github.com/wundergraph/cosmo/commit/eb386c1132c07561540357520b2e39506c26f12c)) (@Noroth)
+
+## [0.386.1](https://github.com/wundergraph/cosmo/compare/router@0.386.0...router@0.386.1) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** enforce limits on saturated costs ([#3719](https://github.com/wundergraph/cosmo/issues/3719)) ([d7e6ff1](https://github.com/wundergraph/cosmo/commit/d7e6ff1c571ed48b9b057b33c9c9b6b92c9b72ce)) (@fiam)
+
 ## [0.386.0](https://github.com/wundergraph/cosmo/compare/router@0.385.0...router@0.386.0) (2026-12-14)
 
 ### Features

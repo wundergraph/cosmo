@@ -4,6 +4,41 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.276.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.2...controlplane@0.276.3) (2026-12-19)
+
+**Note:** Version bump only for package controlplane
+
+## [0.276.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.1...controlplane@0.276.2) (2026-12-18)
+
+### Bug Fixes
+
+* build the router config mapper only from flags in the graph's namespace ([#3821](https://github.com/wundergraph/cosmo/issues/3821)) ([7bc50c1](https://github.com/wundergraph/cosmo/commit/7bc50c136c43d43c8970db54259f29ffe59c5b42)) (@wilsonrivera)
+
+## [0.276.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.0...controlplane@0.276.1) (2026-12-18)
+
+### Bug Fixes
+
+* **controlplane:** scope feature flag router config hashes to the graph namespace ([#3820](https://github.com/wundergraph/cosmo/issues/3820)) ([e92098b](https://github.com/wundergraph/cosmo/commit/e92098b3bb10471face73a71624d6f5edba98fd2)) (@fiam)
+
+## [0.276.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.4...controlplane@0.276.0) (2026-12-18)
+
+### Features
+
+* **controlplane:** add analytics copy policy ([#3596](https://github.com/wundergraph/cosmo/issues/3596)) ([b159e50](https://github.com/wundergraph/cosmo/commit/b159e506065d6cfbda325956d52a75a803050aef)) (@pepol)
+* **controlplane:** sync a PII-free analytics DB ([#3595](https://github.com/wundergraph/cosmo/issues/3595)) ([61038d2](https://github.com/wundergraph/cosmo/commit/61038d2802ad8b2b071ecdbf4e62902cb06a77f9)) (@pepol)
+
+## [0.275.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.3...controlplane@0.275.4) (2026-12-17)
+
+### Bug Fixes
+
+* **controlplane:** check the plan before switching a feature in updateFeatureSettings ([#3715](https://github.com/wundergraph/cosmo/issues/3715)) ([d924a0a](https://github.com/wundergraph/cosmo/commit/d924a0a5b62e64c62921d84d904a5458554cafa6)) (@JivusAyrus)
+
+## [0.275.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.2...controlplane@0.275.3) (2026-12-16)
+
+### Bug Fixes
+
+* **controlplane:** stop retaining completed Connect requests in the Sentry span registry ([#3774](https://github.com/wundergraph/cosmo/issues/3774)) ([93fd2e2](https://github.com/wundergraph/cosmo/commit/93fd2e2ea6f9a8e7c6307c55481bb210d0c2992d)) (@fiam)
+
 ## [0.275.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.1...controlplane@0.275.2) (2026-12-11)
 
 **Note:** Version bump only for package controlplane
