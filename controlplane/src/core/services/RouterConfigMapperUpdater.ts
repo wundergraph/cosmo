@@ -40,6 +40,13 @@ class DeploymentFailedError extends Error {
   }
 }
 
+// Marker error to differentiate between a lock acquisition timeout and a failure of the work done under the lock
+class LockedRoutineError extends Error {
+  constructor(err: unknown) {
+    super('Locked routine failed', { cause: err });
+  }
+}
+
 @traced
 export class RouterConfigMapperUpdater {
   private readonly pendingUploads = new Map<string, Pick<FederatedGraphDTO, 'name' | 'namespace'>>();
@@ -59,6 +66,54 @@ export class RouterConfigMapperUpdater {
 
   public delete(obj: Pick<FederatedGraphDTO, 'id' | 'name' | 'namespace'> & { key: string }) {
     this.pendingDeletions.set(obj.key, obj);
+  }
+
+  public async withRouterConfigLock<T>(
+    routerConfig: { federatedGraphId: string; featureFlagName?: string },
+    routine: () => Promise<T>,
+  ): Promise<T> {
+    const lockAcquisitionDeadline = Date.now() + LOCK_ACQUISITION_TIMEOUT_IN_MILLISECONDS;
+    try {
+      let lockKey = `controlplane:router-config:${routerConfig.federatedGraphId}}`;
+      if (routerConfig.featureFlagName) {
+        lockKey += `:${routerConfig.featureFlagName}`;
+      }
+
+      return await retryWithBackoff(
+        () =>
+          this.lockAdapter.using(
+            [lockKey],
+            5000,
+            {
+              retryCount: 0,
+              automaticExtensionThreshold: 2500,
+            },
+            async () => {
+              try {
+                return await routine();
+              } catch (err) {
+                throw new LockedRoutineError(err);
+              }
+            },
+          ),
+        {
+          attempts: 500,
+          baseInterval: 200,
+          maxInterval: 1000,
+          jitter: true,
+          shouldRetry(e) {
+            if (e instanceof LockedRoutineError) {
+              // We only want to retry when we were unable to acquire a lock
+              return false;
+            }
+
+            return Date.now() < lockAcquisitionDeadline;
+          },
+        },
+      );
+    } catch (err) {
+      throw err instanceof LockedRoutineError ? err.cause : err;
+    }
   }
 
   public async flush(): Promise<PlainMessage<DeploymentError>[]> {
