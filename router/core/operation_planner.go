@@ -24,6 +24,7 @@ type planWithMetaData struct {
 	operationDocument, schemaDocument *ast.Document
 	typeFieldUsageInfo                []*graphqlschemausage.TypeFieldUsageInfo
 	argumentUsageInfo                 []*graphqlmetricsv1.ArgumentUsageInfo
+	preparedInputs                    *graphqlschemausage.PreparedInputs
 	content                           string
 	operationName                     string
 	planningDuration                  time.Duration
@@ -126,13 +127,28 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 
 	if p.trackUsageInfo {
 		out.typeFieldUsageInfo = graphqlschemausage.GetTypeFieldUsageInfo(out.preparedPlan)
-		out.argumentUsageInfo, err = graphqlschemausage.GetArgumentUsageInfo(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
+		out.argumentUsageInfo, out.preparedInputs, err = graphqlschemausage.PrepareUsage(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	return out, nil
+}
+
+func (p *OperationPlanner) collectUsage(ctx *operationContext) error {
+	prepared := ctx.preparedPlan
+	ctx.typeFieldUsageInfo = prepared.typeFieldUsageInfo
+	ctx.argumentUsageInfo = prepared.argumentUsageInfo
+	if prepared.preparedInputs != nil && prepared.schemaDocument == p.executor.RouterSchema {
+		ctx.inputUsageInfo = prepared.preparedInputs.Collect(ctx.variables, ctx.remapVariables)
+		return nil
+	}
+	// A plan retained without usage metadata or across a schema change
+	// must be walked against the current schema.
+	var err error
+	ctx.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(prepared.operationDocument, p.executor.RouterSchema, ctx.variables, prepared.preparedPlan, ctx.remapVariables)
+	return err
 }
 
 type PlanOptions struct {
@@ -159,12 +175,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 		}
 		opContext.preparedPlan = prepared
 		if options.TrackSchemaUsageInfo {
-			opContext.typeFieldUsageInfo = prepared.typeFieldUsageInfo
-			opContext.argumentUsageInfo = prepared.argumentUsageInfo
-			opContext.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(prepared.operationDocument, p.executor.RouterSchema, opContext.variables, prepared.preparedPlan, opContext.remapVariables)
-			if err != nil {
-				return err
-			}
+			return p.collectUsage(opContext)
 		}
 		return nil
 	}
@@ -218,12 +229,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 		}
 	}
 	if options.TrackSchemaUsageInfo {
-		opContext.typeFieldUsageInfo = opContext.preparedPlan.typeFieldUsageInfo
-		opContext.argumentUsageInfo = opContext.preparedPlan.argumentUsageInfo
-		opContext.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(opContext.preparedPlan.operationDocument, p.executor.RouterSchema, opContext.variables, opContext.preparedPlan.preparedPlan, opContext.remapVariables)
-		if err != nil {
-			return err
-		}
+		return p.collectUsage(opContext)
 	}
 
 	return nil

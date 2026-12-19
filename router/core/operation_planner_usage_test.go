@@ -1,0 +1,194 @@
+package core
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/dgraph-io/ristretto/v2"
+	"github.com/stretchr/testify/require"
+	"github.com/wundergraph/astjson"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/graphql_datasource"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
+
+	metrics "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
+	"github.com/wundergraph/cosmo/router/internal/graphqlmetrics"
+)
+
+const usageQuery = "query Lookup($id: ID) { user(id: $id) { id name } }"
+
+func newUsagePlanner(t testing.TB) (*OperationPlanner, *ristretto.Cache[uint64, *planWithMetaData]) {
+	t.Helper()
+	const sdl = `
+		type Query { user(id: ID, filter: Filter): User }
+		input Filter { active: Boolean }
+		type User { id: ID! name: String! }
+	`
+	schema, report := astparser.ParseGraphqlDocumentString(sdl)
+	require.False(t, report.HasErrors())
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schema))
+	factory, err := graphql_datasource.NewFactory(t.Context(), http.DefaultClient, graphql_datasource.NewGraphQLSubscriptionClient(t.Context()))
+	require.NoError(t, err)
+	upstream, err := graphql_datasource.NewSchemaConfiguration(sdl, nil)
+	require.NoError(t, err)
+	cfg, err := graphql_datasource.NewConfiguration(graphql_datasource.ConfigurationInput{
+		Fetch:               &graphql_datasource.FetchConfiguration{URL: "http://localhost/graphql", Method: http.MethodPost},
+		SchemaConfiguration: upstream,
+	})
+	require.NoError(t, err)
+	ds, err := plan.NewDataSourceConfiguration("users", factory, &plan.DataSourceMetadata{
+		RootNodes:  []plan.TypeField{{TypeName: "Query", FieldNames: []string{"user"}}},
+		ChildNodes: []plan.TypeField{{TypeName: "User", FieldNames: []string{"id", "name"}}},
+	}, cfg)
+	require.NoError(t, err)
+	executor := &Executor{
+		RouterSchema: &schema, TrackUsageInfo: true,
+		PlanConfig: plan.Configuration{
+			DataSources: []plan.DataSource{ds},
+			Fields: plan.FieldConfigurations{{
+				TypeName: "Query", FieldName: "user",
+				Arguments: []plan.ArgumentConfiguration{
+					{Name: "id", SourceType: plan.FieldArgumentSource},
+					{Name: "filter", SourceType: plan.FieldArgumentSource},
+				},
+			}},
+		},
+	}
+	cache, err := ristretto.NewCache(&ristretto.Config[uint64, *planWithMetaData]{
+		NumCounters: 1000, MaxCost: 128, BufferItems: 64, IgnoreInternalCost: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(cache.Close)
+	return NewOperationPlanner(executor, cache, nil, nil), cache
+}
+
+// Each iteration records one cache hit. Alternate variables and clients,
+// aggregating a full batch at the same cadence as the exporter.
+func BenchmarkSchemaUsageRequest(b *testing.B) {
+	planner, cache := newUsagePlanner(b)
+	vars := []*astjson.Value{astjson.MustParse(`{"id":"7"}`), astjson.MustParse(`{"id":null}`)}
+	clients := make([]*metrics.ClientInfo, 64)
+	for i := range clients {
+		clients[i] = &metrics.ClientInfo{Name: []string{"app", "web"}[i%2], Version: fmt.Sprint(i / 2)}
+	}
+	op := &metrics.OperationInfo{Hash: "17", Name: "Lookup", Type: metrics.OperationType_QUERY}
+	schema := &metrics.SchemaInfo{Version: "v1"}
+	request := &metrics.RequestInfo{StatusCode: 200}
+	options := PlanOptions{TrackSchemaUsageInfo: true}
+	first := &operationContext{content: usageQuery, name: op.Name, internalHash: 17, variables: vars[0]}
+	require.NoError(b, planner.plan(first, options))
+	cache.Wait()
+
+	batch := make([]*metrics.SchemaUsageInfo, 1024)
+	record := func(i int) {
+		ctx := &operationContext{internalHash: 17, variables: vars[i%len(vars)]}
+		if err := planner.plan(ctx, options); err != nil {
+			b.Fatal(err)
+		}
+		batch[i] = &metrics.SchemaUsageInfo{
+			OperationInfo: op, SchemaInfo: schema, ClientInfo: clients[i%len(clients)], RequestInfo: request,
+			TypeFieldMetrics: ctx.GetTypeFieldUsageInfoMetrics(), ArgumentMetrics: ctx.argumentUsageInfo, InputMetrics: ctx.inputUsageInfo,
+		}
+		if i == len(batch)-1 {
+			if got := len(graphqlmetrics.AggregateSchemaUsageInfoBatch(batch).Aggregation); got != len(clients) {
+				b.Fatalf("got %d usage groups, want %d", got, len(clients))
+			}
+		}
+	}
+	for i := range batch {
+		record(i)
+	}
+	require.Len(b, batch[0].TypeFieldMetrics, 3)
+	require.Len(b, batch[0].InputMetrics, 2)
+	b.ReportAllocs()
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		record(i)
+		i = (i + 1) % len(batch)
+	}
+}
+
+func TestPreparedSchemaUsage(t *testing.T) {
+	planner, cache := newUsagePlanner(t)
+	planRequest := func(name, json string, trace bool) *operationContext {
+		ctx := &operationContext{
+			name: "Lookup", content: usageQuery, internalHash: 1,
+			variables: astjson.MustParse(json), remapVariables: map[string]string{"id": name},
+		}
+		require.NoError(t, planner.plan(ctx, PlanOptions{
+			TrackSchemaUsageInfo: true, TraceOptions: resolve.TraceOptions{Enable: trace},
+		}))
+		return ctx
+	}
+
+	first := planRequest("userID", `{"userID":null}`, false)
+	cache.Wait()
+	require.NotNil(t, first.preparedPlan.preparedInputs)
+	require.Len(t, first.GetTypeFieldUsageInfoMetrics(), 3)
+	require.Len(t, first.argumentUsageInfo, 2)
+	require.True(t, first.argumentUsageInfo[0].IsNull)
+	require.Equal(t, []string{"users"}, first.argumentUsageInfo[0].SubgraphIDs)
+	require.Len(t, first.inputUsageInfo, 2)
+	require.True(t, first.inputUsageInfo[0].IsNull)
+	require.Equal(t, []string{"users"}, first.inputUsageInfo[0].SubgraphIDs)
+	require.Equal(t, &metrics.InputUsageInfo{
+		Path: []string{"Filter"}, NamedType: "Filter", IsNull: true, SubgraphIDs: []string{"users"},
+	}, first.inputUsageInfo[1])
+
+	second := planRequest("key", `{"key":"7"}`, false)
+	require.Same(t, first.preparedPlan, second.preparedPlan)
+	require.Same(t, first.argumentUsageInfo[0], second.argumentUsageInfo[0])
+	require.Len(t, second.inputUsageInfo, 2)
+	require.False(t, second.inputUsageInfo[0].IsNull)
+	require.True(t, first.inputUsageInfo[0].IsNull)
+	require.NotSame(t, first.inputUsageInfo[1], second.inputUsageInfo[1])
+
+	// All input mappings must be usable without walking the plan again.
+	cached := &operationContext{
+		variables: second.variables, remapVariables: second.remapVariables,
+		preparedPlan: &planWithMetaData{
+			schemaDocument: planner.executor.RouterSchema,
+			preparedInputs: first.preparedPlan.preparedInputs,
+		},
+	}
+	require.NoError(t, planner.collectUsage(cached))
+	require.Equal(t, second.inputUsageInfo, cached.inputUsageInfo)
+
+	traced := planRequest("key", `{"key":"7"}`, true)
+	require.NotSame(t, first.preparedPlan, traced.preparedPlan)
+	require.Equal(t, second.inputUsageInfo, traced.inputUsageInfo)
+	require.False(t, traced.argumentUsageInfo[0].IsNull)
+	require.Equal(t, first.GetTypeFieldUsageInfoMetrics(), traced.GetTypeFieldUsageInfoMetrics())
+
+	replacement, report := astparser.ParseGraphqlDocumentString(`
+		type Query {user(id:ID): User}
+		type User {id: ID! name:String!}
+	`)
+	require.False(t, report.HasErrors())
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&replacement))
+	planner.executor.RouterSchema = &replacement
+	reloaded := planRequest("key", `{"key":"7"}`, false)
+	require.Same(t, first.preparedPlan, reloaded.preparedPlan)
+	require.Equal(t, second.inputUsageInfo[:1], reloaded.inputUsageInfo)
+}
+
+func TestSchemaUsageWithoutPreparedMappings(t *testing.T) {
+	planner, _ := newUsagePlanner(t)
+	planner.trackUsageInfo = false
+	ctx := &operationContext{name: "Lookup", content: usageQuery, internalHash: 5}
+	require.NoError(t, planner.plan(ctx, PlanOptions{TrackSchemaUsageInfo: true}))
+	require.Nil(t, ctx.preparedPlan.preparedInputs)
+	require.Len(t, ctx.inputUsageInfo, 1)
+	require.Equal(t, "Filter", ctx.inputUsageInfo[0].NamedType)
+	require.True(t, ctx.inputUsageInfo[0].IsNull)
+
+	invalid, report := astparser.ParseGraphqlDocumentString(`query { ... on Missing { id } }`)
+	require.False(t, report.HasErrors())
+	ctx.preparedPlan = &planWithMetaData{operationDocument: &invalid}
+	require.EqualError(t, planner.collectUsage(ctx), `external: Unknown type "Missing"., locations: [], path: [query,$0Missing]`)
+	require.Nil(t, ctx.inputUsageInfo)
+}
