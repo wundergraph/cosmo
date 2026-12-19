@@ -179,7 +179,9 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, cfg datasource.Subscrip
 		return nil
 	}
 
-	msgChan := make(chan *nats.Msg)
+	// ChanSubscribe sends without blocking. Queue short bursts while Update
+	// runs. Once full, NATS drops new messages and reports a slow consumer.
+	msgChan := make(chan *nats.Msg, 64)
 	subscriptions := make([]*nats.Subscription, len(subConf.Subjects))
 	for i, subject := range subConf.Subjects {
 		subscription, err := p.client.ChanSubscribe(subject, msgChan)
@@ -199,6 +201,11 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, cfg datasource.Subscrip
 
 	p.closeWg.Go(func() {
 		for {
+			// A queued message and cancellation can both be ready after Update.
+			// Disable delivery so the select can only unsubscribe.
+			if ctx.Err() != nil || p.ctx.Err() != nil {
+				msgChan = nil
+			}
 			select {
 			case msg := <-msgChan:
 				log.Debug("subscription update", zap.String("message_subject", msg.Subject), zap.ByteString("data", msg.Data))
