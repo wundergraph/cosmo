@@ -1,5 +1,8 @@
 export const COSMO_AI_TERMS_OF_SERVICE_REVISION_DATE = new Date('2026/09/01');
 
+export const TERMS_NOT_ACCEPTED_MESSAGE =
+  'An administrator needs to accept the Cosmo AI terms of service before Prompt to Query can be used.';
+
 export const COSMO_AI_TERMS_OF_SERVICE_MARKDOWN = `# Cosmo AI Beta Terms
 
 **Last updated: September 1, 2026**

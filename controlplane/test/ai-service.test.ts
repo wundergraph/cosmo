@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { Client, ConnectError } from '@connectrpc/connect';
+import { audiences, signJwtHS256 } from '../src/core/crypto/jwt.js';
 import { afterAllSetup, beforeAllSetup, genID } from '../src/core/test-util.js';
 import { DEFAULT_ROUTER_URL, SetupTest } from './test-util.js';
 
@@ -45,22 +47,31 @@ describe('AIService', (ctx) => {
   });
 
   describe('GenerateQuery', () => {
-    test('should return unauthorized when no router token is provided', async (testContext) => {
+    test('a request with a graph token that is not signed by the control plane is rejected', async (testContext) => {
       const { aiClient, server } = await SetupTest({ dbname });
       testContext.onTestFinished(() => server.close());
 
-      try {
-        await aiClient.generateQuery({
-          prompt: 'List all employees',
-          version: 'v1',
-        });
-      } catch (err) {
-        expect(err).toBeInstanceOf(ConnectError);
-        return;
-      }
+      const forgedToken = await signJwtHS256({
+        secret: 'not-the-control-plane-secret',
+        token: { federated_graph_id: randomUUID(), organization_id: randomUUID(), aud: audiences.cosmoGraphKey },
+      });
+      const headers = new Headers();
+      headers.set('authorization', `bearer ${forgedToken}`);
 
-      // We expect this branch to never be reached
-      expect(false).toBe(true);
+      await expect(
+        aiClient.generateQuery({ prompt: 'List all employees', version: 'v1' }, { headers }),
+      ).rejects.toThrow(ConnectError);
+    });
+
+    test('a request without a graph token is authenticated as the user of the session', async (testContext) => {
+      const { aiClient, server } = await SetupTest({ dbname });
+      testContext.onTestFinished(() => server.close());
+
+      const resp = await aiClient.generateQuery({ prompt: 'List all employees', version: 'v1' });
+
+      // The service is not configured in tests, so the request gets this far only if the user was authenticated.
+      expect(resp.response?.code).toBe(EnumStatusCode.ERR);
+      expect(resp.response?.details).toBe('The Prompt to Query service have not been configured');
     });
 
     test('should return error when service not configured', async (testContext) => {
