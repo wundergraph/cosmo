@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"syscall"
@@ -790,6 +791,9 @@ type websocketResponseWriter struct {
 	stats           statistics.EngineStatistics
 	propagateErrors bool
 	subscriptions   *sync.Map
+	// terminated is set by Complete and Error. Panic recovery checks it, so it does
+	// not send frames for an operation that has already ended.
+	terminated atomic.Bool
 }
 
 var (
@@ -818,6 +822,7 @@ func (rw *websocketResponseWriter) WriteHeader(statusCode int) {
 }
 
 func (rw *websocketResponseWriter) Complete() {
+	rw.terminated.Store(true)
 	if rw.subscriptions != nil {
 		rw.subscriptions.Delete(rw.id)
 	}
@@ -839,6 +844,7 @@ func (rw *websocketResponseWriter) Heartbeat() error {
 // use Flush with errors buffered via Write, which keeps the subscription
 // alive.
 func (rw *websocketResponseWriter) Error(data []byte) {
+	rw.terminated.Store(true)
 	if rw.subscriptions != nil {
 		rw.subscriptions.Delete(rw.id)
 	}
@@ -1236,6 +1242,25 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 func (h *WebSocketConnectionHandler) executeSubscription(registration *SubscriptionRegistration) {
 	rw := newWebsocketResponseWriter(registration.msg.ID, h.protocol, h.graphqlHandler.subgraphErrorPropagation.Enabled, h.logger, h.stats, &h.subscriptions)
 
+	// A panic fails only this operation. The engine may have registered the
+	// subscription already, so remove it there. rw.Error sends the terminal frames
+	// for the protocol. If the operation has already ended, send nothing.
+	defer func() {
+		if r := recover(); r != nil {
+			h.logger.Error("[Recovery from panic]",
+				zap.Any("error", r),
+				zap.String("subscription_id", registration.msg.ID),
+				zap.ByteString("stack", debug.Stack()),
+			)
+			if uErr := h.graphqlHandler.executor.Resolver.UnsubscribeSubscription(registration.id); uErr != nil {
+				h.logger.Warn("Unsubscribing after panic", zap.Error(uErr))
+			}
+			if !rw.terminated.Load() {
+				rw.Error([]byte(`{"errors":[{"message":"internal server error"}]}`))
+			}
+		}
+	}()
+
 	_, operationCtx, err := h.parseAndPlan(registration)
 	if err != nil {
 		wErr := h.writeErrorMessage(registration.msg.ID, err)
@@ -1427,6 +1452,20 @@ func (h *WebSocketConnectionHandler) handleComplete(msg *wsproto.Message) error 
 }
 
 func (h *WebsocketHandler) HandleMessage(handler *WebSocketConnectionHandler, msg *wsproto.Message) (err error) {
+	// Safety net for panics outside an operation, such as in registration. Operation
+	// panics are recovered in executeSubscription. Neither loop that calls this
+	// function recovers, so an escaping panic would terminate the process.
+	defer func() {
+		if r := recover(); r != nil {
+			h.logger.Error("[Recovery from panic]",
+				zap.Any("error", r),
+				zap.String("message_id", msg.ID),
+				zap.ByteString("stack", debug.Stack()),
+			)
+			err = nil
+		}
+	}()
+
 	switch msg.Type {
 	case wsproto.MessageTypeTerminate:
 		return errClientTerminatedConnection
