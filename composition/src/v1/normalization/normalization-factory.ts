@@ -2066,13 +2066,6 @@ export class NormalizationFactory {
         enter(node) {
           const parentData = parentDatas[currentDepth];
           const parentTypeName = parentData.name;
-          if (parentData.kind === Kind.UNION_TYPE_DEFINITION) {
-            errorMessages.push(invalidSelectionOnUnionErrorMessage(fieldSet, fieldCoordsPath, parentTypeName));
-            return BREAK;
-          }
-          const fieldName = node.name.value;
-          const currentFieldCoords = `${parentTypeName}.${fieldName}`;
-          nf.unvalidatedExternalFieldCoords.delete(currentFieldCoords);
           // If an object-like was just visited, a selection set should have been entered
           if (shouldDefineSelectionSet) {
             errorMessages.push(
@@ -2085,7 +2078,10 @@ export class NormalizationFactory {
             );
             return BREAK;
           }
-          fieldCoordsPath.push(currentFieldCoords);
+
+          const fieldName = node.name.value;
+          const currentFieldCoords = `${parentTypeName}.${fieldName}`;
+          nf.unvalidatedExternalFieldCoords.delete(currentFieldCoords);
           fieldPath.push(fieldName);
           lastFieldName = fieldName;
           const isInterfaceParent = isInterfaceDefinitionData(parentData);
@@ -2115,18 +2111,28 @@ export class NormalizationFactory {
                 selection: fieldPath.length < 2 ? fieldName : `${fieldPath.at(-2)} { ${fieldName} }`,
               });
             }
+            fieldCoordsPath.push(currentFieldCoords);
             return;
           }
+
+          if (parentData.kind === Kind.UNION_TYPE_DEFINITION) {
+            errorMessages.push(invalidSelectionOnUnionErrorMessage(fieldSet, fieldCoordsPath, parentTypeName));
+            return BREAK;
+          }
+
+          fieldCoordsPath.push(currentFieldCoords);
           const fieldData = parentData.fieldDataByName.get(fieldName);
           // undefined if the field does not exist on the parent
           if (!fieldData) {
             errorMessages.push(undefinedFieldInFieldSetErrorMessage(fieldSet, parentTypeName, fieldName));
             return BREAK;
           }
+
           if (definedFields[currentDepth].has(fieldName)) {
             errorMessages.push(duplicateFieldInFieldSetErrorMessage(fieldSet, currentFieldCoords));
             return BREAK;
           }
+
           definedFields[currentDepth].add(fieldName);
           const { isDefinedExternal, isUnconditionallyProvided } = getOrThrowError(
             fieldData.externalFieldDataBySubgraphName,
