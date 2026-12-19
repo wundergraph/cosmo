@@ -43,11 +43,9 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/variablesvalidation"
 )
 
-var (
-	// staticOperationName is used to replace the operation name in the document when generating the operation ID
-	// this ensures that the operation ID is the same for the same operation regardless of the operation name
-	staticOperationName = []byte("O")
-)
+// The normalizer selects by name. Use a temporary name that cannot match
+// another GraphQL operation, then restore the original name before printing.
+var staticOperationName = []byte("$")
 
 type ParsedOperation struct {
 	// ID represents a unique-ish ID for the operation calculated by hashing
@@ -786,7 +784,7 @@ func (o *OperationKit) Parse() error {
 		}
 	}
 
-	// Replace the operation name with a static name to avoid different IDs for the same operation
+	// Mark only the selected definition for normalization.
 	replaceOperationName := o.kit.doc.Input.AppendInputBytes(staticOperationName)
 	o.kit.doc.OperationDefinitions[o.operationDefinitionRef].Name = replaceOperationName
 
@@ -1030,6 +1028,9 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 // those limits; applying them again here would reject an operation that was accepted
 // on its first request.
 func (o *OperationKit) setAndParseOperationDoc() error {
+	// Only the selected operation survives normalization. Its original index
+	// is invalid if a later cache misses and needs the reparsed document.
+	o.operationDefinitionRef = 0
 	o.kit.doc.Reset()
 	o.kit.doc.Input.ResetInputString(o.parsedOperation.NormalizedRepresentation)
 	o.kit.doc.Input.Variables = o.parsedOperation.Request.Variables
@@ -1089,13 +1090,6 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	uploadsMapping := o.kit.variablesNormalizer.NormalizeOperation(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
 	if report.HasErrors() {
 		return false, nil, &reportError{report: report}
-	}
-
-	// Assuming the user sends a multi-operation document
-	// During normalization, we removed the unused operations from the document
-	// This will always lead to operation definitions of a length of 1 even when multiple operations are sent
-	if o.parsedOperation.NormalizationCacheHit {
-		o.operationDefinitionRef = 0
 	}
 
 	// Print the operation without the operation name to get the pure normalized form
@@ -1296,9 +1290,6 @@ func (o *OperationKit) handleFoundPersistedOperationEntry(entry NormalizationCac
 	o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 	o.parsedOperation.Type = entry.operationType
 	o.parsedOperation.InlineArguments = entry.inlineArguments
-	// We will always only have a single operation definition in the document
-	// Because we removed the unused operations during normalization
-	o.operationDefinitionRef = 0
 	err := o.setAndParseOperationDoc()
 	if err != nil {
 		return err
@@ -1437,7 +1428,11 @@ func (o *OperationKit) generatePersistedOperationCacheKey(clientName string, ski
 
 func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) uint64 {
 	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.Request.Query)
+	// A trailing comment can end with part of another operation's name.
+	// Neither GraphQL names nor the fixed-width conditional markers contain NUL.
+	_, _ = o.kit.keyGen.WriteString("\x00")
 	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.Request.OperationName)
+	_, _ = o.kit.keyGen.WriteString("\x00")
 	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
