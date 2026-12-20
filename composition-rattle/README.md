@@ -68,21 +68,69 @@ Without the checks, memory misses its goal by up to 1.2 points at 100 subgraphs 
   Without checks, the engine is 27 to 30 times as fast as that.
 
 `harness/benchmark-results.json` has the raw numbers.
-To repeat them, build as below and run `python3 harness/benchmark.py --runs 3 --limit 600` on an idle machine, with Node 22 in `PATH`.
+[Reproducing the benchmarks](#reproducing-the-benchmarks) describes how to repeat them.
 
-## Building
+## Reproducing the benchmarks
 
-Rattle runs on x86-64 Linux only.
-Clone it, build its compiler from source as its `rattle/README.md` describes (this takes hours),
-and link the inner `rattle` directory here.
+Use an x86-64 Linux machine with AVX2; for comparable numbers, take an `n4-standard-16` on Google Cloud with Ubuntu 24.04.
+Building Rattle's compiler needs 32 GB of memory, and so does the package, which used 28 GB on the largest graph before it was stopped.
+We used 62 GB.
+Allow at least 20 GB of disk.
 
-```sh
-cd engine
-ln -s /path/to/rattle/rattle rattle
-bazel build //cli:cli.o3 //reprint   # checks all proofs, and builds the release binary
-bazel-bin/cli/cli.o3 CALLS RESULTS   # one JSON call per line in, one result per line out
-./build.sh                           # a build without proofs, for development
-```
+1. Install the tools: a C compiler, Python 3, GNU `time`, Node 22 with pnpm, [rustup](https://rustup.rs),
+   and [Bazelisk](https://bazel.build/install/bazelisk) under the name `bazel`.
+
+   ```sh
+   sudo apt install build-essential curl git python3 time
+   corepack enable   # provides pnpm, once Node 22 is installed
+   ```
+
+2. Build Rattle's compiler from source.
+   This took about three hours on our machine, and Rattle's documentation says four to six on 12 cores.
+   It can be silent for an hour.
+
+   ```sh
+   git clone https://github.com/anthropics/rattle ~/rattle
+   cd ~/rattle && git checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+   (cd antt && rustup target add x86_64-unknown-linux-musl)
+   cd rattle && ./bootstrap.sh   # writes build/rattle
+   ```
+
+3. Build the package as of the commit that the engine follows. Run this in the root of this repository.
+
+   ```sh
+   git fetch origin 2804f5a89587d9d16f57dd1b238d0b5b7427b1b8
+   git restore --source 2804f5a89587d9d16f57dd1b238d0b5b7427b1b8 composition
+   pnpm install --frozen-lockfile --filter @wundergraph/composition...
+   pnpm --filter @wundergraph/composition build
+   ```
+
+   `git restore composition` brings the current version back afterwards.
+
+4. Build the engine. The first build also checks the proofs of Rattle's standard library, which takes a few minutes.
+
+   ```sh
+   cd composition-rattle/engine
+   ln -s ~/rattle/rattle rattle
+   bazel build //cli:cli.o3 //reprint
+   bazel shutdown   # so that its server doesn't run during the benchmark
+   ```
+
+5. Try the setup with the smallest graph, which takes about a minute, and then run everything, which takes about 20.
+   Nothing else should run on the machine meanwhile.
+
+   ```sh
+   cd ../harness
+   python3 benchmark.py --sizes 50 --runs 1
+   python3 benchmark.py --runs 3 --limit 600 --output results.json
+   ```
+
+The graphs are the same each time, so differences come from the machine.
+Times of the engine at 50 subgraphs are close to the cost of starting a process, and vary the most.
+
+To run the engine on other input, use `bazel-bin/cli/cli.o3 CALLS RESULTS` in `engine/`,
+with one JSON call per line in, and one result per line out.
+For development, `./build.sh` builds in seconds without checking proofs.
 
 ## Design
 
@@ -100,7 +148,7 @@ bazel-bin/cli/cli.o3 CALLS RESULTS   # one JSON call per line in, one result per
 
 ## Checking correctness
 
-Build the package first with `pnpm --filter @wundergraph/composition build`, and use Node 22 or later.
+Set up the package and the engine first, with steps 1 to 4 [above](#reproducing-the-benchmarks).
 
 | Command, in `harness/`                                                       | What it checks                                                                             |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
