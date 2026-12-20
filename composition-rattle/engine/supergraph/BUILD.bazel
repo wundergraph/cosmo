@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "supergraph",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "//scopes",
+        "//messages",
+        "//subgraph",
+        "//merge",
+        "@rattle//library/std",
+    ],
+)

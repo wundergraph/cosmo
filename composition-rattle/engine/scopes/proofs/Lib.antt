@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Sequences.Search use HasAny
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Clone use all_equal, same
+from Rattle.scopes.crate.needs use
+    add_alternative-loop-at-preserved-goal, add_alternative-returns-goal, add_alternative-returns-then-is_subset-goal,
+    is_subset-loop-scope-preserved-goal, joined-loop-scope-preserved-goal,
+    merge_by_and-returns-then-is_empty-clause-either-goal
+from Rattle.scopes.crate.proofs.Alternatives use
+    both, contained, implies, joins_added, joins_contained, keeps_without, returns_added, returns_covered
+from Rattle.scopes.specs use grants, suffices
+from native.List use drop, take
+from std.Bool use Bool, So, ◌&&◌, ◌||◌
+from std.Logic use inl, inr
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+pub mod Alternatives
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub is_subset-loop-scope-preserved {𝓁} : is_subset-loop-scope-preserved-goal {𝓁}
+is_subset-loop-scope-preserved known = λ held wide rest.
+    let scope = known.in-Some.field-0.now in
+    let next : known.loop-scope.scope-iterator ≡ scope ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let has_scope = contained held known.args.wide.now scope _ (λ _ is. grind only is) (known.contains.ensures.value.0 known.if-not-contains.is) wide in
+    known.loop-scope.invariant held wide
+      (subst (λ it. So (grants held it)) (sym next) (both (held scope) (grants held known.borrow-next.new) has_scope rest))
+
+pub add_alternative-returns-then-is_subset {𝓁} : add_alternative-returns-then-is_subset-goal {𝓁}
+add_alternative-returns-then-is_subset known = λ held.
+    ap (suffices held) known.end-alternatives
+    ∙ returns_covered held known.args.alternatives.old known.loop-at.alternatives known.args.scopes
+        (known.loop-at.invariant.1 held) known.at.result known.element-value.value 
+        (subst (λ it. HasAt it known.at.result known.element-value.value) known.deref.ensures.value known.element-value.is)
+        (implies known.deref-3.ensures.value known.deref-2.ensures.value (known.is_subset.ensures.value known.if-is_subset.is))
+
+pub add_alternative-loop-at-preserved {𝓁} : add_alternative-loop-at-preserved-goal {𝓁}
+add_alternative-loop-at-preserved known = elim known.if-is_subset-2.branch [
+  | inl way ↦ (grind, λ held.
+      ap (λ it. suffices held it || grants held known.args.scopes) (way.alternatives-is ∙ way.remove.ensures.rest)
+      ∙ keeps_without held known.args.alternatives.old known.loop-at.alternatives known.args.scopes
+          (known.loop-at.invariant.1 held) known.at.result known.element-value-2.value 
+          (subst (λ it. HasAt it known.at.result known.element-value-2.value) known.deref-5.ensures.value known.element-value-2.is)
+          (implies known.deref-6.ensures.value known.deref-4.ensures.value (known.is_subset-2.ensures.value way.if-is_subset-2.is)))
+  | inr way ↦ (grind, λ held.
+      ap (λ it. suffices held it || grants held known.args.scopes) way.alternatives-is ∙ known.loop-at.invariant.1 held)
+]
+
+pub add_alternative-returns {𝓁} : add_alternative-returns-goal {𝓁}
+add_alternative-returns known = λ held.
+    ap (suffices held) known.push.ensures.value
+    ∙ returns_added held known.args.alternatives.old known.loop-at.alternatives known.args.scopes
+        (known.loop-at.invariant.1 held)
+
+pub joined-loop-scope-preserved {𝓁} : joined-loop-scope-preserved-goal {𝓁}
+joined-loop-scope-preserved known = λ held.
+    let scope = known.in-Some.field-0.now in
+    let next : known.loop-scope.scope-iterator ≡ scope ∷ known.borrow-next.new =
+        grind only (known.next.ensures.value, known.in-Some.is) in
+    let before = ap (λ it. grants held known.loop-scope.scopes && grants held it) (sym next) ∙ known.loop-scope.invariant held in
+    elim known.if-not-contains.branch [
+      | inl way ↦ ap (λ it. grants held it && grants held known.borrow-next.new) (way.scopes-is ∙ way.push.ensures.value)
+          ∙ joins_added held known.loop-scope.scopes scope known.borrow-next.new ∙ before
+      | inr way ↦ ap (λ it. grants held it && grants held known.borrow-next.new) way.scopes-is
+          ∙ joins_contained held known.loop-scope.scopes scope known.borrow-next.new _ (λ _ is. grind only is)
+              (subst (HasAny _) known.deref.ensures.value (known.contains.ensures.value.0 way.if-not-contains.is))
+          ∙ before
+    ]
+
+pub merge_by_and-returns-then-is_empty-clause-either {𝓁} : merge_by_and-returns-then-is_empty-clause-either-goal {𝓁}
+merge_by_and-returns-then-is_empty-clause-either known = λ _. 
+    let (clones, all, whole) = known.extend_from_slice.ensures.value in
+    whole ∙ ap (known.args.target.old ++◌) (all_equal (all_equal same) _ _ all)

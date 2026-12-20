@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "resolvability",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "//messages",
+        "//subgraph",
+        "//merge",
+        "@rattle//library/std",
+    ],
+)

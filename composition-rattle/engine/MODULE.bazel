@@ -1,0 +1,7 @@
+"""The proofs of the engine. `rattle` is a link to Rattle's repository, where its compiler has to be built."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "rattle",
+)

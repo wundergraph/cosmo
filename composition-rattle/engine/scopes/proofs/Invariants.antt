@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.scopes.crate.given use
+    add_alternative-given, is_subset-given, joined-given, merge_by_and-given, merge_by_or-given
+from Rattle.scopes.specs use grants, suffices
+from native.List use length
+from std.Bool use Bool, So, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌
+
+-- Whoever has `wide` and what is left to check has all of `narrow`.
+abbrev pub is_subset {𝓁} : is_subset-given {𝓁, _}
+is_subset = record {
+  loop-scope = λ now. (held : ℕ → Bool) → So (grants held now.wide.now) → So (grants held now.scope-iterator) → So (grants held now.narrow.now);
+}
+
+-- What was removed so far is made up for by `scopes`.
+abbrev pub add_alternative {𝓁} : add_alternative-given {𝓁, _}
+add_alternative = record {
+  loop-at = λ now.
+    (now.at ≤ length now.alternatives.old)
+    × ((held : ℕ → Bool)
+      → (suffices held now.alternatives.old || grants held now.args.scopes)
+        ≡ (suffices held now.args.alternatives.old || grants held now.args.scopes));
+}
+
+abbrev pub merge_by_or {𝓁} : merge_by_or-given {𝓁, _}
+merge_by_or = record {
+  loop-scopes = λ now. (held : ℕ → Bool)
+    → (suffices held now.target.old || suffices held now.scopes-iterator)
+      ≡ (suffices held now.args.target.old || suffices held now.args.source.now);
+}
+
+abbrev pub joined {𝓁} : joined-given {𝓁, _}
+joined = record {
+  loop-scope = λ now. (held : ℕ → Bool)
+    → (grants held now.scopes && grants held now.scope-iterator)
+      ≡ (grants held now.first.now && grants held now.second.now);
+}
+
+abbrev pub merge_by_and {𝓁} : merge_by_and-given {𝓁, _}
+merge_by_and = record {
+  loop-first = λ now. (held : ℕ → Bool)
+    → (suffices held now.merged || (suffices held now.first-iterator && suffices held now.args.target.old))
+      ≡ (suffices held now.args.source.now && suffices held now.args.target.old);
+  loop-second = λ now. (held : ℕ → Bool)
+    → (suffices held now.merged
+        || ((grants held now.first.now && suffices held now.second-iterator)
+          || (suffices held now.first-iterator && suffices held now.args.target.old)))
+      ≡ (suffices held now.args.source.now && suffices held now.args.target.old);
+}
