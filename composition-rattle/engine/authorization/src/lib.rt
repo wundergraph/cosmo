@@ -1,0 +1,79 @@
+//! What `@authenticated` and `@requiresScopes` demand across subgraphs: whoever defines a requirement, everyone has to meet it.
+//! Types and fields are places, which the caller numbers.
+//! `specs` says who is let in at a place, for every viewer, and the proofs that nothing is lost and nothing added.
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use scopes::{AllOf, MAX_ALTERNATIVES, merge_by_and, merge_by_or};
+
+#[derive(Clone, Default)]
+pub struct Requirement {
+    pub needs_authentication: bool,
+    /// Alternatives. None if no scopes are required.
+    pub scopes: Vec<AllOf>,
+    /// The scopes that suffice if any one of the merged requirements is enough. Only for information.
+    pub any: Vec<AllOf>,
+}
+
+/// What `source` demands is demanded at `target` too. Both are positions in lists.
+#[derive(Clone, Copy)]
+pub struct Link {
+    pub source: u32,
+    pub target: u32,
+}
+
+/// Returns false if there are too many alternatives.
+fn add(target: &mut Requirement, source: &Requirement, is_by_subgraph: bool) -> bool
+    ensures { result ≡ true → (viewer : specs.Viewer) → specs.admits viewer target.new ≡ (specs.admits viewer target.old && specs.admits viewer source.now) }
+{
+    target.needs_authentication = target.needs_authentication || source.needs_authentication;
+    if is_by_subgraph && !merge_by_or(&mut target.any, &source.scopes) {
+        return false;
+    }
+    if target.scopes.len() * source.scopes.len() > MAX_ALTERNATIVES {
+        return false;
+    }
+    if !is_by_subgraph {
+        merge_by_and(&mut target.any, &source.any);
+    }
+    merge_by_and(&mut target.scopes, &source.scopes);
+    true
+}
+
+/// Targets with too many alternatives are added to `excessive`.
+fn add_all(targets: &mut Vec<Requirement>, sources: &[Requirement], links: &[Link], is_by_subgraph: bool, excessive: &mut Vec<u32>)
+    ensures { excessive.new ≡ [] → (excessive.old ≡ []) × specs.AreAdded sources.now links.now targets.old targets.new }
+{
+    for link in links {
+        if !add(&mut targets[link.target as usize], &sources[link.source as usize], is_by_subgraph) {
+            excessive.push(link.target);
+        }
+    }
+}
+
+/// The requirements of each place, from those that the subgraphs define there.
+pub fn merge(places: usize, defined: &[Requirement], links: &[Link], excessive: &mut Vec<u32>) -> Vec<Requirement>
+    ensures { excessive.new ≡ [] → specs.AreMerged defined.now links.now result }
+{
+    let mut merged = vec![Requirement::default(); places];
+    add_all(&mut merged, defined, links, true, excessive);
+    merged
+}
+
+/// What is required at a place itself, and what is required there including the type that a field returns.
+pub struct Places {
+    pub own: Vec<Requirement>,
+    pub inherited: Vec<Requirement>,
+}
+
+/// `copies` lead from fields of interface objects to the same fields of objects, and `returns` from types to fields.
+pub fn complete(merged: &[Requirement], copies: &[Link], returns: &[Link], excessive: &mut Vec<u32>) -> Places
+    ensures own { excessive.new ≡ [] → specs.AreAdded merged.now copies.now merged.now result.own }
+    ensures inherited { excessive.new ≡ [] → specs.AreAdded result.own returns.now result.own result.inherited }
+{
+    let mut own = merged.to_vec();
+    add_all(&mut own, merged, copies, true, excessive);
+    let mut inherited = own.clone();
+    add_all(&mut inherited, &own, returns, false, excessive);
+    Places { own, inherited }
+}

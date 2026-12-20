@@ -8,6 +8,8 @@ rattle_library(
         "//messages",
         "//subgraph",
         "//merge",
+        "//bitsets",
+        "//reachability",
         "@rattle//library/std",
     ],
 )

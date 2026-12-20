@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.authorization.crate.given use add_all-given
+from Rattle.authorization.crate.proofs.Adding use IsAdding
+from std.List use []
+from std.Path use ◌≡◌
+
+-- With an excessive place, the result is an error, so there is nothing to say about it.
+abbrev pub add_all {𝓁} : add_all-given {𝓁, _}
+add_all = record {
+  loop-link = λ now. now.excessive.old ≡ []
+      → (now.excessive-initial.old ≡ []) × IsAdding now.sources.now now.links.now now.link-iterator now.targets-initial.old now.targets.old;
+}

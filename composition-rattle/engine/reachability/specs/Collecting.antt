@@ -1,0 +1,52 @@
+-- What ways say about the facts that they were made of.
+mod Collecting where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Known, Store
+from Rattle.lists.specs use Among
+from Rattle.reachability.types use Abstract, Fact, Leaf, Node, Object, Way
+from native.List use get_or
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub IsGathered : List Fact → (node : ℕ) → (ℕ → Bool) → Type 0
+IsGathered facts node holders = (subgraph : ℕ)
+    → (holders subgraph ≡ true) ↔ Among (record { node = node; subgraph = subgraph }) facts
+
+abbrev pub LeadsTo : List Way → ℕ → Type 0
+LeadsTo ways node = (way : Way) × Among way ways × (way.node ≡ node)
+
+-- No two of them lead to the same node.
+abbrev pub AreDistinct : List Way → Type 0
+AreDistinct [] = Unit
+AreDistinct (way ∷ rest) = (LeadsTo rest way.node → ⊥) × AreDistinct rest
+
+-- One way to each node of the facts, taken by just the subgraphs that the facts name.
+pub record AreCollected (sets : Store) (facts : List Fact) (ways : List Way) : Type 0 where
+  pub distinct : AreDistinct ways
+  pub known : (way : Way) → Among way ways → Known sets way.holders
+  pub exact : (way : Way) → Among way ways → IsGathered facts way.node (sets.at way.holders)
+  pub complete : (fact : Fact) → Among fact facts → LeadsTo ways fact.node
+
+-- The facts are those from before and those that are new.
+abbrev pub AreAdded : (before after : List Fact) → (Fact → Type 0) → Type 0
+AreAdded before after IsNew = (fact : Fact) → Among fact after ↔ (Among fact before ⊎ IsNew fact)
+
+abbrev pub IsCommon : ℕ → (first second : ℕ → Bool) → Fact → Type 0
+IsCommon node first second fact = (fact.node ≡ node) × (first fact.subgraph ≡ true) × (second fact.subgraph ≡ true)
+
+-- Whether a subgraph that takes a way to a type returns an object there:
+-- one behind an interface or union that the subgraph knows as such, or the type itself.
+abbrev pub Returns : Store → Way → Node → Fact → Type 0
+Returns sets way Leaf fact = IsCommon way.node (sets.at way.holders) (sets.at way.holders) fact
+Returns sets way (Object fields keys) fact = IsCommon way.node (sets.at way.holders) (sets.at way.holders) fact
+Returns sets way (Abstract objects) fact =
+    (object : Way) × Among object objects × IsCommon object.node (sets.at way.holders) (sets.at object.holders) fact
+
+abbrev pub ReturnsAmong : Store → List Node → List Way → Fact → Type 0
+ReturnsAmong sets nodes ways fact = (way : Way) × Among way ways × Returns sets way (get_or nodes way.node Leaf) fact
+
+abbrev pub AreObjects : Store → List Node → List Way → List Fact → Type 0
+AreObjects sets nodes ways facts = (fact : Fact) → Among fact facts ↔ ReturnsAmong sets nodes ways fact

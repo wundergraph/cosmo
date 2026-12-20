@@ -1,4 +1,5 @@
 //! Arguments and input fields. The merged type is the most restrictive one, so that every subgraph accepts it.
+use merging::Wrapping;
 use messages::errors;
 use subgraph::model::has;
 use syntax::ast::{Ast, Member, Type, Value};
@@ -24,17 +25,11 @@ const NAMED: &str = "NamedType";
 const LIST: &str = "ListType";
 const NON_NULL: &str = "NonNullType";
 
-/// Merges two types that differ only in which levels are required: all that either requires, or what both do.
-/// One of the two must require everything that the other does.
-pub fn merge_types(current: Type, other: Type, is_most_restrictive: bool) -> Option<Type> {
-    let only_current = current.required & !other.required;
-    let only_other = other.required & !current.required;
-    if current.lists != other.lists || (only_current != 0 && only_other != 0) {
-        return None;
-    }
-    let required =
-        if is_most_restrictive { current.required | other.required } else { current.required & other.required };
-    Some(Type { required, ..current })
+/// Merges two types that differ only in which levels are required. The crate `merging` does it, with a proof.
+pub fn merge_types(current: Type, other: Type, is_input: bool) -> Option<Type> {
+    let wrapping = |of_type: Type| Wrapping { lists: of_type.lists as u32, required: of_type.required };
+    let merged = merging::merge_types(wrapping(current), wrapping(other), is_input)?;
+    Some(Type { required: merged.required, ..current })
 }
 
 /// The first level at which two types can't be merged, as the actual and the expected kind.

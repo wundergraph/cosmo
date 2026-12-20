@@ -1,0 +1,78 @@
+-- What a contract hides.
+mod specs where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.contracts.types use Child, Item, Part
+from native.List use get_or, length
+from std.Bool use Bool, false, true, ◌||◌, not
+from std.List use List, []
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Two lists that have a relation at each position.
+pub record AreMarked {A : Type 0} (IsMarkedAs : A → A → Type 0) (before after : List A) : Type 0 where
+  pub same_length : length after ≡ length before
+  pub each : (position : ℕ) (default : A) → position < length before → IsMarkedAs (get_or before position default) (get_or after position default)
+
+abbrev pub hidden_if : Bool → Part → Part
+hidden_if is_unwanted part = record part { is_hidden = part.is_hidden || is_unwanted }
+
+abbrev pub IsIncluded : (before after : Child) → Type 0
+IsIncluded before after = after ≡ record before { part = hidden_if (not before.part.is_included) before.part }
+
+abbrev pub IsExcluded : (before after : Part) → Type 0
+IsExcluded before after = after ≡ hidden_if before.is_excluded before
+
+-- The arguments of a hidden field don't matter.
+abbrev pub IsChildExcluded : (before after : Child) → Type 0
+IsChildExcluded before after =
+    (after.part ≡ hidden_if before.part.is_excluded before.part)
+    × (after.part.is_hidden ≡ false → AreMarked IsExcluded before.arguments after.arguments)
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each {A} Holds list = (position : ℕ) (default : A) → position < length list → Holds (get_or list position default)
+
+abbrev pub AreHidden : List Child → Type 0
+AreHidden = Each λ child. child.part.is_hidden ≡ true
+
+abbrev pub IsChildNotIncluded : Child → Type 0
+IsChildNotIncluded child = child.part.is_included ≡ false
+
+abbrev pub IsVisible : Part → Type 0
+IsVisible part = part.is_hidden ≡ false
+
+-- No part with an excluded tag stays visible: not the type, no field, enum value or input field, and no argument.
+abbrev pub IsNothingExcluded : Item → Type 0
+IsNothingExcluded item = IsVisible item.part → (item.part.is_excluded ≡ false)
+    × Each (λ child. IsVisible child.part → (child.part.is_excluded ≡ false)
+        × Each (λ argument. IsVisible argument → argument.is_excluded ≡ false) child.arguments) item.children
+
+-- If the type has no included tag itself, only children that do stay visible.
+abbrev pub IsOnlyIncluded : Item → Type 0
+IsOnlyIncluded item = IsVisible item.part → item.part.is_included ≡ false
+    → Each (λ child. IsVisible child.part → child.part.is_included ≡ true) item.children
+
+-- The reasons for hiding a child. `item` is the type before anything was hidden.
+abbrev pub IsUnwanted : (includes excludes : Bool) → Item → Child → Type 0
+IsUnwanted includes excludes item child = (child.part.is_hidden ≡ true)
+    ⊎ ((excludes ≡ true) × (child.part.is_excluded ≡ true))
+    ⊎ ((includes ≡ true) × (item.part.is_included ≡ false) × (child.part.is_included ≡ false))
+
+-- Tags stay as they are, and what was hidden stays hidden.
+abbrev pub KeepsPart : (before after : Part) → Type 0
+KeepsPart before after = after ≡ hidden_if after.is_hidden before
+
+pub record IsMarked (includes excludes : Bool) (before after : Item) : Type 0 where
+  pub nothing_excluded : excludes ≡ true → IsNothingExcluded after
+  pub only_included : includes ≡ true → IsOnlyIncluded after
+  pub keeps : KeepsPart before.part after.part × AreMarked (λ before after. KeepsPart before.part after.part) before.children after.children
+  -- Nothing is hidden without a reason.
+  pub children : (position : ℕ) (default : Child) → position < length before.children
+      → (get_or after.children position default).part.is_hidden ≡ true → IsUnwanted includes excludes before (get_or before.children position default)
+  pub arguments : (position : ℕ) (default : Child) → position < length before.children
+      → IsVisible (get_or after.children position default).part
+      → AreMarked (λ before after. (after ≡ before) ⊎ ((excludes ≡ true) × IsExcluded before after))
+          (get_or before.children position default).arguments (get_or after.children position default).arguments
+  pub item : after.part.is_hidden ≡ true
+      → (before.part.is_hidden ≡ true) ⊎ ((excludes ≡ true) × (before.part.is_excluded ≡ true))
+        ⊎ Each (IsUnwanted includes excludes before) before.children

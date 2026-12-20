@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lists.specs use Among
+from Rattle.merging.crate.needs use
+    allows_all-returns-clause-yes-goal, allows_all-returns-then-lists-lists-clause-no-goal,
+    allows_all-returns-then-not-is_required-clause-no-goal, is_known_to_all-loop-holder-preserved-goal,
+    is_required-returns-goal
+from Rattle.merging.crate.proofs.Values use allows_everything, bit_of, found_at, null_follows, same_depth
+from Rattle.merging.specs use IsKnown
+from std.Bool use false≢true
+from std.List use ◌∷◌
+from std.Logic use inl, inr
+from std.Path use sym, transport, ◌∙◌, ◌≡◌
+
+pub mod Values
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+
+pub is_required-returns {𝓁} : is_required-returns-goal {𝓁}
+is_required-returns known = bit_of known.args.of_type.required known.args.level
+
+pub allows_all-returns-then-lists-lists-clause-no {𝓁} : allows_all-returns-then-lists-lists-clause-no-goal {𝓁}
+allows_all-returns-then-lists-lists-clause-no known _ all = known.if-lists-lists.is (same_depth known.args.loose known.args.strict all)
+
+pub allows_all-returns-then-not-is_required-clause-no {𝓁} : allows_all-returns-then-not-is_required-clause-no-goal {𝓁}
+allows_all-returns-then-not-is_required-clause-no known _ all =
+    false≢true (sym (null_follows known.args.loose known.args.strict all known.loop-level.level known.loop-level-test.is
+        (sym known.is_required-then-is_required.ensures.value ∙ known.if-not-is_required.is))
+      ∙ sym known.is_required.ensures.value ∙ known.if-is_required.is)
+
+pub allows_all-returns-clause-yes {𝓁} : allows_all-returns-clause-yes-goal {𝓁}
+allows_all-returns-clause-yes known _ = allows_everything known.args.loose known.args.strict known.if-lists-lists.is
+    (λ level small. known.loop-level.invariant level (grind (small, known.loop-level-test.is)))
+
+pub is_known_to_all-loop-holder-preserved {𝓁} : is_known_to_all-loop-holder-preserved-goal {𝓁}
+is_known_to_all-loop-holder-preserved known =
+    ( (λ other later. known.loop-holder.invariant.0 other (transport (λ i. Among other (sym first i)) (inr later)))
+    , λ other there. elim (known.loop-holder.invariant.1 other there) [
+        inl before ↦ inl before
+      | inr left ↦ elim (transport (λ i. Among other (first i)) left) [
+          inl same ↦ inl (transport (λ i. IsKnown known.args.definitions.now (sym same i)) here)
+        | inr later ↦ inr later ] ] )
+  where
+    first : known.loop-holder.holder-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new
+    first = grind
+    here : IsKnown known.args.definitions.now known.in-Some.field-0.now
+    here = elim known.not-then-not-is_next.branch [
+        inl is_next ↦ elim known.after-if-position-len.branch [
+            inl way ↦ (way.element-definitions.value , found_at way.element-definitions.is , way.if-subgraph-holder.is)
+          | inr way ↦ absurd (false≢true (sym way.is_next-is ∙ is_next.if-not-is_next.is)) ]
+      | inr found ↦ found.is_known.ensures.yes found.if-not-is_known.is ]

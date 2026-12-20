@@ -6,9 +6,9 @@ from Rattle.core.specs.Sequences.Search use HasAny
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Clone use all_equal, same
 from Rattle.scopes.crate.needs use
-    add_alternative-loop-at-preserved-goal, add_alternative-returns-goal, add_alternative-returns-then-is_subset-goal,
-    is_subset-loop-scope-preserved-goal, joined-loop-scope-preserved-goal,
-    merge_by_and-returns-then-is_empty-clause-either-goal
+    add_alternative-loop-at-preserved-goal, add_alternative-returns-goal,
+    add_alternative-returns-then-is_subset-goal, is_subset-loop-scope-preserved-goal,
+    joined-loop-scope-preserved-goal, merge_by_and-returns-then-is_empty-clause-either-goal
 from Rattle.scopes.crate.proofs.Alternatives use
     both, contained, implies, joins_added, joins_contained, keeps_without, returns_added, returns_covered
 from Rattle.scopes.specs use grants, suffices

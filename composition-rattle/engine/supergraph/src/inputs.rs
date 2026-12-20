@@ -1,5 +1,6 @@
 //! Arguments and input fields. One that some subgraph does not know can't be part of the graph.
 use merge::model::{Instances, MergedDirective, MergedField, MergedInput};
+use merging::{Definition, Verdict, merge_input};
 use messages::composite::{RequiredInputValue, invalid_required_input_value_error};
 use messages::errors;
 use syntax::ast::Value;
@@ -109,6 +110,15 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Who defines an argument, input field or enum value.
+    pub fn definitions(&self, instances: Instances) -> Vec<Definition> {
+        let mut definitions = Vec::with_capacity(instances.count as usize);
+        for instance in self.graph.instances_of(instances) {
+            definitions.push(Definition { subgraph: instance.subgraph, is_required: instance.is_required });
+        }
+        definitions
+    }
+
     pub fn subgraphs_of(&self, instances: Instances) -> Vec<u32> {
         self.graph.instances_of(instances).map(|instance| instance.subgraph).collect()
     }
@@ -118,15 +128,22 @@ impl<'a> Builder<'a> {
         let graph = self.graph;
         let mut included: Vec<u32> = Vec::with_capacity(field.arguments.len());
         let mut invalid: Vec<RequiredInputValue> = Vec::new();
+        if field.arguments.is_empty() {
+            return included;
+        }
+        let holders = self.subgraphs_of(field.instances);
+        let mut verdicts: Vec<Verdict> = Vec::with_capacity(field.arguments.len());
         for position in &field.arguments {
             let argument = &graph.inputs[*position as usize];
-            if !argument.defines_context && argument.instances.count == field.instances.count {
+            let verdict = merge_input(&self.definitions(argument.instances), &holders);
+            if !argument.defines_context && verdict == Verdict::Kept {
                 included.push(*position);
             }
+            verdicts.push(verdict);
         }
         // Errors come in the order of the arguments, so those before the first error have to be printed first.
         let mut context_errors: Vec<String> = Vec::new();
-        for position in &field.arguments {
+        for (position, verdict) in field.arguments.iter().zip(&verdicts) {
             let argument = &graph.inputs[*position as usize];
             if argument.defines_context {
                 let requiring = self.requiring_subgraphs(argument);
@@ -140,8 +157,9 @@ impl<'a> Builder<'a> {
                     let coordinates = graph.input_coordinates(self.names, *position);
                     context_errors.push(errors::required_context_argument_error(&coordinates, &defining, &requiring));
                 }
-            } else if argument.instances.count != field.instances.count && argument.of_type.is_required() {
-                invalid.push(self.required_input(argument, &self.subgraphs_of(field.instances)));
+            } else if *verdict == Verdict::Conflict && argument.of_type.is_required() {
+                // Otherwise the types couldn't be merged, which is an error already.
+                invalid.push(self.required_input(argument, &holders));
             }
         }
         self.errors.append(&mut context_errors);
@@ -163,10 +181,10 @@ impl<'a> Builder<'a> {
         let mut invalid: Vec<RequiredInputValue> = Vec::new();
         for position in &directive.arguments {
             let argument = &graph.inputs[*position as usize];
-            if argument.instances.count as usize == directive.subgraphs.len() {
-                included.push(*position);
-            } else if graph.instances_of(argument.instances).any(|instance| instance.is_required) {
-                invalid.push(self.required_input(argument, &directive.subgraphs));
+            match merge_input(&self.definitions(argument.instances), &directive.subgraphs) {
+                Verdict::Kept => included.push(*position),
+                Verdict::Conflict => invalid.push(self.required_input(argument, &directive.subgraphs)),
+                Verdict::Dropped => {}
             }
         }
         if invalid.is_empty() {

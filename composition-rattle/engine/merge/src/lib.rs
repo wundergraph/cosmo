@@ -10,10 +10,12 @@ pub mod model;
 mod nodes;
 mod types;
 
+use ::authorization::{Link, Requirement};
 use subgraph::model::{Subgraph, TypeIndex};
 use syntax::ast::Ast;
 use syntax::interner::{Interner, Sym};
 
+use crate::authorization::Definitions;
 use crate::batch::Batch;
 use crate::interfaces::EntityInterfaces;
 use crate::model::Supergraph;
@@ -32,6 +34,11 @@ pub struct Merger<'a> {
     is_extending: bool,
     /// Fields added that way: named type, object and field.
     added_fields: Vec<(Sym, Sym, Sym)>,
+    definitions: Definitions,
+    /// By place.
+    merged_requirements: Vec<Requirement>,
+    /// From fields of interface objects to the fields that they add.
+    copies: Vec<Link>,
 }
 
 /// `records_references` is needed for contracts, which can make any type inaccessible.
@@ -44,7 +51,10 @@ pub fn merge(
     records_references: bool,
 ) -> (Supergraph, TypeIndex) {
     let (composed, executable) = (batch.composed, batch.executable);
-    let out = Supergraph::new(batch.facts, records_references);
+    let mut facts = batch.facts;
+    let definitions = core::mem::take(&mut facts.authorization);
+    let merged_requirements = core::mem::take(&mut facts.merged_requirements);
+    let out = Supergraph::new(facts, records_references);
     let mut merger = Merger {
         names,
         ast,
@@ -55,6 +65,9 @@ pub fn merge(
         local_types: TypeIndex::default(),
         is_extending: false,
         added_fields: Vec::new(),
+        definitions,
+        merged_requirements,
+        copies: Vec::new(),
     };
     merger.merge_directive_definitions(&composed, &executable);
     merger.run();
@@ -70,7 +83,7 @@ impl Merger<'_> {
         }
         self.resolve_disparities();
         self.extend_interface_objects();
-        self.inherit_authorization();
+        self.complete_authorization();
     }
 
     /// Root types get the names of the merged graph wherever a field returns them.

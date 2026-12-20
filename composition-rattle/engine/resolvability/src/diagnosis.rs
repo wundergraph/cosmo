@@ -6,8 +6,10 @@ use subgraph::model::Subgraph;
 use syntax::ast::Kind;
 use syntax::interner::{Interner, Sym};
 
-use crate::routes::{Field, Node, Routes};
-use crate::sets::{contains, intersect, intersects, is_empty, members};
+use bitsets::{contains, intersect, intersects, is_empty};
+use reachability::{Field, Node, Way, close};
+
+use crate::routes::Routes;
 
 /// A place in a response.
 #[derive(Clone)]
@@ -35,13 +37,17 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
+    fn is_entity(&self, type_position: u32) -> bool {
+        self.routes.entities.contains(self.graph.types[type_position as usize].name)
+    }
+
     fn field_step(&self, field: &Field) -> Step {
         Step::Field(self.names.text(self.graph.fields[field.position as usize].name).to_string())
     }
 
     /// Needed if clients see an interface or union, but the subgraphs were joined by object.
     fn fragment(&self, field: &Field, object: u32) -> Option<Step> {
-        let is_object = matches!(self.routes.nodes[object as usize], Node::Object { .. });
+        let is_object = matches!(self.routes.graph.nodes[object as usize], Node::Object(..));
         let object = self.graph.types[object as usize].name;
         let is_needed = is_object && self.graph.fields[field.position as usize].of_type.name != object;
         is_needed.then(|| Step::Fragment(self.names.text(object).to_string()))
@@ -61,8 +67,8 @@ impl Walk<'_> {
     /// Walks everything below a place up to the next entities, which are added to `entities`.
     fn walk(&mut self, mut place: Place, origin: Option<usize>, is_entry: bool, entities: &mut Vec<Place>) {
         let routes = self.routes;
-        let node = &routes.nodes[place.type_position as usize];
-        if let (Node::Object { entity: Some(_), .. }, false) = (node, is_entry) {
+        let node = &routes.graph.nodes[place.type_position as usize];
+        if !is_entry && self.is_entity(place.type_position) {
             entities.push(place);
             return;
         }
@@ -75,23 +81,21 @@ impl Walk<'_> {
         match node {
             Node::Leaf => {}
             Node::Abstract(objects) => {
-                for (object, set) in if is_visited { &[] } else { objects.as_slice() } {
+                for Way { node: object, holders } in if is_visited { &[] } else { objects.as_slice() } {
                     let name = self.names.text(self.graph.types[*object as usize].name);
                     let step = Step::Fragment(name.to_string());
-                    if let Some(next) = self.step(&place, step, *object, routes.sets.get(*set)) {
+                    if let Some(next) = self.step(&place, step, *object, routes.graph.sets.get(*holders)) {
                         self.walk(next, origin, false, entities);
                     }
                 }
             }
-            Node::Object { fields, entity } => {
-                if let Some(entity) = entity {
-                    routes.close(*entity, &mut place.at_hand);
-                }
+            Node::Object(fields, keys) => {
+                close(&routes.graph.sets, keys, &mut place.at_hand);
                 let mut is_resolvable = true;
                 for field in fields {
-                    is_resolvable &= intersects(&place.at_hand, routes.sets.get(field.resolvers));
-                    for (named_type, set) in if is_visited { &[] } else { field.returns.as_slice() } {
-                        if let Some(mut next) = self.step(&place, self.field_step(field), *named_type, routes.sets.get(*set)) {
+                    is_resolvable &= intersects(&place.at_hand, routes.graph.sets.get(field.resolvers));
+                    for Way { node: named_type, holders } in if is_visited { &[] } else { field.returns.as_slice() } {
+                        if let Some(mut next) = self.step(&place, self.field_step(field), *named_type, routes.graph.sets.get(*holders)) {
                             next.path.extend(self.fragment(field, *named_type));
                             self.walk(next, origin, false, entities);
                         }
@@ -125,10 +129,10 @@ pub fn explain(
     let merged = &graph.fields[root_field.position as usize];
     let mut walk = Walk { names, graph, routes, visited: Vec::new(), origins: Vec::new(), found: Vec::new() };
     let mut entities: Vec<Place> = Vec::new();
-    for (named_type, set) in &root_field.returns {
+    for Way { node: named_type, holders } in &root_field.returns {
         let mut path = vec![Step::Field(names.text(root_type).to_lowercase()), walk.field_step(root_field)];
         path.extend(walk.fragment(root_field, *named_type));
-        let place = Place { path, type_position: *named_type, at_hand: routes.sets.get(*set).to_vec() };
+        let place = Place { path, type_position: *named_type, at_hand: routes.graph.sets.get(*holders).to_vec() };
         walk.walk(place, None, false, &mut entities);
     }
     let outside = core::mem::take(&mut walk.found);
@@ -159,6 +163,10 @@ pub fn explain(
     errors
 }
 
+fn members(set: &[u64]) -> Vec<u32> {
+    (0..set.len() as u32 * 64).filter(|member| contains(set, *member)).collect()
+}
+
 struct Explanation<'a> {
     names: &'a Interner,
     graph: &'a Supergraph,
@@ -176,11 +184,11 @@ impl<'a> Explanation<'a> {
     fn explain(&self, unresolvable: &Unresolvable, origin: Option<&Place>, errors: &mut Vec<String>) {
         let Place { path, type_position, at_hand } = &unresolvable.place;
         let parent = &self.graph.types[*type_position as usize];
-        let Node::Object { fields, .. } = &self.routes.nodes[*type_position as usize] else {
+        let Node::Object(fields, _) = &self.routes.graph.nodes[*type_position as usize] else {
             return;
         };
         for field in fields {
-            let resolvers = self.routes.sets.get(field.resolvers);
+            let resolvers = self.routes.graph.sets.get(field.resolvers);
             if intersects(at_hand, resolvers) {
                 continue;
             }
@@ -223,10 +231,9 @@ impl<'a> Explanation<'a> {
             subgraphs: members(&origin.at_hand).iter().map(|subgraph| self.subgraph(*subgraph)).collect(),
             targets: Vec::new(),
         };
-        let Node::Object { entity: Some(entity), .. } = &self.routes.nodes[origin.type_position as usize] else {
+        let Some(entity) = self.routes.entities.get(self.graph.types[origin.type_position as usize].name) else {
             return ancestor;
         };
-        let entity = &self.routes.entities[*entity as usize];
         for (target, keys) in &entity.targets {
             let mut listed: Vec<(&str, Vec<&str>)> = Vec::new();
             for key in keys {

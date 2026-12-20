@@ -1,0 +1,163 @@
+-- The whole search below some first steps.
+mod Checking where
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.reachability.crate.proofs.Growing use New, at, still_fine
+from Rattle.lists.specs use among_last, among_left, among_right
+from Rattle.reachability.specs use
+    Among, CanEnter, Covers, Grows, Holds, IsAtHand, IsBelow, IsDone, IsFine, IsPath, IsStuck, IsValid, Resolvable,
+    Unresolvable, fields_of, node_at, visited_at, ways_of
+from Rattle.reachability.types use Graph, Place, Search, Way
+from native.List use get_elem?, length, take
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use none-ne-some, some
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+split_at_last : {A : Type 0} (first : A) (rest : List A) (last : A) → get_elem? (first ∷ rest) (length rest) ≡ some last
+    → first ∷ rest ≡ take (length rest) (first ∷ rest) ++ [ last ]
+split_at_last first [] last is = grind
+split_at_last first (second ∷ rest) last is = ap (λ list. first ∷ list) (split_at_last second rest last is)
+
+pub split_last : {A : Type 0} (list : List A) (last : A) → get_elem? list (length list - 1) ≡ some last
+    → list ≡ take (length list - 1) list ++ [ last ]
+split_last [] last is = absurd (none-ne-some last is)
+split_last (first ∷ rest) last is = transport (λ i. first ∷ rest ≡ take (sym less i) (first ∷ rest) ++ [ last ])
+    (split_at_last first rest last (transport (λ i. get_elem? (first ∷ rest) (less i) ≡ some last) is))
+  where
+    less : length (first ∷ rest) - 1 ≡ length rest
+    less = grind
+
+mod _ (graph : Graph) (starts : List Way) where
+  -- Some path ends at a node, and exactly these subgraphs hold an object there.
+  abbrev pub IsReached : ℕ → (ℕ → Bool) → Type 0
+  IsReached node holders =
+      (way : Way) × (above : List Way) × IsPath graph starts (way ∷ above) × (way.node ≡ node)
+        × ((subgraph : ℕ) → (holders subgraph ≡ true) ↔ Holds graph (way ∷ above) subgraph)
+        × ((subgraph : ℕ) × (holders subgraph ≡ true))
+
+  abbrev pub StartsCovered : Search → List Way → Type 0
+  StartsCovered search left = (way : Way) → Among way starts
+      → Among way left ⊎ Covers search way.node (λ subgraph. graph.sets.at way.holders subgraph ≡ true)
+
+  pub record IsExploring (search : Search) : Type 0 where
+    pub valid : IsValid search
+    pub fine : (node set : ℕ) → Among set (visited_at search node)
+        → Among (record { node = node; set = set }) search.pending ⊎ IsFine graph search node (search.reached.at set)
+    pub reached : (place : Place) → Among place search.pending → IsReached place.node (search.reached.at place.set)
+
+  pub nothing_explored : {search : Search} → IsDone graph search → IsExploring search
+  nothing_explored done = record {
+    valid = done.valid;
+    fine = λ node set there. inr (done.fine node set there);
+    reached = λ place there. absurd (transport (λ i. Among place (done.nothing_waits i)) there);
+  }
+
+  pub explored_more : {IsNew : New} {before after : Search} → IsExploring before → Grows IsNew before after
+      → ((node : ℕ) (holders : ℕ → Bool) → IsNew node holders → IsReached node holders) → IsExploring after
+  explored_more {IsNew} {before} {after} exploring grows is_reached = record {
+    valid = grows.valid;
+    fine = λ node set there. elim (grows.adds node set there) [
+        inl old ↦ elim (exploring.fine node set old) [
+            inl waits ↦ inl (grows.waits _ waits)
+          | inr fine ↦ inr (transport (λ i. IsFine graph after node (sym (grows.keeps node set old).1 i))
+              (still_fine grows graph node (before.reached.at set) fine)) ]
+      | inr waits ↦ inl waits ];
+    reached = λ place there. elim (grows.new place there) [
+        inl old ↦ transport
+          (λ i. IsReached place.node (sym (grows.keeps place.node place.set (exploring.valid.waits place old)).1 i))
+          (exploring.reached place old)
+      | inr new ↦ is_reached _ _ new ];
+  }
+
+  pub start_reached : (way : Way) → Among way starts → (node : ℕ) (holders : ℕ → Bool) → node ≡ way.node
+      → ((subgraph : ℕ) → holders subgraph ≡ graph.sets.at way.holders subgraph)
+      → (subgraph : ℕ) × (holders subgraph ≡ true) → IsReached node holders
+  start_reached way is_start node holders same_node same someone =
+      ( way , [] , is_start , sym same_node
+      , (λ subgraph. ((λ is. sym (same subgraph) ∙ is) , λ is. same subgraph ∙ is))
+      , someone )
+
+  pub below_reached : (node : ℕ) (holders : ℕ → Bool) → IsReached node holders
+      → (next : ℕ) (next_holders : ℕ → Bool) → IsBelow graph node holders next next_holders → IsReached next next_holders
+  below_reached node holders (above , rest , is_path , same_node , same , _) next next_holders (way , is_way , next_node , next_same , someone) =
+      ( way , above ∷ rest
+      , ( transport (λ i. Among way (ways_of (node_at graph (sym same_node i)))) is_way , is_path )
+      , sym next_node
+      , (λ subgraph.
+          ( (λ is. let (there , (from , holds , enters)) = (next_same subgraph).0 is in
+              (there , (from , (same from).0 holds , transport (λ i. CanEnter graph (sym same_node i) from subgraph) enters)))
+          , λ (there , (from , holds , enters)). (next_same subgraph).1
+              (there , (from , (same from).1 holds , transport (λ i. CanEnter graph (same_node i) from subgraph) enters)) ))
+      , someone )
+
+  pub is_unresolvable : (node : ℕ) (holders : ℕ → Bool) → IsReached node holders → IsStuck graph node holders → Unresolvable graph starts
+  is_unresolvable node holders (way , above , is_path , same_node , same , (holder , holds)) (field , is_field , none) =
+      ( way , above , holder , is_path , (same holder).0 holds
+      , ( field , transport (λ i. Among field (fields_of (node_at graph (sym same_node i)))) is_field
+      , λ (from , resolver , holds_it , enters , resolves). none resolver
+          (from , (same from).1 holds_it , transport (λ i. CanEnter graph (same_node i) from resolver) enters) resolves ) )
+
+  -- A place was taken from those that wait, and visited.
+  mod _ {now : Search} (exploring : IsExploring now) (front : List Place) (place : Place) (is : now.pending ≡ front ++ [ place ]) where
+    abbrev pub popped : Search
+    popped = record { reached = now.reached; visited = now.visited; pending = front; covered = now.covered }
+
+    pub waited : Among place now.pending
+    waited = transport (λ i. Among place (sym is i)) (among_right front [ place ] (inl refl))
+
+    pub popped_valid : IsValid popped
+    popped_valid = record {
+      known = exploring.valid.known;
+      waits = λ other there. exploring.valid.waits other (transport (λ i. Among other (sym is i)) (among_left front [ place ] there));
+    }
+
+    pub place_reached : IsReached place.node (now.reached.at place.set)
+    place_reached = exploring.reached place waited
+
+    pub visited : {after : Search} → Grows (IsBelow graph place.node (now.reached.at place.set)) popped after
+        → IsFine graph after place.node (now.reached.at place.set) → IsExploring after
+    visited {after} grows is_fine = record {
+      valid = grows.valid;
+      fine = λ node set there. elim (grows.adds node set there) [
+          inr waits ↦ inl waits
+        | inl old ↦ elim (exploring.fine node set old) [
+            inl waits ↦ elim (among_last front place (transport (λ i. Among (record { node = node; set = set }) (is i)) waits)) [
+                inl still ↦ inl (grows.waits _ still)
+              | inr same ↦ inr (transport (λ i. IsFine graph after node (sym (grows.keeps node set old).1 i))
+                    (transport (λ i. IsFine graph after (sym same i).node (now.reached.at (sym same i).set)) is_fine)) ]
+          | inr fine ↦ inr (transport (λ i. IsFine graph after node (sym (grows.keeps node set old).1 i))
+              (still_fine grows graph node (now.reached.at set) (record { resolved = fine.resolved; covered = fine.covered }))) ] ];
+      reached = λ other there. elim (grows.new other there) [
+          inl old ↦
+            let before = transport (λ i. Among other (sym is i)) (among_left front [ place ] old) in
+            transport (λ i. IsReached other.node (sym (grows.keeps other.node other.set (exploring.valid.waits other before)).1 i))
+              (exploring.reached other before)
+        | inr new ↦ below_reached place.node (now.reached.at place.set) place_reached _ _ new ];
+    }
+
+  mod _ {search : Search} (exploring : IsExploring search) (nothing_waits : search.pending ≡ [])
+      (covers_starts : (way : Way) → Among way starts → Covers search way.node (λ subgraph. graph.sets.at way.holders subgraph ≡ true)) where
+    all_fine : (node set : ℕ) → Among set (visited_at search node) → IsFine graph search node (search.reached.at set)
+    all_fine node set there = elim (exploring.fine node set there) [
+        inl waits ↦ absurd (transport (λ i. Among (record { node = node; set = set }) (nothing_waits i)) waits)
+      | inr fine ↦ fine ]
+
+    pub is_done : IsDone graph search
+    is_done = record { valid = exploring.valid; nothing_waits = nothing_waits; fine = all_fine }
+
+    all_covered : (way : Way) (above : List Way) → IsPath graph starts (way ∷ above) → Covers search way.node (Holds graph (way ∷ above))
+    all_covered way [] is_path subgraph holds = covers_starts way is_path subgraph holds
+    all_covered way (above ∷ rest) (is_way , is_path) subgraph (there , (from , holds , enters)) =
+        let (set , is_visited , has_from , only) = all_covered above rest is_path from holds in
+        let (next , next_visited , has_it , only_next) =
+              (all_fine above.node set is_visited).covered way is_way subgraph (there , (from , has_from , enters)) in
+        ( next , next_visited , has_it
+        , λ other is. let (goes , (source , in_set , source_enters)) = only_next other is in (goes , (source , only source in_set , source_enters)) )
+
+    pub is_resolvable : Resolvable graph starts
+    is_resolvable way above holder is_path holds field is_field =
+        let (set , is_visited , has_holder , only) = all_covered way above is_path holder holds in
+        let (resolver , (from , in_set , enters) , resolves) = (all_fine way.node set is_visited).resolved field is_field in
+        (from , resolver , only from in_set , enters , resolves)

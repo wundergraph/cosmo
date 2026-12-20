@@ -1,0 +1,601 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Collecting
+pub mod Finding
+pub mod Following
+pub mod Growing
+pub mod Members
+pub mod Progress
+pub mod Reading
+pub mod Visiting
+pub mod Checking
+pub mod Closing
+
+from Rattle.reachability.crate.needs use
+    close-loop-key-preserved-goal, close-returns-then-not-has_grown-goal, close-rounds-init-goal,
+    impl-Search-follow-loop-way-preserved-goal, impl-Search-visit-returns-then-not-intersects-clause-stuck-goal,
+    impl-Search-visit-loop-field-preserved-goal, impl-Search-visit-returns-clause-grows-goal,
+    impl-Search-visit-returns-clause-fine-goal, impl-Search-reach-known-16, impl-Search-visit-known-15,
+    add_common-loop-subgraph-preserved-goal, add_common-returns-goal, read_objects-loop-object-preserved-goal,
+    read_objects-loop-way-preserved-goal, read_objects-returns-goal, collect-loop-fact-preserved-goal,
+    find_unresolvable-loop-root-init-goal, find_unresolvable-returns-then-not-check-goal,
+    find_unresolvable-loop-field-preserved-goal, find_unresolvable-loop-root-preserved-goal,
+    impl-Search-check-loop-way-preserved-goal, impl-Search-check-visit-requires-clause-valid-goal,
+    impl-Search-check-visit-requires-clause-known-goal,
+    impl-Search-check-returns-then-not-visit-clause-unresolvable-goal, impl-Search-check-loop-self-preserved-goal,
+    impl-Search-check-returns-clause-resolvable-goal, impl-Search-reach-returns-clause-covers-goal,
+    impl-Search-reach-returns-clause-grows-goal, impl-Search-reach-returns-then-is_subset-clause-covers-goal
+from Rattle.reachability.crate.proofs.Collecting use IsCollecting, already_led, way_added
+from Rattle.reachability.crate.proofs.Finding use IsResolvable, all_empty, nothing_done
+from Rattle.reachability.crate.proofs.Reading use
+    AreRead, IsAdding, all_added, all_read, none_added, one_added, one_read
+from Rattle.reachability.crate.proofs.Members use at_position
+from Rattle.reachability.crate.proofs.Growing use added, covers_same, still_covers, unchanged
+from Rattle.reachability.crate.proofs.Following use Followed, step_skipped, step_taken
+from Rattle.reachability.crate.proofs.Progress use Between, Settled
+from Rattle.bitsets.specs use Store
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?, get_or, length, replicate, set, take
+from Rattle.reachability.crate.proofs.Visiting use
+    IsKnown, Visited, all_visited, at_abstract, at_leaf, field_done, known_closure, stuck
+from Rattle.reachability.specs use
+    AreCovered, IsDone, IsFine, IsBelow, IsNext, node_at, Among, Covers, Grows, AreAdded, IsCommon, AreObjects,
+    Returns, ReturnsAmong, IsClosure, Keeps, LeadsTo, Resolvable, Unresolvable, fields_of, IsPlace, has, visited_at
+from Rattle.reachability.types use Fact, Field, Graph, Key, Leaf, Node, Object, Place, Search, Way
+from Rattle.reachability.crate.proofs.Checking use
+    IsExploring, StartsCovered, explored_more, is_done, is_resolvable, is_unresolvable, place_reached, popped_valid,
+    split_last, start_reached, visited, waited
+from Rattle.reachability.crate.proofs.Closing use already_there, cannot_provide, finished, grown, nothing_yet
+from Rattle.core.specs.Traits.Clone use AreClones, Equal, or_itself
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, false≢true, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, transport, ◌≡◌, ◌∙◌
+
+pub close-rounds-init {𝓁} : close-rounds-init-goal {𝓁}
+close-rounds-init known = nothing_yet
+
+pub close-loop-key-preserved {𝓁} : close-loop-key-preserved-goal {𝓁}
+close-loop-key-preserved known = elim known.after-if-intersects.branch [
+    inl way ↦
+      let targets = known.get-targets.result.now in
+      ( transport (λ i. Between sets keys before (sym way.set-is i))
+          (grown so_far key (is_among key (inl refl)) _ known.get.result.now targets
+            known.get.ensures.value known.get-targets.ensures.value
+            (known.intersects.ensures.some way.if-intersects.is) way.unite.ensures.value)
+      , left
+      , λ other is_key same. grind (way.has_grown-is) )
+  | inr way ↦
+      ( transport (λ i. Between sets keys before (sym way.set-is i)) so_far
+      , left
+      , λ other is_key same. transport (λ i. Among other known.borrow-next.new ⊎ Settled sets (sym way.set-is i) other)
+          (elim (known.loop-key.invariant.2 other is_key (sym way.has_grown-is ∙ same)) [
+              inl there ↦ elim (transport (λ i. Among other (first i)) there) [
+                  inl same ↦ inr (here other same (elim way.not-then-intersects.branch [
+                      inl not ↦ cannot_provide {sets = sets} key known.get.ensures.value known.get-targets.ensures.value
+                        (known.intersects.ensures.none not.if-intersects.is)
+                    | inr not ↦ already_there {sets = sets} key known.get.ensures.value known.get-targets.ensures.value
+                        (not.is_subset.ensures.value not.if-not-is_subset.is) ]))
+                | inr later ↦ inl later ]
+            | inr is ↦ inr is ]) )
+  ]
+  where
+    sets : Store
+    sets = known.args.sets.now
+    keys : List Key
+    keys = known.args.keys.now
+    before : List ℕ
+    before = known.args.set.old
+    key : Key
+    key = known.in-Some.field-0.now
+    first : known.loop-key.key-iterator ≡ key ∷ known.borrow-next.new
+    first = grind
+    so_far : Between sets keys before known.loop-key.set
+    so_far = known.loop-key.invariant.0
+    is_among : (other : Key) → Among other (key ∷ known.borrow-next.new) → Among other keys
+    is_among other there = known.loop-key.invariant.1 other (transport (λ i. Among other (sym first i)) there)
+    here : (other : Key) → other ≡ key → Settled sets known.loop-key.set key → Settled sets known.loop-key.set other
+    here other same is = transport (λ i. Settled sets known.loop-key.set (sym same i)) is
+    left : (other : Key) → Among other known.borrow-next.new → Among other keys
+    left other there = is_among other (inr there)
+
+pub close-returns-then-not-has_grown {𝓁} : close-returns-then-not-has_grown-goal {𝓁}
+close-returns-then-not-has_grown known = transport (λ i. IsClosure known.args.sets.now known.args.keys.now known.args.set.old (sym known.end-set i))
+    (finished known.loop-key.invariant.0 settled)
+  where
+    done : known.loop-key.key-iterator ≡ []
+    done = grind
+    settled : (key : Key) → Among key known.args.keys.now → Settled known.args.sets.now known.loop-key.set key
+    settled key is_key = elim (known.loop-key.invariant.2 key is_key known.if-not-has_grown.is) [
+        inl there ↦ absurd (transport (λ i. Among key (done i)) there)
+      | inr is ↦ is ]
+
+pub impl-Search-reach-returns-then-is_subset-clause-covers {𝓁} : impl-Search-reach-returns-then-is_subset-clause-covers-goal {𝓁}
+impl-Search-reach-returns-then-is_subset-clause-covers known =
+    transport (λ i. Covers (sym known.end-self i) known.args.node (λ subgraph. has known.args.set.now subgraph ≡ true))
+      (λ subgraph holds. known.loop-other.invariant.1 subgraph
+        (transport (λ i. has (known.deref-2.ensures.value i) subgraph ≡ true)
+          (known.is_subset-2.ensures.value known.if-is_subset-2.is subgraph holds)))
+
+-- What both clauses need.
+reached_new {𝓁} : (known : impl-Search-reach-known-16 {𝓁})
+    → Grows (IsPlace known.args.node (has known.args.set.now)) known.args.self.old known.args.self.new
+      × Covers known.args.self.new known.args.node (λ subgraph. has known.args.set.now subgraph ≡ true)
+reached_new known =
+    added old known.requires known.args.node known.add-set.result fits known.borrow-add.new known.add-set.ensures.keeps
+      known.add-set.ensures.known (has known.args.set.now) known.add-set.ensures.value known.loop-other.self-covered
+      known.args.self.new
+      (known.end-self ∙ λ i. record {
+        reached = known.borrow-add.new;
+        visited = visited i;
+        pending = known.push-2.ensures.value i;
+        covered = known.loop-other.self-covered;
+      })
+  where
+    old : Search
+    old = known.args.self.old
+    fits : known.args.node < length old.visited
+    fits = grind (default_tactic)
+    visited : known.borrow-deref_mut-2.new ≡ set old.visited known.args.node (visited_at old known.args.node ++ [ known.add-set.result ])
+    visited = grind (default_tactic)
+
+pub impl-Search-reach-returns-clause-grows {𝓁} : impl-Search-reach-returns-clause-grows-goal {𝓁}
+impl-Search-reach-returns-clause-grows known = (reached_new known).0
+
+pub impl-Search-reach-returns-clause-covers {𝓁} : impl-Search-reach-returns-clause-covers-goal {𝓁}
+impl-Search-reach-returns-clause-covers known = (reached_new known).1
+
+pub impl-Search-follow-loop-way-preserved {𝓁} : impl-Search-follow-loop-way-preserved-goal {𝓁}
+impl-Search-follow-loop-way-preserved known = elim known.if-not-is_empty.branch [
+    inl way ↦ transport (λ i. After (sym way.self-is i))
+      (step_taken known.args.sets.now known.args.ways.now (has known.args.at_hand.now) known.args.self.old way' known.borrow-next.new so_far (has known.borrow-intersect.new) meets
+        (known.is_empty.ensures.some way.if-not-is_empty.is) way.reach.ensures.grows way.reach.ensures.covers)
+  | inr way ↦ transport (λ i. After (sym way.self-is i))
+      (step_skipped known.args.sets.now known.args.ways.now (has known.args.at_hand.now) known.args.self.old way' known.borrow-next.new so_far (has known.borrow-intersect.new) meets
+        (known.is_empty.ensures.none way.if-not-is_empty.is))
+  ]
+  where
+    way' : Way
+    way' = known.in-Some.field-0.now
+    FollowedTo : Search → List Way → Type 0
+    FollowedTo = Followed known.args.sets.now known.args.ways.now (has known.args.at_hand.now) known.args.self.old
+    After : Search → Type 0
+    After now = FollowedTo now known.borrow-next.new
+    first : known.loop-way.way-iterator ≡ way' ∷ known.borrow-next.new
+    first = grind
+    so_far : FollowedTo known.loop-way.self (way' ∷ known.borrow-next.new)
+    so_far = transport (λ i. FollowedTo known.loop-way.self (first i)) known.loop-way.invariant
+    meets : (subgraph : ℕ) → has known.borrow-intersect.new subgraph
+        ≡ (has known.args.at_hand.now subgraph && known.args.sets.now.at way'.holders subgraph)
+    meets subgraph = known.intersect.ensures.value subgraph
+      ∙ ap (λ there. has known.args.at_hand.now subgraph && there) (known.get.ensures.value subgraph)
+
+pub impl-Search-visit-returns-then-not-intersects-clause-stuck {𝓁} : impl-Search-visit-returns-then-not-intersects-clause-stuck-goal {𝓁}
+impl-Search-visit-returns-then-not-intersects-clause-stuck known _ =
+    stuck graph known.args.place.node holders at_hand old fields keys is field
+      (transport (λ i. VisitedTo known.loop-field.self (first i)) known.loop-field.invariant)
+      (λ subgraph here. sym (known.get-in-Object.ensures.value subgraph) ∙ known.intersects.ensures.none known.if-not-intersects.is subgraph here)
+  where
+    graph : Graph
+    graph = known.args.graph.now
+    old : Search
+    old = known.args.self.old
+    holders : ℕ → Bool
+    holders = old.reached.at known.args.place.set
+    fields : List Field
+    fields = known.in-Object.field-0
+    keys : List Key
+    keys = known.in-Object.field-1
+    field : Field
+    field = known.in-Some.field-0.now
+    VisitedTo : Search → List Field → Type 0
+    VisitedTo = Visited graph known.args.place.node holders old fields
+    first : known.loop-field.field-iterator ≡ field ∷ known.borrow-next.new
+    first = grind
+    is : node_at graph known.args.place.node ≡ Object fields keys
+    is = grind (default_tactic)
+    at_hand : IsKnown graph known.args.place.node holders (has known.borrow-close.new)
+    at_hand = known_closure graph known.args.place.node holders fields keys is known.borrow-copy_from_slice.new known.borrow-close.new
+      (λ subgraph. ap (λ set. has set subgraph) known.copy_from_slice.ensures.value ∙ known.get.ensures.value subgraph)
+      (transport (λ i. IsClosure graph.sets (known.deref-in-Object.ensures.value i) known.borrow-copy_from_slice.new known.borrow-close.new)
+        known.close.ensures.value)
+
+pub impl-Search-visit-loop-field-preserved {𝓁} : impl-Search-visit-loop-field-preserved-goal {𝓁}
+impl-Search-visit-loop-field-preserved known =
+    field_done graph known.args.place.node holders at_hand old fields keys is field known.borrow-next.new
+      (transport (λ i. VisitedTo known.loop-field.self (first i)) known.loop-field.invariant)
+      (let (subgraph , here , resolves) = known.intersects.ensures.some known.if-not-intersects.is in
+        (subgraph , here , sym (known.get-in-Object.ensures.value subgraph) ∙ resolves))
+      (transport (λ i. Grows (IsNext graph.sets (known.deref-in-Object-2.ensures.value i) (has known.borrow-close.new)) known.loop-field.self after)
+        known.follow-in-Object.ensures.grows)
+      (transport (λ i. AreCovered after graph.sets (known.deref-in-Object-2.ensures.value i) (has known.borrow-close.new))
+        known.follow-in-Object.ensures.covers)
+  where
+    graph : Graph
+    graph = known.args.graph.now
+    old : Search
+    old = known.args.self.old
+    after : Search
+    after = known.borrow-follow-in-Object-2.new
+    holders : ℕ → Bool
+    holders = old.reached.at known.args.place.set
+    fields : List Field
+    fields = known.in-Object.field-0
+    keys : List Key
+    keys = known.in-Object.field-1
+    field : Field
+    field = known.in-Some.field-0.now
+    VisitedTo : Search → List Field → Type 0
+    VisitedTo = Visited graph known.args.place.node holders old fields
+    first : known.loop-field.field-iterator ≡ field ∷ known.borrow-next.new
+    first = grind
+    is : node_at graph known.args.place.node ≡ Object fields keys
+    is = grind (default_tactic)
+    at_hand : IsKnown graph known.args.place.node holders (has known.borrow-close.new)
+    at_hand = known_closure graph known.args.place.node holders fields keys is known.borrow-copy_from_slice.new known.borrow-close.new
+      (λ subgraph. ap (λ set. has set subgraph) known.copy_from_slice.ensures.value ∙ known.get.ensures.value subgraph)
+      (transport (λ i. IsClosure graph.sets (known.deref-in-Object.ensures.value i) known.borrow-copy_from_slice.new known.borrow-close.new)
+        known.close.ensures.value)
+
+is_empty_list : {A : Type 0} {list : List A} → list ≡ [] → list ≡ []
+is_empty_list is = is
+
+-- What both clauses need.
+visited_all {𝓁} : (known : impl-Search-visit-known-15 {𝓁})
+    → let holders = known.args.self.old.reached.at known.args.place.set in
+      Grows (IsBelow known.args.graph.now known.args.place.node holders) known.args.self.old known.args.self.new
+      × IsFine known.args.graph.now known.args.self.new known.args.place.node holders
+visited_all known = elim known.match-deref.branch [
+    inl way ↦ transport (λ i. Visits (sym way.end-self i))
+      ( unchanged old known.requires.valid
+      , at_leaf graph node holders old (here ∙ way.in-Leaf.is) )
+  | inr (inl way) ↦
+      let ways = way.in-Abstract.field-0 in
+      at_abstract graph node holders ways (here ∙ way.in-Abstract.is)
+        (transport (λ i. Grows (IsNext graph.sets (way.deref-in-Abstract.ensures.value i) (is_copied i)) old known.args.self.new) way.follow.ensures.grows)
+        (transport (λ i. AreCovered known.args.self.new graph.sets (way.deref-in-Abstract.ensures.value i) (is_copied i)) way.follow.ensures.covers)
+  | inr (inr way) ↦
+      let fields = way.in-Object.field-0 in
+      let is = here ∙ way.in-Object.is in
+      let at_hand = known_closure graph node holders fields way.in-Object.field-1 is known.borrow-copy_from_slice.new way.borrow-close.new copied
+        (transport (λ i. IsClosure graph.sets (way.deref-in-Object.ensures.value i) known.borrow-copy_from_slice.new way.borrow-close.new)
+          way.close.ensures.value) in
+      transport (λ i. Visits (sym way.end-self i))
+        ( way.loop-field.invariant.0
+        , all_visited graph node holders at_hand old fields way.in-Object.field-1 is
+            (transport (λ i. Visited graph node holders old fields way.loop-field.self (is_empty_list {list = way.loop-field.field-iterator} (grind) i))
+              way.loop-field.invariant) )
+  ]
+  where
+    graph : Graph
+    graph = known.args.graph.now
+    node : ℕ
+    node = known.args.place.node
+    old : Search
+    old = known.args.self.old
+    holders : ℕ → Bool
+    holders = old.reached.at known.args.place.set
+    Visits : Search → Type 0
+    Visits after = Grows (IsBelow graph node holders) old after × IsFine graph after node holders
+    here : node_at graph node ≡ known.element-value.value
+    here = grind (default_tactic)
+    copied : (subgraph : ℕ) → has known.borrow-copy_from_slice.new subgraph ≡ holders subgraph
+    copied subgraph = ap (λ set. has set subgraph) known.copy_from_slice.ensures.value ∙ known.get.ensures.value subgraph
+    is_copied : has known.borrow-copy_from_slice.new ≡ holders
+    is_copied i subgraph = copied subgraph i
+
+pub impl-Search-visit-returns-clause-grows {𝓁} : impl-Search-visit-returns-clause-grows-goal {𝓁}
+impl-Search-visit-returns-clause-grows known = (visited_all known).0
+
+pub impl-Search-visit-returns-clause-fine {𝓁} : impl-Search-visit-returns-clause-fine-goal {𝓁}
+impl-Search-visit-returns-clause-fine known _ = (visited_all known).1
+
+pub impl-Search-check-loop-way-preserved {𝓁} : impl-Search-check-loop-way-preserved-goal {𝓁}
+impl-Search-check-loop-way-preserved known = elim known.if-not-is_empty.branch [
+    inl step ↦ transport (λ i. After (sym step.self-is i))
+      ( explored_more graph starts so_far.0 step.reach.ensures.grows
+          (λ node holders (same_node , same). start_reached graph starts way is_start node holders same_node
+            (λ subgraph. same subgraph ∙ known.get-holders.ensures.value subgraph)
+            (let (subgraph , there) = known.is_empty.ensures.some step.if-not-is_empty.is in (subgraph , same subgraph ∙ there)))
+      , left
+      , λ other is_other. elim (so_far.2 other is_other) [
+          inl (inl same) ↦ inr (transport (λ i. CoversStart step.borrow-reach.new (sym same i))
+            (covers_same {search = step.borrow-reach.new} {node = way.node}
+              (λ subgraph there. sym (known.get-holders.ensures.value subgraph) ∙ there)
+              (λ subgraph there. known.get-holders.ensures.value subgraph ∙ there) step.reach.ensures.covers))
+        | inl (inr later) ↦ inl later
+        | inr covers ↦ inr (still_covers step.reach.ensures.grows other.node _ covers) ] )
+  | inr step ↦ transport (λ i. After (sym step.self-is i))
+      ( so_far.0
+      , left
+      , λ other is_other. elim (so_far.2 other is_other) [
+          inl (inl same) ↦ inr λ subgraph there. absurd (false≢true
+            (sym (known.is_empty.ensures.none step.if-not-is_empty.is subgraph) ∙ known.get-holders.ensures.value subgraph
+              ∙ ap (λ way. graph.sets.at way.holders subgraph) (sym same) ∙ there))
+        | inl (inr later) ↦ inl later
+        | inr covers ↦ inr covers ] )
+  ]
+  where
+    graph : Graph
+    graph = known.args.graph.now
+    starts : List Way
+    starts = known.args.starts.now
+    way : Way
+    way = known.in-Some.field-0.now
+    CoversStart : Search → Way → Type 0
+    CoversStart search way = Covers search way.node (λ subgraph. graph.sets.at way.holders subgraph ≡ true)
+    Along : Search → List Way → Type 0
+    Along search left = IsExploring graph starts search × ((way : Way) → Among way left → Among way starts) × StartsCovered graph starts search left
+    After : Search → Type 0
+    After search = Along search known.borrow-next.new
+    first : known.loop-way.way-iterator ≡ way ∷ known.borrow-next.new
+    first = grind
+    so_far : Along known.loop-way.self (way ∷ known.borrow-next.new)
+    so_far = transport (λ i. Along known.loop-way.self (first i)) known.loop-way.invariant
+    is_start : Among way starts
+    is_start = so_far.1 way (inl refl)
+    left : (other : Way) → Among other known.borrow-next.new → Among other starts
+    left other there = so_far.1 other (inr there)
+
+-- The place that was popped is the last of those that waited.
+popped_last : {old rest : List Place} {found : Option Place} {place : Place} → found ≡ get_elem? old (length old - 1)
+    → rest ≡ take (length old - 1) old → found ≡ some place → old ≡ rest ++ [ place ]
+popped_last {old} {rest} {found} {place} last others is =
+    split_last old place (sym last ∙ is) ∙ ap (λ rest. rest ++ [ place ]) (sym others)
+
+pub impl-Search-check-visit-requires-clause-valid {𝓁} : impl-Search-check-visit-requires-clause-valid-goal {𝓁}
+impl-Search-check-visit-requires-clause-valid known =
+    popped_valid known.args.graph.now known.args.starts.now known.loop-self.invariant.0 known.borrow-pop.new known.in-Some-pop.field-0
+      (popped_last known.pop.ensures.last known.pop.ensures.rest known.in-Some-pop.is)
+
+pub impl-Search-check-visit-requires-clause-known {𝓁} : impl-Search-check-visit-requires-clause-known-goal {𝓁}
+impl-Search-check-visit-requires-clause-known known =
+    let exploring = known.loop-self.invariant.0 in
+    let place = known.in-Some-pop.field-0 in
+    exploring.valid.known place.node place.set (exploring.valid.waits place
+      (waited known.args.graph.now known.args.starts.now exploring known.borrow-pop.new place
+        (popped_last known.pop.ensures.last known.pop.ensures.rest known.in-Some-pop.is)))
+
+pub impl-Search-check-returns-then-not-visit-clause-unresolvable {𝓁} : impl-Search-check-returns-then-not-visit-clause-unresolvable-goal {𝓁}
+impl-Search-check-returns-then-not-visit-clause-unresolvable known _ =
+    let place = known.in-Some-pop.field-0 in
+    is_unresolvable known.args.graph.now known.args.starts.now place.node (known.loop-self.self.reached.at place.set)
+      (place_reached known.args.graph.now known.args.starts.now known.loop-self.invariant.0 known.borrow-pop.new place
+        (popped_last known.pop.ensures.last known.pop.ensures.rest known.in-Some-pop.is))
+      (known.visit.ensures.stuck known.if-not-visit.is)
+
+pub impl-Search-check-loop-self-preserved {𝓁} : impl-Search-check-loop-self-preserved-goal {𝓁}
+impl-Search-check-loop-self-preserved known =
+    ( visited known.args.graph.now known.args.starts.now known.loop-self.invariant.0 known.borrow-pop.new known.in-Some-pop.field-0
+        (popped_last known.pop.ensures.last known.pop.ensures.rest known.in-Some-pop.is)
+        known.visit.ensures.grows (known.visit.ensures.fine known.if-not-visit.is)
+    , λ way is_start. elim (known.loop-self.invariant.1 way is_start) [
+        inl nothing ↦ absurd nothing
+      | inr covers ↦ inr (still_covers known.visit.ensures.grows way.node _ covers) ] )
+
+pub impl-Search-check-returns-clause-resolvable {𝓁} : impl-Search-check-returns-clause-resolvable-goal {𝓁}
+impl-Search-check-returns-clause-resolvable known _ =
+    ( transport (λ i. IsDone graph (sym same i)) (is_done graph starts exploring nothing_waits covers)
+    , is_resolvable graph starts exploring nothing_waits covers )
+  where
+    graph : Graph
+    graph = known.args.graph.now
+    starts : List Way
+    starts = known.args.starts.now
+    exploring : IsExploring graph starts known.loop-self.self
+    exploring = known.loop-self.invariant.0
+    nothing_waits : known.loop-self.self.pending ≡ []
+    nothing_waits = grind (default_tactic)
+    same : known.args.self.new ≡ known.loop-self.self
+    same = known.end-self ∙ λ i. record {
+      reached = known.loop-self.self.reached;
+      visited = known.loop-self.self.visited;
+      pending = (rest_of_nothing ∙ sym nothing_waits) i;
+      covered = known.loop-self.self.covered;
+    }
+      where
+        rest_of_nothing : known.borrow-pop.new ≡ []
+        rest_of_nothing = known.pop.ensures.rest ∙ ap (λ list. take (length list - 1) list) nothing_waits
+    covers : (way : Way) → Among way starts → Covers known.loop-self.self way.node (λ subgraph. graph.sets.at way.holders subgraph ≡ true)
+    covers way is_start = elim (known.loop-self.invariant.1 way is_start) [ inl nothing ↦ absurd nothing | inr is ↦ is ]
+
+pub find_unresolvable-loop-root-init {𝓁} : find_unresolvable-loop-root-init-goal {𝓁}
+find_unresolvable-loop-root-init known =
+    ( nothing_done known.args.graph.now _ known.new.ensures.value
+        (all_empty known.vec!len.result known.vec!from_elem-visited.result
+          (transport (λ i. AreClones (or_itself (AreClones (Equal {A = ℕ}))) (replicate known.vec!len.result (known.vec!new.ensures.value i))
+              known.vec!from_elem-visited.result)
+            known.vec!from_elem-visited.ensures.elements))
+    , (λ root there. transport (λ i. Among root (same i)) there)
+    , λ root there. inl (transport (λ i. Among root (sym same i)) there) )
+  where
+    same : known.into_iter.result ≡ known.args.roots.now
+    same = grind
+
+pub find_unresolvable-returns-then-not-check {𝓁} : find_unresolvable-returns-then-not-check-goal {𝓁}
+find_unresolvable-returns-then-not-check known =
+    ( known.loop-root.invariant.1 root (transport (λ i. Among root (sym first i)) (inl refl))
+    , ( field
+    , (λ i. get_elem? (fields_of (is i)) known.loop-field.position)
+        ∙ (at_position known.in-Object.field-0 known.loop-field.position (known.loop-field.invariant.1 ∙ first_field)).0
+    , transport (λ i. Unresolvable known.args.graph.now (known.deref-in-Object.ensures.value i))
+        (known.check.ensures.unresolvable known.if-not-check.is) ) )
+  where
+    root : ℕ
+    root = known.in-Some.field-0.now
+    field : Field
+    field = known.in-Some-next.field-0.now
+    first : known.loop-root.root-iterator ≡ root ∷ known.borrow-next.new
+    first = grind
+    first_field : known.loop-field.field-iterator ≡ field ∷ known.borrow-next-in-Object.new
+    first_field = grind
+    is : node_at known.args.graph.now root ≡ Object known.in-Object.field-0 known.in-Object.field-1
+    is = grind (default_tactic)
+
+pub find_unresolvable-loop-field-preserved {𝓁} : find_unresolvable-loop-field-preserved-goal {𝓁}
+find_unresolvable-loop-field-preserved known =
+    ( checked.0
+    , (λ i. drop (position i) known.in-Object.field-0)
+        ∙ (at_position known.in-Object.field-0 known.loop-field.position (known.loop-field.invariant.1 ∙ first)).1
+    , λ other is_field. elim (known.loop-field.invariant.2 other is_field) [
+        inl there ↦ elim (transport (λ i. Among other (first i)) there) [
+            inl same ↦ inr (transport (λ i. Resolvable known.args.graph.now (sym same i).returns)
+              (transport (λ i. Resolvable known.args.graph.now (known.deref-in-Object.ensures.value i)) checked.1))
+          | inr later ↦ inl later ]
+      | inr is ↦ inr is ] )
+  where
+    checked : IsDone known.args.graph.now known.borrow-check.new × Resolvable known.args.graph.now known.deref-in-Object.result.now
+    checked = known.check.ensures.resolvable known.if-not-check.is
+    field : Field
+    field = known.in-Some-next.field-0.now
+    first : known.loop-field.field-iterator ≡ field ∷ known.borrow-next-in-Object.new
+    first = grind
+    position : known.position.result ≡ suc known.loop-field.position
+    position = grind
+
+pub find_unresolvable-loop-root-preserved {𝓁} : find_unresolvable-loop-root-preserved-goal {𝓁}
+find_unresolvable-loop-root-preserved known = elim known.after-match-deref.branch [
+    inl way ↦ transport (λ i. After (sym way.search-is i))
+      (done way.loop-field.invariant.0 λ field is_field.
+        elim (way.loop-field.invariant.2 field (transport (λ i. Among field (fields_of ((here ∙ way.in-Object.is) i))) is_field)) [
+            inl there ↦ absurd (transport (λ i. Among field (is_empty_list {list = way.loop-field.field-iterator} (grind) i)) there)
+          | inr is ↦ is ])
+  | inr way ↦ transport (λ i. After (sym way.search-is i))
+      (done known.loop-root.invariant.0 λ field is_field. elim way.in_default.is [
+          inl leaf ↦ absurd (transport (λ i. Among field (fields_of ((here ∙ leaf.is) i))) is_field)
+        | inr abstract ↦ absurd (transport (λ i. Among field (fields_of ((here ∙ abstract.is) i))) is_field) ])
+  ]
+  where
+    graph : Graph
+    graph = known.args.graph.now
+    root : ℕ
+    root = known.in-Some.field-0.now
+    roots : List ℕ
+    roots = known.args.roots.now
+    After : Search → Type 0
+    After search = IsDone graph search
+      × ((root : ℕ) → Among root known.borrow-next.new → Among root roots)
+      × ((root : ℕ) → Among root roots → Among root known.borrow-next.new ⊎ IsResolvable graph root)
+    first : known.loop-root.root-iterator ≡ root ∷ known.borrow-next.new
+    first = grind
+    here : node_at graph root ≡ known.element-value.value
+    here = grind (default_tactic)
+    done : {search : Search} → IsDone graph search → IsResolvable graph root → After search
+    done is_done is_fine =
+        ( is_done
+        , (λ other there. known.loop-root.invariant.1 other (transport (λ i. Among other (sym first i)) (inr there)))
+        , λ other is_root. elim (known.loop-root.invariant.2 other is_root) [
+            inl there ↦ elim (transport (λ i. Among other (first i)) there) [
+                inl same ↦ inr (transport (λ i. IsResolvable graph (sym same i)) is_fine)
+              | inr later ↦ inl later ]
+          | inr is ↦ inr is ] )
+
+pub collect-loop-fact-preserved {𝓁} : collect-loop-fact-preserved-goal {𝓁}
+collect-loop-fact-preserved known = elim known.if-not-leads_to.branch [
+    inl way ↦ transport (λ i. After (sym way.sets-is i) (sym (way.ways-is ∙ way.push.ensures.value) i))
+      ( kept_twice known.loop-fact.invariant.0 way.add_among-holders.ensures.keeps
+      , way_added fact so_far (λ leads. known.leads_to.ensures.none way.if-not-leads_to.is
+            (transport (λ i. LeadsTo (sym known.deref.ensures.value i) fact.node) leads))
+          way.add_among-holders.ensures.keeps way.add_among-holders.result way.add_among-holders.ensures.known
+          (has way.borrow-gather.new) way.gather.ensures.value way.add_among-holders.ensures.value )
+  | inr way ↦ transport (λ i. After (sym way.sets-is i) (sym way.ways-is i))
+      ( known.loop-fact.invariant.0
+      , already_led fact so_far (transport (λ i. LeadsTo (known.deref.ensures.value i) fact.node)
+          (known.leads_to.ensures.some way.if-not-leads_to.is)) )
+  ]
+  where
+    fact : Fact
+    fact = known.in-Some.field-0.now
+    After : Store → List Way → Type 0
+    After sets ways = Keeps known.args.sets.old sets × IsCollecting sets known.args.facts.now known.borrow-next.new ways
+    first : known.loop-fact.fact-iterator ≡ fact ∷ known.borrow-next.new
+    first = grind
+    so_far : IsCollecting known.loop-fact.sets known.args.facts.now (fact ∷ known.borrow-next.new) known.loop-fact.ways
+    so_far = transport (λ i. IsCollecting known.loop-fact.sets known.args.facts.now (first i) known.loop-fact.ways) known.loop-fact.invariant.1
+    kept_twice : {first second third : Store} → Keeps first second → Keeps second third → Keeps first third
+    kept_twice once again set is_known =
+        let (then , same) = once set is_known in
+        let (now , same_again) = again set then in
+        (now , λ number. same_again number ∙ same number)
+
+pub add_common-loop-subgraph-preserved {𝓁} : add_common-loop-subgraph-preserved-goal {𝓁}
+add_common-loop-subgraph-preserved known = elim known.after-if-contains.branch [
+    inl way ↦ transport (λ i. After (sym (way.facts-is ∙ way.push.ensures.value) i) (sym known.subgraph.is i))
+      (one_added known.loop-subgraph.invariant (sym known.contains.ensures.value ∙ way.if-contains.is)
+        (sym way.contains-then-contains.ensures.value ∙ way.if-contains-then-contains.is))
+  | inr way ↦ transport (λ i. After (sym way.facts-is i) (sym known.subgraph.is i))
+      (none_added known.loop-subgraph.invariant (elim way.not-then-contains.branch [
+          inl first ↦ inl (sym known.contains.ensures.value ∙ first.if-contains.is)
+        | inr second ↦ inr (sym second.contains-then-contains.ensures.value ∙ second.if-contains-then-contains.is) ]))
+  ]
+  where
+    After : List Fact → ℕ → Type 0
+    After facts left = IsAdding known.args.facts.old facts left known.args.node (has known.args.first.now) (has known.args.second.now)
+
+pub add_common-returns {𝓁} : add_common-returns-goal {𝓁}
+add_common-returns known =
+    transport (λ i. AreAdded known.args.facts.old (sym known.end-facts i) (IsCommon known.args.node (has known.args.first.now) (has known.args.second.now)))
+      (all_added known.args.first.now is_end known.loop-subgraph.invariant)
+  where
+    is_end : length known.args.first.now * 64 ≤ known.loop-subgraph.subgraph
+    is_end = grind (known.assert!if-len-div.is, known.assert!len.ensures.value, known.len.ensures.value, known.count.is, known.loop-subgraph-test.is)
+
+pub read_objects-loop-object-preserved {𝓁} : read_objects-loop-object-preserved-goal {𝓁}
+read_objects-loop-object-preserved known =
+    one_read object
+      (transport (λ i. AreRead IsFrom known.in-Abstract.field-0 (first i) known.loop-way.facts known.loop-object.facts) known.loop-object.invariant)
+      (transport (λ i. AreAdded known.loop-object.facts known.borrow-add_common.new
+          (IsCommon object.node (has known.get-holders.result.now) (λ number. known.get.ensures.value number i)))
+        known.add_common.ensures.value)
+  where
+    object : Way
+    object = known.in-Some-next.field-0.now
+    IsFrom : Way → Fact → Type 0
+    IsFrom object = IsCommon object.node (has known.get-holders.result.now) (known.args.sets.now.at object.holders)
+    first : known.loop-object.object-iterator ≡ object ∷ known.borrow-next-in-Abstract.new
+    first = grind
+
+pub read_objects-loop-way-preserved {𝓁} : read_objects-loop-way-preserved-goal {𝓁}
+read_objects-loop-way-preserved known =
+    one_read way (transport (λ i. AreRead IsFrom known.args.ways.now (first i) [] known.loop-way.facts) known.loop-way.invariant) added_here
+  where
+    way : Way
+    way = known.in-Some.field-0.now
+    From : Node → Way → Fact → Type 0
+    From node way = Returns known.args.sets.now way node
+    IsFrom : Way → Fact → Type 0
+    IsFrom way = From (get_or known.args.nodes.now way.node Leaf) way
+    first : known.loop-way.way-iterator ≡ way ∷ known.borrow-next.new
+    first = grind
+    here : get_or known.args.nodes.now way.node Leaf ≡ known.element-nodes.value
+    here = grind (default_tactic)
+    holders_are : has known.get-holders.result.now ≡ known.args.sets.now.at way.holders
+    holders_are = λ i number. known.get-holders.ensures.value number i
+    added_here : AreAdded known.loop-way.facts known.match-nodes.facts (IsFrom way)
+    added_here = elim known.match-nodes.branch [
+        inl match ↦ transport (λ i. AreAdded known.loop-way.facts (sym match.facts-is i) (From (sym (here ∙ match.in-Abstract.is) i) way))
+          (transport (λ i. AreAdded known.loop-way.facts match.loop-object.facts (λ fact. (object : Way) × Among object match.in-Abstract.field-0
+              × IsCommon object.node (holders_are i) (known.args.sets.now.at object.holders) fact))
+            (all_read (transport (λ i. AreRead
+                (λ object. IsCommon object.node (has known.get-holders.result.now) (known.args.sets.now.at object.holders))
+                match.in-Abstract.field-0 (is_empty_list {list = match.loop-object.object-iterator} (grind) i) known.loop-way.facts match.loop-object.facts) match.loop-object.invariant)))
+      | inr match ↦ transport (λ i. AreAdded known.loop-way.facts (sym match.facts-is i) (IsFrom way))
+          (elim match.in_default.is [
+              inl leaf ↦ transport (λ i. AreAdded known.loop-way.facts match.borrow-add_common-in_default.new (From (sym (here ∙ leaf.is) i) way)) (itself match.add_common-in_default.ensures.value)
+            | inr object ↦ transport (λ i. AreAdded known.loop-way.facts match.borrow-add_common-in_default.new (From (sym (here ∙ object.is) i) way)) (itself match.add_common-in_default.ensures.value) ]) ]
+      where
+        itself : {after : List Fact} → AreAdded known.loop-way.facts after (IsCommon way.node (has known.get-holders.result.now) (has known.get-holders.result.now))
+            → AreAdded known.loop-way.facts after (IsCommon way.node (known.args.sets.now.at way.holders) (known.args.sets.now.at way.holders))
+        itself {after} = transport (λ i. AreAdded known.loop-way.facts after (IsCommon way.node (holders_are i) (holders_are i)))
+
+pub read_objects-returns {𝓁} : read_objects-returns-goal {𝓁}
+read_objects-returns known = transport (λ i. AreObjects known.args.sets.now known.args.nodes.now known.args.ways.now (sym known.end-facts i))
+    λ fact. ( (λ there. elim ((read fact).0 there) [ inl nothing ↦ absurd nothing | inr found ↦ found ]) , λ found. (read fact).1 (inr found) )
+  where
+    read : AreAdded [] known.loop-way.facts (ReturnsAmong known.args.sets.now known.args.nodes.now known.args.ways.now)
+    read = all_read (transport (λ i. AreRead
+        (λ way. Returns known.args.sets.now way (get_or known.args.nodes.now way.node Leaf))
+        known.args.ways.now (is_empty_list {list = known.loop-way.way-iterator} (grind) i) [] known.loop-way.facts) known.loop-way.invariant)

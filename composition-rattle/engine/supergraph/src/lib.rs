@@ -227,13 +227,13 @@ impl<'a> Builder<'a> {
 
     fn configure_authorization(&mut self) {
         let graph = self.graph;
-        for (position, type_name) in graph.authorization.keys().iter().enumerate() {
-            let fields = &graph.authorization.value_at(position).fields;
+        for (position, type_name) in graph.authorization.types.keys().iter().enumerate() {
+            let fields = &graph.authorization.types.value_at(position).fields;
             for (position, field) in fields.keys().iter().enumerate() {
-                let inherited = &fields.value_at(position).inherited;
+                let inherited = &graph.authorization.places.inherited[*fields.value_at(position) as usize];
                 self.configuration(*type_name, *field).authorization = Some(Box::new(FieldAuthorization {
-                    requires_authentication: inherited.requires_authentication,
-                    all: inherited.all.clone(),
+                    requires_authentication: inherited.needs_authentication,
+                    all: inherited.scopes.clone(),
                     any: inherited.any.clone(),
                 }));
             }

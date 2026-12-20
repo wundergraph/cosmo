@@ -1,5 +1,6 @@
 //! Contracts: variants of a graph that hide what has certain tags, or what lacks them.
-use merge::model::{Extras, Supergraph};
+use ::contracts::{Child, Item, Part};
+use merge::model::{MergedType, Supergraph};
 use syntax::ast::Kind;
 use syntax::interner::Sym;
 
@@ -34,140 +35,96 @@ pub struct Marks {
     pub values: Positions,
 }
 
-fn has_tag(extras: Option<&Extras>, wanted: &[Sym]) -> bool {
-    extras.is_some_and(|extras| extras.tags.iter().any(|(tag, _)| wanted.contains(tag)))
+impl Marks {
+    fn positions(&mut self, kind: Kind) -> &mut Positions {
+        match kind {
+            Kind::Enum => &mut self.values,
+            Kind::Input => &mut self.inputs,
+            _ => &mut self.fields,
+        }
+    }
 }
 
 struct Contract<'a> {
     graph: &'a Supergraph,
-    marks: Marks,
+    include: &'a [Sym],
+    exclude: &'a [Sym],
 }
 
-/// Includes first, then excludes.
+/// What a contract hides. The crate `contracts` decides that for each type, with a proof.
 pub fn mark(graph: &Supergraph, include: &[Sym], exclude: &[Sym]) -> Marks {
-    let mut contract = Contract { graph, marks: Marks { is_contract: true, ..Marks::default() } };
-    if !include.is_empty() {
-        contract.include(include);
+    let contract = Contract { graph, include, exclude };
+    let mut marks = Marks { is_contract: true, ..Marks::default() };
+    for (position, merged) in graph.types.iter().enumerate() {
+        if merged.is_inaccessible {
+            continue;
+        }
+        let mut item = contract.read(merged);
+        ::contracts::mark(&mut item, !include.is_empty(), !exclude.is_empty());
+        if item.part.is_hidden {
+            marks.types.insert(position);
+            marks.is_contract_effective = true;
+        }
+        for (child, position) in item.children.iter().zip(&merged.children) {
+            if child.part.is_hidden && !contract.is_child_inaccessible(merged.kind, *position) {
+                marks.positions(merged.kind).insert(*position as usize);
+                marks.is_contract_effective = true;
+            }
+            if child.arguments.is_empty() {
+                continue;
+            }
+            for (argument, position) in child.arguments.iter().zip(&graph.fields[*position as usize].arguments) {
+                if argument.is_hidden && !graph.inputs[*position as usize].is_inaccessible {
+                    marks.inputs.insert(*position as usize);
+                    marks.is_contract_effective = true;
+                }
+            }
+        }
     }
-    if !exclude.is_empty() {
-        contract.exclude(exclude);
-    }
-    contract.marks
+    marks
 }
 
 impl Contract<'_> {
-    fn hide_type(&mut self, position: usize) {
-        self.marks.types.insert(position);
-        self.marks.is_contract_effective = true;
+    fn read(&self, merged: &MergedType) -> Item {
+        let mut children: Vec<Child> = Vec::with_capacity(merged.children.len());
+        for child in &merged.children {
+            let mut arguments: Vec<Part> = Vec::new();
+            if merged.kind == Kind::Object || merged.kind == Kind::Interface {
+                for argument in &self.graph.fields[*child as usize].arguments {
+                    let input = &self.graph.inputs[*argument as usize];
+                    arguments.push(self.part(input.is_inaccessible, input.extras));
+                }
+            }
+            let is_inaccessible = self.is_child_inaccessible(merged.kind, *child);
+            let part = self.part(is_inaccessible, self.extras_of_child(merged.kind, *child));
+            children.push(Child { part, arguments });
+        }
+        Item { part: self.part(merged.is_inaccessible, merged.extras), children }
     }
 
-    fn hide_child(&mut self, kind: Kind, child: u32) {
-        let positions = match kind {
-            Kind::Enum => &mut self.marks.values,
-            Kind::Input => &mut self.marks.inputs,
-            _ => &mut self.marks.fields,
-        };
-        positions.insert(child as usize);
-        self.marks.is_contract_effective = true;
-    }
-
-    fn is_child_hidden(&self, kind: Kind, child: u32) -> bool {
-        let position = child as usize;
-        match kind {
-            Kind::Enum => self.graph.values[position].is_inaccessible || self.marks.values.contains(position),
-            Kind::Input => self.graph.inputs[position].is_inaccessible || self.marks.inputs.contains(position),
-            _ => self.graph.fields[position].is_inaccessible || self.marks.fields.contains(position),
+    fn part(&self, is_inaccessible: bool, extras: u32) -> Part {
+        let tags = self.graph.extras_of(extras).map(|extras| extras.tags.as_slice()).unwrap_or_default();
+        Part {
+            is_hidden: is_inaccessible,
+            has_tags: !tags.is_empty(),
+            is_included: tags.iter().any(|(tag, _)| self.include.contains(tag)),
+            is_excluded: tags.iter().any(|(tag, _)| self.exclude.contains(tag)),
         }
     }
 
-    fn extras_of_child(&self, kind: Kind, child: u32) -> Option<&Extras> {
-        let extras = match kind {
+    fn is_child_inaccessible(&self, kind: Kind, child: u32) -> bool {
+        match kind {
+            Kind::Enum => self.graph.values[child as usize].is_inaccessible,
+            Kind::Input => self.graph.inputs[child as usize].is_inaccessible,
+            _ => self.graph.fields[child as usize].is_inaccessible,
+        }
+    }
+
+    fn extras_of_child(&self, kind: Kind, child: u32) -> u32 {
+        match kind {
             Kind::Enum => self.graph.values[child as usize].extras,
             Kind::Input => self.graph.inputs[child as usize].extras,
             _ => self.graph.fields[child as usize].extras,
-        };
-        self.graph.extras_of(extras)
-    }
-
-    /// Whether the child or one of its arguments has a tag.
-    fn is_tagged(&self, kind: Kind, child: u32) -> bool {
-        let has_tags = |extras: Option<&Extras>| extras.is_some_and(|extras| !extras.tags.is_empty());
-        if has_tags(self.extras_of_child(kind, child)) {
-            return true;
-        }
-        (kind == Kind::Object || kind == Kind::Interface)
-            && self.graph.fields[child as usize]
-                .arguments
-                .iter()
-                .any(|argument| has_tags(self.extras_of_child(Kind::Input, *argument)))
-    }
-
-    /// Hides all types and children without one of the tags.
-    fn include(&mut self, wanted: &[Sym]) {
-        for position in 0..self.graph.types.len() {
-            let merged = &self.graph.types[position];
-            let kind = merged.kind;
-            if merged.is_inaccessible || has_tag(self.graph.extras_of(merged.extras), wanted) {
-                continue;
-            }
-            if !merged.children.iter().any(|child| self.is_tagged(kind, *child)) {
-                self.hide_type(position);
-                continue;
-            }
-            let mut has_visible_child = false;
-            for child in &merged.children {
-                if self.is_child_hidden(kind, *child) {
-                    continue;
-                }
-                if has_tag(self.extras_of_child(kind, *child), wanted) {
-                    has_visible_child = true;
-                } else {
-                    self.hide_child(kind, *child);
-                }
-            }
-            if !has_visible_child {
-                self.hide_type(position);
-            }
-        }
-    }
-
-    /// Hides all types, children and arguments with one of the tags.
-    fn exclude(&mut self, unwanted: &[Sym]) {
-        for position in 0..self.graph.types.len() {
-            let merged = &self.graph.types[position];
-            let kind = merged.kind;
-            if merged.is_inaccessible || self.marks.types.contains(position) {
-                continue;
-            }
-            if has_tag(self.graph.extras_of(merged.extras), unwanted) {
-                self.hide_type(position);
-                continue;
-            }
-            let mut visible = merged.children.len();
-            let mut has_tags = false;
-            for child in &merged.children {
-                if !self.is_tagged(kind, *child) {
-                    continue;
-                }
-                has_tags = true;
-                if self.is_child_hidden(kind, *child) {
-                    visible -= 1;
-                } else if has_tag(self.extras_of_child(kind, *child), unwanted) {
-                    self.hide_child(kind, *child);
-                    visible -= 1;
-                } else if kind == Kind::Object || kind == Kind::Interface {
-                    for argument in &self.graph.fields[*child as usize].arguments {
-                        if !self.is_child_hidden(Kind::Input, *argument)
-                            && has_tag(self.extras_of_child(Kind::Input, *argument), unwanted)
-                        {
-                            self.hide_child(Kind::Input, *argument);
-                        }
-                    }
-                }
-            }
-            if has_tags && visible == 0 {
-                self.hide_type(position);
-            }
         }
     }
 }

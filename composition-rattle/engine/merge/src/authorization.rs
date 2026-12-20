@@ -1,88 +1,108 @@
-//! `@authenticated` and `@requiresScopes` across subgraphs: whoever defines a requirement, everyone has to meet it.
-use subgraph::collections::{SymMap, SymSet};
-use subgraph::model::{Authorization, Requirement, Subgraph};
-use scopes::{MAX_ALTERNATIVES, merge_by_and, merge_by_or};
+//! `@authenticated` and `@requiresScopes` across subgraphs. The crate `authorization` merges them, with a proof.
+//! This module reads who requires what, and finds the fields that pass a requirement on.
+use ::authorization::{Link, Places, Requirement, complete, merge};
+use subgraph::collections::{PairMap, SymMap, SymSet};
+use subgraph::model::Subgraph;
 use subgraph::text::coordinates;
 use syntax::interner::{Interner, Sym};
 
 use crate::Merger;
-use crate::model::{FieldAuthorization, MergedAuthorization, Scopes};
 
-fn push_new(list: &mut Vec<String>, entry: String) {
-    if !list.contains(&entry) {
-        list.push(entry);
+/// The places of a type and its fields.
+#[derive(Default)]
+pub struct TypePlaces {
+    pub own: Option<u32>,
+    pub fields: SymMap<u32>,
+}
+
+/// Numbers types and fields, and collects what the subgraphs require there.
+#[derive(Default)]
+pub struct Definitions {
+    pub types: SymMap<TypePlaces>,
+    /// The type and field of each place.
+    names: Vec<(Sym, Option<Sym>)>,
+    requirements: Vec<Requirement>,
+    links: Vec<Link>,
+}
+
+/// The requirements of the merged graph.
+pub struct Authorization {
+    pub types: SymMap<TypePlaces>,
+    pub places: Places,
+}
+
+impl Authorization {
+    pub fn of_type(&self, name: Sym) -> Option<&Requirement> {
+        let place = self.types.get(name)?.own?;
+        Some(&self.places.own[place as usize])
     }
 }
 
-fn is_excessive(first: usize, second: usize) -> bool {
-    first * second > MAX_ALTERNATIVES
-}
-
-fn field_authorization(requirement: &Requirement) -> FieldAuthorization {
-    FieldAuthorization {
-        inherited: Scopes {
-            requires_authentication: requirement.requires_authentication,
-            all: requirement.scopes.clone(),
-            any: requirement.scopes.clone(),
-        },
-        requires_authentication: requirement.requires_authentication,
-        scopes: requirement.scopes.clone(),
+impl Definitions {
+    fn type_place(&mut self, name: Sym) -> u32 {
+        let places = self.types.entry(name);
+        match places.own {
+            Some(place) => place,
+            None => {
+                let place = self.names.len() as u32;
+                places.own = Some(place);
+                self.names.push((name, None));
+                place
+            }
+        }
     }
-}
 
-/// Returns false if there are too many alternatives.
-fn merge_field(fields: &mut SymMap<FieldAuthorization>, name: Sym, incoming: &FieldAuthorization) -> bool {
-    let Some(existing) = fields.get_mut(name) else {
-        let mut added = incoming.clone();
-        added.inherited.any = added.inherited.all.clone();
-        fields.push(name, added);
-        return true;
-    };
-    existing.inherited.requires_authentication |= incoming.inherited.requires_authentication;
-    existing.requires_authentication |= incoming.requires_authentication;
-    let is_valid = merge_by_or(&mut existing.inherited.any, &incoming.inherited.all)
-        && !is_excessive(existing.inherited.all.len(), incoming.inherited.all.len())
-        && !is_excessive(existing.scopes.len(), incoming.scopes.len());
-    if is_valid {
-        merge_by_and(&mut existing.inherited.all, &incoming.inherited.all);
-        merge_by_and(&mut existing.scopes, &incoming.scopes);
+    fn field_place(&mut self, parent: Sym, field: Sym) -> u32 {
+        self.type_place(parent);
+        let fields = &mut self.types.entry(parent).fields;
+        if let Some(place) = fields.get(field) {
+            return *place;
+        }
+        let place = self.names.len() as u32;
+        fields.push(field, place);
+        self.names.push((parent, Some(field)));
+        place
     }
-    is_valid
-}
 
-pub fn merge_authorization(
-    merged: &mut SymMap<MergedAuthorization>,
-    excessive: &mut Vec<String>,
-    names: &Interner,
-    subgraph: &Subgraph,
-) {
-    for (position, type_name) in subgraph.authorization.keys().iter().enumerate() {
-        let type_name = subgraph.federated_type_name(*type_name);
-        merge_type(merged, excessive, names, type_name, subgraph.authorization.value_at(position));
+    fn define(&mut self, place: u32, requirement: &subgraph::model::Requirement) {
+        self.links.push(Link { source: self.requirements.len() as u32, target: place });
+        self.requirements.push(Requirement {
+            needs_authentication: requirement.requires_authentication,
+            scopes: requirement.scopes.clone(),
+            any: Vec::new(),
+        });
     }
-}
 
-fn merge_type(
-    merged: &mut SymMap<MergedAuthorization>,
-    excessive: &mut Vec<String>,
-    names: &Interner,
-    type_name: Sym,
-    incoming: &Authorization,
-) {
-    let existing = merged.entry(type_name);
-    let requirement = &incoming.requirement;
-    existing.own.requires_authentication |= requirement.requires_authentication;
-    let is_valid = merge_by_or(&mut existing.own.any, &requirement.scopes)
-        && !is_excessive(existing.own.all.len(), requirement.scopes.len());
-    if is_valid {
-        merge_by_and(&mut existing.own.all, &requirement.scopes);
-    } else {
-        push_new(excessive, names.text(type_name).to_string());
+    pub fn read(&mut self, subgraph: &Subgraph) {
+        for (position, type_name) in subgraph.authorization.keys().iter().enumerate() {
+            let type_name = subgraph.federated_type_name(*type_name);
+            let authorization = subgraph.authorization.value_at(position);
+            let place = self.type_place(type_name);
+            self.define(place, &authorization.requirement);
+            for (position, field) in authorization.fields.keys().iter().enumerate() {
+                let place = self.field_place(type_name, *field);
+                self.define(place, authorization.fields.value_at(position));
+            }
+        }
     }
-    for (position, field) in incoming.fields.keys().iter().enumerate() {
-        let requirement = field_authorization(incoming.fields.value_at(position));
-        if !merge_field(&mut existing.fields, *field, &requirement) {
-            push_new(excessive, coordinates(names, type_name, *field));
+
+    /// Adds the coordinates of places with too many alternatives to `excessive`.
+    pub fn merge(&self, names: &Interner, excessive: &mut Vec<String>) -> Vec<Requirement> {
+        let mut places: Vec<u32> = Vec::new();
+        let merged = merge(self.names.len(), &self.requirements, &self.links, &mut places);
+        self.report(names, &places, excessive);
+        merged
+    }
+
+    fn report(&self, names: &Interner, places: &[u32], excessive: &mut Vec<String>) {
+        for place in places {
+            let coordinates = match self.names[*place as usize] {
+                (type_name, None) => names.text(type_name).to_string(),
+                (type_name, Some(field)) => coordinates(names, type_name, field),
+            };
+            if !excessive.contains(&coordinates) {
+                excessive.push(coordinates);
+            }
         }
     }
 }
@@ -90,27 +110,37 @@ fn merge_type(
 impl Merger<'_> {
     /// A field that an interface object adds to an object takes its requirement along.
     pub fn copy_field_authorization(&mut self, interface: Sym, object: Sym, field: Sym) {
-        let Some(requirement) =
-            self.out.authorization.get(interface).and_then(|authorization| authorization.fields.get(field)).cloned()
-        else {
-            return;
-        };
-        if !merge_field(&mut self.out.authorization.entry(object).fields, field, &requirement) {
-            push_new(&mut self.out.excessive_scopes, coordinates(self.names, object, field));
+        let source = self.definitions.types.get(interface).and_then(|places| places.fields.get(field)).copied();
+        if let Some(source) = source {
+            let target = self.definitions.field_place(object, field);
+            self.copies.push(Link { source, target });
         }
     }
 
     /// What a type demands is demanded of every field that returns it.
-    pub fn inherit_authorization(&mut self) {
+    pub fn complete_authorization(&mut self) {
+        let returns = self.find_returns();
+        let definitions = core::mem::take(&mut self.definitions);
+        self.merged_requirements.resize(definitions.names.len(), Requirement::default());
+        let mut excessive: Vec<u32> = Vec::new();
+        let places = complete(&self.merged_requirements, &self.copies, &returns, &mut excessive);
+        definitions.report(self.names, &excessive, &mut self.out.excessive_scopes);
+        self.out.authorization = Authorization { types: definitions.types, places };
+    }
+
+    /// Links from each type with a requirement to the fields that return it.
+    fn find_returns(&mut self) -> Vec<Link> {
         let mut demanding = SymSet::new();
-        for (position, type_name) in self.out.authorization.keys().iter().enumerate() {
-            let own = &self.out.authorization.value_at(position).own;
-            if own.requires_authentication || !own.all.is_empty() {
+        for (position, type_name) in self.definitions.types.keys().iter().enumerate() {
+            let own = self.definitions.types.value_at(position).own;
+            let own = own.and_then(|place| self.merged_requirements.get(place as usize));
+            if own.is_some_and(|own| own.needs_authentication || !own.scopes.is_empty()) {
                 demanding.insert(*type_name);
             }
         }
+        let mut returns: Vec<Link> = Vec::new();
         if demanding.is_empty() {
-            return;
+            return returns;
         }
         let mut returning: SymMap<Vec<(Sym, Sym)>> = SymMap::new();
         for subgraph in self.subgraphs.iter() {
@@ -127,25 +157,15 @@ impl Merger<'_> {
             }
         }
         for type_name in demanding.as_slice() {
-            let Some(demanded) = self.out.authorization.get(*type_name).map(|authorization| authorization.own.clone())
-            else {
-                continue;
-            };
-            let mut seen = subgraph::collections::PairMap::new();
+            let source = self.definitions.type_place(*type_name);
+            let mut seen = PairMap::new();
             for (parent, field) in returning.entry(*type_name).iter() {
-                if seen.get(parent.0, field.0).is_some() {
-                    continue;
-                }
-                seen.insert(parent.0, field.0, 0);
-                let inherited = &mut self.out.authorization.entry(*parent).fields.entry(*field).inherited;
-                inherited.requires_authentication |= demanded.requires_authentication;
-                if is_excessive(inherited.all.len(), demanded.all.len()) {
-                    push_new(&mut self.out.excessive_scopes, coordinates(self.names, *parent, *field));
-                } else {
-                    merge_by_and(&mut inherited.any, &demanded.any);
-                    merge_by_and(&mut inherited.all, &demanded.all);
+                if seen.get(parent.0, field.0).is_none() {
+                    seen.insert(parent.0, field.0, 0);
+                    returns.push(Link { source, target: self.definitions.field_place(*parent, *field) });
                 }
             }
         }
+        returns
     }
 }

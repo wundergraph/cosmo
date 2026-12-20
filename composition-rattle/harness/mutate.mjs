@@ -121,7 +121,11 @@ function mutate(documents) {
     }
     case 1:
     case 2: {
-      const { list, node } = pick(lists.filter(({ key }) => key === 'directives'));
+      const annotated = lists.filter(({ key }) => key === 'directives');
+      if (annotated.length === 0) {
+        return;
+      }
+      const { list, node } = pick(annotated);
       const pool = directivePool.get(node.kind.replace('Extension', 'Definition'));
       if (pool) {
         list.push(copy(pick(pick(pool))));

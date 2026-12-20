@@ -1,0 +1,67 @@
+-- When a merged graph is fine for its clients and its subgraphs.
+mod specs where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.lists.specs use Among
+from Rattle.merging.types use Conflict, Definition, Dropped, Kept, Verdict, Wrapping
+from native.Bits use test_bit
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- A value in a request or response. What a named type allows is left to the subgraphs, so `named` is any such value.
+pub data Value : Type 0 where
+  null : Value
+  named : Value
+  list : (count : ℕ) → (ℕ → Value) → Value
+
+abbrev pub requires : Wrapping → ℕ → Bool
+requires of_type level = test_bit of_type.required level
+
+abbrev pub Allows : Wrapping → (level : ℕ) → Value → Type 0
+Allows of_type level null = requires of_type level ≡ false
+Allows of_type level named = level ≡ of_type.lists
+Allows of_type level (list count items) =
+    (level < of_type.lists) × ((position : ℕ) → position < count → Allows of_type (suc level) (items position))
+
+abbrev pub AllowsAll : (loose strict : Wrapping) → Type 0
+AllowsAll loose strict = (value : Value) → Allows strict 0 value → Allows loose 0 value
+
+-- Clients can send exactly what both subgraphs allow.
+abbrev pub IsForInput : (first second merged : Wrapping) → Type 0
+IsForInput first second merged = (value : Value) → Allows merged 0 value ↔ (Allows first 0 value × Allows second 0 value)
+
+-- Clients have to expect exactly what one of the subgraphs can return.
+abbrev pub IsForOutput : (first second merged : Wrapping) → Type 0
+IsForOutput first second merged = (value : Value) → Allows merged 0 value ↔ (Allows first 0 value ⊎ Allows second 0 value)
+
+-- Types are only rejected if neither allows everything that the other does.
+abbrev pub IsMergedType : (first second : Wrapping) → (is_input : Bool) → Option Wrapping → Type 0
+IsMergedType first second is_input (some merged) =
+    (is_input ≡ true → IsForInput first second merged) × (is_input ≡ false → IsForOutput first second merged)
+IsMergedType first second is_input none = (AllowsAll first second → ⊥) × (AllowsAll second first → ⊥)
+
+abbrev pub IsKnown : List Definition → (subgraph : ℕ) → Type 0
+IsKnown definitions subgraph = (definition : Definition) × Among definition definitions × (definition.subgraph ≡ subgraph)
+
+abbrev pub IsKnownToAll : List Definition → (holders : List ℕ) → Type 0
+IsKnownToAll definitions holders = (holder : ℕ) → Among holder holders → IsKnown definitions holder
+
+abbrev pub IsAnyRequired : List Definition → Type 0
+IsAnyRequired definitions = (definition : Definition) × Among definition definitions × (definition.is_required ≡ true)
+
+-- A kept input is known to every subgraph that gets it, and no subgraph misses one that it requires.
+abbrev pub IsInputVerdict : List Definition → (holders : List ℕ) → Verdict → Type 0
+IsInputVerdict definitions holders Kept = IsKnownToAll definitions holders
+IsInputVerdict definitions holders Dropped = (IsKnownToAll definitions holders → ⊥) × (IsAnyRequired definitions → ⊥)
+IsInputVerdict definitions holders Conflict = (IsKnownToAll definitions holders → ⊥) × IsAnyRequired definitions
+
+-- A kept value is known to every subgraph if clients can send it, and none is dropped that a subgraph can return.
+abbrev pub IsValueVerdict : List Definition → (holders : List ℕ) → (is_input is_output : Bool) → Verdict → Type 0
+IsValueVerdict definitions holders is_input is_output Kept = is_input ≡ true → IsKnownToAll definitions holders
+IsValueVerdict definitions holders is_input is_output Dropped =
+    (is_input ≡ true) × (is_output ≡ false) × (IsKnownToAll definitions holders → ⊥)
+IsValueVerdict definitions holders is_input is_output Conflict =
+    (is_input ≡ true) × (is_output ≡ true) × (IsKnownToAll definitions holders → ⊥)

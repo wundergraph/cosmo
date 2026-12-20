@@ -1,0 +1,57 @@
+-- What following keys adds to a set.
+mod Closing where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Same, Store, Within, has
+from Rattle.reachability.crate.proofs.Progress use Between, Settled
+from Rattle.reachability.specs use Among, Enters, IsClosure, by_key, stays
+from Rattle.reachability.types use Key
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub nothing_yet : {sets : Store} {keys : List Key} {before : List ℕ} → Between sets keys before before
+nothing_yet = record {
+  sound = λ subgraph there. (subgraph , there , stays);
+  keeps = λ subgraph there. there;
+}
+
+mod _ {sets : Store} {keys : List Key} {before now : List ℕ} where
+  pub grown : Between sets keys before now → (key : Key) → Among key keys
+      → (after sources targets : List ℕ)
+      → Same (has sources) (sets.at key.sources) → Same (has targets) (sets.at key.targets)
+      → (number : ℕ) × (has sources number ≡ true) × (has now number ≡ true)
+      → ((number : ℕ) → has after number ≡ (has now number || has targets number))
+      → Between sets keys before after
+  grown so_far key is_key after sources targets same_sources same_targets (source , provides , at_hand) united = record {
+    sound = λ subgraph there. either subgraph (has now subgraph) refl there;
+    keeps = λ subgraph there. grind (so_far.keeps subgraph there, united subgraph);
+  }
+    where
+      either : (subgraph : ℕ) → (old : Bool) → has now subgraph ≡ old → has after subgraph ≡ true
+          → (from : ℕ) × (has before from ≡ true) × Enters sets keys from subgraph
+      either subgraph true is there = so_far.sound subgraph is
+      either subgraph false is there =
+          let (from , begins , enters) = so_far.sound source at_hand in
+          (from , begins , by_key key enters is_key (sym (same_sources source) ∙ provides) new)
+        where
+          new : sets.at key.targets subgraph ≡ true
+          new = grind (united subgraph, same_targets subgraph)
+
+  pub finished : Between sets keys before now → ((key : Key) → Among key keys → Settled sets now key)
+      → IsClosure sets keys before now
+  finished so_far settled subgraph = (so_far.sound subgraph , λ (from , begins , enters). stay (so_far.keeps from begins) enters)
+    where
+      stay : {from to : ℕ} → has now from ≡ true → Enters sets keys from to → has now to ≡ true
+      stay begins stays = begins
+      stay begins (by_key {source} {target} key enters is_key provides continues) =
+          settled key is_key source target (stay begins enters) provides continues
+
+mod _ {sets : Store} {now sources targets : List ℕ} (key : Key)
+    (same_sources : Same (has sources) (sets.at key.sources)) (same_targets : Same (has targets) (sets.at key.targets)) where
+  pub cannot_provide : ((number : ℕ) → has sources number ≡ true → has now number ≡ false) → Settled sets now key
+  cannot_provide none source target at_hand provides continues = grind (none source, same_sources source)
+
+  pub already_there : Within targets now → Settled sets now key
+  already_there within source target at_hand provides continues = within target (same_targets target ∙ continues)

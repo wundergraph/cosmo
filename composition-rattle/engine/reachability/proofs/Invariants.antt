@@ -1,0 +1,111 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Keeps, has
+from Rattle.reachability.crate.given use
+    add_common-given, read_objects-given, close-given, collect-given, gather-given, leads_to-given,
+    find_unresolvable-given, impl-Search-check-given, impl-Search-follow-given, impl-Search-reach-given,
+    impl-Search-visit-given
+from Rattle.reachability.crate.proofs.Checking use IsExploring, StartsCovered
+from Rattle.reachability.crate.proofs.Collecting use IsCollecting, IsGathering
+from Rattle.reachability.crate.proofs.Finding use IsResolvable
+from Rattle.reachability.crate.proofs.Following use Followed
+from Rattle.reachability.crate.proofs.Progress use Between, Settled
+from Rattle.reachability.crate.proofs.Reading use AreRead, IsAdding
+from Rattle.reachability.crate.proofs.Visiting use Visited
+from Rattle.reachability.specs use
+    Among, Covers, IsCommon, IsDone, Returns, LeadsTo, Resolvable, fields_of, node_at, visited_at
+from Rattle.reachability.types use Field, Graph, Key, Leaf, Way
+from native.List use drop, get_or
+from std.Bool use false, true
+from std.List use []
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub close {𝓁} : close-given {𝓁, _}
+close = record {
+  rounds = λ now. Between now.sets.now now.keys.now now.args.set.old now.set.old;
+  loop-key = λ now. Between now.sets.now now.keys.now now.args.set.old now.set.old
+    × ((key : Key) → Among key now.key-iterator → Among key now.keys.now)
+    × ((key : Key) → Among key now.keys.now → now.has_grown ≡ false
+        → Among key now.key-iterator ⊎ Settled now.sets.now now.set.old key);
+}
+
+-- Whatever is covered is in a visited set that has no other subgraphs.
+abbrev pub impl-Search-reach {𝓁} : impl-Search-reach-given {𝓁, _}
+impl-Search-reach = record {
+  loop-other = λ now.
+    ((set : ℕ) → Among set now.other-iterator → Among set (visited_at now.args.self.old now.node))
+    × ((subgraph : ℕ) → has now.self.old.covered subgraph ≡ true
+        → (set : ℕ) × Among set (visited_at now.args.self.old now.node)
+          × (now.args.self.old.reached.at set subgraph ≡ true)
+          × ((other : ℕ) → now.args.self.old.reached.at set other ≡ true → has now.args.set.now other ≡ true));
+}
+
+abbrev pub impl-Search-follow {𝓁} : impl-Search-follow-given {𝓁, _}
+impl-Search-follow = record {
+  loop-way = λ now. Followed now.sets.now now.ways.now (has now.at_hand.now) now.args.self.old now.self.old now.way-iterator;
+}
+
+abbrev pub impl-Search-visit {𝓁} : impl-Search-visit-given {𝓁, _}
+impl-Search-visit = record {
+  loop-field = λ now.
+    Visited now.graph.now now.args.place.node (now.args.self.old.reached.at now.args.place.set) now.args.self.old now.fields.now
+      now.self.old now.field-iterator;
+}
+
+abbrev pub impl-Search-check {𝓁} : impl-Search-check-given {𝓁, _}
+impl-Search-check = record {
+  loop-way = λ now.
+    IsExploring now.graph.now now.starts.now now.self.old
+    × ((way : Way) → Among way now.way-iterator → Among way now.starts.now)
+    × StartsCovered now.graph.now now.starts.now now.self.old now.way-iterator;
+  loop-self = λ now.
+    IsExploring now.graph.now now.starts.now now.self.old × StartsCovered now.graph.now now.starts.now now.self.old [];
+}
+
+abbrev pub find_unresolvable {𝓁} : find_unresolvable-given {𝓁, _}
+find_unresolvable = record {
+  loop-root = λ now.
+    IsDone now.graph.now now.search
+    × ((root : ℕ) → Among root now.root-iterator → Among root now.roots.now)
+    × ((root : ℕ) → Among root now.roots.now → Among root now.root-iterator ⊎ IsResolvable now.graph.now root);
+  loop-field = λ now.
+    IsDone now.graph.now now.search
+    × (drop now.position now.fields.now ≡ now.field-iterator)
+    × ((field : Field) → Among field now.fields.now → Among field now.field-iterator ⊎ Resolvable now.graph.now field.returns);
+}
+
+-- The facts that were read are in the set, and nothing else is.
+abbrev pub gather {𝓁} : gather-given {𝓁, _}
+gather = record {
+  loop-fact = λ now. IsGathering now.facts.now now.fact-iterator now.node (has now.set.old);
+}
+
+abbrev pub leads_to {𝓁} : leads_to-given {𝓁, _}
+leads_to = record {
+  loop-way = λ now.
+    ((way : Way) → Among way now.way-iterator → Among way now.ways.now)
+    × (LeadsTo now.ways.now now.node → LeadsTo now.way-iterator now.node);
+}
+
+abbrev pub collect {𝓁} : collect-given {𝓁, _}
+collect = record {
+  loop-fact = λ now.
+    Keeps now.args.sets.old now.sets.old × IsCollecting now.sets.old now.facts.now now.fact-iterator now.ways;
+}
+
+abbrev pub add_common {𝓁} : add_common-given {𝓁, _}
+add_common = record {
+  loop-subgraph = λ now. IsAdding now.args.facts.old now.facts.old now.subgraph now.node (has now.first.now) (has now.second.now);
+}
+
+abbrev pub read_objects {𝓁} : read_objects-given {𝓁, _}
+read_objects = record {
+  loop-way = λ now.
+    AreRead (λ way. Returns now.sets.now way (get_or now.nodes.now way.node Leaf)) now.ways.now now.way-iterator [] now.facts.old;
+  loop-object = λ now.
+    AreRead (λ object. IsCommon object.node (has now.holders.now) (now.sets.now.at object.holders))
+      now.objects.now now.object-iterator now.facts-initial.old now.facts.old;
+}

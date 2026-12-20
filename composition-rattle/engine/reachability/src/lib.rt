@@ -1,0 +1,284 @@
+//! Whether every field can be resolved wherever a query can reach it.
+//!
+//! What matters about a place in a response is its type and the subgraphs at hand: those that return the object there.
+//! Keys add further subgraphs. The place is fine if each field of the type has a resolver among all of them,
+//! and the places below it are fine too. So the graph is resolvable unless a query can reach a state
+//! (a type and a set of subgraphs) where a field has no resolver, and there is no need to look at paths.
+//!
+//! A state is also fine if its subgraphs are the union of sets that are fine: each step from the union
+//! is the union of the steps from its parts. That keeps the number of states small.
+//!
+//! `specs` says in terms of paths and single subgraphs what the search has to find out, and the proofs that it does.
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use bitsets::{SetId, Sets, clear, contains, insert, intersect, intersects, is_empty, is_subset, unite};
+
+/// A step to a type.
+pub struct Way {
+    /// A position in `Graph::nodes`.
+    pub node: u32,
+    /// The subgraphs that can take it.
+    pub holders: SetId,
+}
+
+/// A field that clients see.
+pub struct Field {
+    /// A position among the merged fields.
+    pub position: u32,
+    /// The subgraphs that can resolve it.
+    pub resolvers: SetId,
+    /// The composite types that it returns. Empty for a leaf.
+    pub returns: Vec<Way>,
+}
+
+/// A key of an entity.
+pub struct Key {
+    /// The subgraphs that can provide it.
+    pub sources: SetId,
+    /// The subgraphs that can continue from it.
+    pub targets: SetId,
+}
+
+/// A type of the merged graph.
+pub enum Node {
+    /// Nothing to select.
+    Leaf,
+    /// The objects behind an interface or union.
+    Abstract(Vec<Way>),
+    Object(Vec<Field>, Vec<Key>),
+}
+
+pub struct Graph {
+    pub sets: Sets,
+    pub nodes: Vec<Node>,
+}
+
+/// That a subgraph leads to a node.
+#[derive(Clone, Copy)]
+pub struct Fact {
+    pub node: u32,
+    pub subgraph: u32,
+}
+
+/// `set` becomes the subgraphs that lead to a node.
+fn gather(facts: &[Fact], node: u32, set: &mut [u64])
+    ensures { specs.IsGathered facts.now node (specs.has set.new) }
+{
+    clear(set);
+    for fact in facts {
+        if fact.node == node {
+            insert(set, fact.subgraph);
+        }
+    }
+}
+
+fn leads_to(ways: &[Way], node: u32) -> bool
+    ensures some { result ≡ true → specs.LeadsTo ways.now node }
+    ensures none { result ≡ false → specs.LeadsTo ways.now node → ⊥ }
+{
+    for way in ways {
+        if way.node == node {
+            return true;
+        }
+    }
+    false
+}
+
+/// One way to each node, in the order in which the facts name them. `set` is only of use in here.
+pub fn collect(sets: &mut Sets, facts: &[Fact], candidates: &mut Vec<SetId>, set: &mut [u64]) -> Vec<Way>
+    ensures keeps { specs.Keeps sets.old sets.new }
+    ensures ways { specs.AreCollected sets.new facts.now result }
+{
+    let mut ways: Vec<Way> = Vec::new();
+    for fact in facts {
+        if !leads_to(&ways, fact.node) {
+            gather(facts, fact.node, set);
+            let holders = sets.add_among(set, candidates);
+            ways.push(Way { node: fact.node, holders });
+        }
+    }
+    ways
+}
+
+/// Adds that each subgraph in both sets leads to a node.
+fn add_common(facts: &mut Vec<Fact>, node: u32, first: &[u64], second: &[u64])
+    ensures { specs.AreAdded facts.old facts.new (specs.IsCommon node (specs.has first.now) (specs.has second.now)) }
+{
+    assert!(first.len() <= u32::MAX as usize / 64);
+    let count = first.len() as u32 * 64;
+    let mut subgraph = 0;
+    while subgraph < count {
+        if contains(first, subgraph) && contains(second, subgraph) {
+            facts.push(Fact { node, subgraph });
+        }
+        subgraph += 1;
+    }
+}
+
+/// Subgraphs may return an object as such or behind an interface or union.
+/// Any of them can be asked for it, so the objects take the place of the abstract types.
+/// `facts` becomes which subgraphs return which object.
+pub fn read_objects(sets: &Sets, nodes: &[Node], ways: &[Way], facts: &mut Vec<Fact>)
+    ensures { specs.AreObjects sets.now nodes.now ways.now facts.new }
+{
+    facts.clear();
+    for way in ways {
+        let holders = sets.get(way.holders);
+        match &nodes[way.node as usize] {
+            Node::Abstract(objects) => {
+                for object in objects {
+                    add_common(facts, object.node, holders, sets.get(object.holders));
+                }
+            }
+            _ => add_common(facts, way.node, holders, holders),
+        }
+    }
+}
+
+/// Adds every subgraph that can be reached from those in `set` by keys.
+pub fn close(sets: &Sets, keys: &[Key], set: &mut [u64])
+    ensures { specs.IsClosure sets.now keys.now set.old set.new }
+{
+    'rounds: loop {
+        let mut has_grown = false;
+        for key in keys {
+            let targets = sets.get(key.targets);
+            if intersects(sets.get(key.sources), set) && !is_subset(targets, set) {
+                unite(set, targets);
+                has_grown = true;
+            }
+        }
+        if !has_grown {
+            return;
+        }
+    }
+}
+
+/// A node together with the subgraphs that return an object there.
+struct Place {
+    node: u32,
+    /// A set in `Search::reached`.
+    set: SetId,
+}
+
+struct Search {
+    /// Sets that were reached, in a store of their own.
+    reached: Sets,
+    /// By node.
+    visited: Vec<Vec<SetId>>,
+    /// Places that still have to be looked at.
+    pending: Vec<Place>,
+    /// Only of use within `reach`.
+    covered: Vec<u64>,
+}
+
+impl Search {
+    /// Remembers to look at a place, unless those visited before cover it.
+    fn reach(&mut self, node: u32, set: &[u64])
+        requires { specs.IsValid self.old }
+        ensures grows { specs.Grows (specs.IsPlace node (specs.has set.now)) self.old self.new }
+        ensures covers { specs.Covers self.new node (λ subgraph. specs.has set.now subgraph ≡ true) }
+    {
+        clear(&mut self.covered);
+        for other in &self.visited[node as usize] {
+            let other = self.reached.get(*other);
+            if is_subset(other, set) {
+                unite(&mut self.covered, other);
+            }
+        }
+        if is_subset(set, &self.covered) {
+            return;
+        }
+        let set = self.reached.add(set);
+        self.visited[node as usize].push(set);
+        self.pending.push(Place { node, set });
+    }
+
+    /// Takes steps from a place. `next` is only of use in here.
+    fn follow(&mut self, sets: &Sets, ways: &[Way], at_hand: &[u64], next: &mut [u64])
+        requires { specs.IsValid self.old }
+        ensures grows { specs.Grows (specs.IsNext sets.now ways.now (specs.has at_hand.now)) self.old self.new }
+        ensures covers { specs.AreCovered self.new sets.now ways.now (specs.has at_hand.now) }
+    {
+        for way in ways {
+            intersect(next, at_hand, sets.get(way.holders));
+            if !is_empty(next) {
+                self.reach(way.node, next);
+            }
+        }
+    }
+
+    /// Looks at a place. Returns false if a field there has no resolver.
+    fn visit(&mut self, graph: &Graph, place: Place, at_hand: &mut [u64], next: &mut [u64]) -> bool
+        requires valid { specs.IsValid self.old }
+        requires known { specs.Known self.old.reached place.set }
+        ensures grows { specs.Grows (specs.IsBelow graph.now place.node (self.old.reached.at place.set)) self.old self.new }
+        ensures fine { result ≡ true → specs.IsFine graph.now self.new place.node (self.old.reached.at place.set) }
+        ensures stuck { result ≡ false → specs.IsStuck graph.now place.node (self.old.reached.at place.set) }
+    {
+        at_hand.copy_from_slice(self.reached.get(place.set));
+        match &graph.nodes[place.node as usize] {
+            Node::Leaf => {}
+            Node::Abstract(ways) => self.follow(&graph.sets, ways, at_hand, next),
+            Node::Object(fields, keys) => {
+                close(&graph.sets, keys, at_hand);
+                for field in fields {
+                    if !intersects(at_hand, graph.sets.get(field.resolvers)) {
+                        return false;
+                    }
+                    self.follow(&graph.sets, &field.returns, at_hand, next);
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether every field below some first steps can be resolved.
+    fn check(&mut self, graph: &Graph, starts: &[Way], at_hand: &mut [u64], next: &mut [u64]) -> bool
+        requires { specs.IsDone graph.now self.old }
+        ensures resolvable { result ≡ true → specs.IsDone graph.now self.new × specs.Resolvable graph.now starts.now }
+        ensures unresolvable { result ≡ false → specs.Unresolvable graph.now starts.now }
+    {
+        for way in starts {
+            let holders = graph.sets.get(way.holders);
+            if !is_empty(holders) {
+                self.reach(way.node, holders);
+            }
+        }
+        while let Some(place) = self.pending.pop() {
+            if !self.visit(graph, place, at_hand, next) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// A field, by the position of its node and its position there.
+pub struct FieldPlace {
+    pub node: u32,
+    pub field: usize,
+}
+
+/// The first field of the root types that leads to a field without a resolver.
+pub fn find_unresolvable(graph: &Graph, subgraphs: usize, roots: &[u32]) -> Option<FieldPlace>
+    ensures { specs.IsAnswer graph.now roots.now result }
+{
+    let reached = Sets::new(subgraphs);
+    let (covered, mut at_hand, mut next) = (reached.empty(), reached.empty(), reached.empty());
+    let visited: Vec<Vec<SetId>> = vec![Vec::new(); graph.nodes.len()];
+    let mut search = Search { reached, visited, pending: Vec::new(), covered };
+    for root in roots {
+        if let Node::Object(fields, _) = &graph.nodes[*root as usize] {
+            let mut position = 0;
+            for field in fields {
+                if !search.check(graph, &field.returns, &mut at_hand, &mut next) {
+                    return Some(FieldPlace { node: *root, field: position });
+                }
+                position += 1;
+            }
+        }
+    }
+    None
+}

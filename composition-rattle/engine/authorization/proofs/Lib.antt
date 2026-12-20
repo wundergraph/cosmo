@@ -1,0 +1,96 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.authorization.crate.needs use
+    add-returns-goal, add_all-loop-link-preserved-goal, complete-returns-clause-own-goal,
+    complete-returns-clause-inherited-goal
+from Rattle.authorization.crate.proofs.Admitting use admits_both, allows_both
+from Rattle.authorization.crate.proofs.Adding use IsAdding, link_added
+from Rattle.authorization.specs use AreAdded, admits, allows, at
+from Rattle.authorization.types use Link, Requirement
+from Rattle.scopes.specs use IsBoth
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Traits.Clone use AreClones, Equal, IsEquality, all_equal, same
+from Rattle.authorization.contracts use Requirement-impl-Clone-members
+from native.List use length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+from std.Bool use Bool, not, ◌&&◌, ◌||◌
+
+pub mod Adding
+pub mod Admitting
+pub mod Whole
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+
+pub add-returns {𝓁} : add-returns-goal {𝓁}
+add-returns known is viewer =
+    ap (admits viewer) known.end-target
+      ∙ ap (λ needs. (not needs || viewer.is_authenticated) && allows viewer.holds known.borrow-merge_by_and-2.new) needs
+      ∙ ap (λ allowed. (not (before.needs_authentication || source.needs_authentication) || viewer.is_authenticated) && allowed)
+          (allows_both viewer.holds before.scopes source.scopes known.borrow-merge_by_and-2.new
+            (transport (λ i. (before.scopes ≡ [] ⊎ scopes i ≡ [] → known.borrow-merge_by_and-2.new ≡ before.scopes ++ scopes i))
+              known.merge_by_and-2.ensures.either)
+            (transport (λ i. (before.scopes ≢ [] → scopes i ≢ [] → IsBoth (scopes i) before.scopes known.borrow-merge_by_and-2.new))
+              known.merge_by_and-2.ensures.both))
+      ∙ admits_both viewer.is_authenticated before.needs_authentication source.needs_authentication _ _
+  where
+    before : Requirement
+    before = known.args.target.old
+    source : Requirement
+    source = known.args.source.now
+    scopes : known.deref-2.result.now ≡ source.scopes
+    scopes = known.deref-2.ensures.value
+    needs : known.after-if-needs_authentication.value ≡ (before.needs_authentication || source.needs_authentication)
+    needs = elim known.after-if-needs_authentication.branch [
+        inl way ↦ elim way.after-if-needs_authentication-2.branch [ inl first ↦ grind | inr second ↦ grind ]
+      | inr way ↦ grind ]
+
+pub add_all-loop-link-preserved {𝓁} : add_all-loop-link-preserved-goal {𝓁}
+add_all-loop-link-preserved known none = elim known.if-not-add.branch [
+    inl way ↦ absurd (grind (sym way.excessive-is ∙ none, way.push.ensures.value))
+  | inr way ↦
+      let (nothing_before , so_far) = known.loop-link.invariant (sym way.excessive-is ∙ none) in
+      ( nothing_before
+      , transport (λ i. IsAdding sources known.args.links.now known.borrow-next.new known.args.targets.old (sym targets i))
+          (link_added link (transport (λ i. IsAdding sources known.args.links.now (first i) known.args.targets.old known.loop-link.targets) so_far)
+            known.borrow-add.new fits
+            (λ viewer. known.add.ensures.value way.if-not-add.is viewer
+              ∙ (λ i. admits viewer (before i) && admits viewer (source i)))) ) ]
+  where
+    link : Link
+    link = known.in-Some.field-0.now
+    sources : List Requirement
+    sources = known.args.sources.now
+    first : known.loop-link.link-iterator ≡ link ∷ known.borrow-next.new
+    first = grind
+    fits : link.target < length known.loop-link.targets
+    fits = grind (default_tactic)
+    before : known.element-value.value ≡ at known.loop-link.targets link.target
+    before = grind (default_tactic)
+    source : known.element-sources.value ≡ at sources link.source
+    source = grind (default_tactic)
+    targets : known.borrow-deref_mut.new ≡ set known.loop-link.targets link.target known.borrow-add.new
+    targets = grind
+
+lists_equal : IsEquality (AreClones (AreClones (Equal {A = ℕ})))
+lists_equal = all_equal (all_equal same)
+
+same_requirements {𝓁} : IsEquality (Requirement-impl-Clone-members {𝓁}).is_clone
+same_requirements _ _ it = it.1 lists_equal
+
+pub complete-returns-clause-own {𝓁} : complete-returns-clause-own-goal {𝓁}
+complete-returns-clause-own known none =
+    transport (λ i. AreAdded known.args.merged.now known.args.copies.now (unchanged i) known.borrow-add_all.new)
+      (known.add_all.ensures.value (known.add_all-2.ensures.value none).0).1
+  where
+    unchanged : known.to_vec-own.result ≡ known.args.merged.now
+    unchanged = all_equal (same_requirements {𝓁}) _ _ known.to_vec-own.ensures.value
+
+pub complete-returns-clause-inherited {𝓁} : complete-returns-clause-inherited-goal {𝓁}
+complete-returns-clause-inherited known none =
+    transport (λ i. AreAdded (known.deref.ensures.value i) known.args.returns.now (unchanged i) known.borrow-add_all-3.new)
+      (known.add_all-2.ensures.value none).1
+  where
+    unchanged : known.clone-inherited.result ≡ known.borrow-add_all.new
+    unchanged = all_equal (same_requirements {𝓁}) _ _ known.clone-inherited.ensures.value

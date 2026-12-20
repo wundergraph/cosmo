@@ -1,12 +1,13 @@
 //! The merged graph: flat vectors, with positions in place of references.
+use ::authorization::Places;
 use subgraph::collections::{PairMap, SymMap, SymSet};
 use subgraph::model::{ConfiguredDescription, Extension};
-use scopes::AllOf;
 use subgraph::text::{argument_coordinates, coordinates};
 use syntax::ast::{Description, Directive, Kind, Span, Type, Value, roomy};
 use syntax::interner::{Interner, Sym};
 use syntax::names;
 
+use crate::authorization::Authorization;
 use crate::batch::Facts;
 
 pub use subgraph::model::NONE;
@@ -131,28 +132,6 @@ pub struct MergedDirective {
     pub subgraphs: Vec<u32>,
 }
 
-#[derive(Clone, Default)]
-pub struct Scopes {
-    pub requires_authentication: bool,
-    pub all: Vec<AllOf>,
-    /// What suffices if any one of the subgraphs is enough.
-    pub any: Vec<AllOf>,
-}
-
-#[derive(Clone, Default)]
-pub struct FieldAuthorization {
-    /// Includes what the named type of the field demands.
-    pub inherited: Scopes,
-    pub requires_authentication: bool,
-    pub scopes: Vec<AllOf>,
-}
-
-#[derive(Default)]
-pub struct MergedAuthorization {
-    pub own: Scopes,
-    pub fields: SymMap<FieldAuthorization>,
-}
-
 /// `@openfed__subscriptionFilter`.
 #[derive(Clone, Copy)]
 pub struct Filter {
@@ -191,7 +170,7 @@ pub struct Supergraph {
     pub implementing_interfaces: SymMap<SymSet>,
     /// The keys of each entity that at least one subgraph can resolve, as ranges of `Ast::selections`.
     pub keys: SymMap<SymMap<Span>>,
-    pub authorization: SymMap<MergedAuthorization>,
+    pub authorization: Authorization,
     /// Coordinates with too many alternative scopes.
     pub excessive_scopes: Vec<String>,
     pub filters: SymMap<Filter>,
@@ -232,8 +211,8 @@ impl Supergraph {
             concrete_types: facts.concrete_types,
             implementing_interfaces: facts.implementing_interfaces,
             keys: facts.keys,
-            authorization: facts.authorization,
-            excessive_scopes: facts.excessive_scopes,
+            authorization: Authorization { types: SymMap::new(), places: Places { own: Vec::new(), inherited: Vec::new() } },
+            excessive_scopes: Vec::new(),
             filters: SymMap::new(),
             inaccessible: SymSet::new(),
             inaccessible_required: Vec::new(),

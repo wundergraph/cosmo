@@ -1,5 +1,6 @@
 //! Prints the types. Those that implement interfaces come last, because only then all fields are known.
 use merge::model::{MergedField, MergedType, NONE};
+use merging::{Verdict, merge_input, merge_value};
 use messages::composite::{RequiredInputValue, incompatible_shared_enum_error, invalid_required_input_value_error};
 use messages::errors;
 use messages::warnings::single_federated_input_field_one_of_warning;
@@ -19,13 +20,6 @@ struct Body {
     router: String,
     client: String,
     has_client_members: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Merging {
-    Union,
-    Intersection,
-    Consistent,
 }
 
 /// Types that concern directives and no data.
@@ -205,9 +199,9 @@ impl<'a> Builder<'a> {
         }
         let mut node = Node::new(merged.extras, location_of(merged.kind), self.marks.types.contains(position));
         if !matches!(merged.kind, Kind::Input | Kind::Union) {
-            if let Some(authorization) = self.graph.authorization.get(merged.name) {
-                node.requires_authentication = authorization.own.requires_authentication;
-                node.scopes = &authorization.own.all;
+            if let Some(requirement) = self.graph.authorization.of_type(merged.name) {
+                node.requires_authentication = requirement.needs_authentication;
+                node.scopes = &requirement.scopes;
             }
         }
         self.print_directives(audience, node, false, || name.to_string());
@@ -226,18 +220,16 @@ impl<'a> Builder<'a> {
 
     fn print_values(&mut self, merged: &'a MergedType) {
         let graph = self.graph;
-        let merging = match (graph.input_types.contains(merged.name), graph.output_types.contains(merged.name)) {
-            (true, true) => Merging::Consistent,
-            (true, false) => Merging::Intersection,
-            _ => Merging::Union,
-        };
+        let is_input = graph.input_types.contains(merged.name);
+        let is_output = graph.output_types.contains(merged.name);
+        let holders = self.subgraphs_of(merged.instances);
         let (router, client) = (self.router.output.len(), self.client.output.len());
         let mut inconsistent: Vec<u32> = Vec::new();
         for position in &merged.children {
             let value = &graph.values[*position as usize];
             let is_marked = self.marks.values.contains(*position as usize);
             let is_hidden = is_marked || value.is_inaccessible;
-            let is_everywhere = value.instances.count == merged.instances.count;
+            let verdict = merge_value(&self.definitions(value.instances), &holders, is_input, is_output);
             let place = || coordinates(self.names, value.parent, value.name);
             let (description, error) = self.description(value.extras, value.description, place);
             self.report_all(error);
@@ -252,14 +244,14 @@ impl<'a> Builder<'a> {
                 self.router.output.truncate(before);
                 continue;
             }
-            if merging == Merging::Intersection && !is_everywhere {
+            if verdict == Verdict::Dropped {
                 self.router.output.truncate(before);
                 continue;
             }
             if is_hidden {
                 continue;
             }
-            if merging == Merging::Consistent && !is_everywhere {
+            if verdict == Verdict::Conflict {
                 inconsistent.push(*position);
             }
             self.begin_member(Audience::Client, client);
@@ -325,16 +317,22 @@ impl<'a> Builder<'a> {
         let mut required: Vec<&str> = Vec::new();
         let mut invalid: Vec<RequiredInputValue> = Vec::new();
         let mut included: Vec<Sym> = Vec::new();
+        let holders = self.subgraphs_of(merged.instances);
         for position in &merged.children {
             let input = &graph.inputs[*position as usize];
             if input.of_type.is_required() {
                 required.push(self.text(input.name));
             }
-            if input.instances.count != merged.instances.count {
-                if input.of_type.is_required() {
-                    invalid.push(self.required_input(input, &self.subgraphs_of(merged.instances)));
+            match merge_input(&self.definitions(input.instances), &holders) {
+                Verdict::Kept => {}
+                Verdict::Conflict => {
+                    // Otherwise the types couldn't be merged, which is an error already.
+                    if input.of_type.is_required() {
+                        invalid.push(self.required_input(input, &holders));
+                    }
+                    continue;
                 }
-                continue;
+                Verdict::Dropped => continue,
             }
             let before = self.router.output.len();
             self.begin_member(Audience::Router, router);
@@ -373,7 +371,7 @@ impl<'a> Builder<'a> {
         let graph = self.graph;
         let is_object = merged.kind == Kind::Object;
         let is_query = merged.name == names::DEFAULT_QUERY;
-        let authorization = graph.authorization.get(merged.name);
+        let authorization = graph.authorization.types.get(merged.name);
         let mut sharing_errors = SharingErrors::default();
         let (router, client) = (self.router.output.len(), self.client.output.len());
         for child in &merged.children {
@@ -399,9 +397,10 @@ impl<'a> Builder<'a> {
             self.router.of_type(field.of_type);
             let mut node = Node::new(field.extras, names::FIELD_DEFINITION_UPPER, is_marked);
             node.null_levels = null_levels;
-            if let Some(authorization) = authorization.and_then(|authorization| authorization.fields.get(field.name)) {
-                node.requires_authentication = authorization.requires_authentication;
-                node.scopes = &authorization.scopes;
+            if let Some(place) = authorization.and_then(|places| places.fields.get(field.name)) {
+                let requirement = &graph.authorization.places.own[*place as usize];
+                node.requires_authentication = requirement.needs_authentication;
+                node.scopes = &requirement.scopes;
             }
             let is_valid = self.print_directives(Audience::Router, node, true, place);
             if !self.is_field_hidden(*child) {

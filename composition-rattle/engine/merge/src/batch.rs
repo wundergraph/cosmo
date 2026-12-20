@@ -9,8 +9,7 @@ use syntax::ast::Span;
 use syntax::interner::{Interner, Sym};
 use syntax::names;
 
-use crate::authorization::merge_authorization;
-use crate::model::MergedAuthorization;
+use crate::authorization::Definitions;
 use crate::nodes::FEDERATED_DIRECTIVES;
 
 #[derive(Default)]
@@ -18,8 +17,9 @@ pub struct Facts {
     pub concrete_types: SymMap<SymSet>,
     pub implementing_interfaces: SymMap<SymSet>,
     pub keys: SymMap<SymMap<Span>>,
-    pub authorization: SymMap<MergedAuthorization>,
-    pub excessive_scopes: Vec<String>,
+    pub authorization: Definitions,
+    /// By place, since `Batch::take_errors`.
+    pub merged_requirements: Vec<::authorization::Requirement>,
     /// Types that at least one subgraph declares `@inaccessible`.
     pub inaccessible_types: SymSet,
 }
@@ -71,7 +71,7 @@ impl Batch {
     /// `position` is that of the subgraph, and `all` has the name of every subgraph.
     pub fn add(&mut self, names: &Interner, subgraph: &Subgraph, position: u32, all: &SymSet) {
         self.add_imports(names, subgraph);
-        merge_authorization(&mut self.facts.authorization, &mut self.facts.excessive_scopes, names, subgraph);
+        self.facts.authorization.read(subgraph);
         merge_sets(&mut self.facts.concrete_types, &subgraph.concrete_types, subgraph);
         merge_sets(&mut self.facts.implementing_interfaces, &subgraph.implementing_interfaces, subgraph);
         for definition in &subgraph.types {
@@ -170,8 +170,10 @@ impl Batch {
     /// Everything wrong with the subgraphs so far.
     pub fn take_errors(&mut self, names: &Interner) -> Vec<String> {
         let mut found = core::mem::take(&mut self.errors);
-        if !self.facts.excessive_scopes.is_empty() {
-            let coordinates: Vec<&str> = self.facts.excessive_scopes.iter().map(|scopes| scopes.as_str()).collect();
+        let mut excessive: Vec<String> = Vec::new();
+        self.facts.merged_requirements = self.facts.authorization.merge(names, &mut excessive);
+        if !excessive.is_empty() {
+            let coordinates: Vec<&str> = excessive.iter().map(|scopes| scopes.as_str()).collect();
             found.push(errors::or_scopes_limit_error(MAX_ALTERNATIVES as i64, &coordinates));
         }
         let mut duplicates: Vec<String> = Vec::new();

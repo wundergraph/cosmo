@@ -6,7 +6,10 @@ rattle_library(
     deps = [
         "//syntax",
         "//scopes",
+        "//authorization",
+        "//contracts",
         "//messages",
+        "//merging",
         "//subgraph",
         "//merge",
         "@rattle//library/std",
