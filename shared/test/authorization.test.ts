@@ -79,11 +79,9 @@ describe('Authorization configuration proto generation tests', () => {
       subgraphs: [roles],
       version: ROUTER_COMPATIBILITY_VERSION_ONE,
     });
-    expect(contractResult.success).toBe(true);
-    expect(getAuthorizationConfiguration(contractResult as FederationSuccess, 'RoleType', 'title')).toStrictEqual(
-      expected,
-    );
-    expectSupergraphToMatch(contractResult as FederationSuccess, 'RoleType', 'title');
+    assert.isTrue(contractResult.success, 'Failed to federate the contract.');
+    expect(getAuthorizationConfiguration(contractResult, 'RoleType', 'title')).toStrictEqual(expected);
+    expectSupergraphToMatch(contractResult, 'RoleType', 'title');
   });
 });
 
