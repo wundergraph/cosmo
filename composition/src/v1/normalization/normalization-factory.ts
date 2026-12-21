@@ -805,7 +805,9 @@ export class NormalizationFactory {
         });
         continue;
       }
-      if (!(isRequiresScopes && argumentName === SCOPES) && !(isPolicy && argumentName === POLICIES)) {
+      const isScopesArgument = isRequiresScopes && argumentName === SCOPES;
+      const isPoliciesArgument = isPolicy && argumentName === POLICIES;
+      if (!isScopesArgument && !isPoliciesArgument) {
         continue;
       }
       const result = this.extractAuthorizationRequirements({
