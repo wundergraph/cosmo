@@ -2697,11 +2697,9 @@ export class FederationFactory {
         contribution.requiredScopes = concreteAuthData.requiredScopes;
         contribution.requiredPolicies = concreteAuthData.requiredPolicies;
         this.collectImplementationFieldRequirements(interfaceData, concreteAuthData, contribution);
-        if (
-          contribution.requiredScopes.length ||
-          contribution.requiredPolicies.length ||
-          contribution.fieldAuthDataByFieldName.size
-        ) {
+        const hasTypeRequirements = contribution.requiredScopes.length > 0 || contribution.requiredPolicies.length > 0;
+        const hasFieldRequirements = contribution.fieldAuthDataByFieldName.size > 0;
+        if (hasTypeRequirements || hasFieldRequirements) {
           requirements.push(contribution);
         }
       }
