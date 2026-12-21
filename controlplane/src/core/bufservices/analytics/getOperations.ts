@@ -1,29 +1,32 @@
-/* eslint-disable camelcase */
-import { PlainMessage } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
-  AnalyticsFilter,
+  AnalyticsFilterSchema,
   AnalyticsViewFilterOperator,
   GetOperationsRequest,
   GetOperationsResponse,
-  GetOperationsResponse_Operation,
+  GetOperationsResponse_OperationSchema,
   GetOperationsResponse_OperationType,
   OperationsFetchBasedOn,
   SortDirection,
+  type AnalyticsFilter,
+  type GetOperationsResponse_Operation,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { buildASTSchema } from '@wundergraph/composition';
 import { parse } from 'graphql';
 import { deafultRangeInHoursForGetOperations } from '../../constants.js';
 import { MetricsRepository } from '../../repositories/analytics/MetricsRepository.js';
+import { UsageRepository } from '../../repositories/analytics/UsageRepository.js';
 import { CacheWarmerRepository } from '../../repositories/CacheWarmerRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
-import type { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
-import SchemaGraphPruner from '../../services/SchemaGraphPruner.js';
-import { UsageRepository } from '../../repositories/analytics/UsageRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
+import type { RouterOptions } from '../../routes.js';
+import SchemaGraphPruner from '../../services/SchemaGraphPruner.js';
+import { enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
+import type { PlainMessage } from '../../../types/index.js';
+import { UnauthorizedError } from '../../errors/errors.js';
 
 export function getOperations(
   opts: RouterOptions,
@@ -62,6 +65,10 @@ export function getOperations(
       };
     }
 
+    if (!authContext.rbac.hasFederatedGraphReadAccess(graph)) {
+      throw new UnauthorizedError();
+    }
+
     req.limit = req.limit ?? 100;
     req.offset = req.offset ?? 0;
     // Validate limit is within reasonable bounds
@@ -95,7 +102,7 @@ export function getOperations(
           ? 'errors'
           : 'latency'; // default to latency
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
@@ -103,7 +110,7 @@ export function getOperations(
     // Use provided range/dateRange or fall back to default
     const inputRange = req.range ?? (req.dateRange ? undefined : deafultRangeInHoursForGetOperations);
     const { range, dateRange } = validateDateRanges({
-      limit: analyticsRetention?.limit ?? 7,
+      limit: analyticsRetention.limit,
       range: inputRange,
       dateRange: req.dateRange,
     });
@@ -143,7 +150,7 @@ export function getOperations(
           }));
         }
       } catch (error) {
-        logger.error('Error getting latest valid schema version', { error });
+        logger.error(error, 'Error getting latest valid schema version');
       }
     }
 
@@ -153,7 +160,7 @@ export function getOperations(
       // Multiple filters with the same field are combined with OR
       for (const clientName of req.clientNames) {
         filters.push(
-          new AnalyticsFilter({
+          create(AnalyticsFilterSchema, {
             field: 'clientName',
             operator: AnalyticsViewFilterOperator.EQUALS,
             value: clientName,
@@ -206,50 +213,41 @@ export function getOperations(
 
     const computedOperations: GetOperationsResponse_Operation[] = [];
     for (const operation of operations) {
-      // Build operation with only the relevant metric based on fetchBasedOn
-      const operationData: any = {
-        name: operation.operationName,
-        hash: operation.operationHash,
-        type:
-          operation.operationType === 'query'
-            ? GetOperationsResponse_OperationType.QUERY
-            : operation.operationType === 'mutation'
-              ? GetOperationsResponse_OperationType.MUTATION
-              : GetOperationsResponse_OperationType.SUBSCRIPTION,
-      };
-
-      // Only set content when includeContent is true
-      if (shouldIncludeContent) {
-        const operationContent = operationContentMap.get(operation.operationHash) || '';
-        operationData.content = operationContent;
-      }
-
-      // Only set hasDeprecatedFields when includeHasDeprecatedFields is true
-      // hasDeprecatedFields is set by getOperationsWithDeprecatedFields when deprecatedFields are provided
-      if (shouldIncludeHasDeprecatedFields) {
-        operationData.hasDeprecatedFields = operation.hasDeprecatedFields || false;
-      }
-
-      // Set only the relevant metric based on fetchBasedOn using oneof structure
+      // Determine the metric based on fetchBasedOn
+      let metric: MessageInitShape<typeof GetOperationsResponse_OperationSchema>['metric'];
       if (fetchBasedOn === OperationsFetchBasedOn.REQUESTS) {
-        operationData.metric = {
+        metric = {
           case: 'requestCount',
           value: BigInt(operation.requestCount || 0),
         };
       } else if (fetchBasedOn === OperationsFetchBasedOn.ERRORS) {
-        operationData.metric = {
+        metric = {
           case: 'errorPercentage',
           value: operation.errorPercentage || 0,
         };
       } else {
         // Default to latency
-        operationData.metric = {
+        metric = {
           case: 'latency',
           value: operation.latency,
         };
       }
 
-      computedOperations.push(new GetOperationsResponse_Operation(operationData));
+      computedOperations.push(
+        create(GetOperationsResponse_OperationSchema, {
+          name: operation.operationName,
+          hash: operation.operationHash,
+          type:
+            operation.operationType === 'query'
+              ? GetOperationsResponse_OperationType.QUERY
+              : operation.operationType === 'mutation'
+                ? GetOperationsResponse_OperationType.MUTATION
+                : GetOperationsResponse_OperationType.SUBSCRIPTION,
+          content: shouldIncludeContent ? operationContentMap.get(operation.operationHash) || '' : undefined,
+          hasDeprecatedFields: shouldIncludeHasDeprecatedFields ? operation.hasDeprecatedFields || false : undefined,
+          metric,
+        }),
+      );
     }
 
     let totalCount: number | undefined;

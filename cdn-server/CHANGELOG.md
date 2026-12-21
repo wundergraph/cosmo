@@ -4,6 +4,68 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.22.6](https://github.com/wundergraph/cosmo/compare/cdn@0.22.5...cdn@0.22.6) (2026-12-11)
+
+**Note:** Version bump only for package cdn
+
+## [0.22.5](https://github.com/wundergraph/cosmo/compare/cdn@0.22.4...cdn@0.22.5) (2026-12-11)
+
+**Note:** Version bump only for package cdn
+
+## [0.22.4](https://github.com/wundergraph/cosmo/compare/cdn@0.22.3...cdn@0.22.4) (2026-12-02)
+
+**Note:** Version bump only for package cdn
+
+## [0.22.3](https://github.com/wundergraph/cosmo/compare/cdn@0.22.2...cdn@0.22.3) (2026-11-09)
+
+**Note:** Version bump only for package cdn
+
+## [0.22.2](https://github.com/wundergraph/cosmo/compare/cdn@0.22.1...cdn@0.22.2) (2026-10-23)
+
+### Bug Fixes
+
+* patch October 2026 Node.js security advisories in Cosmo ([#3410](https://github.com/wundergraph/cosmo/issues/3410)) ([9e17bf9](https://github.com/wundergraph/cosmo/commit/9e17bf98e57f24883d10fbc47d2e33ebca35c772)) (@comatory)
+
+## [0.22.1](https://github.com/wundergraph/cosmo/compare/cdn@0.22.0...cdn@0.22.1) (2026-10-22)
+
+### Bug Fixes
+
+* **cdn:** detect truncated storage responses ([#3364](https://github.com/wundergraph/cosmo/issues/3364)) ([e33b383](https://github.com/wundergraph/cosmo/commit/e33b3832c89b56fe1c1adb09f2fd62506c70b693)) (@fiam)
+
+# [0.22.0](https://github.com/wundergraph/cosmo/compare/cdn@0.21.6...cdn@0.22.0) (2026-09-25)
+
+### Features
+
+* bump go version ([#3277](https://github.com/wundergraph/cosmo/issues/3277)) ([83d96f5](https://github.com/wundergraph/cosmo/commit/83d96f588b6a4b7f6c5def9801a2dd5a140bc75a)) (@Noroth)
+
+## [0.21.6](https://github.com/wundergraph/cosmo/compare/cdn@0.21.5...cdn@0.21.6) (2026-09-14)
+
+**Note:** Version bump only for package cdn
+
+## [0.21.5](https://github.com/wundergraph/cosmo/compare/cdn@0.21.4...cdn@0.21.5) (2026-09-08)
+
+**Note:** Version bump only for package cdn
+
+## [0.21.4](https://github.com/wundergraph/cosmo/compare/cdn@0.21.3...cdn@0.21.4) (2026-08-30)
+
+### Bug Fixes
+
+* allow AWS default credential chain for S3 storage ([#3116](https://github.com/wundergraph/cosmo/issues/3116)) ([7530061](https://github.com/wundergraph/cosmo/commit/7530061b6171b55d2ef51a516a92f405f2d05b70)) (@davideugui1)
+
+## [0.21.3](https://github.com/wundergraph/cosmo/compare/cdn@0.21.2...cdn@0.21.3) (2026-07-31)
+
+**Note:** Version bump only for package cdn
+
+## [0.21.2](https://github.com/wundergraph/cosmo/compare/cdn@0.21.1...cdn@0.21.2) (2026-06-26)
+
+### Bug Fixes
+
+* patch bump published npm packages ([#3021](https://github.com/wundergraph/cosmo/issues/3021)) ([f144989](https://github.com/wundergraph/cosmo/commit/f144989f69d58983fea7f74077c1a393395b1a4c)) (@gmas)
+
+## [0.21.1](https://github.com/wundergraph/cosmo/compare/cdn@0.21.0...cdn@0.21.1) (2026-06-25)
+
+**Note:** Version bump only for package cdn
+
 # [0.21.0](https://github.com/wundergraph/cosmo/compare/cdn@0.20.1...cdn@0.21.0) (2026-05-11)
 
 ### Features

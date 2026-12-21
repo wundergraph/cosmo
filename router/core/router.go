@@ -1,16 +1,18 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/mitchellh/mapstructure"
 	"github.com/nats-io/nuid"
+	"github.com/wundergraph/cosmo/router/pkg/profile/pyroscope"
 	"github.com/wundergraph/cosmo/router/pkg/routerconfig"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -25,6 +28,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1/graphqlmetricsv1connect"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
@@ -34,16 +38,17 @@ import (
 	"github.com/wundergraph/cosmo/router/internal/exporter"
 	"github.com/wundergraph/cosmo/router/internal/graphiql"
 	"github.com/wundergraph/cosmo/router/internal/graphqlmetrics"
+	"github.com/wundergraph/cosmo/router/internal/operationmanifest"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation/apq"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation/operationstorage/cdn"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation/operationstorage/fs"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation/operationstorage/s3"
-	"github.com/wundergraph/cosmo/router/internal/persistedoperation/pqlmanifest"
 	rd "github.com/wundergraph/cosmo/router/internal/rediscloser"
 	"github.com/wundergraph/cosmo/router/internal/retrytransport"
 	"github.com/wundergraph/cosmo/router/internal/stringsx"
 	"github.com/wundergraph/cosmo/router/internal/track"
+	"github.com/wundergraph/cosmo/router/internal/versioninfo"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/connectrpc"
 	"github.com/wundergraph/cosmo/router/pkg/controlplane/configpoller"
@@ -54,12 +59,14 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/mcpserver"
 	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
 	"github.com/wundergraph/cosmo/router/pkg/otel/otelconfig"
+	"github.com/wundergraph/cosmo/router/pkg/responsecaching"
+	inmemorycache "github.com/wundergraph/cosmo/router/pkg/responsecaching/cache/in_memory"
+	rediscache "github.com/wundergraph/cosmo/router/pkg/responsecaching/cache/redis"
+	"github.com/wundergraph/cosmo/router/pkg/responsecaching/invalidation"
 	"github.com/wundergraph/cosmo/router/pkg/statistics"
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/cosmo/router/pkg/trace/attributeprocessor"
 	"github.com/wundergraph/cosmo/router/pkg/watcher"
-
-	"github.com/wundergraph/graphql-go-tools/v2/pkg/netpoll"
 )
 
 type IPAnonymizationMethod string
@@ -98,6 +105,9 @@ type (
 		usage                 UsageTracker
 		headerPropagation     *HeaderPropagation
 		reloadPersistentState *ReloadPersistentState
+		connectionMetricsLock sync.Mutex
+		connectionMetrics     *rmetric.ConnectionMetrics
+		traceDialer           *TraceDialer
 	}
 
 	UsageTracker interface {
@@ -143,17 +153,23 @@ type (
 		Method  IPAnonymizationMethod
 	}
 
-	TlsClientAuthConfig struct {
-		Required bool
-		CertFile string
-	}
-
 	TlsConfig struct {
-		Enabled  bool
-		CertFile string
-		KeyFile  string
+		settings config.TLSConfiguration
 
-		ClientAuth *TlsClientAuthConfig
+		// compiledServerConfig resembles a tls.Config created out of the "settings" field.
+		// It's used for the routers http server.
+		// It's created once during bootstrap and reused during server swap.
+		compiledServerConfig *tls.Config
+
+		// certs holds every certificate loaded from the settings so they can be reloaded from disk.
+		certs certReloaders
+
+		// Watched client TLS configs are shared across graph servers.
+		// Without watching, each graph server reloads its own TLS files.
+		defaultClientTLS     *tls.Config
+		perSubgraphTLS       map[string]*tls.Config
+		defaultGRPCClientTLS *tls.Config
+		perSubgraphGRPCTLS   map[string]*tls.Config
 	}
 
 	RouterConfigPollerConfig struct {
@@ -170,7 +186,17 @@ type (
 		Path          string
 	}
 
+	ManifestConfig struct {
+		Path                    string
+		SkipMissingFeatureFlags bool
+		IgnoredFeatureFlags     []string
+		Watch                   bool
+		WatchInterval           time.Duration
+	}
+
 	AccessLogsConfig struct {
+		Filter                string
+		SubgraphFilter        string
 		Attributes            []config.CustomAttribute
 		Logger                *zap.Logger
 		SubgraphEnabled       bool
@@ -196,7 +222,7 @@ func (r *SubgraphCircuitBreakerOptions) IsEnabled() bool {
 
 // NewRouter creates a new Router instance. Router.Start() must be called to start the server.
 // Alternatively, use Router.NewServer() to create a new server instance without starting it.
-func NewRouter(opts ...Option) (*Router, error) {
+func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 	r := &Router{
 		EngineStats: statistics.NewNoopEngineStats(),
 	}
@@ -230,6 +256,10 @@ func NewRouter(opts ...Option) (*Router, error) {
 
 	if r.playgroundConfig.Path == "" {
 		r.playgroundConfig.Path = "/"
+	}
+
+	if r.backwardsCompatibility.VariablesValidation.AllowInt64Values {
+		r.logger.Warn("allow_int64_values is enabled: variables of type Int accept values outside the signed 32-bit range required by the GraphQL specification")
 	}
 
 	// handle introspection config deprecation
@@ -271,8 +301,17 @@ func NewRouter(opts ...Option) (*Router, error) {
 		r.subscriptionHooks.onReceiveEvents.timeout = 5 * time.Second
 	}
 
+	if r.subscriptionHooks.beforeEventsDispatch.timeout == 0 {
+		r.subscriptionHooks.beforeEventsDispatch.timeout = 5 * time.Second
+	}
+
 	if r.corsOptions == nil {
 		r.corsOptions = CorsDefaultOptions()
+	}
+	if r.corsOptions.Enabled {
+		if err := r.corsOptions.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid CORS configuration: %w", err)
+		}
 	}
 
 	if r.subgraphTransportOptions == nil {
@@ -316,12 +355,20 @@ func NewRouter(opts ...Option) (*Router, error) {
 		r.livenessCheckPath = "/health/live"
 	}
 
-	r.headerRules = AddCacheControlPolicyToRules(r.headerRules, r.cacheControlPolicy)
+	postRules := CreateCacheControlPolicyHeaderRules(r.cacheControlPolicy)
 	var err error
-	r.headerPropagation, err = NewHeaderPropagation(r.headerRules)
+	r.headerPropagation, err = NewHeaderPropagation(ctx, r.logger, r.headerRules, postRules)
 	if err != nil {
 		return nil, err
 	}
+	// Covers headers and cache_control_policy rules alike.
+	if r.headerPropagation != nil {
+		if r.apolloRouterCompatibilityFlags.CacheControlAnyPublic.Enabled {
+			r.headerPropagation.publicMode = publicRequiresAny
+		}
+		r.headerPropagation.missingNoStore = r.cacheControlPolicy.MissingNoStore
+	}
+
 	defaultCorsHeaders := []string{
 		// Common headers
 		"authorization",
@@ -359,11 +406,28 @@ func NewRouter(opts ...Option) (*Router, error) {
 	}
 	r.corsOptions.AllowHeaders = stringsx.RemoveDuplicates(append(r.corsOptions.AllowHeaders, defaultCorsHeaders...))
 	r.corsOptions.AllowMethods = stringsx.RemoveDuplicates(append(r.corsOptions.AllowMethods, defaultMethods...))
+	r.corsOptions.ExposeHeaders = stringsx.RemoveDuplicates(r.corsOptions.ExposeHeaders)
 
-	if r.tlsConfig != nil && r.tlsConfig.Enabled {
+	if r.tls.settings.Server.Enabled {
 		r.baseURL = fmt.Sprintf("https://%s", r.listenAddr)
+		r.tls.compiledServerConfig, err = r.serverTLSConfig()
+		if err != nil {
+			return nil, fmt.Errorf("failed to construct tls config: %w", err)
+		}
 	} else {
 		r.baseURL = fmt.Sprintf("http://%s", r.listenAddr)
+	}
+
+	if r.tls.settings.Watch {
+		r.tls.defaultClientTLS, r.tls.perSubgraphTLS, err = buildSubgraphHTTPTLSConfigs(&r.tls.certs, r.logger, &r.tls.settings.Client)
+		if err != nil {
+			return nil, fmt.Errorf("could not build subgraph client TLS config: %w", err)
+		}
+
+		r.tls.defaultGRPCClientTLS, r.tls.perSubgraphGRPCTLS, err = buildSubgraphGRPCTLSConfigs(&r.tls.certs, r.logger, &r.tls.settings.ClientGRPC)
+		if err != nil {
+			return nil, fmt.Errorf("could not build gRPC subgraph client TLS config: %w", err)
+		}
 	}
 
 	graphqlEndpointURL, err := url.JoinPath(r.baseURL, r.graphqlPath)
@@ -371,53 +435,6 @@ func NewRouter(opts ...Option) (*Router, error) {
 		return nil, fmt.Errorf("failed to construct graphql endpoint url: %w", err)
 	}
 	r.graphqlEndpointURL = graphqlEndpointURL
-
-	if r.tlsConfig != nil && r.tlsConfig.Enabled {
-		if r.tlsConfig.CertFile == "" {
-			return nil, errors.New("tls cert file not provided")
-		}
-
-		if r.tlsConfig.KeyFile == "" {
-			return nil, errors.New("tls key file not provided")
-		}
-
-		var caCertPool *x509.CertPool
-		clientAuthMode := tls.NoClientCert
-
-		if r.tlsConfig.ClientAuth != nil && r.tlsConfig.ClientAuth.CertFile != "" {
-			caCert, err := os.ReadFile(r.tlsConfig.ClientAuth.CertFile)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read cert file: %w", err)
-			}
-
-			// Create a CA an empty cert pool and add the CA cert to it to serve as authority to validate client certs
-			caPool := x509.NewCertPool()
-			if ok := caPool.AppendCertsFromPEM(caCert); !ok {
-				return nil, errors.New("failed to append cert to pool")
-			}
-			caCertPool = caPool
-
-			if r.tlsConfig.ClientAuth.Required {
-				clientAuthMode = tls.RequireAndVerifyClientCert
-			} else {
-				clientAuthMode = tls.VerifyClientCertIfGiven
-			}
-
-			r.logger.Debug("Client auth enabled", zap.String("mode", clientAuthMode.String()))
-		}
-
-		// Load the server cert and private key
-		cer, err := tls.LoadX509KeyPair(r.tlsConfig.CertFile, r.tlsConfig.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load tls cert and key: %w", err)
-		}
-
-		r.tlsServerConfig = &tls.Config{
-			ClientCAs:    caCertPool,
-			Certificates: []tls.Certificate{cer},
-			ClientAuth:   clientAuthMode,
-		}
-	}
 
 	if r.traceConfig.Enabled {
 		if len(r.traceConfig.Propagators) > 0 {
@@ -436,7 +453,7 @@ func NewRouter(opts ...Option) (*Router, error) {
 				r.logger.Debug("Using default trace exporter", zap.String("endpoint", endpoint))
 				r.traceConfig.Exporters = append(r.traceConfig.Exporters, &rtrace.ExporterConfig{
 					Endpoint: endpoint,
-					Exporter: otelconfig.ExporterOLTPHTTP,
+					Exporter: otelconfig.ExporterOTLPHTTP,
 					HTTPPath: "/v1/traces",
 					Headers:  otelconfig.DefaultEndpointHeaders(r.graphApiToken),
 				})
@@ -451,7 +468,7 @@ func NewRouter(opts ...Option) (*Router, error) {
 			r.logger.Debug("Using default metrics exporter", zap.String("endpoint", endpoint))
 			r.metricConfig.OpenTelemetry.Exporters = append(r.metricConfig.OpenTelemetry.Exporters, &rmetric.OpenTelemetryExporter{
 				Endpoint: endpoint,
-				Exporter: otelconfig.ExporterOLTPHTTP,
+				Exporter: otelconfig.ExporterOTLPHTTP,
 				HTTPPath: "/v1/metrics",
 				Headers:  otelconfig.DefaultEndpointHeaders(r.graphApiToken),
 			})
@@ -486,7 +503,8 @@ func NewRouter(opts ...Option) (*Router, error) {
 			}
 		}
 
-		r.logger.Warn("No graph token provided. The following Cosmo Cloud features are disabled. Not recommended for Production.",
+		r.logger.Warn(
+			"No graph token provided. The following Cosmo Cloud features are disabled. Not recommended for Production.",
 			zap.Strings("features", disabledFeatures),
 		)
 	}
@@ -518,6 +536,15 @@ func NewRouter(opts ...Option) (*Router, error) {
 		r.logger.Warn("The security configuration field 'block_persisted_operations' is enabled alongside the persisted operations safelist. Take care to ensure this is intentional. Misconfiguration will result in safelisted queries being blocked.")
 	}
 
+	if r.engineExecutionConfiguration.EnableNetPoll != nil {
+		r.logger.Warn("engine.enable_net_poll (ENGINE_ENABLE_NET_POLL) is deprecated and has no effect. Remove it from your configuration.")
+	}
+	if r.engineExecutionConfiguration.WebSocketServerPollTimeout != nil {
+		r.logger.Warn("engine.websocket_server_poll_timeout (ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT) is deprecated and has no effect. Remove it from your configuration.")
+	}
+	if r.engineExecutionConfiguration.WebSocketServerConnBufferSize != nil {
+		r.logger.Warn("engine.websocket_server_conn_buffer_size (ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE) is deprecated and has no effect. Remove it from your configuration.")
+	}
 	if r.engineExecutionConfiguration.EnableExecutionPlanCacheResponseHeader {
 		r.logger.Warn("The engine execution configuration field 'enable_execution_plan_cache_response_header' is deprecated, and will be removed. Use 'enable_cache_response_headers' instead.")
 		r.engineExecutionConfiguration.Debug.EnableCacheResponseHeaders = true
@@ -574,26 +601,6 @@ func NewRouter(opts ...Option) (*Router, error) {
 		r.logger.Info("Kafka Event source enabled", zap.String("provider_id", source.ID), zap.Strings("brokers", source.Brokers))
 	}
 
-	if !r.engineExecutionConfiguration.EnableNetPoll {
-		r.logger.Warn("Net poller is disabled by configuration. Falling back to less efficient connection handling method.")
-	} else if err := netpoll.Supported(); err != nil {
-
-		// Disable netPoll if it's not supported. This flag is used everywhere to decide whether to use netPoll or not.
-		r.engineExecutionConfiguration.EnableNetPoll = false
-
-		if errors.Is(err, netpoll.ErrUnsupported) {
-			r.logger.Warn(
-				"Net poller is only available on Linux and MacOS. Falling back to less efficient connection handling method.",
-				zap.Error(err),
-			)
-		} else {
-			r.logger.Warn(
-				"Net poller is not functional by the environment. Ensure that the system supports epoll/kqueue and that necessary syscall permissions are granted. Falling back to less efficient connection handling method.",
-				zap.Error(err),
-			)
-		}
-	}
-
 	if r.hostName == "" {
 		r.hostName, err = os.Hostname()
 		if err != nil {
@@ -602,6 +609,63 @@ func NewRouter(opts ...Option) (*Router, error) {
 	}
 
 	return r, nil
+}
+
+// serverTLSConfig creates a new tls.Config from r.tls.Server.Settings.
+// It's meant to be used as the routers http server tls configuration.
+// If TLS is not configured it returns nil.
+// If settings are invalid or a config can't be created it returns an error.
+// The certificate is served through a callback so a reload applies to new
+// connections without restarting the listener. The client CA is loaded once.
+func (r *Router) serverTLSConfig() (*tls.Config, error) {
+	serverTLS := r.tls.settings.Server
+
+	if !serverTLS.Enabled {
+		return nil, nil
+	}
+
+	if serverTLS.CertFile == "" {
+		return nil, errors.New("tls cert file not provided")
+	}
+
+	if serverTLS.KeyFile == "" {
+		return nil, errors.New("tls key file not provided")
+	}
+
+	certs, err := r.tls.certs.add(serverTLS.CertFile, serverTLS.KeyFile)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := &tls.Config{
+		GetCertificate: certs.getCertificate,
+	}
+
+	if serverTLS.ClientAuth.CertFile != "" {
+		cfg.ClientCAs, err = loadCertPool(serverTLS.ClientAuth.CertFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load tls.server.client_auth.cert_file: %w", err)
+		}
+
+		if serverTLS.ClientAuth.Required {
+			cfg.ClientAuth = tls.RequireAndVerifyClientCert
+		} else {
+			cfg.ClientAuth = tls.VerifyClientCertIfGiven
+		}
+
+		r.logger.Debug("Client auth enabled", zap.String("mode", cfg.ClientAuth.String()))
+	}
+
+	return cfg, nil
+}
+
+// watchTLSCertificates reloads certificates from disk when tls.watch is enabled.
+func (r *Router) watchTLSCertificates(ctx context.Context) error {
+	if !r.tls.settings.Watch {
+		return nil
+	}
+
+	return r.tls.certs.watch(ctx, r.logger, r.tls.settings.WatchInterval)
 }
 
 // newGraphServer creates a new server.
@@ -620,11 +684,14 @@ func (r *Router) newServer(ctx context.Context, response *routerconfig.Response)
 	return nil
 }
 
-// startPQLPoller starts the PQL manifest poller in a background goroutine if configured.
-// Must be called after newServer so that SetOnUpdate has been registered on the store.
-func (r *Router) startPQLPoller(ctx context.Context) {
+// startManifestPollers starts the PQL and MCP manifest pollers in background goroutines
+// if configured.
+func (r *Router) startManifestPollers(ctx context.Context) {
 	if r.pqlPoller != nil {
 		go r.pqlPoller.Poll(ctx)
+	}
+	for _, poller := range r.mcpManifestPollers {
+		go poller.Poll(ctx)
 	}
 }
 
@@ -663,9 +730,11 @@ func (r *Router) initModules(ctx context.Context) error {
 		moduleInstance := moduleInfo.New()
 
 		mc := &ModuleContext{
-			Context: ctx,
-			Module:  moduleInstance,
-			Logger:  r.logger.With(zap.String("module", string(moduleInfo.ID))),
+			Context:                 ctx,
+			Module:                  moduleInstance,
+			Logger:                  r.logger.With(zap.String("module", string(moduleInfo.ID))),
+			PrometheusMeterProvider: r.promMeterProvider,
+			OTLPMeterProvider:       r.otlpMeterProvider,
 		}
 
 		moduleConfig, ok := r.modulesConfig[string(moduleInfo.ID)]
@@ -737,6 +806,10 @@ func (r *Router) initModules(ctx context.Context) error {
 			r.subscriptionHooks.onStart.handlers = append(r.subscriptionHooks.onStart.handlers, handler.SubscriptionOnStart)
 		}
 
+		if handler, ok := moduleInstance.(SubscriptionOnEndHandler); ok {
+			r.subscriptionHooks.onEnd.handlers = append(r.subscriptionHooks.onEnd.handlers, handler.SubscriptionOnEnd)
+		}
+
 		if handler, ok := moduleInstance.(StreamPublishEventHandler); ok {
 			r.subscriptionHooks.onPublishEvents.handlers = append(r.subscriptionHooks.onPublishEvents.handlers, handler.OnPublishEvents)
 		}
@@ -745,9 +818,18 @@ func (r *Router) initModules(ctx context.Context) error {
 			r.subscriptionHooks.onReceiveEvents.handlers = append(r.subscriptionHooks.onReceiveEvents.handlers, handler.OnReceiveEvents)
 		}
 
+		if handler, ok := moduleInstance.(StreamBeforeEventsDispatchHandler); ok {
+			r.subscriptionHooks.beforeEventsDispatch.handlers = append(r.subscriptionHooks.beforeEventsDispatch.handlers, handler.BeforeEventsDispatch)
+		}
+
+		if handler, ok := moduleInstance.(SubscriptionOnCreateHandler); ok {
+			r.subscriptionHooks.onCreate.handlers = append(r.subscriptionHooks.onCreate.handlers, handler.SubscriptionOnCreate)
+		}
+
 		r.modules = append(r.modules, moduleInstance)
 
-		r.logger.Info("Module registered",
+		r.logger.Info(
+			"Module registered",
 			zap.String("id", string(moduleInfo.ID)),
 			zap.String("duration", time.Since(now).String()),
 		)
@@ -787,17 +869,24 @@ func (r *Router) NewServer(ctx context.Context) (Server, error) {
 	r.httpServer, err = newServer(&httpServerOptions{
 		addr:               r.listenAddr,
 		logger:             r.logger,
-		tlsConfig:          r.tlsConfig,
-		tlsServerConfig:    r.tlsServerConfig,
+		tlsServerConfig:    r.tls.compiledServerConfig,
 		healthcheck:        r.healthcheck,
 		baseURL:            r.baseURL,
 		maxHeaderBytes:     int(r.routerTrafficConfig.MaxHeaderBytes.Uint64()),
+		readTimeout:        r.routerTrafficConfig.RequestReadTimeout,
+		readHeaderTimeout:  r.routerTrafficConfig.RequestHeaderReadTimeout,
+		idleTimeout:        r.routerTrafficConfig.IdleTimeout,
+		writeTimeout:       r.routerTrafficConfig.WriteTimeout,
 		livenessCheckPath:  r.livenessCheckPath,
 		readinessCheckPath: r.readinessCheckPath,
 		healthCheckPath:    r.healthCheckPath,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create server: %w", err)
+	}
+
+	if err := r.watchTLSCertificates(ctx); err != nil {
+		return nil, err
 	}
 
 	r.configureUsageTracking(ctx)
@@ -863,92 +952,13 @@ func (r *Router) bootstrap(ctx context.Context) error {
 
 			// Only ensure sampling rate if the user exports traces to Cosmo Cloud
 			if cosmoCloudTracingEnabled {
-				if r.traceConfig.Sampler > float64(r.registrationInfo.AccountLimits.TraceSamplingRate) {
-					r.logger.Warn("Trace sampling rate is higher than account limit. Using account limit instead. Please contact support to increase your account limit.",
-						zap.Float64("limit", r.traceConfig.Sampler),
-						zap.String("account_limit", fmt.Sprintf("%.2f", r.registrationInfo.AccountLimits.TraceSamplingRate)),
-					)
-					r.traceConfig.Sampler = float64(r.registrationInfo.AccountLimits.TraceSamplingRate)
-				}
+				applyCosmoCloudTraceSamplingLimit(r.logger, r.traceConfig, float64(r.registrationInfo.AccountLimits.TraceSamplingRate))
 			}
 		}
 	}
 
-	if r.traceConfig.Enabled {
-		tp, err := rtrace.NewTracerProvider(ctx, &rtrace.ProviderConfig{
-			Logger:            r.logger,
-			Config:            r.traceConfig,
-			ServiceInstanceID: r.instanceID,
-			IPAnonymization: &attributeprocessor.IPAnonymizationConfig{
-				Enabled: r.ipAnonymization.Enabled,
-				Method:  attributeprocessor.IPAnonymizationMethod(r.ipAnonymization.Method),
-			},
-			SanitizeUTF8:   r.traceConfig.SanitizeUTF8,
-			MemoryExporter: r.traceConfig.TestMemoryExporter,
-		})
-		if err != nil {
-			return fmt.Errorf("failed to start trace agent: %w", err)
-		}
-		r.tracerProvider = tp
-	}
-
-	// Prometheus metrics rely on OTLP metrics
-	if r.metricConfig.IsEnabled() {
-		if r.metricConfig.Prometheus.Enabled {
-			mp, registry, err := rmetric.NewPrometheusMeterProvider(ctx, r.metricConfig, r.instanceID)
-			if err != nil {
-				return fmt.Errorf("failed to create Prometheus exporter: %w", err)
-			}
-			r.promMeterProvider = mp
-
-			r.prometheusServer = rmetric.NewPrometheusServer(r.logger, r.metricConfig.Prometheus.ListenAddr, r.metricConfig.Prometheus.Path, registry)
-			go func() {
-				if err := r.prometheusServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-					r.logger.Error("Failed to start Prometheus server", zap.Error(err))
-				}
-			}()
-		}
-
-		if r.metricConfig.OpenTelemetry.Enabled {
-			mp, err := rmetric.NewOtlpMeterProvider(ctx, r.logger, r.metricConfig, r.instanceID)
-			if err != nil {
-				return fmt.Errorf("failed to start trace agent: %w", err)
-			}
-			r.otlpMeterProvider = mp
-		}
-
-	}
-
-	if r.graphqlMetricsConfig.Enabled {
-		client := graphqlmetricsv1connect.NewGraphQLMetricsServiceClient(
-			http.DefaultClient,
-			r.graphqlMetricsConfig.CollectorEndpoint,
-			connect.WithSendGzip(),
-		)
-		ge, err := graphqlmetrics.NewGraphQLMetricsExporter(
-			r.logger,
-			client,
-			r.graphApiToken,
-			exporter.NewDefaultExporterSettings(),
-		)
-		if err != nil {
-			return fmt.Errorf("failed to validate graphql metrics exporter: %w", err)
-		}
-		r.gqlMetricsExporter = ge
-
-		r.logger.Info("GraphQL schema coverage metrics enabled")
-	}
-
-	// Create Prometheus metrics exporter for schema field usage
-	// Note: This is separate from the Prometheus meter provider which handles OTEL metrics
-	// This exporter is specifically for schema field usage tracking via the Prometheus sink
-	if r.metricConfig.Prometheus.PromSchemaFieldUsage.Enabled {
-		// The metric store will be passed in later when building the graph mux
-		// because each mux has its own metric store
-		// We'll create the exporter when building the mux in buildGraphMux
-		r.logger.Info("Prometheus schema field usage metrics enabled",
-			zap.Bool("include_operation_sha", r.metricConfig.Prometheus.PromSchemaFieldUsage.IncludeOperationSha),
-		)
+	if err := r.setupTelemetry(ctx); err != nil {
+		return err
 	}
 
 	if r.rateLimit != nil && r.rateLimit.Enabled {
@@ -961,6 +971,10 @@ func (r *Router) bootstrap(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("failed to create redis client: %w", err)
 		}
+	}
+
+	if err := r.setupResponseCache(ctx); err != nil {
+		return err
 	}
 
 	if err := r.startMCPServer(ctx); err != nil {
@@ -1033,7 +1047,11 @@ func (r *Router) bootstrap(ctx context.Context) error {
 	}
 
 	if _, isNoop := r.EngineStats.(*statistics.NoopEngineStats); isNoop {
-		if r.metricConfig.OpenTelemetry.EngineStats.Enabled() || r.metricConfig.Prometheus.EngineStats.Enabled() || r.engineExecutionConfiguration.Debug.ReportWebSocketConnections {
+		if r.metricConfig.OpenTelemetry.EngineStats.Enabled() ||
+			r.metricConfig.OpenTelemetry.ResolverStats ||
+			r.metricConfig.Prometheus.EngineStats.Enabled() ||
+			r.metricConfig.Prometheus.ResolverStats ||
+			r.engineExecutionConfiguration.Debug.ReportWebSocketConnections {
 			r.EngineStats = statistics.NewEngineStats(ctx, r.logger, r.engineExecutionConfiguration.Debug.ReportWebSocketConnections)
 		}
 	}
@@ -1061,6 +1079,22 @@ func (r *Router) bootstrap(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("failed to read execution config: %w", err)
 		}
+
+		r.staticExecutionConfig = executionConfig
+	}
+
+	if r.manifestConfig != nil && r.manifestConfig.Path != "" {
+		executionConfig, err := routerconfig.AssembleStaticExecutionConfigFromManifest(
+			r.manifestConfig.Path,
+			routerconfig.AssembleConfigRules{
+				SkipMissingFeatureFlags: r.manifestConfig.SkipMissingFeatureFlags,
+				IgnoredFeatureFlags:     r.manifestConfig.IgnoredFeatureFlags,
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("failed to assemble static execution config from manifest: %w", err)
+		}
+
 		r.staticExecutionConfig = executionConfig
 	}
 
@@ -1086,104 +1120,500 @@ func (r *Router) bootstrap(ctx context.Context) error {
 	return nil
 }
 
-// startMCPServer initializes and starts the MCP server if enabled.
+func (r *Router) setupTelemetry(ctx context.Context) error {
+	// Install the shared error handler for either signal, but don't change it in tests.
+	if (r.traceConfig.Enabled || r.metricConfig.OpenTelemetry.Enabled) &&
+		r.traceConfig.TestMemoryExporter == nil && r.metricConfig.OpenTelemetry.TestReader == nil {
+		otel.SetErrorHandler(otel.ErrorHandlerFunc(rtrace.NewOtelErrorHandler(r.logger)))
+	}
+
+	if r.traceConfig.Enabled {
+		tp, err := rtrace.NewTracerProvider(ctx, &rtrace.ProviderConfig{
+			Logger:            r.logger,
+			Config:            r.traceConfig,
+			ServiceInstanceID: r.instanceID,
+			IPAnonymization: &attributeprocessor.IPAnonymizationConfig{
+				Enabled: r.ipAnonymization.Enabled,
+				Method:  attributeprocessor.IPAnonymizationMethod(r.ipAnonymization.Method),
+			},
+			SanitizeUTF8:   r.traceConfig.SanitizeUTF8,
+			MemoryExporter: r.traceConfig.TestMemoryExporter,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to start trace agent: %w", err)
+		}
+		r.tracerProvider = tp
+	}
+
+	// Prometheus metrics rely on OTLP metrics
+	if r.metricConfig.IsEnabled() {
+		if r.metricConfig.Prometheus.Enabled {
+			mp, registry, err := rmetric.NewPrometheusMeterProvider(ctx, r.metricConfig, r.instanceID)
+			if err != nil {
+				return fmt.Errorf("failed to create Prometheus exporter: %w", err)
+			}
+			r.promMeterProvider = mp
+
+			r.prometheusServer = rmetric.NewPrometheusServer(r.logger, r.metricConfig.Prometheus.ListenAddr, r.metricConfig.Prometheus.Path, registry)
+			go func() {
+				if err := r.prometheusServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					r.logger.Error("Failed to start Prometheus server", zap.Error(err))
+				}
+			}()
+		}
+
+		if r.metricConfig.OpenTelemetry.Enabled {
+			mp, err := rmetric.NewOtlpMeterProvider(ctx, r.logger, r.metricConfig, r.instanceID)
+			if err != nil {
+				return fmt.Errorf("failed to start OTLP metrics meter provider: %w", err)
+			}
+			r.otlpMeterProvider = mp
+		}
+
+	}
+
+	if r.graphqlMetricsConfig.Enabled {
+		client := graphqlmetricsv1connect.NewGraphQLMetricsServiceClient(
+			http.DefaultClient,
+			r.graphqlMetricsConfig.CollectorEndpoint,
+			connect.WithSendGzip(),
+		)
+		ge, err := graphqlmetrics.NewGraphQLMetricsExporter(
+			r.logger,
+			client,
+			r.graphApiToken,
+			exporter.NewDefaultExporterSettings(),
+		)
+		if err != nil {
+			return fmt.Errorf("failed to validate graphql metrics exporter: %w", err)
+		}
+		r.gqlMetricsExporter = ge
+
+		r.logger.Info("GraphQL schema coverage metrics enabled")
+	}
+
+	// Create Prometheus metrics exporter for schema field usage
+	// Note: This is separate from the Prometheus meter provider which handles OTEL metrics
+	// This exporter is specifically for schema field usage tracking via the Prometheus sink
+	if r.metricConfig.Prometheus.PromSchemaFieldUsage.Enabled {
+		// The metric store will be passed in later when building the graph mux
+		// because each mux has its own metric store
+		// We'll create the exporter when building the mux in buildGraphMux
+		r.logger.Info(
+			"Prometheus schema field usage metrics enabled",
+			zap.Bool("include_operation_sha", r.metricConfig.Prometheus.PromSchemaFieldUsage.IncludeOperationSha),
+		)
+	}
+
+	if r.pyroscopeConfig != nil && r.pyroscopeConfig.Enabled {
+		if r.pyroscopeConfig.Tags == nil {
+			r.pyroscopeConfig.Tags = make(map[string]string)
+		}
+
+		// Add default tags to the config
+		maps.Copy(r.pyroscopeConfig.Tags, pyroscope.RouterVersionTags(versioninfo.New(Version, Commit, Date)))
+
+		if r.hostName != "" {
+			r.pyroscopeConfig.Tags["hostname"] = r.hostName
+		}
+
+		if len(r.customModules) > 0 {
+			r.pyroscopeConfig.Tags["router_custom_modules"] = "true"
+		}
+
+		profiler, err := pyroscope.NewProfiler(r.logger, r.pyroscopeConfig)
+		if err != nil {
+			return fmt.Errorf("failed to create pyroscope profiler: %w", err)
+		}
+
+		r.pyroscopeProfiler = profiler
+
+		r.logger.Info("Pyroscope profiling enabled", zap.String("server_address", r.pyroscopeConfig.ServerAddress))
+	}
+
+	return nil
+}
+
+// setupResponseCache builds the response cache when it is enabled. The storage
+// provider decides what it is built on: a redis instance declared under
+// storage_providers.redis and shared with every other replica, or a cache held
+// in this process alone.
+func (r *Router) setupResponseCache(ctx context.Context) error {
+	if r.responseCacheConfig == nil || !r.responseCacheConfig.Enabled {
+		return nil
+	}
+
+	if err := validateResponseCacheSubgraphs(r.responseCacheConfig, r.logger); err != nil {
+		return err
+	}
+	if err := validateResponseCacheTagHeader(r.responseCacheConfig.TagHeader); err != nil {
+		return err
+	}
+	var err error
+	switch provider := r.responseCacheConfig.Storage.Provider; provider {
+	case "", config.ResponseCacheStorageProviderRedis:
+		err = r.setupRedisResponseCache(ctx)
+	case config.ResponseCacheStorageProviderMemory:
+		err = r.setupInMemoryResponseCache()
+	default:
+		err = fmt.Errorf(
+			"response cache storage provider %q is not supported, use %q or %q",
+			provider,
+			config.ResponseCacheStorageProviderRedis,
+			config.ResponseCacheStorageProviderMemory,
+		)
+	}
+	if err != nil {
+		return err
+	}
+
+	// Before the invalidation server, which is to be measured as well.
+	if err = r.instrumentResponseCache(); err != nil {
+		if closeErr := r.responseCache.Close(); closeErr != nil {
+			r.logger.Error("failed to close response cache after metrics setup failed", zap.Error(closeErr))
+		}
+		r.responseCache = nil
+		return err
+	}
+
+	if err = r.startResponseCacheInvalidationServer(ctx); err != nil {
+		if closeErr := r.responseCache.Close(); closeErr != nil {
+			r.logger.Error("failed to close response cache after invalidation server setup failed", zap.Error(closeErr))
+		}
+		r.responseCache = nil
+		return err
+	}
+
+	return nil
+}
+
+func (r *Router) responseCacheMetricsEnabled() bool {
+	return r.metricConfig != nil && (r.metricConfig.OpenTelemetry.ResponseCache || r.metricConfig.Prometheus.ResponseCache)
+}
+
+// instrumentResponseCache measures the calls to the response cache when its metrics are enabled.
+func (r *Router) instrumentResponseCache() error {
+	if !r.responseCacheMetricsEnabled() {
+		return nil
+	}
+
+	provider := r.responseCacheConfig.Storage.Provider
+	if provider == "" {
+		provider = config.ResponseCacheStorageProviderRedis
+	}
+
+	store, err := rmetric.NewResponseCacheMetricStore(
+		r.logger,
+		nil,
+		r.otlpMeterProvider,
+		r.promMeterProvider,
+		r.metricConfig,
+		string(provider),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create response cache metrics: %w", err)
+	}
+
+	r.responseCacheMetrics = store
+	r.responseCache = responsecaching.NewInstrumentedStore(r.responseCache, store)
+
+	return nil
+}
+
+// startResponseCacheInvalidationServer listens for invalidation requests.
+func (r *Router) startResponseCacheInvalidationServer(ctx context.Context) error {
+	if r.responseCache == nil || !r.responseCacheConfig.Invalidation.Endpoint.Enabled {
+		return nil
+	}
+
+	svr, err := invalidation.NewServer(r.logger, r.responseCacheConfig.Invalidation, r.responseCache, r.corsOptions)
+	if err != nil {
+		return fmt.Errorf("failed to create response cache invalidation server: %w", err)
+	}
+
+	lc := &net.ListenConfig{}
+	listener, err := lc.Listen(ctx, "tcp", svr.Addr)
+	if err != nil {
+		return fmt.Errorf("failed to bind response cache invalidation server to %s: %w", svr.Addr, err)
+	}
+	r.responseCacheInvalidationServer = svr
+
+	go func() {
+		if err := svr.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			r.logger.Error("Failed to start response cache invalidation server", zap.Error(err))
+		}
+	}()
+
+	return nil
+}
+
+// setupInMemoryResponseCache builds a response cache held in this process. Nothing
+// is shared with any other replica and nothing survives a restart, which is the
+// whole difference from the redis backed one.
+func (r *Router) setupInMemoryResponseCache() error {
+	// The size is the adapter's to accept or refuse, bounds included, so it is
+	// passed on as it is rather than checked twice here against a second copy of
+	// the same limit.
+	cache, err := inmemorycache.NewInMemoryCache(r.responseCacheConfig.Storage.MaxEntries)
+	if err != nil {
+		return fmt.Errorf("failed to create response cache: %w", err)
+	}
+
+	// Owned from here on by r.responseCache, which Shutdown closes.
+	r.responseCache = cache
+
+	r.logger.Info(
+		"Response cache enabled",
+		zap.Durationp("fallback_ttl", r.responseCacheConfig.All.FallbackTTL),
+		zap.Int("subgraph_overrides", len(r.responseCacheConfig.Subgraphs)),
+		zap.String("storage_provider", string(config.ResponseCacheStorageProviderMemory)),
+		zap.Int64("max_entries", r.responseCacheConfig.Storage.MaxEntries),
+	)
+
+	return nil
+}
+
+// setupRedisResponseCache builds a response cache on a redis instance declared
+// under storage_providers.redis.
+func (r *Router) setupRedisResponseCache(ctx context.Context) error {
+	providerID := r.responseCacheConfig.Storage.ProviderID
+	if providerID == "" {
+		return fmt.Errorf(
+			"response cache is enabled with the %q storage provider but no storage provider_id is configured; configure one, or set the storage provider to %q to cache in this router's memory instead",
+			config.ResponseCacheStorageProviderRedis,
+			config.ResponseCacheStorageProviderMemory,
+		)
+	}
+
+	provider, ok := r.providerRegistry.Redis(providerID)
+	if !ok {
+		return fmt.Errorf("response cache references unknown redis storage provider %q", providerID)
+	}
+
+	client, err := rd.NewRedisCloser(&rd.RedisCloserOptions{
+		URLs:           provider.URLs,
+		ClusterEnabled: provider.ClusterEnabled,
+		Logger:         r.logger,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create redis client for response cache: %w", err)
+	}
+
+	cache, err := rediscache.NewRedisCache(ctx, client, r.responseCacheConfig.KeyPrefix)
+	if err != nil {
+		// Ownership of the client only passes to the cache once there is a cache,
+		// so on this path it is still ours and has to be closed here or it leaks
+		// along with its connection pool.
+		if closeErr := client.Close(); closeErr != nil {
+			r.logger.Error("failed to close redis client after response cache setup failed", zap.Error(closeErr))
+		}
+		return fmt.Errorf("failed to create response cache: %w", err)
+	}
+
+	// The cache owns the client from here on and closes it with itself, and
+	// Shutdown closes the cache.
+	r.responseCache = cache
+
+	r.logger.Info(
+		"Response cache enabled",
+		zap.Durationp("fallback_ttl", r.responseCacheConfig.All.FallbackTTL),
+		zap.Int("subgraph_overrides", len(r.responseCacheConfig.Subgraphs)),
+		zap.String("storage_provider", string(config.ResponseCacheStorageProviderRedis)),
+		zap.String("key_prefix", r.responseCacheConfig.KeyPrefix),
+		zap.String("storage_provider_id", providerID),
+	)
+
+	return nil
+}
+
+// startMCPServer initializes and starts the MCP servers if enabled. All servers
+// share one listener. Each server has its own path.
 func (r *Router) startMCPServer(ctx context.Context) error {
 	if !r.mcp.Enabled {
 		return nil
 	}
 
-	var operationsDir string
+	var corsCfg cors.Config
+	if r.corsOptions != nil {
+		corsCfg = *r.corsOptions
+	}
+	host := mcpserver.NewHost(r.mcp.Server.ListenAddr, corsCfg, r.logger)
 
-	// If storage provider ID is set, resolve it to a directory path
-	if r.mcp.Storage.ProviderID != "" {
-		r.logger.Debug("Resolving storage provider for MCP operations",
-			zap.String("provider_id", r.mcp.Storage.ProviderID))
-
-		provider, ok := r.providerRegistry.FileSystem(r.mcp.Storage.ProviderID)
-		if !ok {
-			return fmt.Errorf("storage provider with id '%s' for mcp server not found", r.mcp.Storage.ProviderID)
+	// Build and mount all servers before the listener starts, so that an
+	// invalid config stops the router before it serves a request.
+	servers := r.mcp.ServersByPath()
+	if len(servers) == 0 {
+		return errors.New("mcp.servers_only is set, but mcp.servers has no entries")
+	}
+	for _, path := range slices.Sorted(maps.Keys(servers)) {
+		mcpss, err := r.buildMCPServer(ctx, path, servers[path])
+		if err != nil {
+			// Stop the background work of the servers that are already built.
+			// The listener is not started, so Stop cannot fail.
+			_ = host.Stop(ctx)
+			return fmt.Errorf("mcp server on path %q: %w", path, err)
 		}
-		r.logger.Debug("Found file_system storage provider for MCP",
+		host.Mount(mcpss)
+	}
+
+	host.Start()
+
+	r.mcpHost = host
+	return nil
+}
+
+// buildMCPServer creates the MCP server on path with its own operations.
+func (r *Router) buildMCPServer(ctx context.Context, path string, cfg config.MCPConfiguration) (*mcpserver.GraphQLSchemaServer, error) {
+	logger := r.logger.With(
+		zap.String("mcp_path", path),
+		zap.String("storage_provider_id", cfg.Storage.ProviderID),
+	)
+
+	var operationsDir string
+	var manifestStore *operationmanifest.Store
+
+	if cfg.Storage.ObjectPath != "" {
+		var err error
+		manifestStore, err = r.buildMCPManifestStore(ctx, cfg.Storage, logger)
+		if err != nil {
+			return nil, err
+		}
+	} else if cfg.Storage.ProviderID != "" {
+		// If storage provider ID is set, resolve it to a directory path
+		provider, ok := r.providerRegistry.FileSystem(cfg.Storage.ProviderID)
+		if !ok {
+			return nil, fmt.Errorf("storage provider with id '%s' for mcp server not found", cfg.Storage.ProviderID)
+		}
+		logger.Debug("Found file_system storage provider for MCP",
 			zap.String("id", provider.ID),
 			zap.String("path", provider.Path))
 		operationsDir = provider.Path
 	}
 
-	logFields := []zap.Field{
-		zap.String("storage_provider_id", r.mcp.Storage.ProviderID),
-	}
-
 	// Initialize the MCP server with the resolved operations directory
 	mcpOpts := []func(*mcpserver.Options){
-		mcpserver.WithGraphName(r.mcp.GraphName),
+		mcpserver.WithGraphName(cfg.GraphName),
+		mcpserver.WithPath(path),
 		mcpserver.WithOperationsDir(operationsDir),
-		mcpserver.WithListenAddr(r.mcp.Server.ListenAddr),
-		mcpserver.WithLogger(r.logger.With(logFields...)),
-		mcpserver.WithExcludeMutations(r.mcp.ExcludeMutations),
-		mcpserver.WithEnableArbitraryOperations(r.mcp.EnableArbitraryOperations),
-		mcpserver.WithExposeSchema(r.mcp.ExposeSchema),
-		mcpserver.WithOmitToolNamePrefix(r.mcp.OmitToolNamePrefix),
-		mcpserver.WithStateless(r.mcp.Session.Stateless),
+		mcpserver.WithLogger(logger),
+		mcpserver.WithExcludeMutations(cfg.ExcludeMutations),
+		mcpserver.WithEnableArbitraryOperations(cfg.EnableArbitraryOperations),
+		mcpserver.WithExposeSchema(cfg.ExposeSchema),
+		mcpserver.WithOmitToolNamePrefix(cfg.OmitToolNamePrefix),
+		mcpserver.WithOmitToolTitlePrefix(cfg.OmitToolTitlePrefix),
+		mcpserver.WithOutputSchemaEnabled(cfg.OutputSchema.Enabled),
+		mcpserver.WithStateless(cfg.Session.Stateless),
+		mcpserver.WithInstructions(cfg.Server.Discover.Instructions),
+		mcpserver.WithServerVersion(cmp.Or(cfg.Server.Version, Version)),
+		mcpserver.WithServerTitle(cfg.Server.Title),
+		mcpserver.WithServerDescription(cfg.Server.Description),
+	}
+	if r.promptToQueryClient != nil {
+		mcpOpts = append(mcpOpts, mcpserver.WithPromptToQueryClient(r.promptToQueryClient))
 	}
 
-	if r.corsOptions != nil {
-		mcpOpts = append(mcpOpts, mcpserver.WithCORS(*r.corsOptions))
+	if manifestStore != nil {
+		mcpOpts = append(mcpOpts, mcpserver.WithManifestOperations(manifestStore.AllOperations))
 	}
 
 	// Add OAuth configuration if enabled
-	if r.mcp.OAuth.Enabled {
-		mcpOpts = append(mcpOpts, mcpserver.WithOAuth(&r.mcp.OAuth))
+	if cfg.OAuth.Enabled {
+		mcpOpts = append(mcpOpts, mcpserver.WithOAuth(&cfg.OAuth))
 
-		if r.mcp.Server.BaseURL != "" {
-			mcpOpts = append(mcpOpts, mcpserver.WithServerBaseURL(r.mcp.Server.BaseURL))
+		if cfg.Server.BaseURL != "" {
+			mcpOpts = append(mcpOpts, mcpserver.WithServerBaseURL(cfg.Server.BaseURL))
 		}
 	}
 
-	if r.mcp.ResourceDocumentation != "" {
-		mcpOpts = append(mcpOpts, mcpserver.WithResourceDocumentation(r.mcp.ResourceDocumentation))
-	}
-
-	mcpGraphQLEndpoint := r.graphqlEndpointURL
-	if r.mcp.RouterURL != "" {
-		mcpGraphQLEndpoint = r.mcp.RouterURL
+	if cfg.ResourceDocumentation != "" {
+		mcpOpts = append(mcpOpts, mcpserver.WithResourceDocumentation(cfg.ResourceDocumentation))
 	}
 
 	mcpss, err := mcpserver.NewGraphQLSchemaServer(
 		ctx,
-		mcpGraphQLEndpoint,
+		cmp.Or(cfg.RouterURL, r.graphqlEndpointURL),
 		mcpOpts...,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create mcp server: %w", err)
+		return nil, fmt.Errorf("failed to create mcp server: %w", err)
 	}
 
-	if err := mcpss.Start(); err != nil {
-		// Cleanup the server if Start() fails to prevent resource leaks
-		if stopErr := mcpss.Stop(ctx); stopErr != nil {
-			r.logger.Warn("Failed to stop MCP server during error cleanup", zap.Error(stopErr))
-		}
-		return fmt.Errorf("failed to start MCP server: %w", err)
+	if manifestStore != nil {
+		// Rebuild the tools when the poller loads a new manifest. The loop ends
+		// when the server is closed, also when a later server fails to build.
+		serverCtx := mcpss.Context()
+		manifestUpdates := manifestStore.Subscribe(serverCtx)
+		go func() {
+			for {
+				select {
+				case <-serverCtx.Done():
+					return
+				case <-manifestUpdates:
+					mcpss.ManifestUpdated()
+				}
+			}
+		}()
 	}
 
-	r.mcpServer = mcpss
-	return nil
+	return mcpss, nil
+}
+
+// buildMCPManifestStore fetches the MCP operation manifest of one server from its storage
+// provider and sets up the poller that reloads it.
+func (r *Router) buildMCPManifestStore(ctx context.Context, cfg config.MCPStorageConfig, logger *zap.Logger) (*operationmanifest.Store, error) {
+	var loader operationmanifest.Loader
+	var err error
+	if provider, ok := r.providerRegistry.FileSystem(cfg.ProviderID); ok {
+		loader = operationmanifest.NewFileLoader(provider.Path, cfg.ObjectPath)
+	} else if provider, ok := r.providerRegistry.S3(cfg.ProviderID); ok {
+		loader, err = operationmanifest.NewS3Loader(provider, cfg.ObjectPath)
+	} else {
+		return nil, fmt.Errorf("storage provider %q for mcp manifest not found or not a file_system or s3 provider", cfg.ProviderID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to create mcp manifest loader: %w", err)
+	}
+
+	store := operationmanifest.NewStore(logger)
+	poller := operationmanifest.NewPoller(
+		loader,
+		store,
+		cfg.PollInterval,
+		cfg.PollInterval/2,
+		logger,
+	)
+
+	if err := poller.FetchInitial(ctx); err != nil {
+		return nil, fmt.Errorf("failed to fetch initial mcp manifest from storage provider %q: %w", cfg.ProviderID, err)
+	}
+
+	logger.Info(
+		"Loaded MCP manifest from storage provider",
+		zap.String("provider_id", cfg.ProviderID),
+		zap.String("object_path", cfg.ObjectPath),
+		zap.String("revision", store.Revision()),
+		zap.Int("operation_count", store.OperationCount()),
+	)
+
+	r.mcpManifestPollers = append(r.mcpManifestPollers, poller)
+	return store, nil
 }
 
 // buildClients initializes the storage clients for persisted operations and router config.
 func (r *Router) buildClients(ctx context.Context) error {
 	registry := r.providerRegistry
 
-	pClient, manifestReader, err := r.buildPersistedOpsClient(registry)
+	pClient, err := r.buildPersistedOpsClient(registry)
 	if err != nil {
 		return err
 	}
 
-	apqClient, err := r.buildAPQClient(registry)
+	apqStore, err := r.buildAPQStore(registry)
 	if err != nil {
 		return err
 	}
 
-	pqlStore, err := r.buildManifestStore(ctx, registry, manifestReader)
+	pqlStore, err := r.buildManifestStore(ctx, registry)
 	if err != nil {
 		return err
 	}
@@ -1193,19 +1623,25 @@ func (r *Router) buildClients(ctx context.Context) error {
 		pClient = nil
 	}
 
-	if pClient != nil || apqClient != nil || pqlStore != nil {
+	if pClient != nil || apqStore != nil || pqlStore != nil {
 		// For backwards compatibility with cdn config field
 		cacheSize := r.persistedOperationsConfig.Cache.Size.Uint64()
 		if cacheSize <= 0 {
 			cacheSize = r.cdnConfig.CacheSize.Uint64()
 		}
 
+		if r.backwardsCompatibility.PersistedOperations.AllowMismatchedSHA256IDs {
+			r.logger.Warn("allow_mismatched_sha256_ids is enabled: requests for persisted operations whose SHA256 ID doesn't match their body may run a different operation")
+		}
+
 		c, err := persistedoperation.NewClient(&persistedoperation.Options{
 			CacheSize:      cacheSize,
 			Logger:         r.logger,
 			ProviderClient: pClient,
-			ApqClient:      apqClient,
+			APQStore:       apqStore,
 			PQLStore:       pqlStore,
+
+			AllowMismatchedSHA256IDs: r.backwardsCompatibility.PersistedOperations.AllowMismatchedSHA256IDs,
 		})
 		if err != nil {
 			return err
@@ -1218,31 +1654,30 @@ func (r *Router) buildClients(ctx context.Context) error {
 }
 
 // buildPersistedOpsClient creates the storage client for persisted operations.
-// It also returns a manifestReader function when the underlying storage supports
-// manifest fetching (S3 or CDN), which is passed to buildManifestStore.
-func (r *Router) buildPersistedOpsClient(registry *ProviderRegistry) (persistedoperation.StorageClient, pqlmanifest.ManifestReaderFunc, error) {
+func (r *Router) buildPersistedOpsClient(registry *ProviderRegistry) (persistedoperation.StorageClient, error) {
 	if r.persistedOperationsConfig.Disabled {
-		return nil, nil, nil
+		return nil, nil
 	}
 
 	providerID := r.persistedOperationsConfig.Storage.ProviderID
 
 	if provider, ok := registry.CDN(providerID); ok {
 		if r.graphApiToken == "" {
-			return nil, nil, errors.New("graph token is required to fetch persisted operations from CDN")
+			return nil, errors.New("graph token is required to fetch persisted operations from CDN")
 		}
 
 		c, err := cdn.NewClient(provider.URL, r.graphApiToken, cdn.Options{
 			Logger: r.logger,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create CDN client: %w", err)
+			return nil, fmt.Errorf("failed to create CDN client: %w", err)
 		}
 
-		r.logger.Info("Use CDN as storage provider for persisted operations",
+		r.logger.Info(
+			"Use CDN as storage provider for persisted operations",
 			zap.String("provider_id", provider.ID),
 		)
-		return c, c.ReadManifest, nil
+		return c, nil
 	}
 
 	if provider, ok := registry.S3(providerID); ok {
@@ -1256,13 +1691,14 @@ func (r *Router) buildPersistedOpsClient(registry *ProviderRegistry) (persistedo
 			TraceProvider:    r.tracerProvider,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create S3 client: %w", err)
+			return nil, fmt.Errorf("failed to create S3 client: %w", err)
 		}
 
-		r.logger.Info("Use S3 as storage provider for persisted operations",
+		r.logger.Info(
+			"Use S3 as storage provider for persisted operations",
 			zap.String("provider_id", provider.ID),
 		)
-		return c, c.ReadManifest, nil
+		return c, nil
 	}
 
 	if provider, ok := registry.FileSystem(providerID); ok {
@@ -1270,136 +1706,102 @@ func (r *Router) buildPersistedOpsClient(registry *ProviderRegistry) (persistedo
 			ObjectPathPrefix: r.persistedOperationsConfig.Storage.ObjectPrefix,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create filesystem client: %w", err)
+			return nil, fmt.Errorf("failed to create filesystem client: %w", err)
 		}
 
-		r.logger.Info("Use file system as storage provider for persisted operations",
+		r.logger.Info(
+			"Use file system as storage provider for persisted operations",
 			zap.String("provider_id", provider.ID),
 		)
-		// Filesystem does not support manifest fetching.
-		return c, nil, nil
+		return c, nil
 	}
 
 	if r.graphApiToken != "" {
 		if providerID != "" {
-			return nil, nil, fmt.Errorf("unknown storage provider id '%s' for persisted operations", providerID)
+			return nil, fmt.Errorf("unknown storage provider id '%s' for persisted operations", providerID)
 		}
 
 		c, err := cdn.NewClient(r.cdnConfig.URL, r.graphApiToken, cdn.Options{
 			Logger: r.logger,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create CDN client: %w", err)
+			return nil, fmt.Errorf("failed to create CDN client: %w", err)
 		}
 
-		r.logger.Debug("Default to Cosmo CDN as persisted operations provider",
+		r.logger.Debug(
+			"Default to Cosmo CDN as persisted operations provider",
 			zap.String("url", r.cdnConfig.URL),
 		)
-		return c, c.ReadManifest, nil
+		return c, nil
 	}
 
-	return nil, nil, nil
+	return nil, nil
 }
 
-// buildAPQClient creates the automatic persisted queries client and its
-// optional Redis backing store.
-func (r *Router) buildAPQClient(registry *ProviderRegistry) (apq.Client, error) {
-	var kvClient apq.KVClient
-	if provider, ok := registry.Redis(r.automaticPersistedQueriesConfig.Storage.ProviderID); ok {
-		c, err := apq.NewRedisClient(&apq.RedisOptions{
-			Logger:        r.logger,
-			StorageConfig: &provider,
-			Prefix:        r.automaticPersistedQueriesConfig.Storage.ObjectPrefix,
-		})
-		if err != nil {
-			return nil, err
-		}
-		kvClient = c
-		r.logger.Info("Use redis as storage provider for automatic persisted operations",
-			zap.String("provider_id", provider.ID),
-		)
-	}
-
+// buildAPQStore creates the automatic persisted queries store.
+func (r *Router) buildAPQStore(registry *ProviderRegistry) (apq.Store, error) {
 	if !r.automaticPersistedQueriesConfig.Enabled {
 		return nil, nil
 	}
 
-	apqClient, err := apq.NewClient(&apq.Options{
-		Logger:    r.logger,
-		ApqConfig: &r.automaticPersistedQueriesConfig,
-		KVClient:  kvClient,
-	})
-	if err != nil {
-		return nil, err
+	ttl := time.Duration(r.automaticPersistedQueriesConfig.Cache.TTL) * time.Second
+	if provider, ok := registry.Redis(r.automaticPersistedQueriesConfig.Storage.ProviderID); ok {
+		store, err := apq.NewRedisStore(&apq.RedisOptions{
+			Logger:        r.logger,
+			StorageConfig: &provider,
+			Prefix:        r.automaticPersistedQueriesConfig.Storage.ObjectPrefix,
+			TTL:           ttl,
+		})
+		if err != nil {
+			return nil, err
+		}
+		r.logger.Info(
+			"Use redis as storage provider for automatic persisted operations",
+			zap.String("provider_id", provider.ID),
+		)
+		return store, nil
 	}
-	return apqClient, nil
+
+	return apq.NewMemoryStore(
+		int64(r.automaticPersistedQueriesConfig.Cache.Size.Uint64()),
+		ttl,
+	)
 }
 
 // buildManifestStore sets up the PQL manifest store and its background poller.
-// manifestReader is obtained from buildPersistedOpsClient and may be nil when the
-// configured storage provider does not support manifest fetching (e.g. filesystem).
-func (r *Router) buildManifestStore(ctx context.Context, registry *ProviderRegistry, manifestReader pqlmanifest.ManifestReaderFunc) (*pqlmanifest.Store, error) {
+func (r *Router) buildManifestStore(ctx context.Context, registry *ProviderRegistry) (*operationmanifest.Store, error) {
 	if !r.persistedOperationsConfig.Manifest.Enabled || r.persistedOperationsConfig.Disabled {
 		return nil, nil
 	}
 
-	manifestFileName := r.persistedOperationsConfig.Manifest.FileName
-
 	storageProviderID := r.persistedOperationsConfig.Storage.ProviderID
 
-	if registry.IsFileSystem(storageProviderID) {
-		return nil, fmt.Errorf("filesystem storage provider %q is not supported for PQL manifest; use S3 or CDN instead", storageProviderID)
-	}
+	objectPath := path.Join(r.persistedOperationsConfig.Storage.ObjectPrefix, r.persistedOperationsConfig.Manifest.FileName)
 
-	if storageProviderID != "" {
-		// An explicit storage provider is configured — fetch the manifest at startup and poll for updates.
-		objectPrefix := r.persistedOperationsConfig.Storage.ObjectPrefix
-		objectPath := manifestFileName
-		if objectPrefix != "" {
-			objectPath = path.Join(objectPrefix, manifestFileName)
+	// With no storage provider, fetch the manifest from the Cosmo CDN.
+	var loader operationmanifest.Loader
+	var err error
+	if storageProviderID == "" {
+		if r.graphApiToken == "" {
+			return nil, errors.New("graph token is required for PQL manifest")
 		}
-
-		storageFetcher := pqlmanifest.NewStorageFetcher(manifestReader, objectPath, r.logger)
-
-		pqlStore := pqlmanifest.NewStore(r.logger)
-		poller := pqlmanifest.NewPoller(
-			storageFetcher,
-			pqlStore,
-			r.persistedOperationsConfig.Manifest.PollInterval,
-			r.persistedOperationsConfig.Manifest.PollJitter,
-			r.logger,
-		)
-
-		if err := poller.FetchInitial(ctx); err != nil {
-			return nil, fmt.Errorf("failed to fetch initial PQL manifest from storage provider %q: %w",
-				storageProviderID, err)
-		}
-
-		r.logger.Info("Loaded PQL manifest from storage provider",
-			zap.String("provider_id", storageProviderID),
-			zap.String("object_path", objectPath),
-			zap.String("revision", pqlStore.Revision()),
-			zap.Int("operation_count", pqlStore.OperationCount()),
-		)
-
-		r.pqlPoller = poller
-		r.pqlStore = pqlStore
-		return pqlStore, nil
+		loader, err = operationmanifest.NewCDNLoader(r.cdnConfig.URL, r.graphApiToken, r.logger)
+	} else if provider, ok := registry.CDN(storageProviderID); ok {
+		loader, err = operationmanifest.NewCDNLoader(provider.URL, r.graphApiToken, r.logger)
+	} else if provider, ok := registry.S3(storageProviderID); ok {
+		loader, err = operationmanifest.NewS3Loader(provider, objectPath)
+	} else if provider, ok := registry.FileSystem(storageProviderID); ok {
+		loader = operationmanifest.NewFileLoader(provider.Path, objectPath)
+	} else {
+		return nil, fmt.Errorf("unknown storage provider id %q for PQL manifest", storageProviderID)
 	}
-
-	// No storage provider configured — fetch manifest from Cosmo CDN and poll for updates.
-	if r.graphApiToken == "" {
-		return nil, errors.New("graph token is required for PQL manifest")
-	}
-
-	fetcher, err := pqlmanifest.NewFetcher(r.cdnConfig.URL, r.graphApiToken, r.logger)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create PQL manifest fetcher: %w", err)
+		return nil, fmt.Errorf("failed to create PQL manifest loader: %w", err)
 	}
 
-	pqlStore := pqlmanifest.NewStore(r.logger)
-	poller := pqlmanifest.NewPoller(
-		fetcher,
+	pqlStore := operationmanifest.NewStore(r.logger)
+	poller := operationmanifest.NewPoller(
+		loader,
 		pqlStore,
 		r.persistedOperationsConfig.Manifest.PollInterval,
 		r.persistedOperationsConfig.Manifest.PollJitter,
@@ -1410,13 +1812,14 @@ func (r *Router) buildManifestStore(ctx context.Context, registry *ProviderRegis
 		return nil, fmt.Errorf("failed to fetch initial PQL manifest: %w", err)
 	}
 
-	r.logger.Info("Loaded PQL manifest from Cosmo CDN",
+	r.logger.Info(
+		"Loaded PQL manifest",
+		zap.String("provider_id", storageProviderID),
 		zap.String("revision", pqlStore.Revision()),
 		zap.Int("operation_count", pqlStore.OperationCount()),
 	)
 
 	r.pqlPoller = poller
-	r.pqlStore = pqlStore
 	return pqlStore, nil
 }
 
@@ -1453,17 +1856,24 @@ func (r *Router) Start(ctx context.Context) error {
 	r.httpServer, err = newServer(&httpServerOptions{
 		addr:               r.listenAddr,
 		logger:             r.logger,
-		tlsConfig:          r.tlsConfig,
-		tlsServerConfig:    r.tlsServerConfig,
+		tlsServerConfig:    r.tls.compiledServerConfig,
 		healthcheck:        r.healthcheck,
 		baseURL:            r.baseURL,
 		maxHeaderBytes:     int(r.routerTrafficConfig.MaxHeaderBytes.Uint64()),
+		readTimeout:        r.routerTrafficConfig.RequestReadTimeout,
+		readHeaderTimeout:  r.routerTrafficConfig.RequestHeaderReadTimeout,
+		idleTimeout:        r.routerTrafficConfig.IdleTimeout,
+		writeTimeout:       r.routerTrafficConfig.WriteTimeout,
 		livenessCheckPath:  r.livenessCheckPath,
 		readinessCheckPath: r.readinessCheckPath,
 		healthCheckPath:    r.healthCheckPath,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create server: %w", err)
+	}
+
+	if err := r.watchTLSCertificates(ctx); err != nil {
+		return err
 	}
 
 	if r.reloadPersistentState == nil {
@@ -1473,90 +1883,18 @@ func (r *Router) Start(ctx context.Context) error {
 
 	r.reloadPersistentState.UpdateReloadPersistentState(&r.Config)
 
+	if r.engineExecutionConfiguration.EnableRequestTracing {
+		if r.developmentMode && r.graphApiToken == "" {
+			r.logger.Warn("Advanced Request Tracing (ART) is enabled in development mode but requires a graph token to work in production. For more information see https://cosmo-docs.wundergraph.com/router/advanced-request-tracing-art")
+		}
+		if r.engineExecutionConfiguration.ForceUnauthenticatedRequestTracing {
+			r.logger.Warn("Advanced Request Tracing (ART) is enabled for unauthenticated requests. This exposes internal subgraph URLs, request and response payloads, propagated headers, and query plans to any client that can reach the router. For more information see https://cosmo-docs.wundergraph.com/router/advanced-request-tracing-art")
+		}
+	}
+
 	// Start the server with the static config without polling
 	if r.staticExecutionConfig != nil {
-
-		r.trackExecutionConfigUsage(r.staticExecutionConfig, true)
-
-		if err := r.listenAndServe(); err != nil {
-			return err
-		}
-
-		if err := r.newServer(ctx, &routerconfig.Response{Config: r.staticExecutionConfig}); err != nil {
-			return err
-		}
-
-		r.startPQLPoller(ctx)
-
-		defer func() {
-			r.httpServer.healthcheck.SetReady(true)
-
-			r.logger.Info("Server initialized and ready to serve requests",
-				zap.String("listen_addr", r.listenAddr),
-				zap.Bool("playground", r.playgroundConfig.Enabled),
-				zap.Bool("introspection", r.introspection),
-				zap.String("config_version", r.staticExecutionConfig.Version),
-			)
-		}()
-
-		if r.executionConfig != nil && r.executionConfig.Watch {
-			ll := r.logger.With(zap.String("watcher_label", "execution_config"))
-
-			w, err := watcher.New(watcher.Options{
-				Logger:   ll,
-				Paths:    []string{r.executionConfig.Path},
-				Interval: r.executionConfig.WatchInterval,
-				Callback: func() {
-					if r.shutdown.Load() {
-						ll.Warn("Router is in shutdown state. Skipping config update")
-						return
-					}
-
-					data, err := os.ReadFile(r.executionConfig.Path)
-					if err != nil {
-						ll.Error("Failed to read config file", zap.Error(err))
-						return
-					}
-
-					ll.Info("Config file changed. Updating server with new config", zap.String("path", r.executionConfig.Path))
-
-					cfg, err := execution_config.UnmarshalConfig(data)
-					if err != nil {
-						ll.Error("Failed to unmarshal config file", zap.Error(err))
-						return
-					}
-
-					if err := r.newServer(ctx, &routerconfig.Response{Config: cfg}); err != nil {
-						ll.Error("Failed to update server with new config", zap.Error(err))
-						return
-					}
-				},
-			})
-
-			if err != nil {
-				return fmt.Errorf("failed to create watcher: %w", err)
-			}
-
-			go func() {
-				if err := w(ctx); err != nil {
-					if !errors.Is(err, context.Canceled) {
-						ll.Error("Error watching execution config", zap.Error(err))
-					} else {
-						ll.Debug("Watcher context cancelled, shutting down")
-					}
-				}
-			}()
-
-			r.logger.Info("Watching config file for changes. Router will hot-reload automatically without downtime",
-				zap.String("path", r.executionConfig.Path),
-			)
-
-			return nil
-		}
-
-		r.logger.Info("Static execution config provided. Polling and watching is disabled. Updating execution config is only possible by restarting the router")
-
-		return nil
+		return r.startWithStaticExecutionConfig(ctx)
 	}
 
 	// when no static config is provided and no poller is configured, we can't start the server
@@ -1580,29 +1918,27 @@ func (r *Router) Start(ctx context.Context) error {
 		return err
 	}
 
-	r.startPQLPoller(ctx)
+	r.startManifestPollers(ctx)
 
 	if r.playgroundConfig.Enabled {
-		r.logger.Info("GraphQL endpoint",
+		r.logger.Info(
+			"GraphQL endpoint",
 			zap.String("method", http.MethodPost),
 			zap.String("url", r.graphqlEndpointURL),
 		)
 	}
 
 	/**
-	* Server logging after features has been initialized / disabled
+	 * Server logging after features has been initialized / disabled
 	 */
 
 	if r.localhostFallbackInsideDocker && docker.Inside() {
 		r.logger.Info("localhost fallback enabled, connections that fail to connect to localhost will be retried using host.docker.internal")
 	}
 
-	if r.developmentMode && r.engineExecutionConfiguration.EnableRequestTracing && r.graphApiToken == "" {
-		r.logger.Warn("Advanced Request Tracing (ART) is enabled in development mode but requires a graph token to work in production. For more information see https://cosmo-docs.wundergraph.com/router/advanced-request-tracing-art")
-	}
-
 	if r.redisClient != nil {
-		r.logger.Info("Rate limiting enabled",
+		r.logger.Info(
+			"Rate limiting enabled",
 			zap.Int("rate", r.rateLimit.SimpleStrategy.Rate),
 			zap.Int("burst", r.rateLimit.SimpleStrategy.Burst),
 			zap.Duration("duration", r.rateLimit.SimpleStrategy.Period),
@@ -1628,7 +1964,8 @@ func (r *Router) Start(ctx context.Context) error {
 	// Mark the server as ready
 	r.httpServer.healthcheck.SetReady(true)
 
-	r.logger.Info("Server initialized and ready to serve requests",
+	r.logger.Info(
+		"Server initialized and ready to serve requests",
 		zap.String("listen_addr", r.listenAddr),
 		zap.Bool("playground", r.playgroundConfig.Enabled),
 		zap.Bool("introspection", r.introspection),
@@ -1636,6 +1973,153 @@ func (r *Router) Start(ctx context.Context) error {
 	)
 
 	return nil
+}
+
+func (r *Router) startWithStaticExecutionConfig(ctx context.Context) error {
+	r.trackExecutionConfigUsage(r.staticExecutionConfig, true)
+
+	if err := r.listenAndServe(); err != nil {
+		return err
+	}
+
+	if err := r.newServer(ctx, &routerconfig.Response{Config: r.staticExecutionConfig}); err != nil {
+		return err
+	}
+
+	r.startManifestPollers(ctx)
+
+	var (
+		w          watcher.WatcherFunc
+		watcherErr error
+		ll         *zap.Logger
+		path       string
+	)
+
+	if r.executionConfig != nil && r.executionConfig.Watch {
+		ll = r.logger.With(zap.String("watcher_label", "execution_config"))
+		path = r.executionConfig.Path
+
+		if w, watcherErr = r.buildExecutionConfigWatcher(ctx, ll); watcherErr != nil {
+			return fmt.Errorf("failed to create execution config watcher: %w", watcherErr)
+		}
+	}
+
+	if r.manifestConfig != nil && r.manifestConfig.Watch {
+		ll = r.logger.With(zap.String("watcher_label", "manifest_config"))
+		path = r.manifestConfig.Path
+
+		if w, watcherErr = r.buildManifestConfigWatcher(ctx, ll); watcherErr != nil {
+			return fmt.Errorf("failed to create manifest config watcher: %w", watcherErr)
+		}
+	}
+
+	r.httpServer.healthcheck.SetReady(true)
+
+	r.logger.Info(
+		"Server initialized and ready to serve requests",
+		zap.String("listen_addr", r.listenAddr),
+		zap.Bool("playground", r.playgroundConfig.Enabled),
+		zap.Bool("introspection", r.introspection),
+		zap.String("config_version", r.staticExecutionConfig.Version),
+	)
+
+	if w != nil {
+		go func() {
+			if err := w(ctx); err != nil {
+				if !errors.Is(err, context.Canceled) {
+					ll.Error("Error watching execution config", zap.Error(err))
+				} else {
+					ll.Debug("Watcher context cancelled, shutting down")
+				}
+			}
+		}()
+
+		r.logger.Info(
+			"Watching config file for changes. Router will hot-reload automatically without downtime",
+			zap.String("path", path),
+		)
+
+		return nil
+	}
+
+	r.logger.Info("Static execution config provided. Polling and watching is disabled. Updating execution config is only possible by restarting the router")
+
+	return nil
+}
+
+func (r *Router) buildExecutionConfigWatcher(ctx context.Context, ll *zap.Logger) (watcher.WatcherFunc, error) {
+	w, err := watcher.New(watcher.Options{
+		Logger:   ll,
+		Paths:    []string{r.executionConfig.Path},
+		Interval: r.executionConfig.WatchInterval,
+		Callback: func() {
+			if r.shutdown.Load() {
+				ll.Warn("Router is in shutdown state. Skipping config update")
+				return
+			}
+
+			data, err := os.ReadFile(r.executionConfig.Path)
+			if err != nil {
+				ll.Error("Failed to read config file", zap.Error(err))
+				return
+			}
+
+			ll.Info("Config file changed. Updating server with new config", zap.String("path", r.executionConfig.Path))
+
+			cfg, err := execution_config.UnmarshalConfig(data)
+			if err != nil {
+				ll.Error("Failed to unmarshal config file", zap.Error(err))
+				return
+			}
+
+			if err := r.newServer(ctx, &routerconfig.Response{Config: cfg}); err != nil {
+				ll.Error("Failed to update server with new config", zap.Error(err))
+				return
+			}
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create watcher: %w", err)
+	}
+
+	return w, nil
+}
+
+func (r *Router) buildManifestConfigWatcher(ctx context.Context, ll *zap.Logger) (watcher.WatcherFunc, error) {
+	w, err := watcher.New(watcher.Options{
+		Logger:   ll,
+		Paths:    []string{filepath.Join(r.manifestConfig.Path, "mapper.json")},
+		Interval: r.manifestConfig.WatchInterval,
+		Callback: func() {
+			if r.shutdown.Load() {
+				ll.Warn("Router is in shutdown state. Skipping config update")
+				return
+			}
+
+			cfg, err := routerconfig.AssembleStaticExecutionConfigFromManifest(
+				r.manifestConfig.Path, routerconfig.AssembleConfigRules{
+					SkipMissingFeatureFlags: r.manifestConfig.SkipMissingFeatureFlags,
+					IgnoredFeatureFlags:     r.manifestConfig.IgnoredFeatureFlags,
+				},
+			)
+			if err != nil {
+				ll.Error("Failed to assemble static execution config from manifest", zap.Error(err))
+				return
+			}
+
+			ll.Info("Manifest config changed. Updating server with new config", zap.String("path", r.manifestConfig.Path))
+
+			if err := r.newServer(ctx, &routerconfig.Response{Config: cfg}); err != nil {
+				ll.Error("Failed to update server with new config", zap.Error(err))
+				return
+			}
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create watcher: %w", err)
+	}
+
+	return w, nil
 }
 
 type UsageTrackerNoOp struct{}
@@ -1694,6 +2178,15 @@ func (e *concSafeErrorJoiner) ErrOrNil() error {
 	return errors.Join(e.errs...)
 }
 
+// drain makes the router's HTTP server answer every response with "Connection: close" and blocks
+// until its client connections are closed, period has elapsed or ctx is done. It is a no-op when
+// the HTTP server is not running.
+func (r *Router) drain(ctx context.Context, period time.Duration) {
+	if r.httpServer != nil {
+		r.httpServer.drain(ctx, period)
+	}
+}
+
 // Shutdown gracefully shuts down the router. It blocks until the server is shutdown.
 // If the router is already shutdown, the method returns immediately without error.
 func (r *Router) Shutdown(ctx context.Context) error {
@@ -1723,6 +2216,16 @@ func (r *Router) Shutdown(ctx context.Context) error {
 		}
 	}
 
+	if r.responseCacheInvalidationServer != nil {
+		if subErr := r.responseCacheInvalidationServer.Shutdown(ctx); subErr != nil {
+			err.Append(fmt.Errorf("failed to shutdown response cache invalidation server: %w", subErr))
+		}
+	}
+
+	if subErr := r.shutdownConnectionMetrics(ctx); subErr != nil {
+		err.Append(fmt.Errorf("failed to shutdown connection metrics: %w", subErr))
+	}
+
 	var wg sync.WaitGroup
 
 	if r.prometheusServer != nil {
@@ -1733,9 +2236,9 @@ func (r *Router) Shutdown(ctx context.Context) error {
 		})
 	}
 
-	if r.mcpServer != nil {
+	if r.mcpHost != nil {
 		wg.Go(func() {
-			if subErr := r.mcpServer.Stop(ctx); subErr != nil {
+			if subErr := r.mcpHost.Stop(ctx); subErr != nil {
 				err.Append(fmt.Errorf("failed to shutdown mcp server: %w", subErr))
 			}
 		})
@@ -1781,10 +2284,26 @@ func (r *Router) Shutdown(ctx context.Context) error {
 		})
 	}
 
+	if r.pyroscopeProfiler != nil {
+		wg.Go(func() {
+			if subErr := r.pyroscopeProfiler.Stop(); subErr != nil {
+				err.Append(fmt.Errorf("failed to shutdown pyroscope profiler: %w", subErr))
+			}
+		})
+	}
+
 	if r.redisClient != nil {
 		wg.Go(func() {
 			if closeErr := r.redisClient.Close(); closeErr != nil {
 				err.Append(fmt.Errorf("failed to close redis client: %w", closeErr))
+			}
+		})
+	}
+
+	if r.responseCache != nil {
+		wg.Go(func() {
+			if closeErr := r.responseCache.Close(); closeErr != nil {
+				err.Append(fmt.Errorf("failed to close response cache: %w", closeErr))
 			}
 		})
 	}
@@ -1801,10 +2320,9 @@ func (r *Router) Shutdown(ctx context.Context) error {
 
 	// Shutdown the CDN operation client and free up resources
 	if r.persistedOperationClient != nil {
-		r.persistedOperationClient.Close()
-	}
-	if r.pqlStore != nil {
-		r.pqlStore.Close()
+		if closeErr := r.persistedOperationClient.Close(); closeErr != nil {
+			err.Append(fmt.Errorf("failed to close persisted operation client: %w", closeErr))
+		}
 	}
 
 	r.usage.Close()
@@ -1914,6 +2432,13 @@ func WithSelfRegistration(sr selfregister.SelfRegister) Option {
 	}
 }
 
+// WithPromptToQueryClient sets the control-plane client used by the MCP generate_query tool.
+func WithPromptToQueryClient(client mcpserver.PromptToQueryClient) Option {
+	return func(r *Router) {
+		r.promptToQueryClient = client
+	}
+}
+
 // WithGracePeriod sets the grace period for the router to shutdown.
 func WithGracePeriod(timeout time.Duration) Option {
 	return func(r *Router) {
@@ -1928,6 +2453,12 @@ func WithMetrics(cfg *rmetric.Config) Option {
 	}
 }
 
+func WithPyroscope(cfg config.Pyroscope) Option {
+	return func(r *Router) {
+		r.pyroscopeConfig = &cfg
+	}
+}
+
 // CorsDefaultOptions returns the default CORS options for the rs/cors package.
 func CorsDefaultOptions() *cors.Config {
 	return &cors.Config{
@@ -1939,6 +2470,7 @@ func CorsDefaultOptions() *cors.Config {
 			http.MethodPost,
 		},
 		AllowHeaders:     []string{},
+		ExposeHeaders:    []string{},
 		AllowCredentials: false,
 	}
 }
@@ -1949,7 +2481,7 @@ func WithGraphApiToken(token string) Option {
 	}
 }
 
-func WithModulesConfig(config map[string]interface{}) Option {
+func WithModulesConfig(config map[string]any) Option {
 	return func(r *Router) {
 		r.modulesConfig = config
 	}
@@ -1958,6 +2490,12 @@ func WithModulesConfig(config map[string]interface{}) Option {
 func WithExecutionConfig(cfg *ExecutionConfig) Option {
 	return func(r *Router) {
 		r.executionConfig = cfg
+	}
+}
+
+func WithManifestConfig(cfg *ManifestConfig) Option {
+	return func(r *Router) {
+		r.manifestConfig = cfg
 	}
 }
 
@@ -2127,6 +2665,12 @@ func WithRateLimitConfig(cfg *config.RateLimitConfiguration) Option {
 	}
 }
 
+func WithResponseCache(cfg *config.ResponseCacheConfiguration) Option {
+	return func(r *Router) {
+		r.responseCacheConfig = cfg
+	}
+}
+
 func WithLocalhostFallbackInsideDocker(fallback bool) Option {
 	return func(r *Router) {
 		r.localhostFallbackInsideDocker = fallback
@@ -2143,6 +2687,7 @@ func DefaultRouterTrafficConfig() *config.RouterTrafficConfiguration {
 	return &config.RouterTrafficConfiguration{
 		MaxRequestBodyBytes:        1000 * 1000 * 5, // 5 MB
 		ResponseCompressionMinSize: 1024 * 4,        // 4 KiB
+		RequestReadTimeout:         defaultServerReadTimeout,
 	}
 }
 
@@ -2217,7 +2762,6 @@ func NewSubgraphCircuitBreakerOptions(cfg config.TrafficShapingRules) *SubgraphC
 	// Subgraph specific circuit breakers
 	for k, v := range cfg.Subgraphs {
 		entry.SubgraphMap[k] = newCircuitBreakerConfig(v.CircuitBreaker)
-
 	}
 
 	return entry
@@ -2308,21 +2852,21 @@ func WithSubgraphErrorPropagation(cfg config.SubgraphErrorPropagationConfigurati
 	}
 }
 
+func WithSubgraphExtensionPropagation(cfg config.SubgraphExtensionPropagationConfiguration) Option {
+	return func(r *Router) {
+		r.subgraphExtensionPropagation = cfg
+	}
+}
+
 func WithAccessLogs(cfg *AccessLogsConfig) Option {
 	return func(r *Router) {
 		r.accessLogsConfig = cfg
 	}
 }
 
-func WithTLSConfig(cfg *TlsConfig) Option {
+func WithTLSConfig(cfg config.TLSConfiguration) Option {
 	return func(r *Router) {
-		r.tlsConfig = cfg
-	}
-}
-
-func WithSubgraphTLSConfiguration(cfg config.ClientTLSConfiguration) Option {
-	return func(r *Router) {
-		r.subgraphTLSConfiguration = cfg
+		r.tls.settings = cfg
 	}
 }
 
@@ -2389,6 +2933,18 @@ func WithApolloRouterCompatibilityFlags(cfg config.ApolloRouterCompatibilityFlag
 	}
 }
 
+func WithGraphQLOverHTTP(cfg config.GraphQLOverHTTPConfiguration) Option {
+	return func(r *Router) {
+		r.graphqlOverHTTP = cfg
+	}
+}
+
+func WithBackwardsCompatibility(cfg config.BackwardsCompatibilityConfiguration) Option {
+	return func(r *Router) {
+		r.backwardsCompatibility = cfg
+	}
+}
+
 func WithStorageProviders(cfg config.StorageProviders) Option {
 	return func(r *Router) {
 		r.storageProviders = cfg
@@ -2427,6 +2983,14 @@ func WithPlugins(cfg config.PluginsConfiguration) Option {
 	}
 }
 
+// WithGRPCPluginDialOptions appends gRPC dial options used when the router
+// connects to gRPC plugin subgraphs. This function is primarily used for testing purposes.
+func WithGRPCPluginDialOptions(opts ...grpc.DialOption) Option {
+	return func(r *Router) {
+		r.grpcPluginDialOptions = append(r.grpcPluginDialOptions, opts...)
+	}
+}
+
 func WithConnectRPC(cfg config.ConnectRPCConfiguration) Option {
 	return func(r *Router) {
 		r.connectRPC = cfg
@@ -2443,10 +3007,86 @@ func WithStreamsHandlerConfiguration(cfg config.StreamsHandlerConfiguration) Opt
 	return func(r *Router) {
 		r.subscriptionHooks.onReceiveEvents.maxConcurrentHandlers = cfg.OnReceiveEvents.MaxConcurrentHandlers
 		r.subscriptionHooks.onReceiveEvents.timeout = cfg.OnReceiveEvents.HandlerTimeout
+		r.subscriptionHooks.beforeEventsDispatch.timeout = cfg.BeforeEventsDispatch.HandlerTimeout
 	}
 }
 
 type ProxyFunc func(req *http.Request) (*url.URL, error)
+
+// connectionStatsEnabled reports whether any exporter asks for subgraph
+// connection statistics.
+func (r *Router) connectionStatsEnabled() bool {
+	return r.metricConfig.OpenTelemetry.ConnectionStats ||
+		r.metricConfig.Prometheus.ConnectionStats ||
+		r.metricConfig.OpenTelemetry.NetworkStats ||
+		r.metricConfig.Prometheus.NetworkStats
+}
+
+// connectionTraceDialer returns the router-scoped TraceDialer, or nil when
+// connection statistics are disabled. Router-scoped because a reused graph mux
+// keeps the transports, and therefore the stats, of the server that built it.
+// Unlocked: only newGraphServer touches the dialer, and it never runs concurrently.
+func (r *Router) connectionTraceDialer() *TraceDialer {
+	if !r.connectionStatsEnabled() {
+		return nil
+	}
+
+	if r.traceDialer == nil {
+		r.traceDialer = NewTraceDialer()
+	}
+	return r.traceDialer
+}
+
+// connectionMetricStore returns the router-scoped connection metric store, or
+// nil when traceDialer is nil. Created on the first graph server rather than in
+// setupTelemetry: it seeds the max-connections gauge from the transports, which
+// do not exist yet. Shut down in Router.Shutdown.
+func (r *Router) connectionMetricStore(ctx context.Context, traceDialer *TraceDialer) (*rmetric.ConnectionMetrics, error) {
+	if traceDialer == nil {
+		return nil, nil
+	}
+
+	r.connectionMetricsLock.Lock()
+	defer r.connectionMetricsLock.Unlock()
+
+	// Check if the router is shutting down to prevent creating asynchronous metrics.
+	if r.shutdown.Load() {
+		return nil, nil
+	}
+
+	if r.connectionMetrics == nil {
+		store, err := rmetric.NewConnectionMetricStore(
+			r.logger,
+			nil,
+			r.otlpMeterProvider,
+			r.promMeterProvider,
+			r.metricConfig,
+			traceDialer.connectionPoolStats,
+		)
+		if err != nil {
+			return nil, err
+		}
+		r.connectionMetrics = store
+	}
+
+	// Ensure to record max connections on each graph server creation.
+	r.connectionMetrics.RecordMaxConnections(ctx, traceDialer.connectionPoolStats)
+
+	return r.connectionMetrics, nil
+}
+
+// shutdownConnectionMetrics unregisters the store. Must run after r.shutdown is
+// set, so that a config reload still inside newGraphServer cannot create a new
+// store afterwards.
+func (r *Router) shutdownConnectionMetrics(ctx context.Context) error {
+	r.connectionMetricsLock.Lock()
+	defer r.connectionMetricsLock.Unlock()
+
+	if r.connectionMetrics == nil {
+		return nil
+	}
+	return r.connectionMetrics.Shutdown(ctx)
+}
 
 func newHTTPTransport(opts *TransportRequestOptions, proxy ProxyFunc, traceDialer *TraceDialer, subgraph string, clientTLS *tls.Config) *http.Transport {
 	dialer := &net.Dialer{
@@ -2481,7 +3121,7 @@ func newHTTPTransport(opts *TransportRequestOptions, proxy ProxyFunc, traceDiale
 	}
 
 	if clientTLS != nil {
-		transport.TLSClientConfig = clientTLS
+		transport.TLSClientConfig = clientTLS.Clone()
 	}
 
 	if traceDialer != nil {
@@ -2490,6 +3130,34 @@ func newHTTPTransport(opts *TransportRequestOptions, proxy ProxyFunc, traceDiale
 	}
 
 	return transport
+}
+
+// applyCosmoCloudTraceSamplingLimit lowers the sampling rate of every Cosmo
+// Cloud exporter above the account limit to the limit, so the traces recorded
+// because an upstream service sampled them also stay within it. It only warns
+// when the limit lowers the rate of the traces the router samples itself, which
+// is the lower of the global and the exporter rate. Other exporters keep their
+// rates.
+func applyCosmoCloudTraceSamplingLimit(logger *zap.Logger, traceConfig *rtrace.Config, accountLimit float64) {
+	for _, exporter := range traceConfig.Exporters {
+		if !rtrace.IsDefaultExporter(exporter) {
+			continue
+		}
+		rate := rtrace.ExporterSamplingRate(exporter)
+		if rate <= accountLimit {
+			continue
+		}
+		// The exporter rate is above the limit, so its effective rate only exceeds it when the global rate does.
+		if traceConfig.Sampler > accountLimit {
+			logger.Warn(
+				"Cosmo Cloud trace sampling rate is higher than account limit. Using account limit for the Cosmo Cloud exporter instead. Please contact support to increase your account limit.",
+				zap.String("endpoint", exporter.Endpoint),
+				zap.Float64("sampling_rate", min(traceConfig.Sampler, rate)),
+				zap.String("account_limit", fmt.Sprintf("%.2f", accountLimit)),
+			)
+		}
+		exporter.SamplingRate = &accountLimit
+	}
 }
 
 func TraceConfigFromTelemetry(cfg *config.Telemetry) *rtrace.Config {
@@ -2503,6 +3171,7 @@ func TraceConfigFromTelemetry(cfg *config.Telemetry) *rtrace.Config {
 			ExportTimeout: exp.ExportTimeout,
 			Headers:       exp.Headers,
 			HTTPPath:      exp.HTTPPath,
+			SamplingRate:  exp.SamplingRate,
 		})
 	}
 
@@ -2618,9 +3287,13 @@ func MetricConfigFromTelemetry(cfg *config.Telemetry) *rmetric.Config {
 		CardinalityLimit:   cfg.Metrics.CardinalityLimit,
 		OpenTelemetry: rmetric.OpenTelemetry{
 			Enabled:         cfg.Metrics.OTLP.Enabled,
+			ExemplarFilter:  rmetric.ExemplarFilter(cfg.Metrics.OTLP.ExemplarFilter),
 			RouterRuntime:   cfg.Metrics.OTLP.RouterRuntime,
 			GraphqlCache:    cfg.Metrics.OTLP.GraphqlCache,
+			ResponseCache:   cfg.Metrics.OTLP.ResponseCache,
 			ConnectionStats: cfg.Metrics.OTLP.ConnectionStats,
+			NetworkStats:    cfg.Metrics.OTLP.Network.Enabled,
+			ResolverStats:   cfg.Metrics.OTLP.Resolver.Enabled,
 			EngineStats: rmetric.EngineStatsConfig{
 				Subscription: cfg.Metrics.OTLP.EngineStats.Subscriptions,
 			},
@@ -2638,10 +3311,14 @@ func MetricConfigFromTelemetry(cfg *config.Telemetry) *rmetric.Config {
 		},
 		Prometheus: rmetric.PrometheusConfig{
 			Enabled:         cfg.Metrics.Prometheus.Enabled,
+			ExemplarFilter:  rmetric.ExemplarFilter(cfg.Metrics.Prometheus.ExemplarFilter),
 			ListenAddr:      cfg.Metrics.Prometheus.ListenAddr,
 			Path:            cfg.Metrics.Prometheus.Path,
 			GraphqlCache:    cfg.Metrics.Prometheus.GraphqlCache,
+			ResponseCache:   cfg.Metrics.Prometheus.ResponseCache,
 			ConnectionStats: cfg.Metrics.Prometheus.ConnectionStats,
+			NetworkStats:    cfg.Metrics.Prometheus.Network.Enabled,
+			ResolverStats:   cfg.Metrics.Prometheus.Resolver.Enabled,
 			EngineStats: rmetric.EngineStatsConfig{
 				Subscription: cfg.Metrics.Prometheus.EngineStats.Subscriptions,
 			},

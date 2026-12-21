@@ -2,6 +2,8 @@ import fp from 'fastify-plugin';
 import { BaseLogger } from 'pino';
 import { ClickHouseClient } from '../clickhouse/index.js';
 
+export const QUERY_MAX_EXECUTION_TIME_SECONDS = 60;
+
 declare module 'fastify' {
   interface FastifyInstance {
     ch?: ClickHouseClient;
@@ -14,27 +16,44 @@ export interface ChPluginOptions {
   logger: BaseLogger;
 }
 
-export default fp<ChPluginOptions>(async function ClickHousePlugin(fastify, opts) {
+export default fp<ChPluginOptions>(function ClickHousePlugin(fastify, opts, done) {
   const connection = new ClickHouseClient({
     dsn: opts.dsn,
     logger: opts.logger,
     httpConfig: {
-      timeout: 60_000,
+      timeout: QUERY_MAX_EXECUTION_TIME_SECONDS * 1000,
     },
   });
 
-  fastify.decorate('chHealthcheck', async () => {
-    try {
-      await connection.ping();
+  const listenerController = new AbortController();
 
-      fastify.log.debug('ClickHouse connection healthcheck succeeded');
-    } catch (error) {
-      fastify.log.error(error);
-      throw new Error('ClickHouse connection healthcheck failed');
-    }
+  fastify.decorate('chHealthcheck', async () => {
+    connection.addEventListener(
+      'ping',
+      (event) => {
+        if (event.detail.error) {
+          fastify.log.error(new Error(`ClickHouse connection healthcheck failed. Attempt: ${event.detail.attempt}`));
+          fastify.log.error(event.detail.error);
+          return;
+        }
+
+        fastify.log.debug('ClickHouse connection healthcheck succeeded');
+      },
+      { signal: listenerController.signal },
+    );
+
+    await connection.ping();
   });
 
-  await fastify.chHealthcheck();
+  fastify.chHealthcheck();
 
   fastify.decorate<ClickHouseClient>('ch', connection);
+
+  fastify.addHook('onClose', () => {
+    fastify.log.debug('Closing ClickHouse connection ...');
+    listenerController.abort();
+    connection.close();
+  });
+
+  done();
 });

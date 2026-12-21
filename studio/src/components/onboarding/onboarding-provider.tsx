@@ -14,8 +14,6 @@ import { useSessionStorage } from '@/hooks/use-session-storage';
 type Onboarding = {
   finishedAt?: Date;
   federatedGraphsCount: number;
-  slack: boolean;
-  email: boolean;
 };
 
 export interface OnboardingState {
@@ -80,7 +78,7 @@ export const OnboardingProvider = ({ children }: { children: ReactNode }) => {
   const value = useMemo(
     () => ({
       onboarding,
-      enabled: Boolean(onboardingFlag.enabled && featureFlagStatus === 'success' && onboardingFlag),
+      enabled: featureFlagStatus === 'success' && onboardingFlag.enabled,
       setOnboarding,
       currentStep,
       setStep,

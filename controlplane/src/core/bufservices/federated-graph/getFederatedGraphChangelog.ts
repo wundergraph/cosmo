@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -6,11 +5,13 @@ import {
   GetFederatedGraphChangelogResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
+import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { DefaultNamespace } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getFederatedGraphChangelog(
   opts: RouterOptions,
@@ -54,13 +55,13 @@ export function getFederatedGraphChangelog(
       };
     }
 
-    const changelogRetention = await orgRepo.getFeature({
+    const changelogRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'changelog-retention',
     });
 
     const { dateRange } = validateDateRanges({
-      limit: changelogRetention?.limit ?? 7,
+      limit: changelogRetention.limit,
       dateRange: req.dateRange,
     });
 
@@ -75,7 +76,32 @@ export function getFederatedGraphChangelog(
       };
     }
 
-    const result = await fedgraphRepo.fetchFederatedGraphChangelog(federatedGraph.targetId, req.pagination, dateRange);
+    let featureFlag: { id: string; name: string } | undefined;
+    if (req.featureFlagName) {
+      const featureFlagRepo = new FeatureFlagRepository(logger, opts.db, authContext.organizationId);
+      featureFlag = await featureFlagRepo.getFeatureFlagByName({
+        featureFlagName: req.featureFlagName,
+        namespaceId: federatedGraph.namespaceId,
+      });
+
+      if (!featureFlag) {
+        return {
+          response: {
+            code: EnumStatusCode.ERR_NOT_FOUND,
+            details: `Could not find feature flag ${req.featureFlagName}`,
+          },
+          federatedGraphChangelogOutput: [],
+          hasNextPage: false,
+        };
+      }
+    }
+
+    const result = await fedgraphRepo.fetchFederatedGraphChangelog(
+      federatedGraph.targetId,
+      req.pagination,
+      dateRange,
+      featureFlag,
+    );
 
     if (!result) {
       return {

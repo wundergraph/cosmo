@@ -5,10 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dustin/go-humanize"
-	"github.com/goccy/go-yaml"
-	"github.com/santhosh-tekuri/jsonschema/v6"
-	"golang.org/x/text/message"
 	"io/fs"
 	"log"
 	"net"
@@ -19,6 +15,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dustin/go-humanize"
+	"github.com/goccy/go-yaml"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/message"
 )
 
 const (
@@ -113,7 +114,7 @@ func goDurationVocab() *jsonschema.Vocabulary {
 func compileDuration(ctx *jsonschema.CompilerContext, m map[string]any) (jsonschema.SchemaExt, error) {
 	if val, ok := m["duration"]; ok {
 
-		if mapVal, ok := val.(map[string]interface{}); ok {
+		if mapVal, ok := val.(map[string]any); ok {
 			var minDuration, maxDuration time.Duration
 			var err error
 
@@ -248,7 +249,7 @@ func humanBytesVocab() *jsonschema.Vocabulary {
 func compileHumanBytes(ctx *jsonschema.CompilerContext, m map[string]any) (jsonschema.SchemaExt, error) {
 	if val, ok := m["bytes"]; ok {
 
-		if mapVal, ok := val.(map[string]interface{}); ok {
+		if mapVal, ok := val.(map[string]any); ok {
 			var minBytes, maxBytes uint64
 			var err error
 
@@ -328,6 +329,10 @@ func ValidateConfig(yamlData []byte, schema []byte) error {
 	c.RegisterFormat(&jsonschema.Format{
 		Name:     "hostname-port",
 		Validate: isHostnamePort,
+	})
+	c.RegisterFormat(&jsonschema.Format{
+		Name:     "directory-path",
+		Validate: isDirectoryPath,
 	})
 	c.RegisterVocabulary(goDurationVocab())
 	c.RegisterVocabulary(humanBytesVocab())
@@ -504,6 +509,19 @@ func isFilePath(a any) error {
 		}
 	}
 
+	return nil
+}
+
+// isDirectoryPath is the validation function for validating if the current field's value is a valid directory path.
+func isDirectoryPath(a any) error {
+	val, ok := a.(string)
+	if !ok {
+		return errors.New("invalid directory path")
+	}
+
+	if !isDir(val) {
+		return errors.New("invalid directory path")
+	}
 	return nil
 }
 

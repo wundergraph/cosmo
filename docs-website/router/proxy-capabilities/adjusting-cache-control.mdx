@@ -48,7 +48,23 @@ The algorithm evaluates the following in order:
 
 2. `max-age` values: The smallest `max-age` value from any subgraph (or the default, if specified in the configuration) is selected.
 
-3. `Expires` header: The earliest expiration date will be used if `Expires` headers are provided.
+3. `s-maxage` values: When any subgraph sends `s-maxage`, the smallest shared lifetime is selected. A subgraph's shared lifetime is its `s-maxage`, or its `max-age` if it has none.
+
+4. `Expires` header: The earliest expiration date will be used if `Expires` headers are provided.
+
+5. `public`: The response is `public` only when every subgraph that sets `Cache-Control` sends `public`. `private` always wins. To send `public` when any subgraph does, enable the [`cache_control_any_public`](/router/configuration#apollo-router-compatibility-cache-control-any-public) compatibility flag.
+
+6. Subgraphs without caching information are ignored, unless `missing_no_store` is set. See [Subgraphs without caching information](#subgraphs-without-caching-information).
+
+### Subgraphs without caching information
+
+A subgraph response has no caching information when it has no `Cache-Control` or `Expires` header, or when its `Cache-Control` only has directives that do not affect caching, such as `no-transform` or unknown extensions.
+
+By default the router ignores a response with neither header. One with only such directives sets no lifetime, but it is not `public`, so it withdraws `public` from the merged header. With `missing_no_store: true` both count as `no-store`, so the client receives `Cache-Control: no-store`. A configured `value`, global or for the subgraph, stands in for the response either way, as long as it parses and has a caching directive.
+
+For example, subgraph A sends `max-age=300, public` and subgraph B sends no `Cache-Control`. By default the router sends `max-age=300, public`. With `missing_no_store: true` it sends `no-store`.
+
+`missing_no_store` does not apply to gRPC subgraphs, including router plugins. The router does not read gRPC response metadata, so it cannot tell whether such a subgraph sent caching information. To restrict caching for a gRPC subgraph, set a `value` for it under `subgraphs`.
 
 <Info>
   **`no-cache`/`no-store` always wins**
@@ -130,10 +146,10 @@ The algorithm evaluates the following in order:
 
 By combining these mechanisms, the algorithm ensures that data handling adheres to the strictest cache control settings from all subgraph responses, promoting both security and performance integrity. Users can define global defaults to enforce a baseline cache policy, and can rely on `no-cache` or `no-store` directives for security sensitive subgraphs.
 
-### Overriding Cache Control Policy
+### Influencing Cache Control via Set Rules
 
 <Info>
-  By using the `set` operation in their header propagation rules, users can overwrite the cache control policy if necessary.
+  By using the `set` operation in their header propagation rules, users can inject a `Cache-Control` value into a subgraph's response. The restrictive algorithm then includes this value when computing the most restrictive policy across all subgraph responses.
 </Info>
 
 For example, a configuration can be set like:
@@ -152,4 +168,23 @@ headers:
           value: "max-age=5400"
 ```
 
-For this configuration, any request which hits the `specific-subgraph` will have the desired subgraph cache control value set (`max-age=5400`).
+For this configuration, any request which hits the `specific-subgraph` will have `Cache-Control: max-age=5400` injected into the subgraph response. The restrictive cache control algorithm then considers this value alongside other subgraph responses to compute the final `Cache-Control` header sent to the client.
+
+This is however equivalent to the following
+
+```
+cache_control_policy:
+  enabled: true
+  value: "max-age=180, public"
+  subgraphs:
+    - name: "specific-subgraph"
+      value: "max-age=5400, public"
+```
+
+<Warning>
+    We do not recommend using this method, simply sticking to using the `subgraph` configuration in `cache_control_policy` makes things more explicit and clearer.
+</Warning>
+
+## With the Response Cache
+
+With the [response cache](/router/response-cache) enabled, a fetch served from the cache reports the lifetime its entry has left, and a stored miss reports the lifetime it was stored with. The policy then merges these like any other subgraph header. The policy and `set` rules change what the client receives. They do not change what the router stores. See [Cache-Control of cached fetches](/router/response-cache/how-it-works#cache-control-of-cached-fetches).

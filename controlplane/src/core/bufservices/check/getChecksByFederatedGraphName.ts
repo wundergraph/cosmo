@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -13,6 +12,7 @@ import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { clamp, enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getChecksByFederatedGraphName(
   opts: RouterOptions,
@@ -46,13 +46,13 @@ export function getChecksByFederatedGraphName(
       throw new UnauthorizedError();
     }
 
-    const breakingChangeRetention = await orgRepo.getFeature({
+    const breakingChangeRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'breaking-change-retention',
     });
 
     const { dateRange } = validateDateRanges({
-      limit: breakingChangeRetention?.limit ?? 7,
+      limit: breakingChangeRetention.limit,
       dateRange: {
         start: req.startDate,
         end: req.endDate,

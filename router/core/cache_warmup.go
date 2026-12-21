@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"go.uber.org/ratelimit"
@@ -15,6 +16,7 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
+	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 )
 
@@ -37,9 +39,19 @@ type CacheWarmupConfig struct {
 	FallbackSource CacheWarmupSource
 	Workers        int
 	ItemsPerSecond int
+	ItemDelay      time.Duration
 	Timeout        time.Duration
 	Processor      CacheWarmupProcessor
 	AfterOperation func(item *CacheWarmupOperationPlanResult)
+}
+
+// Validate checks cache warmup options that can't be expressed in the JSON schema.
+// Callers should treat a non-nil error as a fatal config error and refuse to start.
+func (c *CacheWarmupConfig) Validate() error {
+	if c.ItemDelay < 0 {
+		return fmt.Errorf("the warmup config value for item_delay must not be negative, got %s", c.ItemDelay)
+	}
+	return nil
 }
 
 func WarmupCaches(ctx context.Context, cfg *CacheWarmupConfig) (err error) {
@@ -49,6 +61,7 @@ func WarmupCaches(ctx context.Context, cfg *CacheWarmupConfig) (err error) {
 		fallbackSource: cfg.FallbackSource,
 		workers:        cfg.Workers,
 		itemsPerSecond: cfg.ItemsPerSecond,
+		itemDelay:      cfg.ItemDelay,
 		timeout:        cfg.Timeout,
 		processor:      cfg.Processor,
 		afterOperation: cfg.AfterOperation,
@@ -59,12 +72,16 @@ func WarmupCaches(ctx context.Context, cfg *CacheWarmupConfig) (err error) {
 	if cfg.ItemsPerSecond < 1 {
 		w.itemsPerSecond = 0
 	}
+	if cfg.ItemDelay < 0 {
+		w.itemDelay = 0
+	}
 	if cfg.Timeout <= 0 {
 		w.timeout = time.Second * 30
 	}
 	w.log.Info("Warmup started",
 		zap.Int("workers", cfg.Workers),
 		zap.Int("items_per_second", cfg.ItemsPerSecond),
+		zap.Duration("item_delay", cfg.ItemDelay),
 		zap.Duration("timeout", cfg.Timeout),
 	)
 	start := time.Now()
@@ -97,6 +114,7 @@ type cacheWarmup struct {
 	fallbackSource CacheWarmupSource
 	workers        int
 	itemsPerSecond int
+	itemDelay      time.Duration
 	timeout        time.Duration
 	processor      CacheWarmupProcessor
 	afterOperation func(item *CacheWarmupOperationPlanResult)
@@ -177,6 +195,14 @@ func (w *cacheWarmup) run(ctx context.Context) (int, error) {
 
 					if err == nil && res != nil && w.afterOperation != nil {
 						w.afterOperation(res)
+					}
+
+					if w.itemDelay > 0 {
+						select {
+						case <-done:
+							return
+						case <-time.After(w.itemDelay):
+						}
 					}
 
 					select {
@@ -265,15 +291,16 @@ type CacheWarmupPlanningProcessor struct {
 }
 
 func (c *CacheWarmupPlanningProcessor) ProcessOperation(ctx context.Context, operation *nodev1.Operation) (*CacheWarmupOperationPlanResult, error) {
+	release := c.operationProcessor.caches.Acquire()
+	defer release()
 
 	var (
-		isAPQ bool
+		skipParse bool
+		isAPQ     bool
+		err       error
 	)
 
-	k, err := c.operationProcessor.NewIndependentKit()
-	if err != nil {
-		return nil, err
-	}
+	k := NewIndependentOperationKit(c.operationProcessor)
 
 	var s []byte
 	if operation.Request.GetExtensions() != nil {
@@ -302,25 +329,46 @@ func (c *CacheWarmupPlanningProcessor) ProcessOperation(ctx context.Context, ope
 		return nil, err
 	}
 
+	// A custom ID doesn't identify its body, so a queued body may belong to an older
+	// manifest revision. APQ IDs are query hashes, so their bodies can't be stale.
+	if k.persistedOperationManifest != nil && k.hasCustomPersistedOperationID() {
+		hash := k.parsedOperation.GraphQLRequestExtensions.PersistedQuery.Sha256Hash
+		body, found := k.persistedOperationManifest.Operations[hash]
+		if !found {
+			return nil, &persistedoperation.PersistentOperationNotFoundError{
+				ClientName: item.Client.Name,
+				Sha256Hash: hash,
+			}
+		}
+		k.parsedOperation.Request.Query = body
+	}
+
 	err = k.ComputeOperationSha256()
 	if err != nil {
 		return nil, err
 	}
 
 	if k.parsedOperation.IsPersistedOperation && k.parsedOperation.Request.Query == "" {
-		_, isAPQ, err = k.FetchPersistedOperation(ctx, item.Client)
+		skipParse, isAPQ, err = k.FetchPersistedOperation(ctx, item.Client)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	err = k.Parse()
-	if err != nil {
-		return nil, err
+	if !skipParse {
+		if err := k.Parse(); err != nil {
+			return nil, err
+		}
 	}
 
 	_, err = k.NormalizeOperation(item.Client.Name, isAPQ)
 	if err != nil {
+		return nil, err
+	}
+
+	// Schema validation must run before variable extraction, otherwise inline argument
+	// literals are serialized into JSON variables and invalid-type literals slip through.
+	if _, err = k.ValidateOperation(); err != nil {
 		return nil, err
 	}
 
@@ -334,12 +382,8 @@ func (c *CacheWarmupPlanningProcessor) ProcessOperation(ctx context.Context, ope
 		return nil, err
 	}
 
-	// NOTE: we do not validate query complexity here, because queries come from analytics, so they should be valid
-
-	_, err = k.Validate(true, k.parsedOperation.RemapVariables, nil)
-	if err != nil {
-		return nil, err
-	}
+	// NOTE: we do not validate query complexity here, because queries come from analytics, so they should be valid.
+	// We also skip variable validation (skipLoader=true) because warmup items may not carry variables.
 
 	planOptions := PlanOptions{
 		ClientInfo: item.Client,

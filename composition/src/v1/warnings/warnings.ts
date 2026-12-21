@@ -1,9 +1,15 @@
 import { Warning } from '../../warnings/types';
 import { QUOTATION_JOIN } from '../../utils/string-constants';
-import {
-  type InvalidRepeatedComposedDirectiveWarningParams,
-  type SingleFederatedInputFieldOneOfWarningParams,
-  type SingleSubgraphInputFieldOneOfWarningParams,
+import type {
+  InconsistentCacheTagFormatsWarningParams,
+  InvalidRepeatedComposedDirectiveWarningParams,
+  OverrideDirectiveLabelArgumentWarningParams,
+  ProvidesOnUnionWarningParams,
+  ProvidesWithInterfaceFieldSelectionWarningParams,
+  SingleFederatedInputFieldOneOfWarningParams,
+  SingleSubgraphInputFieldOneOfWarningParams,
+  UnsupportedCacheTagLocationWarningParams,
+  UnsupportedDirectiveWarningParams,
 } from './params';
 import { type SubgraphName } from '../../types/types';
 
@@ -231,6 +237,123 @@ export function invalidRepeatedComposedDirectiveWarning({
       ` However, the directive "@${directiveName}" is declared on "${directiveCoords}" multiple times with` +
       ` incompatible arguments. The federated graph will only propagate "${printedDirective}".` +
       ` Consider updating the directive definition for "${directiveName}" to be repeatable.`,
+    subgraph: {
+      name: '',
+    },
+  });
+}
+
+export function providesOnUnionWarning({
+  directiveCoords,
+  fieldSet,
+  namedTypeName,
+  subgraphName,
+}: ProvidesOnUnionWarningParams): Warning {
+  return new Warning({
+    message:
+      `The field "${directiveCoords}" that returns Union "${namedTypeName}" defines a "@provides" directive with the` +
+      ` following field set:\n "${fieldSet}"\n` +
+      `The "@provides" directive defined on a field that returns a Union type is only supported by router version` +
+      ` 0.326.3+. Please note that older router versions do not support this functionality.`,
+    subgraph: {
+      name: subgraphName,
+    },
+  });
+}
+
+export function providesWithInterfaceFieldSelectionWarning({
+  directiveCoords,
+  fieldCoords,
+  fieldSet,
+  selection,
+  subgraphName,
+}: ProvidesWithInterfaceFieldSelectionWarningParams): Warning {
+  return new Warning({
+    message:
+      `The field "${directiveCoords}" defines a "@provides" directive with the` +
+      ` following field set:\n "${fieldSet}"\n` +
+      `A "@provides" directive field set with a direct Interface field selection, in this case "${selection}"` +
+      ` corresponding to "${fieldCoords}", is only supported by router version` +
+      ` 0.326.3+. Please note that older router versions do not support this functionality.`,
+    subgraph: {
+      name: subgraphName,
+    },
+  });
+}
+
+export function unsupportedDirectiveWarning({
+  directiveName,
+  subgraphName,
+}: UnsupportedDirectiveWarningParams): Warning {
+  return new Warning({
+    message:
+      `The directive "${directiveName}" is currently unsupported (but support is planned); consequently,` +
+      ` the directive may be defined, but it will not function until support is complete.`,
+    subgraph: {
+      name: subgraphName,
+    },
+  });
+}
+
+export function overrideDirectiveLabelArgumentWarning({
+  coords,
+  subgraphName,
+}: OverrideDirectiveLabelArgumentWarningParams): Warning {
+  return new Warning({
+    message:
+      `The "@override" directive defined on field coordinates "${coords}" provides a value to the "label" argument.` +
+      ` The "label" argument is currently unsupported and will be ignored.` +
+      ` However, please note the same functionality can be achieved through Feature Flags:` +
+      ` https://wundergraph.com/learn/feature-flags-foundations`,
+    subgraph: {
+      name: subgraphName,
+    },
+  });
+}
+
+export function userDefinedDeferWarning(subgraphName: SubgraphName): Warning {
+  return new Warning({
+    message:
+      `The "@defer" directive is defined or referenced within the schema.` +
+      ` However, the "@defer" directive is intended to be a GraphQL spec-defined executable directive.` +
+      ` Consequently, all non-execution definitions or references will be ignored.` +
+      ` If the intention is to use "@defer" as an executable directive, the definition need not be defined in the schema.`,
+    subgraph: {
+      name: subgraphName,
+    },
+  });
+}
+
+export function unsupportedCacheTagLocationWarning({
+  coords,
+  subgraphName,
+}: UnsupportedCacheTagLocationWarningParams): Warning {
+  return new Warning({
+    message:
+      `The "@cacheTag" directive defined on coordinates "${coords}" will be ignored.` +
+      ` "@cacheTag" is currently supported only upon a Query root field or an entity.`,
+    subgraph: {
+      name: subgraphName,
+    },
+  });
+}
+
+export function inconsistentCacheTagFormatsWarning({
+  coords,
+  formatsBySubgraphName,
+}: InconsistentCacheTagFormatsWarningParams): Warning {
+  let message =
+    `The Query root field "${coords}" is resolved by multiple subgraphs` +
+    ` that define different "@cacheTag" formats upon it:`;
+  for (const [subgraphName, formats] of formatsBySubgraphName) {
+    message +=
+      `\n Subgraph "${subgraphName}": ` + (formats.size > 0 ? `"${[...formats].join(QUOTATION_JOIN)}"` : `no formats`);
+  }
+  return new Warning({
+    message:
+      message +
+      `\nA response carries only the tags of the subgraph that resolves the field,` +
+      ` so the tags depend on the query plan.`,
     subgraph: {
       name: '',
     },

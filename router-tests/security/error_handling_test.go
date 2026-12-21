@@ -494,7 +494,7 @@ func TestAllowedExtensions(t *testing.T) {
 			ready.Add(numOfOperations)
 			done.Add(numOfOperations)
 			trigger := make(chan struct{})
-			for i := 0; i < numOfOperations; i++ {
+			for range numOfOperations {
 				go func() {
 					ready.Done()
 					defer done.Done()
@@ -1559,7 +1559,6 @@ func TestErrorPropagation(t *testing.T) {
 			NoRetryClient: true,
 			RouterOptions: []core.Option{
 				core.WithEngineExecutionConfig(config.EngineExecutionConfiguration{
-					EnableNetPoll:          true,
 					EnableSingleFlight:     true,
 					MaxConcurrentResolvers: 1,
 				}),
@@ -1591,7 +1590,6 @@ func TestErrorPropagation(t *testing.T) {
 			NoRetryClient: true,
 			RouterOptions: []core.Option{
 				core.WithEngineExecutionConfig(config.EngineExecutionConfiguration{
-					EnableNetPoll:          true,
 					EnableSingleFlight:     true,
 					MaxConcurrentResolvers: 1,
 				}),
@@ -1623,7 +1621,6 @@ func TestErrorPropagation(t *testing.T) {
 			NoRetryClient: true,
 			RouterOptions: []core.Option{
 				core.WithEngineExecutionConfig(config.EngineExecutionConfiguration{
-					EnableNetPoll:          true,
 					EnableSingleFlight:     true,
 					MaxConcurrentResolvers: 1,
 				}),
@@ -1655,7 +1652,6 @@ func TestErrorPropagation(t *testing.T) {
 			NoRetryClient: true,
 			RouterOptions: []core.Option{
 				core.WithEngineExecutionConfig(config.EngineExecutionConfiguration{
-					EnableNetPoll:          true,
 					EnableSingleFlight:     true,
 					MaxConcurrentResolvers: 1,
 				}),
@@ -1946,7 +1942,7 @@ func TestSSEErrorResponseWriteFailures(t *testing.T) {
 				LogLevel: zapcore.WarnLevel,
 			},
 			RouterOptions: []core.Option{
-				core.WithModulesConfig(map[string]interface{}{
+				core.WithModulesConfig(map[string]any{
 					"failingWriterModule": failing_writer.FailingWriterModule{
 						ErrorType: failing_writer.ErrorTypeBrokenPipe,
 					},
@@ -1988,7 +1984,7 @@ func TestSSEErrorResponseWriteFailures(t *testing.T) {
 				LogLevel: zapcore.ErrorLevel,
 			},
 			RouterOptions: []core.Option{
-				core.WithModulesConfig(map[string]interface{}{
+				core.WithModulesConfig(map[string]any{
 					"failingWriterModule": failing_writer.FailingWriterModule{
 						ErrorType: failing_writer.ErrorTypeGeneric,
 					},
@@ -2034,7 +2030,7 @@ func TestErrorResponseBodyWriteFailures(t *testing.T) {
 				LogLevel: zapcore.WarnLevel,
 			},
 			RouterOptions: []core.Option{
-				core.WithModulesConfig(map[string]interface{}{
+				core.WithModulesConfig(map[string]any{
 					"failingWriterModule": failing_writer.FailingWriterModule{
 						ErrorType: failing_writer.ErrorTypeBrokenPipe,
 					},
@@ -2068,7 +2064,7 @@ func TestErrorResponseBodyWriteFailures(t *testing.T) {
 				LogLevel: zapcore.ErrorLevel,
 			},
 			RouterOptions: []core.Option{
-				core.WithModulesConfig(map[string]interface{}{
+				core.WithModulesConfig(map[string]any{
 					"failingWriterModule": failing_writer.FailingWriterModule{
 						ErrorType: failing_writer.ErrorTypeGeneric,
 					},
@@ -2106,7 +2102,7 @@ func TestMultipartErrorResponseWriteFailures(t *testing.T) {
 				LogLevel: zapcore.ErrorLevel,
 			},
 			RouterOptions: []core.Option{
-				core.WithModulesConfig(map[string]interface{}{
+				core.WithModulesConfig(map[string]any{
 					"failingWriterModule": failing_writer.FailingWriterModule{
 						ErrorType: failing_writer.ErrorTypeBrokenPipe,
 					},

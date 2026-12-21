@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -6,14 +5,16 @@ import {
   SetGraphRouterCompatibilityVersionResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { ROUTER_COMPATIBILITY_VERSIONS, SupportedRouterCompatibilityVersion } from '@wundergraph/composition';
+import { PlainMessage, COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID } from '../../../types/index.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { CompositionService } from '../../services/CompositionService.js';
+import { flushMapperIntoResponse, RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 
 export function setGraphRouterCompatibilityVersion(
   opts: RouterOptions,
@@ -112,6 +113,14 @@ export function setGraphRouterCompatibilityVersion(
       };
     }
 
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
+
     const { deploymentErrors, compositionErrors, compositionWarnings } = await opts.db.transaction(async (tx) => {
       const fedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
       await fedGraphRepo.updateRouterCompatibilityVersion(federatedGraph.id, version);
@@ -127,7 +136,7 @@ export function setGraphRouterCompatibilityVersion(
         auditableDisplayName: federatedGraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: federatedGraph.namespaceId,
         targetNamespaceDisplayName: federatedGraph.namespace,
       });
@@ -141,12 +150,13 @@ export function setGraphRouterCompatibilityVersion(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
+        mapperUpdater,
       );
 
       return await compositionService.composeAndDeployFederatedGraph({ actorId: authContext.userId, federatedGraph });
     });
 
-    return {
+    return flushMapperIntoResponse(mapperUpdater, {
       response: {
         code:
           compositionErrors.length > 0
@@ -163,6 +173,6 @@ export function setGraphRouterCompatibilityVersion(
       compositionErrors,
       compositionWarnings,
       deploymentErrors,
-    };
+    });
   });
 }

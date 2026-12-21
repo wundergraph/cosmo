@@ -1,4 +1,5 @@
 import { EmptyState } from '@/components/empty-state';
+import { parseAsString, useQueryStates } from 'nuqs';
 import { GraphContext } from '@/components/layout/graph-layout';
 import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/loader';
@@ -21,7 +22,6 @@ import copy from 'copy-to-clipboard';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useContext } from 'react';
-import { useApplyParams } from '../analytics/use-apply-params';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -38,7 +38,6 @@ import { Switch } from '../ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableWrapper } from '../ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { OperationContentDialog } from './operation-content';
-import { useCheckUserAccess } from '@/hooks/use-check-user-access';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 
@@ -46,13 +45,13 @@ const Override = ({
   changeType,
   path,
   operationHash,
-  isAdminOrDeveloper,
+  canManageOverrides,
   refresh,
 }: {
   changeType: string;
   path?: string;
   operationHash: string;
-  isAdminOrDeveloper: boolean;
+  canManageOverrides: boolean;
   refresh?: () => void;
 }) => {
   const router = useRouter();
@@ -120,7 +119,7 @@ const Override = ({
               {path ? 'Open in Explorer' : 'Cannot open in explorer. Path to type unavailable'}
             </TooltipContent>
           </Tooltip>
-          {isAdminOrDeveloper && (
+          {canManageOverrides && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="ghost" className="table-action text-destructive" size="icon-sm">
@@ -168,19 +167,19 @@ const Override = ({
   );
 };
 
+export const overrideParams = {
+  override: parseAsString.withDefault(''),
+  overrideName: parseAsString.withDefault(''),
+};
+
 export const ConfigureOverride = () => {
   const graphContext = useContext(GraphContext);
-  const checkUserAccess = useCheckUserAccess();
-  const isAdminOrDeveloper = checkUserAccess({ rolesToBe: ['organization-admin', 'organization-developer'] });
 
-  const router = useRouter();
-  const operationHash = router.query.override as string;
-  const operationName = router.query.overrideName as string;
+  const [{ override: operationHash, overrideName: operationName }, setOverride] = useQueryStates(overrideParams);
 
   const client = useQueryClient();
 
   const { toast } = useToast();
-  const applyParams = useApplyParams();
 
   const { data, error, isLoading, refetch } = useQuery(
     getOperationOverrides,
@@ -194,10 +193,16 @@ export const ConfigureOverride = () => {
     },
   );
 
+  const canManageOverrides = data?.canManageOverrides ?? false;
+
   const invalidateOverrides = () => {
-    const key = createConnectQueryKey(getAllOverrides, {
-      graphName: graphContext?.graph?.name,
-      namespace: graphContext?.graph?.namespace,
+    const key = createConnectQueryKey({
+      schema: getAllOverrides,
+      input: {
+        graphName: graphContext?.graph?.name,
+        namespace: graphContext?.graph?.namespace,
+      },
+      cardinality: 'finite',
     });
     client.invalidateQueries({
       queryKey: key,
@@ -260,7 +265,7 @@ export const ConfigureOverride = () => {
   } else {
     content = (
       <div className="relative flex flex-1 flex-col">
-        {isAdminOrDeveloper && (
+        {canManageOverrides && (
           <>
             <div className="flex w-full flex-row items-center justify-between rounded-lg border px-4 py-3 shadow-sm">
               <div className="flex flex-col gap-y-2">
@@ -317,7 +322,7 @@ export const ConfigureOverride = () => {
                       key={i}
                       {...c}
                       operationHash={operationHash}
-                      isAdminOrDeveloper={isAdminOrDeveloper}
+                      canManageOverrides={canManageOverrides}
                       refresh={() => {
                         refetch();
                         invalidateOverrides();
@@ -338,10 +343,7 @@ export const ConfigureOverride = () => {
       open={!!operationHash}
       onOpenChange={(isOpen) => {
         if (!isOpen) {
-          applyParams({
-            override: null,
-            overrideName: null,
-          });
+          setOverride({ override: null, overrideName: null });
         }
       }}
     >

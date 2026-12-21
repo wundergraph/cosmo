@@ -4,6 +4,42 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.15.9](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.8...@wundergraph/cosmo-cdn@0.15.9) (2026-12-11)
+
+**Note:** Version bump only for package @wundergraph/cosmo-cdn
+
+## [0.15.8](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.7...@wundergraph/cosmo-cdn@0.15.8) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/cosmo-cdn
+
+## [0.15.7](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.6...@wundergraph/cosmo-cdn@0.15.7) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-cdn
+
+## [0.15.6](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.5...@wundergraph/cosmo-cdn@0.15.6) (2026-10-22)
+
+### Bug Fixes
+
+* **cdn:** detect truncated storage responses ([#3364](https://github.com/wundergraph/cosmo/issues/3364)) ([e33b383](https://github.com/wundergraph/cosmo/commit/e33b3832c89b56fe1c1adb09f2fd62506c70b693)) (@fiam)
+
+## [0.15.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.4...@wundergraph/cosmo-cdn@0.15.5) (2026-09-14)
+
+**Note:** Version bump only for package @wundergraph/cosmo-cdn
+
+## [0.15.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.3...@wundergraph/cosmo-cdn@0.15.4) (2026-09-08)
+
+**Note:** Version bump only for package @wundergraph/cosmo-cdn
+
+## [0.15.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.1...@wundergraph/cosmo-cdn@0.15.3) (2026-06-26)
+
+### Bug Fixes
+
+* patch bump published npm packages ([#3021](https://github.com/wundergraph/cosmo/issues/3021)) ([f144989](https://github.com/wundergraph/cosmo/commit/f144989f69d58983fea7f74077c1a393395b1a4c)) (@gmas)
+
+## [0.15.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.15.0...@wundergraph/cosmo-cdn@0.15.1) (2026-06-25)
+
+**Note:** Version bump only for package @wundergraph/cosmo-cdn
+
 # [0.15.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-cdn@0.14.1...@wundergraph/cosmo-cdn@0.15.0) (2026-05-11)
 
 ### Features

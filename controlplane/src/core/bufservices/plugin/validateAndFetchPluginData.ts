@@ -1,14 +1,13 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   ValidateAndFetchPluginDataRequest,
   ValidateAndFetchPluginDataResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { PluginApiKeyJwtPayload } from '../../../types/index.js';
+import { PlainMessage, PluginApiKeyJwtPayload } from '../../../types/index.js';
 import { audiences, nowInSeconds, signJwtHS256 } from '../../crypto/jwt.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { PluginRepository } from '../../repositories/PluginRepository.js';
@@ -58,12 +57,11 @@ export function validateAndFetchPluginData(
       }
 
       const count = await pluginRepo.count({ namespaceId: namespace.id });
-      const feature = await orgRepo.getFeature({
+      const feature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'plugins',
       });
-      const limit = feature?.limit === -1 ? 0 : (feature?.limit ?? 0);
-      if (count >= limit) {
+      if (count >= feature.limit) {
         return {
           response: {
             code: EnumStatusCode.ERR_LIMIT_REACHED,
@@ -99,16 +97,18 @@ export function validateAndFetchPluginData(
         };
       }
 
-      subgraph = await subgraphRepo.create({
-        name: req.name,
-        namespace: req.namespace,
-        namespaceId: namespace.id,
-        createdBy: authContext.userId,
-        labels: req.labels,
-        routingUrl: '',
-        isEventDrivenGraph: false,
-        type: 'grpc_plugin',
-      });
+      [subgraph] = await subgraphRepo.create([
+        {
+          name: req.name,
+          namespace: req.namespace,
+          namespaceId: namespace.id,
+          createdBy: authContext.userId,
+          labels: req.labels,
+          routingUrl: '',
+          isEventDrivenGraph: false,
+          type: 'grpc_plugin',
+        },
+      ]);
 
       if (!subgraph) {
         return {
@@ -132,7 +132,7 @@ export function validateAndFetchPluginData(
         auditableDisplayName: subgraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: subgraph.namespaceId,
         targetNamespaceDisplayName: subgraph.namespace,
       });

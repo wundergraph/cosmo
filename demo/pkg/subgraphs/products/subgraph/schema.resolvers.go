@@ -85,7 +85,7 @@ func (r *queriesResolver) SharedThings(ctx context.Context, numOfA int, numOfB i
 		return nil, errors.New("numOfA is out of allowed range")
 	}
 	things := make([]*model.Thing, 0, numOfA)
-	for i := 0; i < numOfA; i++ {
+	for i := range numOfA {
 		thing := &model.Thing{
 			A: fmt.Sprintf("a-%d", i),
 		}
@@ -116,6 +116,23 @@ func (r *queriesResolver) SlicedThings(ctx context.Context, first *int, last *in
 			A: fmt.Sprintf("a-%d", i),
 		}
 		things = append(things, thing)
+	}
+	return things, nil
+}
+
+// SearchThings is the resolver for the searchThings field.
+func (r *queriesResolver) SearchThings(ctx context.Context, input model.ProductSearchInput) ([]*model.Thing, error) {
+	const maxSize = 1000
+	var size int
+	if input.Pagination != nil && input.Pagination.First != nil {
+		size = *input.Pagination.First
+	}
+	if size < 0 || size > maxSize {
+		return nil, errors.New("pagination.first is out of allowed range")
+	}
+	things := make([]*model.Thing, 0, size)
+	for i := 0; i < size; i++ {
+		things = append(things, &model.Thing{A: fmt.Sprintf("a-%d", i)})
 	}
 	return things, nil
 }

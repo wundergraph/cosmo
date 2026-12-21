@@ -20,8 +20,12 @@ dev: build-sam
 deploy: build-sam
 	sam deploy
 
+.PHONY: lint lint-fix
 lint:
-	staticcheck ./...
+	golangci-lint run
+
+lint-fix:
+	golangci-lint run --fix
 
 test:
 	go test -v ./...

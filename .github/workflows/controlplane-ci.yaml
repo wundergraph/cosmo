@@ -3,12 +3,19 @@ on:
   pull_request:
     paths:
       - 'pnpm-lock.yaml'
-      - "controlplane/**/*"
-      - "connect/**/*"
-      - "composition/**/*"
-      - "shared/**/*"
-      - ".github/workflows/cp-ci.yaml"
-      - ".github/scripts/setup-keycloak.sh"
+      - 'controlplane/**/*'
+      - 'connect/**/*'
+      - 'composition/**/*'
+      - 'shared/**/*'
+      - '.github/workflows/controlplane-ci.yaml'
+      - '.github/compose/controlplane-ci.yaml'
+      - '.github/scripts/setup-keycloak.sh'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/mise/**'
+      - '.github/actions/node/**'
+      - '.mise/locks/**'
+      - 'package.json'
 
 concurrency:
   group: ${{github.workflow}}-${{github.head_ref}}
@@ -19,38 +26,32 @@ env:
   DO_NOT_TRACK: '1'
 
 jobs:
-  build_test:
-    timeout-minutes: 15
+  test_shard:
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
-    services:
-      redis:
-        # Docker Hub image
-        image: redis:7
-        credentials:
-          username: ${{secrets.DOCKER_USERNAME}}
-          password: ${{secrets.DOCKER_PASSWORD}}
-        ports:
-          - 6379:6379
-      postgres:
-        # Docker Hub image
-        image: postgres:15
-        credentials:
-          username: ${{secrets.DOCKER_USERNAME}}
-          password: ${{secrets.DOCKER_PASSWORD}}
-        ports:
-          - 5432:5432
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: changeme
-        # Set health checks to wait until postgres has started
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      DOCKER_CREDENTIALS_AVAILABLE: ${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_PASSWORD != '' }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Log in to Docker Hub
+        if: env.DOCKER_CREDENTIALS_AVAILABLE == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Start service containers
+        run: docker compose --project-name controlplane-ci --file .github/compose/controlplane-ci.yaml up --detach --wait --wait-timeout 60
 
       - uses: ./.github/actions/node
 
@@ -59,9 +60,6 @@ jobs:
 
       - name: Generate code
         run: pnpm buf generate --template buf.ts.gen.yaml
-
-      - name: Install react-email
-        run: pnpm add -g react-email
 
       - name: Generate email templates
         run: pnpm run --filter ./controlplane/emails build
@@ -92,19 +90,39 @@ jobs:
         run: nohup .github/scripts/setup-keycloak.sh &
 
       - name: Test
-        run: pnpm run --filter controlplane test:coverage
+        run: |
+          pnpm --filter controlplane exec tsc -p tsconfig.test.json
+          pnpm --filter controlplane exec vitest run --reporter=default --reporter=hanging-process --coverage --shard=${{ matrix.shard }}/3
         env:
-          DB_URL: "postgresql://postgres:changeme@localhost:5432/controlplane"
+          DB_URL: 'postgresql://postgres:changeme@localhost:5432/controlplane'
 
       - name: Upload Coverage to Codecov
         uses: ./.github/actions/codecov-upload-pr
         with:
-          artifact-name: controlplane-tests-coverage
+          artifact-name: controlplane-tests-coverage-${{ matrix.shard }}
           coverage-path: |
             controlplane/coverage/clover.xml
             controlplane/coverage/coverage-final.json
           retention-days: 14
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Stop service containers
+        if: always()
+        continue-on-error: true
+        run: docker compose --project-name controlplane-ci --file .github/compose/controlplane-ci.yaml down --volumes --remove-orphans
+
+  build_test:
+    name: build_test
+    needs: [test_shard]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check test shards
+        run: |
+          if [ "${{ needs.test_shard.result }}" != "success" ]; then
+            echo "Test shards did not all succeed."
+            exit 1
+          fi
 
   build_push_image:
     # This is a limitation of GitHub. Only organization members can push to GitHub Container Registry
@@ -123,5 +141,4 @@ jobs:
           dockerfile: controlplane/Dockerfile
           token: ${{secrets.GITHUB_TOKEN}}
           image_name: controlplane
-          image_description: "Cosmo Controlplane"
-
+          image_description: 'Cosmo Controlplane'

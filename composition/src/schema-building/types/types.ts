@@ -82,8 +82,16 @@ export type ExternalFieldData = {
   isUnconditionallyProvided: boolean;
 };
 
+export type CacheTagData = {
+  // The normalized form of each valid format.
+  formats: Set<string>;
+  // The "$args" references of those formats.
+  references: Set<string>;
+};
+
 export type FieldData = {
   argumentDataByName: Map<ArgumentName, InputValueData>;
+  cacheTagDataBySubgraphName: Map<SubgraphName, CacheTagData>;
   configureDescriptionDataBySubgraphName: Map<SubgraphName, ConfigureDescriptionData>;
   directivesByName: Map<DirectiveName, Array<ConstDirectiveNode>>;
   externalFieldDataBySubgraphName: Map<SubgraphName, ExternalFieldData>;
@@ -121,6 +129,7 @@ export type InputObjectDefinitionData = {
 
 export type InputValueData = {
   configureDescriptionDataBySubgraphName: Map<SubgraphName, ConfigureDescriptionData>;
+  fromContextSubgraphNames: Set<SubgraphName>;
   directivesByName: Map<DirectiveName, Array<ConstDirectiveNode>>;
   federatedCoords: string;
   includeDefaultValue: boolean;
@@ -229,6 +238,8 @@ export type ParentDefinitionData =
 export type ChildData = EnumValueData | FieldData | InputValueData;
 
 export type CompositeOutputData = InterfaceDefinitionData | ObjectDefinitionData;
+
+export type ValidProvidesParentData = CompositeOutputData | UnionDefinitionData;
 
 export type DefinitionData =
   | DirectiveArgumentData

@@ -9,6 +9,9 @@ import (
 
 	"github.com/KimMachineGun/automemlimit/memlimit"
 	"github.com/dustin/go-humanize"
+	"github.com/wundergraph/cosmo/router/internal/controlplane"
+	rjwt "github.com/wundergraph/cosmo/router/internal/jwt"
+	"github.com/wundergraph/cosmo/router/internal/prompttoquery"
 	"github.com/wundergraph/cosmo/router/pkg/authentication"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/controlplane/selfregister"
@@ -89,6 +92,8 @@ func newRouter(ctx context.Context, params RouterResources, additionalOptions ..
 
 	if cfg.AccessLogs.Enabled {
 		c := &AccessLogsConfig{
+			Filter:                cfg.AccessLogs.Router.Filter,
+			SubgraphFilter:        cfg.AccessLogs.Subgraphs.Filter,
 			Attributes:            cfg.AccessLogs.Router.Fields,
 			IgnoreQueryParamsList: cfg.AccessLogs.Router.IgnoreQueryParamsList,
 			SubgraphEnabled:       cfg.AccessLogs.Subgraphs.Enabled,
@@ -119,6 +124,7 @@ func newRouter(ctx context.Context, params RouterResources, additionalOptions ..
 					StackTrace:    cfg.AccessLogs.AddStacktrace,
 					Pretty:        !cfg.JSONLog,
 				})
+
 				if err != nil {
 					return nil, fmt.Errorf("could not create buffered logger: %w", err)
 				}
@@ -159,17 +165,28 @@ func newRouter(ctx context.Context, params RouterResources, additionalOptions ..
 		options = append(options, WithSelfRegistration(selfRegister))
 	}
 
-	executionConfigPath := cfg.ExecutionConfig.File.Path
-	if executionConfigPath == "" {
-		executionConfigPath = cfg.RouterConfigPath
+	if cfg.MCP.Enabled && cfg.Graph.Token != "" {
+		claims, err := rjwt.ExtractFederatedGraphTokenClaims(cfg.Graph.Token)
+		if err != nil {
+			return nil, fmt.Errorf("could not inspect graph token features: %w", err)
+		}
+
+		if claims.HasFeature(rjwt.FeaturePromptToQuery) {
+			controlplaneTransport, err := controlplane.NewTransport(cfg.Graph.Token, logger)
+			if err != nil {
+				return nil, fmt.Errorf("could not create controlplane transport: %w", err)
+			}
+
+			promptToQueryClient, err := prompttoquery.New(cfg.ControlplaneURL, controlplaneTransport)
+			if err != nil {
+				return nil, fmt.Errorf("could not create prompt-to-query client: %w", err)
+			}
+			options = append(options, WithPromptToQueryClient(promptToQueryClient))
+		}
 	}
 
-	if executionConfigPath != "" {
-		options = append(options, WithExecutionConfig(&ExecutionConfig{
-			Watch:         cfg.ExecutionConfig.File.Watch,
-			WatchInterval: cfg.ExecutionConfig.File.WatchInterval,
-			Path:          executionConfigPath,
-		}))
+	if opt := optionFromExecutionConfig(&cfg.ExecutionConfig, cfg.RouterConfigPath); opt != nil {
+		options = append(options, opt)
 	} else {
 		options = append(options, WithConfigPollerConfig(&RouterConfigPollerConfig{
 			GraphSignKey:      cfg.Graph.SignKey,
@@ -180,7 +197,37 @@ func newRouter(ctx context.Context, params RouterResources, additionalOptions ..
 		}))
 	}
 
-	return NewRouter(options...)
+	return NewRouter(ctx, options...)
+}
+
+// optionFromExecutionConfig returns an Option that configures the router with the execution config.
+// It checks for both the static execution config and the manifest execution config
+// and returns the appropriate Option.
+func optionFromExecutionConfig(cfg *config.ExecutionConfig, routerConfigPath string) Option {
+	executionConfigPath := cfg.File.Path
+	if executionConfigPath == "" {
+		executionConfigPath = routerConfigPath
+	}
+
+	if executionConfigPath != "" {
+		return WithExecutionConfig(&ExecutionConfig{
+			Watch:         cfg.File.Watch,
+			WatchInterval: cfg.File.WatchInterval,
+			Path:          executionConfigPath,
+		})
+	}
+
+	if cfg.Manifest.Path != "" {
+		return WithManifestConfig(&ManifestConfig{
+			Path:                    cfg.Manifest.Path,
+			SkipMissingFeatureFlags: cfg.Manifest.SkipMissingFeatureFlags,
+			IgnoredFeatureFlags:     cfg.Manifest.IgnoredFeatureFlags,
+			Watch:                   cfg.Manifest.Watch,
+			WatchInterval:           cfg.Manifest.WatchInterval,
+		})
+	}
+
+	return nil
 }
 
 func optionsFromResources(logger *zap.Logger, config *config.Config, reloadPersistentState *ReloadPersistentState) []Option {
@@ -197,6 +244,8 @@ func optionsFromResources(logger *zap.Logger, config *config.Config, reloadPersi
 		WithAutomatedPersistedQueriesConfig(config.AutomaticPersistedQueries),
 		WithApolloCompatibilityFlagsConfig(config.ApolloCompatibilityFlags),
 		WithApolloRouterCompatibilityFlags(config.ApolloRouterCompatibilityFlags),
+		WithGraphQLOverHTTP(config.GraphQLOverHTTP),
+		WithBackwardsCompatibility(config.BackwardsCompatibility),
 		WithStorageProviders(config.StorageProviders),
 		WithGraphQLPath(config.GraphQLPath),
 		WithModulesConfig(config.Modules),
@@ -239,23 +288,18 @@ func optionsFromResources(logger *zap.Logger, config *config.Config, reloadPersi
 		WithCors(&cors.Config{
 			Enabled:          config.CORS.Enabled,
 			AllowOrigins:     config.CORS.AllowOrigins,
+			MatchOrigins:     config.CORS.MatchOrigins,
 			AllowMethods:     config.CORS.AllowMethods,
 			AllowCredentials: config.CORS.AllowCredentials,
 			AllowHeaders:     config.CORS.AllowHeaders,
+			ExposeHeaders:    config.CORS.ExposeHeaders,
 			MaxAge:           config.CORS.MaxAge,
 		}),
-		WithTLSConfig(&TlsConfig{
-			Enabled:  config.TLS.Server.Enabled,
-			CertFile: config.TLS.Server.CertFile,
-			KeyFile:  config.TLS.Server.KeyFile,
-			ClientAuth: &TlsClientAuthConfig{
-				CertFile: config.TLS.Server.ClientAuth.CertFile,
-				Required: config.TLS.Server.ClientAuth.Required,
-			},
-		}),
+		WithTLSConfig(config.TLS),
 		WithDevelopmentMode(config.DevelopmentMode),
 		WithTracing(TraceConfigFromTelemetry(&config.Telemetry)),
 		WithMetrics(MetricConfigFromTelemetry(&config.Telemetry)),
+		WithPyroscope(config.Pyroscope),
 		WithTelemetryAttributes(config.Telemetry.Attributes),
 		WithTracingAttributes(config.Telemetry.Tracing.Attributes),
 		WithEngineExecutionConfig(config.EngineExecutionConfiguration),
@@ -264,19 +308,20 @@ func optionsFromResources(logger *zap.Logger, config *config.Config, reloadPersi
 		WithAuthorizationConfig(&config.Authorization),
 		WithWebSocketConfiguration(&config.WebSocket),
 		WithSubgraphErrorPropagation(config.SubgraphErrorPropagation),
+		WithSubgraphExtensionPropagation(config.SubgraphExtensionPropagation),
 		WithLocalhostFallbackInsideDocker(config.LocalhostFallbackInsideDocker),
 		WithCDN(config.CDN),
 		WithEvents(config.Events),
 		WithRateLimitConfig(&config.RateLimit),
 		WithClientHeader(config.ClientHeader),
 		WithCacheWarmupConfig(&config.CacheWarmup),
+		WithResponseCache(&config.ResponseCache),
 		WithMCP(config.MCP),
 		WithConnectRPC(config.ConnectRPC),
 		WithPlugins(config.Plugins),
 		WithDemoMode(config.DemoMode),
 		WithStreamsHandlerConfiguration(config.Events.Handlers),
 		WithReloadPersistentState(reloadPersistentState),
-		WithSubgraphTLSConfiguration(config.TLS.Client),
 	}
 
 	return options
@@ -304,6 +349,7 @@ func setupAuthenticators(ctx context.Context, logger *zap.Logger, cfg *config.Co
 			KeyId:     jwks.KeyId,
 
 			Audiences: jwks.Audiences,
+			Issuers:   jwks.Issuers,
 			RefreshUnknownKID: authentication.RefreshUnknownKIDConfig{
 				Enabled:  jwks.RefreshUnknownKID.Enabled,
 				MaxWait:  jwks.RefreshUnknownKID.MaxWait,
@@ -339,9 +385,10 @@ func setupAuthenticators(ctx context.Context, logger *zap.Logger, cfg *config.Co
 	}
 
 	opts := authentication.HttpHeaderAuthenticatorOptions{
-		Name:                 "jwks",
-		HeaderSourcePrefixes: headerSourceMap,
-		TokenDecoder:         tokenDecoder,
+		Name:                     "jwks",
+		HeaderSourcePrefixes:     headerSourceMap,
+		TokenDecoder:             tokenDecoder,
+		IgnoreInvalidCredentials: jwtConf.OnError == config.JWTOnErrorContinue,
 	}
 
 	authenticator, err := authentication.NewHttpHeaderAuthenticator(opts)
@@ -359,9 +406,10 @@ func setupAuthenticators(ctx context.Context, logger *zap.Logger, cfg *config.Co
 		}
 
 		opts := authentication.WebsocketInitialPayloadAuthenticatorOptions{
-			TokenDecoder:        tokenDecoder,
-			Key:                 cfg.WebSocket.Authentication.FromInitialPayload.Key,
-			HeaderValuePrefixes: headerPrefixes,
+			TokenDecoder:             tokenDecoder,
+			Key:                      cfg.WebSocket.Authentication.FromInitialPayload.Key,
+			HeaderValuePrefixes:      headerPrefixes,
+			IgnoreInvalidCredentials: jwtConf.OnError == config.JWTOnErrorContinue,
 		}
 		authenticator, err = authentication.NewWebsocketInitialPayloadAuthenticator(opts)
 		if err != nil {

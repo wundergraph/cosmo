@@ -459,6 +459,7 @@ export default class AuthUtils {
     if (numberOfOrganizations === 0) {
       // Send a notification to the platform that a new user has been created
       try {
+        const signupDetails = await AuthUtils.#getSignupDetails({ keycloakClient, keycloakRealm, userId, logger });
         await platformWebhooks.send(PlatformEventName.USER_REGISTER_SUCCESS, {
           user_id: userId,
           user_email: userEmail,
@@ -469,6 +470,7 @@ export default class AuthUtils {
           utm_campaign: cookies?.utm_campaign,
           utm_content: cookies?.utm_content,
           utm_term: cookies?.utm_term,
+          ...signupDetails,
         });
       } catch (error: unknown) {
         logger.error(error, 'Failed to send the user registered notification webhook');
@@ -476,6 +478,37 @@ export default class AuthUtils {
     }
 
     return [insertedSession, numberOfOrganizations];
+  }
+
+  /**
+   * Reads the details collected by the "Complete your account" Keycloak required action. A failed lookup must
+   * never block the signup, so it falls back to sending the webhook without them.
+   */
+  static async #getSignupDetails({
+    keycloakClient,
+    keycloakRealm,
+    userId,
+    logger,
+  }: {
+    keycloakClient: Keycloak;
+    keycloakRealm: string;
+    userId: string;
+    logger: FastifyBaseLogger;
+  }): Promise<{ company_name?: string; use_case?: string; current_setup?: string; marketing_opt_in?: boolean }> {
+    // marketing_opt_in stays optional: a failed lookup sends the webhook without any signup details
+    try {
+      const attributes = await keycloakClient.getUserAttributes({ realm: keycloakRealm, userID: userId });
+      return {
+        company_name: attributes.company_name?.[0],
+        use_case: attributes.use_case?.[0],
+        current_setup: attributes.current_setup?.[0],
+        // Keycloak stores attributes as strings
+        marketing_opt_in: attributes.marketing_opt_in?.[0] === 'true',
+      };
+    } catch (error: unknown) {
+      logger.error(error, 'Failed to retrieve the signup details from Keycloak');
+      return {};
+    }
   }
 
   static async #createUserAndSessionIfNeeded({
@@ -593,6 +626,17 @@ export default class AuthUtils {
     // Otherwise, insert a new session. Because we use an Idp like keycloak,
     // we can assume that the user will have only one session per client at a time.
     const { accessToken, refreshToken, idToken } = sessionData;
+
+    let idpAlias: string | null = null;
+    try {
+      const claims = decodeJWT<{ identity_provider?: string }>(idToken);
+      if (typeof claims.identity_provider === 'string' && claims.identity_provider.length > 0) {
+        idpAlias = claims.identity_provider;
+      }
+    } catch {
+      // unsigned/malformed id_token — treat as password login
+    }
+
     const insertedSessions = await db
       .insert(sessions)
       .values({
@@ -600,6 +644,7 @@ export default class AuthUtils {
         idToken,
         accessToken,
         refreshToken,
+        idpAlias,
         expiresAt: sessionExpiresDate,
       })
       .onConflictDoUpdate({
@@ -609,6 +654,7 @@ export default class AuthUtils {
           idToken,
           accessToken,
           refreshToken,
+          idpAlias,
           expiresAt: sessionExpiresDate,
           updatedAt: new Date(),
         },

@@ -1,11 +1,10 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { CreateContractRequest, CreateContractResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { isValidUrl } from '@wundergraph/cosmo-shared';
-import { COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID } from '../../../types/index.js';
+import { COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID, PlainMessage } from '../../../types/index.js';
 import { PublicError, UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
@@ -13,6 +12,7 @@ import { OrganizationRepository } from '../../repositories/OrganizationRepositor
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError, isValidGraphName, isValidSchemaTags } from '../../util.js';
 import { CompositionService } from '../../services/CompositionService.js';
+import { flushMapperIntoResponse, RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 
 export function createContract(
   opts: RouterOptions,
@@ -27,7 +27,15 @@ export function createContract(
     const authContext = await opts.authenticator.authenticate(ctx.requestHeader);
     logger = enrichLogger(ctx, logger, authContext);
 
-    return opts.db.transaction(async (tx) => {
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
+
+    const result = await opts.db.transaction(async (tx) => {
       const orgRepo = new OrganizationRepository(logger, tx, opts.billingDefaultPlanId);
       const fedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
       const auditLogRepo = new AuditLogRepository(tx);
@@ -63,14 +71,6 @@ export function createContract(
         throw new PublicError(EnumStatusCode.ERR, `Admission Webhook URL is not a valid URL`);
       }
 
-      if (req.includeTags.length > 0 && req.excludeTags.length > 0) {
-        throw new PublicError(
-          EnumStatusCode.ERR,
-          `The "exclude" and "include" options for tags are currently mutually exclusive.` +
-            ` Both options have been provided, but one of the options must be empty or unset.`,
-        );
-      }
-
       req.excludeTags = [...new Set(req.excludeTags)];
       if (!isValidSchemaTags(req.excludeTags)) {
         throw new PublicError(EnumStatusCode.ERR, `Provided exclude tags are invalid`);
@@ -94,17 +94,16 @@ export function createContract(
       }
 
       const count = await fedGraphRepo.count();
-      const feature = await orgRepo.getFeature({
+      const { limit: federatedGraphLimit } = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'federated-graphs',
       });
-      const ignoreExternalKeysFeature = await orgRepo.getFeature({
+      const ignoreExternalKeysFeature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
       });
 
-      const limit = feature?.limit === -1 ? undefined : feature?.limit;
-      if (limit && count >= limit) {
+      if (federatedGraphLimit !== undefined && count >= federatedGraphLimit) {
         throw new PublicError(
           EnumStatusCode.ERR_LIMIT_REACHED,
           `The organization reached the limit of federated graphs and monographs`,
@@ -177,7 +176,7 @@ export function createContract(
         auditableDisplayName: contractGraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: contractGraph.namespaceId,
         targetNamespaceDisplayName: contractGraph.namespace,
       });
@@ -191,6 +190,7 @@ export function createContract(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
+        mapperUpdater,
       );
 
       const { deploymentErrors, compositionErrors, compositionWarnings } =
@@ -213,5 +213,7 @@ export function createContract(
         deploymentErrors,
       };
     });
+
+    return flushMapperIntoResponse(mapperUpdater, result);
   });
 }

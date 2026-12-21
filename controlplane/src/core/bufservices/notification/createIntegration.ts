@@ -1,16 +1,16 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   CreateIntegrationRequest,
   CreateIntegrationResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import Slack from '../../services/Slack.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function createIntegration(
   opts: RouterOptions,
@@ -34,8 +34,7 @@ export function createIntegration(
       throw new Error('Slack env variables must be set to use this feature.');
     }
 
-    const integration = await orgRepo.getIntegrationByName(authContext.organizationId, req.name);
-    if (integration) {
+    if (await orgRepo.integrationExists(authContext.organizationId, req.name)) {
       return {
         response: {
           code: EnumStatusCode.ERR_ALREADY_EXISTS,
@@ -89,7 +88,7 @@ export function createIntegration(
       auditableDisplayName: req.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
     });
 
     return {

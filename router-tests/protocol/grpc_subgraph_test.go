@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router/core"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"github.com/wundergraph/cosmo/router/pkg/trace/tracetest"
 )
 
 func TestGRPCSubgraph(t *testing.T) {
@@ -176,6 +178,16 @@ func TestGRPCSubgraph(t *testing.T) {
 				expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]}}}`,
 			},
 			{
+				name:     "query project with field resolver filtering by nullable enum argument",
+				query:    `query { project(id:1) { filteredTasks(status: COMPLETED) { name status }}}`,
+				expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"}]}}}`,
+			},
+			{
+				name:     "query project with field resolver passing null to nullable enum argument",
+				query:    `query { project(id:1) { filteredTasks(status: null, limit: 3) { name status }}}`,
+				expected: `{"data":{"project":{"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]}}}`,
+			},
+			{
 				name:     "query projects with multiple field resolvers",
 				query:    `query { projects { name status completionRate(includeSubtasks: true) filteredTasks(limit: 3) { name status } } }`,
 				expected: `{"data":{"projects":[{"name":"Cloud Migration Overhaul","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Current Infrastructure Audit","status":"COMPLETED"},{"name":"Cloud Provider Selection","status":"COMPLETED"},{"name":"Network Setup","status":"IN_PROGRESS"}]},{"name":"Microservices Revolution","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Domain Model Analysis","status":"COMPLETED"},{"name":"API Gateway Configuration","status":"IN_PROGRESS"}]},{"name":"AI-Powered Analytics","status":"ACTIVE","completionRate":0,"filteredTasks":[{"name":"Machine Learning Model Research","status":"IN_PROGRESS"},{"name":"Data Pipeline Design","status":"TODO"}]},{"name":"DevOps Transformation","status":"PLANNING","completionRate":0,"filteredTasks":[{"name":"CI/CD Pipeline Setup","status":"TODO"}]},{"name":"Security Overhaul","status":"ON_HOLD","completionRate":0,"filteredTasks":[{"name":"Security Assessment","status":"BLOCKED"}]},{"name":"Mobile App Development","status":"ACTIVE","completionRate":100,"filteredTasks":[{"name":"User Experience Testing","status":"COMPLETED"},{"name":"Flutter App Development","status":"COMPLETED"}]},{"name":"Data Lake Implementation","status":"ACTIVE","completionRate":50,"filteredTasks":[{"name":"Data Schema Design","status":"COMPLETED"},{"name":"Apache Spark Integration","status":"IN_PROGRESS"}]}]}}`,
@@ -266,6 +278,26 @@ func TestGRPCSubgraph(t *testing.T) {
 				expected: `{"data":{"project":{"id":"2","name":"Microservices Revolution","urgent":{"__typename":"Task"},"nextDeadline":{"__typename":"Milestone"},"subsub":[{"id":"4","name":"DevOps Transformation","status":"PLANNING","otherSubs":[{"id":"1","name":"Cloud Migration Overhaul"}]},{"id":"5","name":"Security Overhaul","status":"ON_HOLD","otherSubs":[{"id":"2","name":"Microservices Revolution"}]}]}}}`,
 			},
 			{
+				name:     "query project with field resolver below a plain field inside a field resolver",
+				query:    `query { project(id: 1) { subProjects { id tasks { id isBlocked } } } }`,
+				expected: `{"data":{"project":{"subProjects":[{"id":"2","tasks":[{"id":"4","isBlocked":false},{"id":"5","isBlocked":false}]},{"id":"3","tasks":[{"id":"6","isBlocked":false},{"id":"7","isBlocked":false}]}]}}}`,
+			},
+			{
+				name:     "query project with field resolver with arguments below a plain field inside a field resolver",
+				query:    `query { project(id: 1) { subProjects { id milestones { id isAtRisk(threshold: 0.5) } } } }`,
+				expected: `{"data":{"project":{"subProjects":[{"id":"2","milestones":[{"id":"4","isAtRisk":false},{"id":"5","isAtRisk":false},{"id":"6","isAtRisk":false}]},{"id":"3","milestones":[]}]}}}`,
+			},
+			{
+				name:     "query project with field resolvers below plain fields inside recursive field resolvers",
+				query:    `query { project(id: 1) { subProjects { name tasks { name isBlocked(checkDependencies: true) totalEffort } subProjects { id tasks { id isBlocked } } } } }`,
+				expected: `{"data":{"project":{"subProjects":[{"name":"Microservices Revolution","tasks":[{"name":"Domain Model Analysis","isBlocked":false,"totalEffort":48},{"name":"API Gateway Configuration","isBlocked":false,"totalEffort":22}],"subProjects":[{"id":"4","tasks":[{"id":"8","isBlocked":false}]},{"id":"5","tasks":[{"id":"9","isBlocked":true}]}]},{"name":"AI-Powered Analytics","tasks":[{"name":"Machine Learning Model Research","isBlocked":false,"totalEffort":35},{"name":"Data Pipeline Design","isBlocked":false,"totalEffort":0}],"subProjects":[{"id":"6","tasks":[{"id":"10","isBlocked":false},{"id":"11","isBlocked":false}]},{"id":"7","tasks":[{"id":"12","isBlocked":false},{"id":"13","isBlocked":false}]}]}]}}}`,
+			},
+			{
+				name:     "query employee entity with field resolver below a plain field inside a field resolver",
+				query:    `query { employee(id: 4) { projects { id subProjects { id tasks { id isBlocked } } } } }`,
+				expected: `{"data":{"employee":{"projects":[{"id":"2","subProjects":[{"id":"4","tasks":[{"id":"8","isBlocked":false}]},{"id":"5","tasks":[{"id":"9","isBlocked":true}]}]}]}}}`,
+			},
+			{
 				name:     "query project resources with complex types inside inline fragments",
 				query:    `query { projectResources(projectId: "1") { ... on Milestone { id name dependencies { id name } } ... on Task { id name subtasks { id name } } } }`,
 				expected: `{"data":{"projectResources":[{},{},{},{},{"id":"1","name":"Infrastructure Assessment","dependencies":[]},{"id":"2","name":"Cloud Environment Setup","dependencies":[{"id":"1","name":"Infrastructure Assessment"},{"id":"","name":""}]},{"id":"3","name":"Application Migration","dependencies":[{"id":"2","name":"Cloud Environment Setup"},{"id":"","name":""}]},{"id":"1","name":"Current Infrastructure Audit","subtasks":[{"id":"1a","name":"Server Inventory"},{"id":"1b","name":"Database Inventory"},{"id":"","name":""}]},{"id":"2","name":"Cloud Provider Selection","subtasks":null},{"id":"3","name":"Network Setup","subtasks":[{"id":"3a","name":"VPC Configuration"},{"id":"3b","name":"Security Groups"},{"id":"","name":""}]},{"id":"14","name":"Database Migration","subtasks":[]}]}}`,
@@ -311,6 +343,11 @@ func TestGRPCSubgraph(t *testing.T) {
 				expected: `{"data":{"employee":{"id":1,"taggedProjectSummary":"expertise: Backend Architecture, project tags: [cloud, migration, priority, devops, ci-cd, infrastructure]"}}}`,
 			},
 			{
+				name:     "query employee @requires field resolved with expertise and aliased",
+				query:    `{ employee(id: 1) { id preAlias: taggedProjectSummary taggedProjectSummary aliasedTaggedProjectSummary: taggedProjectSummary } }`,
+				expected: `{"data":{"employee":{"id":1,"preAlias":"expertise: Backend Architecture, project tags: [cloud, migration, priority, devops, ci-cd, infrastructure]","taggedProjectSummary":"expertise: Backend Architecture, project tags: [cloud, migration, priority, devops, ci-cd, infrastructure]","aliasedTaggedProjectSummary":"expertise: Backend Architecture, project tags: [cloud, migration, priority, devops, ci-cd, infrastructure]"}}}`,
+			},
+			{
 				name:     "query employee @requires field resolved with expertise (employee 2)",
 				query:    `{ employee(id: 2) { id taggedProjectSummary } }`,
 				expected: `{"data":{"employee":{"id":2,"taggedProjectSummary":"expertise: Fullstack Development, project tags: [cloud, migration, priority, microservices, architecture, security, zero-trust]"}}}`,
@@ -351,6 +388,11 @@ func TestGRPCSubgraph(t *testing.T) {
 				name:     "query employee @requires flat union (rejection)",
 				query:    `{ employee(id: 2) { id reviewReport } }`,
 				expected: `{"data":{"employee":{"id":2,"reviewReport":"Rejected: Needs more documentation (code: DOC_001)"}}}`,
+			},
+			{
+				name:     "query employee @requires flat union aliased (approval)",
+				query:    `{ employee(id: 1) { id aliasedReviewReport: reviewReport } }`,
+				expected: `{"data":{"employee":{"id":1,"aliasedReviewReport":"Approved: Excellent work on the API at 2024-01-15"}}}`,
 			},
 			// Pattern 3: Concrete wrapping abstract
 			{
@@ -396,33 +438,178 @@ func TestGRPCSubgraph(t *testing.T) {
 				query:    `{ employee(id: 2) { id deepWorkItemInfo } }`,
 				expected: `{"data":{"employee":{"id":2,"deepWorkItemInfo":"ManagementHandler: Bob Lead"}}}`,
 			},
+			{
+				name:     "query employee @requires aliased nested abstract through concrete (management deep)",
+				query:    `{ employee(id: 2) { id aliasedDeepWorkItemInfo: deepWorkItemInfo } }`,
+				expected: `{"data":{"employee":{"id":2,"aliasedDeepWorkItemInfo":"ManagementHandler: Bob Lead"}}}`,
+			},
 			// Non-existent employee with composite @requires fields
 			{
 				name:     "query non-existent employee with @requires composite fields returns null",
 				query:    `{ employee(id: 999) { id workItemInfo reviewReport } }`,
 				expected: `{"data":{"employee":null}}`,
 			},
-		}
-		testenv.Run(t, &testenv.Config{
-			RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
-			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-				cfg.Debug.PrintQueryPlans = true
+			{
+				name:     "query non-existent employee with @requires and aliased fields returns null",
+				query:    `{ employee(id: 999) { id workItemInfo reviewReport aliasedReviewReport: reviewReport } }`,
+				expected: `{"data":{"employee":null}}`,
 			},
-			EnableGRPC: true,
-		},
-			func(t *testing.T, xEnv *testenv.Environment) {
-				for _, test := range tests {
-					t.Run(test.name, func(t *testing.T) {
-						t.Parallel()
+			// Pattern 7: Abstract return type — interface
+			{
+				name:     "query employee @requires field returning an interface (technical)",
+				query:    `{ employee(id: 1) { id recommendedWorkItem { __typename name priority ... on TechnicalWorkItem { codeCount } ... on ManagementWorkItem { teamSize } } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Backend Architecture work item","priority":1,"codeCount":3000}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning an interface (management)",
+				query:    `{ employee(id: 3) { id recommendedWorkItem { __typename name priority ... on TechnicalWorkItem { codeCount } ... on ManagementWorkItem { teamSize } } } }`,
+				expected: `{"data":{"employee":{"id":3,"recommendedWorkItem":{"__typename":"ManagementWorkItem","name":"Growth Marketing work item","priority":1,"teamSize":"team of 3"}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning an interface without inline fragments",
+				query:    `{ employee(id: 1) { id recommendedWorkItem { name priority } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItem":{"name":"Backend Architecture work item","priority":1}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning an interface with a nested interface",
+				query:    `{ employee(id: 1) { id recommendedWorkItem { __typename ... on TechnicalWorkItem { name handler { name assignedItem { __typename ... on ManagementWorkItem { name teamSize } ... on TechnicalWorkItem { name codeCount } } } } } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Backend Architecture work item","handler":{"name":"Handler for Backend Architecture work item","assignedItem":{"__typename":"ManagementWorkItem","name":"Backend Architecture follow-up","teamSize":"team of 6"}}}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning an interface with deeply nested concrete types",
+				query:    `{ employee(id: 1) { id recommendedWorkItem { __typename ... on TechnicalWorkItem { specs { name complexity metrics { score efficiency } } } ... on ManagementWorkItem { specs { name scope metrics { score efficiency } } } } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","specs":{"name":"Backend Architecture work item specs","complexity":1.5,"metrics":{"score":95.5,"efficiency":0.9}}}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning an interface aliased",
+				query:    `{ employee(id: 1) { id aliasedRecommendation: recommendedWorkItem { __typename itemName: name } } }`,
+				expected: `{"data":{"employee":{"id":1,"aliasedRecommendation":{"__typename":"TechnicalWorkItem","itemName":"Backend Architecture work item"}}}}`,
+			},
+			// Pattern 8: Abstract return type — list of interface, with an argument
+			{
+				name:     "query employee @requires field returning a list of an interface",
+				query:    `{ employee(id: 1) { id recommendedWorkItems(limit: 5) { __typename name priority ... on TechnicalWorkItem { codeCount } ... on ManagementWorkItem { teamSize } } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItems":[{"__typename":"TechnicalWorkItem","name":"Technical Backend","priority":1,"codeCount":1700},{"__typename":"ManagementWorkItem","name":"Management Architecture","priority":2,"teamSize":"team of 6"}]}}}`,
+			},
+			{
+				name:     "query employee @requires field returning a list of an interface limited by an argument",
+				query:    `{ employee(id: 1) { id recommendedWorkItems(limit: 1) { __typename name } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItems":[{"__typename":"TechnicalWorkItem","name":"Technical Backend"}]}}}`,
+			},
+			{
+				name:     "query employee @requires field returning an empty list of an interface",
+				query:    `{ employee(id: 1) { id recommendedWorkItems(limit: 0) { __typename name } } }`,
+				expected: `{"data":{"employee":{"id":1,"recommendedWorkItems":[]}}}`,
+			},
+			// Pattern 9: Abstract return type — union
+			{
+				name:     "query employee @requires field returning a union (approval)",
+				query:    `{ employee(id: 1) { id latestWorkOperation { __typename ... on WorkApproval { comment approvedAt } ... on WorkRejection { reason rejectionCode } } } }`,
+				expected: `{"data":{"employee":{"id":1,"latestWorkOperation":{"__typename":"WorkApproval","comment":"Approved for Backend Architecture","approvedAt":"2024-01-01T00:00:00Z"}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning a union (rejection)",
+				query:    `{ employee(id: 3) { id latestWorkOperation { __typename ... on WorkApproval { comment approvedAt } ... on WorkRejection { reason rejectionCode } } } }`,
+				expected: `{"data":{"employee":{"id":3,"latestWorkOperation":{"__typename":"WorkRejection","reason":"Rejected for Growth Marketing","rejectionCode":"NON_TECHNICAL"}}}}`,
+			},
+			// Pattern 10: Abstract return type — nullable union
+			{
+				name:     "query employee @requires field returning a nullable union (approval)",
+				query:    `{ employee(id: 1) { id optionalLatestWorkOperation { __typename ... on WorkApproval { comment approvedAt } ... on WorkRejection { reason rejectionCode } } } }`,
+				expected: `{"data":{"employee":{"id":1,"optionalLatestWorkOperation":{"__typename":"WorkApproval","comment":"Latest operation approved for Backend Architecture","approvedAt":"2024-01-02T00:00:00Z"}}}}`,
+			},
+			{
+				name:     "query employee @requires field returning a nullable union (rejection)",
+				query:    `{ employee(id: 3) { id optionalLatestWorkOperation { __typename ... on WorkApproval { comment } ... on WorkRejection { reason rejectionCode } } } }`,
+				expected: `{"data":{"employee":{"id":3,"optionalLatestWorkOperation":{"__typename":"WorkRejection","reason":"Latest operation rejected for Growth Marketing","rejectionCode":"NO_TECHNICAL_OPERATION"}}}}`,
+			},
+			{
+				// An expertise spanning more than two words has no recorded operation, which must surface
+				// as null instead of an empty object.
+				name:     "query employee @requires field returning a nullable union resolves to null",
+				query:    `{ employee(id: 11) { id optionalLatestWorkOperation { __typename ... on WorkApproval { comment } ... on WorkRejection { reason } } } }`,
+				expected: `{"data":{"employee":{"id":11,"optionalLatestWorkOperation":null}}}`,
+			},
+			// Abstract return types resolved for a batch of representations
+			{
+				name:     "query employees with a @requires field returning an interface",
+				query:    `{ employees { id recommendedWorkItem { __typename name } } }`,
+				expected: `{"data":{"employees":[{"id":1,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Backend Architecture work item"}},{"id":2,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Fullstack Development work item"}},{"id":3,"recommendedWorkItem":{"__typename":"ManagementWorkItem","name":"Growth Marketing work item"}},{"id":4,"recommendedWorkItem":{"__typename":"ManagementWorkItem","name":"Operations Management work item"}},{"id":5,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Backend Systems work item"}},{"id":7,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Fullstack Development work item"}},{"id":8,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Fullstack Development work item"}},{"id":10,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Frontend Engineering work item"}},{"id":11,"recommendedWorkItem":{"__typename":"ManagementWorkItem","name":"Finance & Accounting work item"}},{"id":12,"recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Fullstack Development work item"}}]}}`,
+			},
+			{
+				name:     "query employees with a @requires field returning a nullable union",
+				query:    `{ employees { id optionalLatestWorkOperation { __typename } } }`,
+				expected: `{"data":{"employees":[{"id":1,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}},{"id":2,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}},{"id":3,"optionalLatestWorkOperation":{"__typename":"WorkRejection"}},{"id":4,"optionalLatestWorkOperation":{"__typename":"WorkRejection"}},{"id":5,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}},{"id":7,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}},{"id":8,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}},{"id":10,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}},{"id":11,"optionalLatestWorkOperation":null},{"id":12,"optionalLatestWorkOperation":{"__typename":"WorkApproval"}}]}}`,
+			},
+			{
+				name:     "query employee @requires fields returning abstract types combined with @requires fields returning scalars",
+				query:    `{ employee(id: 1) { id taggedProjectSummary workItemInfo recommendedWorkItem { __typename name } latestWorkOperation { __typename } } }`,
+				expected: `{"data":{"employee":{"id":1,"taggedProjectSummary":"expertise: Backend Architecture, project tags: [cloud, migration, priority, devops, ci-cd, infrastructure]","workItemInfo":"Technical: API Development (count: 15000)","recommendedWorkItem":{"__typename":"TechnicalWorkItem","name":"Backend Architecture work item"},"latestWorkOperation":{"__typename":"WorkApproval"}}}}`,
+			},
+			{
+				name:     "query non-existent employee with @requires fields returning abstract types returns null",
+				query:    `{ employee(id: 999) { id recommendedWorkItem { __typename } recommendedWorkItems(limit: 5) { __typename } latestWorkOperation { __typename } optionalLatestWorkOperation { __typename } } }`,
+				expected: `{"data":{"employee":null}}`,
+			},
+			{
+				name:     "query employee @requires field with field resolvers nested inside",
+				query:    `query { employee(id: 1) { workAudit { expertise riskScore(weight: 2) report { generatedAt findings { code severity remediation(detailed: true) { description estimatedHours } } } } } }`,
+				expected: `{"data":{"employee":{"workAudit":{"expertise":"Backend Architecture","riskScore":40,"report":{"generatedAt":"2024-01-01T00:00:00Z","findings":[{"code":"BACKEND","severity":1,"remediation":{"description":"Fix BACKEND (severity 1)","estimatedHours":12}},{"code":"ARCHITECTURE","severity":2,"remediation":{"description":"Fix ARCHITECTURE (severity 2)","estimatedHours":14.5}}]}}}}}`,
+			},
+			{
+				name:     "query employee @requires field with aliased field resolvers nested inside",
+				query:    `query { employee(id: 2) { workAudit { score: riskScore(weight: 0.5) report { findings { code short: remediation(detailed: false) { hours: estimatedHours } long: remediation(detailed: true) { description } } } } } }`,
+				expected: `{"data":{"employee":{"workAudit":{"score":10.5,"report":{"findings":[{"code":"FULLSTACK","short":{"hours":6.5},"long":{"description":"Fix FULLSTACK (severity 1)"}},{"code":"DEVELOPMENT","short":{"hours":7.5},"long":{"description":"Fix DEVELOPMENT (severity 2)"}}]}}}}}`,
+			},
+			{
+				name:     "query employee @requires field with field resolver below a plain field inside a field resolver",
+				query:    `query { employee(id: 1) { workAudit { report { findings { code remediation(detailed: false) { estimatedHours steps { title effort(multiplier: 0.5) } } } } } } }`,
+				expected: `{"data":{"employee":{"workAudit":{"report":{"findings":[{"code":"BACKEND","remediation":{"estimatedHours":5.5,"steps":[{"title":"Review BACKEND","effort":7},{"title":"Resolve BACKEND","effort":7.5}]}},{"code":"ARCHITECTURE","remediation":{"estimatedHours":8,"steps":[{"title":"Review ARCHITECTURE","effort":9.5},{"title":"Resolve ARCHITECTURE","effort":10}]}}]}}}}}`,
+			},
+			{
+				name:     "query employees with a field resolver on a @requires field",
+				query:    `query { employees { id workAudit { riskScore(weight: 1) } } }`,
+				expected: `{"data":{"employees":[{"id":1,"workAudit":{"riskScore":20}},{"id":2,"workAudit":{"riskScore":21}},{"id":3,"workAudit":{"riskScore":16}},{"id":4,"workAudit":{"riskScore":21}},{"id":5,"workAudit":{"riskScore":15}},{"id":7,"workAudit":{"riskScore":21}},{"id":8,"workAudit":{"riskScore":21}},{"id":10,"workAudit":{"riskScore":20}},{"id":11,"workAudit":{"riskScore":20}},{"id":12,"workAudit":{"riskScore":21}}]}}`,
+			},
+			{
+				name:     "query non-existent employee with field resolvers inside a @requires field returns null",
+				query:    `query { employee(id: 100) { workAudit { riskScore(weight: 1) report { findings { remediation(detailed: true) { estimatedHours } } } } } }`,
+				expected: `{"data":{"employee":null}}`,
+			},
+		}
+		run := func(t *testing.T, enableWireEncoding bool) {
+			testenv.Run(t, &testenv.Config{
+				RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
+				ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
+					cfg.Debug.PrintQueryPlans = true
+					cfg.EnableGRPCWireEncoding = enableWireEncoding
+				},
+				EnableGRPC: true,
+			},
+				func(t *testing.T, xEnv *testenv.Environment) {
+					for _, test := range tests {
+						t.Run(test.name, func(t *testing.T) {
+							t.Parallel()
 
-						response := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
-							Query: test.query,
+							response := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+								Query: test.query,
+							})
+
+							assert.Equal(t, test.expected, response.Body)
 						})
+					}
+				})
+		}
 
-						assert.Equal(t, test.expected, response.Body)
-					})
-				}
-			})
+		t.Run("with wire encoding", func(t *testing.T) {
+			t.Parallel()
+			run(t, true)
+		})
+
+		t.Run("with protoreflect", func(t *testing.T) {
+			t.Parallel()
+			run(t, false)
+		})
 	})
 
 	t.Run("Should send http headers as gRPC metadata to subgraphs", func(t *testing.T) {
@@ -632,7 +819,8 @@ func TestGRPCSubgraph(t *testing.T) {
 
 				// ensure content-type is present with the correct value
 				// even if the request headers have a different value
-				require.Equal(t, []string{"application/grpc"}, captured.Get("content-type"))
+				// We use our own codec to marshal the request, therefore the content-type contains a subtype (+proto).
+				require.Equal(t, []string{"application/grpc+proto"}, captured.Get("content-type"))
 
 				// host is handled by the HTTP stack and never forwarded
 				require.Empty(t, captured.Get("host"))
@@ -766,6 +954,65 @@ func TestGRPCSubgraph(t *testing.T) {
 				require.Equal(t, []string{"rojo=00f067aa0ba902b7"}, captured.Get("tracestate"))
 				require.Equal(t, []string{"de-DE,de;q=0.9,en;q=0.8"}, captured.Get("accept-language"))
 			})
+		})
+	})
+
+	t.Run("Should propagate trace context to the remote gRPC subgraph", func(t *testing.T) {
+		// Without any header propagation rule, the router must inject its own
+		// trace context (W3C traceparent) into the outgoing gRPC metadata so the
+		// remote service can continue the trace.
+		t.Parallel()
+
+		const (
+			incomingTraceID = "0af7651916cd43dd8448eb211c80319c"
+			incomingSpanID  = "b7ad6b7169203332"
+		)
+
+		var captured metadata.MD
+		exporter := tracetest.NewInMemoryExporter(t)
+
+		testenv.Run(t, &testenv.Config{
+			RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
+			EnableGRPC:               true,
+			TraceExporter:            exporter,
+			Subgraphs: testenv.SubgraphsConfig{
+				Projects: testenv.SubgraphConfig{
+					GRPCInterceptor: func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+						md, _ := metadata.FromIncomingContext(ctx)
+						captured = md.Copy()
+						return handler(ctx, req)
+					},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query { projects { id name } }`,
+				Header: http.Header{
+					"Traceparent": []string{"00-" + incomingTraceID + "-" + incomingSpanID + "-01"},
+				},
+			})
+
+			traceparent := captured.Get("traceparent")
+			require.Len(t, traceparent, 1)
+
+			// traceparent format: version-traceid-parentid-flags
+			parts := strings.Split(traceparent[0], "-")
+			require.Len(t, parts, 4)
+			require.Equal(t, incomingTraceID, parts[1], "subgraph should continue the incoming trace")
+			require.NotEqual(t, incomingSpanID, parts[2], "parent span should be created by the router, not forwarded from the client")
+			require.Equal(t, "01", parts[3])
+
+			// The parent span id received by the subgraph must belong to a span
+			// exported by the router.
+			var found bool
+			for _, s := range exporter.GetSpans().Snapshots() {
+				if s.SpanContext().SpanID().String() == parts[2] {
+					require.Equal(t, incomingTraceID, s.SpanContext().TraceID().String())
+					found = true
+					break
+				}
+			}
+			require.True(t, found, "parent span %s not found among router spans", parts[2])
 		})
 	})
 }

@@ -4,6 +4,88 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.18.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.18.1...@wundergraph/playground@0.18.2) (2026-12-11)
+
+**Note:** Version bump only for package @wundergraph/playground
+
+## [0.18.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.18.0...@wundergraph/playground@0.18.1) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/playground
+
+## [0.18.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.17.2...@wundergraph/playground@0.18.0) (2026-11-18)
+
+### Features
+
+* keep defer analysis across edits that leave the measured fields alone ([#3443](https://github.com/wundergraph/cosmo/issues/3443)) ([243300d](https://github.com/wundergraph/cosmo/commit/243300da850ee83d5ba997182c6106aef6d5a143)) (@gausie)
+
+## [0.17.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.17.1...@wundergraph/playground@0.17.2) (2026-11-12)
+
+### Bug Fixes
+
+* migrate all packages to Zod v4 ([#3511](https://github.com/wundergraph/cosmo/issues/3511)) ([68cc6a9](https://github.com/wundergraph/cosmo/commit/68cc6a9631b45ba4614963299dbc1186c661bdff)) (@comatory)
+
+## [0.17.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.17.0...@wundergraph/playground@0.17.1) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/playground
+
+## [0.17.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.16.0...@wundergraph/playground@0.17.0) (2026-10-28)
+
+### Features
+
+* measure defer advisor root field latency and surface in the panel ([#3427](https://github.com/wundergraph/cosmo/issues/3427)) ([2d49f63](https://github.com/wundergraph/cosmo/commit/2d49f63735fecd8fd7d9967f9fa8954f239b7277)) (@gausie)
+* show defer advisor latencies as pills in the query editor ([#3428](https://github.com/wundergraph/cosmo/issues/3428)) ([66dcfe3](https://github.com/wundergraph/cosmo/commit/66dcfe37adf55d3cdc7a92ef5e997e248f881981)) (@gausie)
+
+## [0.16.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.15.0...@wundergraph/playground@0.16.0) (2026-10-23)
+
+### Features
+
+* **playground:** show response cache data in the request trace ([#3360](https://github.com/wundergraph/cosmo/issues/3360)) ([de31a2b](https://github.com/wundergraph/cosmo/commit/de31a2b755fa02fcf2af2b5454aebc3368e83a06)) (@SkArchon)
+
+## [0.15.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.14.0...@wundergraph/playground@0.15.0) (2026-10-22)
+
+### Features
+
+* add simple defer panel (no advice just yet) ([#3393](https://github.com/wundergraph/cosmo/issues/3393)) ([949dfe9](https://github.com/wundergraph/cosmo/commit/949dfe9a183a1ff3a3a972f325c3d5446ef02906)) (@gausie)
+
+## [0.14.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.8...@wundergraph/playground@0.14.0) (2026-10-21)
+
+### Features
+
+* show defer status in the response toolbar ([#3380](https://github.com/wundergraph/cosmo/issues/3380)) ([7ded2cf](https://github.com/wundergraph/cosmo/commit/7ded2cf98d2815ef7c7c9ca05f768306c008eff8)) (@gausie)
+* stream deferred router responses in the playground ([#3379](https://github.com/wundergraph/cosmo/issues/3379)) ([a45995c](https://github.com/wundergraph/cosmo/commit/a45995c05917fae2bf20ae5aa243e2b156e2df75)) (@gausie)
+
+### Bug Fixes
+
+* introspection for input deprecated fields in the playground ([#3394](https://github.com/wundergraph/cosmo/issues/3394)) ([b7f1b8e](https://github.com/wundergraph/cosmo/commit/b7f1b8ee66913b437cdaad60cfb5a858012d6e82)) (@JivusAyrus)
+
+## [0.13.8](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.7...@wundergraph/playground@0.13.8) (2026-09-08)
+
+**Note:** Version bump only for package @wundergraph/playground
+
+## [0.13.7](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.6...@wundergraph/playground@0.13.7) (2026-08-26)
+
+**Note:** Version bump only for package @wundergraph/playground
+
+## [0.13.6](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.5...@wundergraph/playground@0.13.6) (2026-07-31)
+
+**Note:** Version bump only for package @wundergraph/playground
+
+## [0.13.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.3...@wundergraph/playground@0.13.5) (2026-06-26)
+
+### Bug Fixes
+
+* patch bump published npm packages ([#3021](https://github.com/wundergraph/cosmo/issues/3021)) ([f144989](https://github.com/wundergraph/cosmo/commit/f144989f69d58983fea7f74077c1a393395b1a4c)) (@gmas)
+
+## [0.13.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.2...@wundergraph/playground@0.13.3) (2026-06-25)
+
+### Bug Fixes
+
+* update dependencies ([#3003](https://github.com/wundergraph/cosmo/issues/3003)) ([341f51a](https://github.com/wundergraph/cosmo/commit/341f51a39feed1b4a5af08ab75bced269df2f5a8)) (@pepol)
+
+## [0.13.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.1...@wundergraph/playground@0.13.2) (2026-06-06)
+
+**Note:** Version bump only for package @wundergraph/playground
+
 ## [0.13.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/playground@0.13.0...@wundergraph/playground@0.13.1) (2026-05-01)
 
 **Note:** Version bump only for package @wundergraph/playground

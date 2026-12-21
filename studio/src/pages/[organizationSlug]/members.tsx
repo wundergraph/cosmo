@@ -17,6 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ClearableInput } from '@/components/ui/clearable-input';
 import { Input } from '@/components/ui/input';
 import { Loader } from '@/components/ui/loader';
 import { Pagination } from '@/components/ui/pagination';
@@ -30,7 +31,7 @@ import { useUser } from '@/hooks/use-user';
 import { NextPageWithLayout } from '@/lib/page';
 import { createConnectQueryKey, useMutation, useQuery } from '@connectrpc/connect-query';
 import { EllipsisVerticalIcon, ExclamationTriangleIcon, UserPlusIcon } from '@heroicons/react/24/outline';
-import { Cross1Icon, MagnifyingGlassIcon } from '@radix-ui/react-icons';
+import { MagnifyingGlassIcon } from '@radix-ui/react-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { OrgMember } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
@@ -52,6 +53,9 @@ import { UpdateMemberGroupDialog } from '@/components/members/update-member-grou
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { formatDateTime } from '@/lib/format-date';
 import { MultiGroupSelect } from '@/components/multi-group-select';
+import { buildUrl } from '@/lib/build-url';
+
+const DEFAULT_PAGE_SIZE = 20;
 
 const emailInputSchema = z.object({
   email: z.string().email(),
@@ -274,7 +278,7 @@ const PendingInvitations = () => {
   const user = useUser();
   const isAdmin = useIsAdmin();
 
-  const { pageSize, offset, pageNumber, search } = usePaginationParams();
+  const { pageSize, offset, pageNumber, search } = usePaginationParams({ defaultPageSize: DEFAULT_PAGE_SIZE });
 
   const [debouncedSearch] = useDebounce(search, 500);
 
@@ -331,7 +335,7 @@ const PendingInvitations = () => {
           </TableBody>
         </Table>
       </TableWrapper>
-      <Pagination limit={pageSize} noOfPages={noOfPages} pageNumber={pageNumber} />
+      <Pagination limit={pageSize} noOfPages={noOfPages} pageNumber={pageNumber} defaultPageSize={DEFAULT_PAGE_SIZE} />
     </>
   );
 };
@@ -341,7 +345,7 @@ const AcceptedMembers = () => {
   const isAdmin = useIsAdmin();
   const [selectedMember, setSelectedMember] = useState<OrgMember | undefined>();
 
-  const { pageSize, offset, pageNumber, search } = usePaginationParams();
+  const { pageSize, offset, pageNumber, search } = usePaginationParams({ defaultPageSize: DEFAULT_PAGE_SIZE });
 
   const [debouncedSearch] = useDebounce(search, 500);
 
@@ -413,7 +417,7 @@ const AcceptedMembers = () => {
           )}
         </Table>
       </TableWrapper>
-      <Pagination limit={pageSize} noOfPages={noOfPages} pageNumber={pageNumber} />
+      <Pagination limit={pageSize} noOfPages={noOfPages} pageNumber={pageNumber} defaultPageSize={DEFAULT_PAGE_SIZE} />
     </>
   );
 };
@@ -425,7 +429,7 @@ const MembersToolbar = () => {
   const isAdmin = useIsAdmin();
   const client = useQueryClient();
 
-  const { pageSize, offset, search } = usePaginationParams();
+  const { pageSize, offset, search } = usePaginationParams({ defaultPageSize: DEFAULT_PAGE_SIZE });
 
   const { data } = useQuery(isMemberLimitReached);
 
@@ -455,12 +459,16 @@ const MembersToolbar = () => {
           {!limitReached && (
             <InviteForm
               onSuccess={() => {
-                const pendingKey = createConnectQueryKey(getPendingOrganizationMembers, {
-                  pagination: {
-                    limit: pageSize,
-                    offset,
+                const pendingKey = createConnectQueryKey({
+                  schema: getPendingOrganizationMembers,
+                  input: {
+                    pagination: {
+                      limit: pageSize,
+                      offset,
+                    },
+                    search,
                   },
-                  search,
+                  cardinality: 'finite',
                 });
                 client.invalidateQueries({
                   queryKey: pendingKey,
@@ -470,7 +478,7 @@ const MembersToolbar = () => {
           )}
           {limitReached && (
             <Button variant="outline" asChild>
-              <Link href={`/${organizationSlug}/billing`}>View plans</Link>
+              <Link href={buildUrl('/:organizationSlug/billing', { organizationSlug })}>View plans</Link>
             </Button>
           )}
         </DialogContent>
@@ -487,7 +495,7 @@ const MembersPage: NextPageWithLayout = () => {
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebounce(search, 500);
 
-  const { pageSize, offset } = usePaginationParams();
+  const { pageSize, offset } = usePaginationParams({ defaultPageSize: DEFAULT_PAGE_SIZE });
 
   const { data } = useQuery(getPendingOrganizationMembers, {
     pagination: {
@@ -517,30 +525,24 @@ const MembersPage: NextPageWithLayout = () => {
             </TabsTrigger>
           </TabsList>
         </Tabs>
-        <div className="relative">
-          <MagnifyingGlassIcon className="absolute bottom-0 left-3 top-0 my-auto" />
-          <Input
-            placeholder="Search"
-            className="pl-8 pr-10"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              applyParams({ search: e.target.value });
-            }}
-          />
-          {search && (
-            <Button
-              variant="ghost"
-              className="absolute bottom-0 right-0 top-0 my-auto rounded-l-none"
-              onClick={() => {
-                setSearch('');
-                applyParams({ search: null });
-              }}
-            >
-              <Cross1Icon />
-            </Button>
-          )}
-        </div>
+        <ClearableInput
+          icon={<MagnifyingGlassIcon />}
+          placeholder="Search"
+          clearLabel="Clear search"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            applyParams({ search: e.target.value });
+          }}
+          onClear={
+            search
+              ? () => {
+                  setSearch('');
+                  applyParams({ search: null });
+                }
+              : undefined
+          }
+        />
       </div>
       {tab === 'current' ? <AcceptedMembers /> : <PendingInvitations />}
     </div>

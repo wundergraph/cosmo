@@ -4,11 +4,13 @@ import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'pathe';
 import pc from 'picocolors';
 import { execa } from 'execa';
+import { toJsonString } from '@bufbuild/protobuf';
+import { GRPCMappingSchema } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
 import {
   compileGraphQLToMapping,
   compileGraphQLToProto,
-  ProtoLock,
-  ProtoOption,
+  type ProtoLock,
+  type ProtoOption,
   validateGraphQLSDL,
 } from '@wundergraph/protographic';
 import prompts from 'prompts';
@@ -83,11 +85,11 @@ const COMMON_TOOL_VERSIONS: ToolVersionLanguageMapping = {
 };
 
 // Exact tool versions to be installed for the script, but you can specify a semver range to express compatibility
-const GO_TOOL_VERSIONS: ToolVersionLanguageMapping = {
+export const GO_TOOL_VERSIONS: ToolVersionLanguageMapping = {
   go: {
-    range: '>=1.22.0',
+    range: '>=1.26.0',
     envVar: 'GO_VERSION',
-    scriptVersion: '1.24.1',
+    scriptVersion: '1.26.8',
     versionCommand: 'go',
     versionFlag: 'version',
   },
@@ -522,8 +524,14 @@ async function installTools(language: string, shouldCleanup: boolean) {
 
 /**
  * Generate proto and mapping files from schema
+ * @param useWrapperTypes - Use wrapper types instead of proto3 optional for nullable scalars
  */
-export async function generateProtoAndMapping(pluginDir: string, protoOptions: ProtoOption[], spinner: any) {
+export async function generateProtoAndMapping(
+  pluginDir: string,
+  protoOptions: ProtoOption[],
+  spinner: any,
+  useWrapperTypes = false,
+) {
   const srcDir = resolve(pluginDir, 'src');
   const generatedDir = resolve(pluginDir, 'generated');
 
@@ -556,13 +564,17 @@ export async function generateProtoAndMapping(pluginDir: string, protoOptions: P
     spinner.text = 'Generating mapping and proto files...';
 
     const mapping = compileGraphQLToMapping(schema, serviceName);
-    await writeFile(resolve(generatedDir, 'mapping.json'), JSON.stringify(mapping, null, 2));
+    await writeFile(
+      resolve(generatedDir, 'mapping.json'),
+      toJsonString(GRPCMappingSchema, mapping, { prettySpaces: 2 }),
+    );
 
     const proto = compileGraphQLToProto(schema, {
       serviceName,
       packageName: 'service',
       protoOptions,
       lockData,
+      useWrapperTypes,
     });
 
     await writeFile(resolve(generatedDir, 'service.proto'), proto.proto);

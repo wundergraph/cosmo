@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.22.2](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.22.1...helm-cosmo@0.22.2) (2026-11-10)
+
+
+### Bug Fixes
+
+* **helm:** fix typo in controlplane split config loading template name ([#3500](https://github.com/wundergraph/cosmo/issues/3500)) ([a56a419](https://github.com/wundergraph/cosmo/commit/a56a4191de6f9372c6d905e870be008030e731e7))
+
+## [0.22.1](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.22.0...helm-cosmo@0.22.1) (2026-10-13)
+
+
+### Bug Fixes
+
+* **values.yaml:** fix clickhouse resources default ([#3301](https://github.com/wundergraph/cosmo/issues/3301)) ([b1fc0da](https://github.com/wundergraph/cosmo/commit/b1fc0da82d20e4fa131659f5ffadf40a59cc1bf1))
+
+## [0.22.0](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.21.0...helm-cosmo@0.22.0) (2026-10-12)
+
+
+### Features
+
+* add `enableSplitConfigLoading` job to helm ([#3344](https://github.com/wundergraph/cosmo/issues/3344)) ([3642dc4](https://github.com/wundergraph/cosmo/commit/3642dc496f892ff773076048334204207537a894))
+
+## [0.21.0](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.20.0...helm-cosmo@0.21.0) (2026-10-06)
+
+
+### Features
+
+* implement ptq rpc and index schemas ([#3138](https://github.com/wundergraph/cosmo/issues/3138)) ([0cfafef](https://github.com/wundergraph/cosmo/commit/0cfafef170f9c8d45a8a66afbb10cb4d72fc5971))
+* implement script for enabling `split-config-loading` ([#3227](https://github.com/wundergraph/cosmo/issues/3227)) ([e7162a7](https://github.com/wundergraph/cosmo/commit/e7162a756430e32d845ad0fe2f4152df59e01a03))
+
+
+### Bug Fixes
+
+* **helm:** allow disabling component ingress routes independently ([#3297](https://github.com/wundergraph/cosmo/issues/3297)) ([d2f3a95](https://github.com/wundergraph/cosmo/commit/d2f3a95d0ef82997ee131043e411671297b2e577))
+
+## [0.20.0](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.19.0...helm-cosmo@0.20.0) (2026-07-27)
+
+
+### Features
+
+* add script to delete data older than 90 days ([#2693](https://github.com/wundergraph/cosmo/issues/2693)) ([068592b](https://github.com/wundergraph/cosmo/commit/068592b99aaf5650327b7db7a5d0c4d421b345cc))
+* cron to enqueue inactive organizations for deletion ([#2418](https://github.com/wundergraph/cosmo/issues/2418)) ([1658315](https://github.com/wundergraph/cosmo/commit/1658315cb996954dd00c5c1af1bf2edf3509bb27))
+
+## [0.19.0](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.18.0...helm-cosmo@0.19.0) (2026-06-04)
+
+
+### Features
+
+* **helm:** add unhealthy pod eviction policy support to pdb ([#2907](https://github.com/wundergraph/cosmo/issues/2907)) ([39a83f2](https://github.com/wundergraph/cosmo/commit/39a83f2d2053b5a93af99244d584392c7fae65e6))
+
+## [0.18.0](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.17.0...helm-cosmo@0.18.0) (2026-05-11)
+
+
+### Features
+
+* **controlplane:** add support for failover s3 bucket in helm chart ([#2803](https://github.com/wundergraph/cosmo/issues/2803)) ([9780ce7](https://github.com/wundergraph/cosmo/commit/9780ce7b2b883de434bf846018bf28459ac27ea3))
+* **helm:** update minio to latest available version ([#2783](https://github.com/wundergraph/cosmo/issues/2783)) ([f5e7716](https://github.com/wundergraph/cosmo/commit/f5e77160cf2841a7dc27624d23abed77b718a099))
+
 ## [0.17.0](https://github.com/wundergraph/cosmo/compare/helm-cosmo@0.16.0...helm-cosmo@0.17.0) (2026-04-21)
 
 

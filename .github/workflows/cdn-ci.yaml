@@ -5,6 +5,12 @@ on:
       - 'pnpm-lock.yaml'
       - cdn-server/**/*
       - .github/workflows/cdn-ci.yaml
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/mise/**'
+      - '.github/actions/node/**'
+      - '.mise/locks/**'
+      - 'package.json'
 
 concurrency:
   group: ${{github.workflow}}-${{github.head_ref}}
@@ -33,7 +39,7 @@ jobs:
         run: pnpm run --filter ./cdn-server --filter ./cdn-server/cdn lint
 
       - name: Test
-        run: pnpm run --filter ./cdn-server/cdn test
+        run: pnpm run --filter ./cdn-server --filter ./cdn-server/cdn test
 
   build_push_image:
     # This is a limitation of GitHub. Only organization members can push to GitHub Container Registry

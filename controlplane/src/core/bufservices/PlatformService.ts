@@ -1,9 +1,15 @@
-import { ServiceImpl } from '@connectrpc/connect';
-import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_connect';
+import { HandlerContext, ServiceImpl } from '@connectrpc/connect';
+import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import type { AuthContext } from '../../types/index.js';
+import type { Authenticator } from '../services/Authentication.js';
+import { isAllowedWhileActingAsStaff } from '../services/StaffAccess.js';
+import { UnauthorizedError } from '../errors/errors.js';
+import { handleError } from '../util.js';
 import type { RouterOptions } from '../routes.js';
 import { getAnalyticsView } from './analytics/getAnalyticsView.js';
 import { getDashboardAnalyticsView } from './analytics/getDashboardAnalyticsView.js';
 import { getFieldUsage } from './analytics/getFieldUsage.js';
+import { getGraphFieldUsage } from './analytics/getGraphFieldUsage.js';
 import { getGraphMetrics } from './analytics/getGraphMetrics.js';
 import { getMetricsErrorRate } from './analytics/getMetricsErrorRate.js';
 import { getOperationContent } from './analytics/getOperationContent.js';
@@ -18,6 +24,7 @@ import { getAPIKeys } from './api-key/getAPIKeys.js';
 import { createBillingPortalSession } from './billing/createBillingPortalSession.js';
 import { createCheckoutSession } from './billing/createCheckoutSession.js';
 import { getBillingPlans } from './billing/getBillingPlans.js';
+import { getOrganizationBilling } from './billing/getOrganizationBilling.js';
 import { upgradePlan } from './billing/upgradePlan.js';
 import { computeCacheWarmerOperations } from './cache-warmer/computeCacheWarmerOperations.js';
 import { configureCacheWarmer } from './cache-warmer/configureCacheWarmer.js';
@@ -49,6 +56,7 @@ import { getFeatureFlagsInLatestCompositionByFederatedGraph } from './feature-fl
 import { getFeatureSubgraphs } from './feature-flag/getFeatureSubgraphs.js';
 import { getFeatureSubgraphsByFederatedGraph } from './feature-flag/getFeatureSubgraphsByFederatedGraph.js';
 import { getFeatureSubgraphsByFeatureFlag } from './feature-flag/getFeatureSubgraphsByFeatureFlag.js';
+import { recomposeFeatureFlag } from './feature-flag/recomposeFeatureFlag.js';
 import { updateFeatureFlag } from './feature-flag/updateFeatureFlag.js';
 import { checkFederatedGraph } from './federated-graph/checkFederatedGraph.js';
 import { createFederatedGraph } from './federated-graph/createFederatedGraph.js';
@@ -89,11 +97,19 @@ import { getOnboarding } from './onboarding/getOnboarding.js';
 import { createNamespace } from './namespace/createNamespace.js';
 import { deleteNamespace } from './namespace/deleteNamespace.js';
 import { getNamespace } from './namespace/getNamespace.js';
+import { updateNamespaceLoginMethods } from './namespace/updateNamespaceLoginMethods.js';
+import { listNamespaceLoginMethods } from './namespace/listNamespaceLoginMethods.js';
+import { getOrganizationLoginMethods } from './organization/getOrganizationLoginMethods.js';
+import { updateOrganizationLoginMethods } from './organization/updateOrganizationLoginMethods.js';
 import { getNamespaces } from './namespace/getNamespaces.js';
 import { renameNamespace } from './namespace/renameNamespace.js';
 import { createIntegration } from './notification/createIntegration.js';
 import { createOrganizationWebhookConfig } from './notification/createOrganizationWebhookConfig.js';
 import { deleteIntegration } from './notification/deleteIntegration.js';
+import { getAuditLogStreamConfig } from './audit-log-stream/getAuditLogStreamConfig.js';
+import { upsertAuditLogStreamConfig } from './audit-log-stream/upsertAuditLogStreamConfig.js';
+import { deleteAuditLogStreamConfig } from './audit-log-stream/deleteAuditLogStreamConfig.js';
+import { testAuditLogStreamConfig } from './audit-log-stream/testAuditLogStreamConfig.js';
 import { deleteOrganizationWebhookConfig } from './notification/deleteOrganizationWebhookConfig.js';
 import { getOrganizationIntegrations } from './notification/getOrganizationIntegrations.js';
 import { getOrganizationWebhookConfigs } from './notification/getOrganizationWebhookConfigs.js';
@@ -117,6 +133,7 @@ import { getPendingOrganizationMembers } from './organization/getPendingOrganiza
 import { isMemberLimitReached } from './organization/isMemberLimitReached.js';
 import { leaveOrganization } from './organization/leaveOrganization.js';
 import { updateFeatureSettings } from './organization/updateFeatureSettings.js';
+import { acceptFeatureTerms } from './organization/acceptFeatureTerms.js';
 import { updateOrganizationDetails } from './organization/updateOrganizationDetails.js';
 import { whoAmI } from './organization/whoAmI.js';
 import { getClients } from './persisted-operation/getClients.js';
@@ -124,9 +141,23 @@ import { getPersistedOperations } from './persisted-operation/getPersistedOperat
 import { publishPersistedOperations } from './persisted-operation/publishPersistedOperations.js';
 import { deletePersistedOperation } from './persisted-operation/deletePersistedOperation.js';
 import { checkPersistedOperationTraffic } from './persisted-operation/check-persisted-operation-traffic.js';
+import { previewDeleteClient } from './persisted-operation/previewDeleteClient.js';
+import { deleteClient } from './persisted-operation/deleteClient.js';
+import { createGraphCollection } from './graph-collection/createGraphCollection.js';
+import { createGraphCollectionOperation } from './graph-collection/createGraphCollectionOperation.js';
+import { deleteGraphCollection } from './graph-collection/deleteGraphCollection.js';
+import { deleteGraphCollectionOperation } from './graph-collection/deleteGraphCollectionOperation.js';
+import { getGraphCollectionOperation } from './graph-collection/getGraphCollectionOperation.js';
+import { getGraphCollections } from './graph-collection/getGraphCollections.js';
+import { renameGraphCollection } from './graph-collection/renameGraphCollection.js';
+import { renameGraphCollectionOperation } from './graph-collection/renameGraphCollectionOperation.js';
+import { shareGraphCollection } from './graph-collection/shareGraphCollection.js';
+import { updateGraphCollectionOperation } from './graph-collection/updateGraphCollectionOperation.js';
 import { createPlaygroundScript } from './playground/createPlaygroundScript.js';
 import { deletePlaygroundScript } from './playground/deletePlaygroundScript.js';
+import { getPlaygroundDefaultHeaders } from './playground/getPlaygroundDefaultHeaders.js';
 import { getPlaygroundScripts } from './playground/getPlaygroundScripts.js';
+import { updatePlaygroundDefaultHeaders } from './playground/updatePlaygroundDefaultHeaders.js';
 import { updatePlaygroundScript } from './playground/updatePlaygroundScript.js';
 import { listRouterCompatibilityVersions } from './router/listRouterCompatibilityVersions.js';
 import { getChangelogBySchemaVersion } from './schema-version/getChangelogBySchemaVersion.js';
@@ -134,10 +165,12 @@ import { getSdlBySchemaVersion } from './schema-version/getSdlBySchemaVersion.js
 import { createOIDCProvider } from './sso/createOIDCProvider.js';
 import { deleteOIDCProvider } from './sso/deleteOIDCProvider.js';
 import { getOIDCProvider } from './sso/getOIDCProvider.js';
+import { listOIDCProviders } from './sso/listOIDCProviders.js';
 import { updateIDPMappers } from './sso/updateIDPMappers.js';
 import { addReadme } from './subgraph/addReadme.js';
 import { checkSubgraphSchema } from './subgraph/checkSubgraphSchema.js';
 import { createFederatedSubgraph } from './subgraph/createFederatedSubgraph.js';
+import { createFederatedSubgraphs } from './subgraph/createFederatedSubgraphs.js';
 import { deleteFederatedSubgraph } from './subgraph/deleteFederatedSubgraph.js';
 import { fixSubgraphSchema } from './subgraph/fixSubgraphSchema.js';
 import { getLatestSubgraphSDL } from './subgraph/getLatestSubgraphSDL.js';
@@ -148,6 +181,8 @@ import { getSubgraphSDLFromLatestComposition } from './subgraph/getSubgraphSDLFr
 import { getSubgraphs } from './subgraph/getSubgraphs.js';
 import { moveSubgraph } from './subgraph/moveSubgraph.js';
 import { publishFederatedSubgraph } from './subgraph/publishFederatedSubgraph.js';
+import { publishFederatedSubgraphs } from './subgraph/publishFederatedSubgraphs.js';
+import { getBatchPublishJobStatus } from './subgraph/getBatchPublishJobStatus.js';
 import { updateSubgraph } from './subgraph/updateSubgraph.js';
 import { acceptOrDeclineInvitation } from './user/acceptOrDeclineInvitation.js';
 import { deleteUser } from './user/deleteUser.js';
@@ -184,9 +219,70 @@ import { getSubgraphCheckExtensionsConfig } from './check-extensions/getSubgraph
 import { configureSubgraphCheckExtensions } from './check-extensions/configureSubgraphCheckExtensions.js';
 import { initializeCosmoUser } from './user/initializeCosmoUser.js';
 import { listOrganizations } from './organization/listOrganizations.js';
+import { listAllOrganizations } from './organization/listAllOrganizations.js';
 import { recomposeGraph } from './graph/recomposeGraph.js';
 
+/**
+ * The platform service, closed to staff acting as staff except for the RPCs they may call. Checking here, by method
+ * name, covers every handler, including ones added later.
+ */
 export default function (opts: RouterOptions): Partial<ServiceImpl<typeof PlatformService>> {
+  const authenticator = authenticateOncePerRequest(opts.authenticator);
+  const service = platformService({ ...opts, authenticator });
+
+  return Object.fromEntries(
+    Object.entries(service).map(([methodName, method]) => {
+      if (isAllowedWhileActingAsStaff(methodName)) {
+        return [methodName, method];
+      }
+
+      const gatedMethod = async (req: never, ctx: HandlerContext) => {
+        if (await isRequestFromStaffActingAsStaff(authenticator, ctx)) {
+          return handleError(ctx, opts.logger, () => {
+            throw new UnauthorizedError();
+          });
+        }
+        // The handler reports its own errors.
+        return (method as (req: never, ctx: HandlerContext) => unknown)(req, ctx);
+      };
+      return [methodName, gatedMethod];
+    }),
+  ) as Partial<ServiceImpl<typeof PlatformService>>;
+}
+
+/**
+ * Handlers authenticate on their own, so the gate's authentication is shared with the handler's to avoid running it
+ * twice for one request.
+ */
+function authenticateOncePerRequest(authenticator: Authenticator): Authenticator {
+  const authContexts = new WeakMap<Headers, Promise<AuthContext>>();
+  return {
+    authenticate(headers) {
+      let authContext = authContexts.get(headers);
+      if (!authContext) {
+        authContext = authenticator.authenticate(headers);
+        authContexts.set(headers, authContext);
+      }
+      return authContext;
+    },
+    authenticateRouter: (headers) => authenticator.authenticateRouter(headers),
+    getUserInfo: (token) => authenticator.getUserInfo(token),
+  };
+}
+
+/**
+ * A request that fails to authenticate is left to its handler, which reports the failure in its own response.
+ */
+async function isRequestFromStaffActingAsStaff(authenticator: Authenticator, ctx: HandlerContext): Promise<boolean> {
+  try {
+    const authContext = await authenticator.authenticate(ctx.requestHeader);
+    return authContext.isActingAsStaff;
+  } catch {
+    return false;
+  }
+}
+
+function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof PlatformService>> {
   return {
     /*
     Mutations
@@ -244,6 +340,10 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
       return createFederatedSubgraph(opts, req, ctx);
     },
 
+    createFederatedSubgraphs: (req, ctx) => {
+      return createFederatedSubgraphs(opts, req, ctx);
+    },
+
     checkSubgraphSchema: (req, ctx) => {
       return checkSubgraphSchema(opts, req, ctx);
     },
@@ -262,6 +362,14 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     publishFederatedSubgraph: (req, ctx) => {
       return publishFederatedSubgraph(opts, req, ctx);
+    },
+
+    publishFederatedSubgraphs: (req, ctx) => {
+      return publishFederatedSubgraphs(opts, req, ctx);
+    },
+
+    getBatchPublishJobStatus: (req, ctx) => {
+      return getBatchPublishJobStatus(opts, req, ctx);
     },
 
     forceCheckSuccess: (req, ctx) => {
@@ -428,6 +536,22 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
       return deleteIntegration(opts, req, ctx);
     },
 
+    getAuditLogStreamConfig: (req, ctx) => {
+      return getAuditLogStreamConfig(opts, req, ctx);
+    },
+
+    upsertAuditLogStreamConfig: (req, ctx) => {
+      return upsertAuditLogStreamConfig(opts, req, ctx);
+    },
+
+    deleteAuditLogStreamConfig: (req, ctx) => {
+      return deleteAuditLogStreamConfig(opts, req, ctx);
+    },
+
+    testAuditLogStreamConfig: (req, ctx) => {
+      return testAuditLogStreamConfig(opts, req, ctx);
+    },
+
     createOIDCProvider: (req, ctx) => {
       return createOIDCProvider(opts, req, ctx);
     },
@@ -454,6 +578,10 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     updateFeatureSettings: (req, ctx) => {
       return updateFeatureSettings(opts, req, ctx);
+    },
+
+    acceptFeatureTerms: (req, ctx) => {
+      return acceptFeatureTerms(opts, req, ctx);
     },
 
     addReadme: (req, ctx) => {
@@ -513,6 +641,10 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     listOrganizations: (req, ctx) => {
       return listOrganizations(opts, req, ctx);
+    },
+
+    listAllOrganizations: (req, ctx) => {
+      return listAllOrganizations(opts, req, ctx);
     },
 
     getFederatedGraphSDLByName: (req, ctx) => {
@@ -640,12 +772,20 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
       return getFieldUsage(opts, req, ctx);
     },
 
+    getGraphFieldUsage: (req, ctx) => {
+      return getGraphFieldUsage(opts, req, ctx);
+    },
+
     getOperationContent: (req, ctx) => {
       return getOperationContent(opts, req, ctx);
     },
 
     getOIDCProvider: (req, ctx) => {
       return getOIDCProvider(opts, req, ctx);
+    },
+
+    listOIDCProviders: (req, ctx) => {
+      return listOIDCProviders(opts, req, ctx);
     },
 
     getPersistedOperations: (req, ctx) => {
@@ -658,6 +798,14 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     getClients: (req, ctx) => {
       return getClients(opts, req, ctx);
+    },
+
+    previewDeleteClient: (req, ctx) => {
+      return previewDeleteClient(opts, req, ctx);
+    },
+
+    deleteClient: (req, ctx) => {
+      return deleteClient(opts, req, ctx);
     },
 
     getOrganizationRequestsCount: (req, ctx) => {
@@ -695,6 +843,10 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     getBillingPlans: (req, ctx) => {
       return getBillingPlans(opts, req, ctx);
+    },
+
+    getOrganizationBilling: (req, ctx) => {
+      return getOrganizationBilling(opts, req, ctx);
     },
 
     getAuditLogs: (req, ctx) => {
@@ -805,6 +957,44 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
       return deletePlaygroundScript(opts, req, ctx);
     },
 
+    getGraphCollections: (req, ctx) => {
+      return getGraphCollections(opts, req, ctx);
+    },
+    getGraphCollectionOperation: (req, ctx) => {
+      return getGraphCollectionOperation(opts, req, ctx);
+    },
+    createGraphCollection: (req, ctx) => {
+      return createGraphCollection(opts, req, ctx);
+    },
+    renameGraphCollection: (req, ctx) => {
+      return renameGraphCollection(opts, req, ctx);
+    },
+    shareGraphCollection: (req, ctx) => {
+      return shareGraphCollection(opts, req, ctx);
+    },
+    deleteGraphCollection: (req, ctx) => {
+      return deleteGraphCollection(opts, req, ctx);
+    },
+    createGraphCollectionOperation: (req, ctx) => {
+      return createGraphCollectionOperation(opts, req, ctx);
+    },
+    updateGraphCollectionOperation: (req, ctx) => {
+      return updateGraphCollectionOperation(opts, req, ctx);
+    },
+    renameGraphCollectionOperation: (req, ctx) => {
+      return renameGraphCollectionOperation(opts, req, ctx);
+    },
+    deleteGraphCollectionOperation: (req, ctx) => {
+      return deleteGraphCollectionOperation(opts, req, ctx);
+    },
+    getPlaygroundDefaultHeaders: (req, ctx) => {
+      return getPlaygroundDefaultHeaders(opts, req, ctx);
+    },
+
+    updatePlaygroundDefaultHeaders: (req, ctx) => {
+      return updatePlaygroundDefaultHeaders(opts, req, ctx);
+    },
+
     getCacheWarmerOperations: (req, ctx) => {
       return getCacheWarmerOperations(opts, req, ctx);
     },
@@ -889,6 +1079,19 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
       return getNamespaceProposalConfig(opts, req, ctx);
     },
 
+    updateNamespaceLoginMethods: (req, ctx) => {
+      return updateNamespaceLoginMethods(opts, req, ctx);
+    },
+    listNamespaceLoginMethods: (req, ctx) => {
+      return listNamespaceLoginMethods(opts, req, ctx);
+    },
+    getOrganizationLoginMethods: (req, ctx) => {
+      return getOrganizationLoginMethods(opts, req, ctx);
+    },
+    updateOrganizationLoginMethods: (req, ctx) => {
+      return updateOrganizationLoginMethods(opts, req, ctx);
+    },
+
     getOperations: (req, ctx) => {
       return getOperations(opts, req, ctx);
     },
@@ -923,6 +1126,10 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     recomposeGraph: (req, ctx) => {
       return recomposeGraph(opts, req, ctx);
+    },
+
+    recomposeFeatureFlag: (req, ctx) => {
+      return recomposeFeatureFlag(opts, req, ctx);
     },
 
     getOnboarding: (req, ctx) => {

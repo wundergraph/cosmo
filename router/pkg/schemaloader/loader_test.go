@@ -1,6 +1,7 @@
 package schemaloader
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
@@ -152,6 +154,157 @@ type Query {
 	assert.Len(t, operations, 0, "Invalid operations should be skipped")
 }
 
+// TestVariableDescriptionInJSONSchema proves that a description attached to a
+// GraphQL variable definition ends up in the JSON schema that the MCP server
+// exposes as a tool's InputSchema.
+func TestVariableDescriptionInJSONSchema(t *testing.T) {
+	schemaStr := `
+schema { query: Query }
+type Query { employee(id: ID!): Employee }
+type Employee { id: ID! name: String! }
+`
+	schemaDoc, report := astparser.ParseGraphqlDocumentString(schemaStr)
+	require.False(t, report.HasErrors(), "failed to parse schema")
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schemaDoc))
+
+	opStr := `query FindEmployee(
+  "The unique identifier of the employee to fetch"
+  $id: ID!
+) {
+  employee(id: $id) { id name }
+}`
+	opDoc, report := astparser.ParseGraphqlDocumentString(opStr)
+	require.False(t, report.HasErrors(), "failed to parse operation")
+
+	ops := []Operation{{Name: "FindEmployee", Document: opDoc}}
+
+	builder := NewSchemaBuilder(&schemaDoc)
+	require.NoError(t, builder.BuildSchemaForOperation(&ops[0]))
+
+	var inputSchema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(ops[0].JSONSchema, &inputSchema))
+
+	idProp, ok := inputSchema.Properties["id"]
+	require.True(t, ok, "expected an 'id' property in the tool input schema")
+	require.Equal(t,
+		"The unique identifier of the employee to fetch",
+		idProp.Description,
+		"variable description should be visible in the MCP tool input schema")
+}
+
+// TestVariableDescriptionStrippedFromForwardedQuery proves that variable-definition
+// descriptions are removed from the OperationString forwarded to upstreams (which
+// reject them as invalid GraphQL), while still being retained on the loaded
+// Document so they can enrich the MCP tool input schema.
+func TestVariableDescriptionStrippedFromForwardedQuery(t *testing.T) {
+	schemaStr := `
+schema { query: Query }
+type Query { country(code: ID!): Country }
+type Country { name: String! capital: String }
+`
+	schemaDoc, report := astparser.ParseGraphqlDocumentString(schemaStr)
+	require.False(t, report.HasErrors(), "failed to parse schema")
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schemaDoc))
+
+	tempDir := t.TempDir()
+	opFile := `"""
+Look up a country.
+"""
+query GetCountry(
+  """
+  The ISO 3166-1 alpha-2 code
+  """
+  $code: ID!
+) {
+  country(code: $code) { name capital }
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "GetCountry.graphql"), []byte(opFile), 0644))
+
+	loader := NewOperationLoader(zap.NewNop(), &schemaDoc)
+	operations, err := loader.LoadOperationsFromDirectory(tempDir)
+	require.NoError(t, err)
+	require.Len(t, operations, 1)
+
+	op := operations[0]
+
+	// The query forwarded to the upstream must be plain, spec-standard GraphQL.
+	require.NotContains(t, op.OperationString, "ISO 3166-1",
+		"variable description must be stripped from the forwarded query")
+	require.NotContains(t, op.OperationString, "Look up a country",
+		"operation description must be stripped from the forwarded query")
+
+	// ...but the description is still retained for MCP tool metadata.
+	require.Equal(t, "Look up a country.", op.Description)
+
+	// ...and still reaches the JSON schema built from the loaded Document.
+	builder := NewSchemaBuilder(&schemaDoc)
+	require.NoError(t, builder.BuildSchemaForOperation(&operations[0]))
+	require.Contains(t, string(operations[0].JSONSchema), "The ISO 3166-1 alpha-2 code",
+		"variable description must still reach the MCP tool input schema")
+}
+
+// TestPrintOperationWithoutDescriptionsStripsFragment proves that the printing
+// helper also strips fragment-definition descriptions — older upstream servers
+// reject them just like operation and variable descriptions.
+func TestPrintOperationWithoutDescriptionsStripsFragment(t *testing.T) {
+	opStr := `"Top-level op description"
+query GetEmployee("var description" $id: ID!) {
+  employee(id: $id) { ...EmployeeBasics }
+}
+
+"Core employee identification fields used across surfaces."
+fragment EmployeeBasics on Employee { id name }`
+	opDoc, report := astparser.ParseGraphqlDocumentString(opStr)
+	require.False(t, report.HasErrors())
+
+	require.True(t, HasExecutableDescriptions(&opDoc))
+
+	out, err := PrintOperationWithoutDescriptions(&opDoc)
+	require.NoError(t, err)
+
+	assert.NotContains(t, out, "Top-level op description")
+	assert.NotContains(t, out, "var description")
+	assert.NotContains(t, out, "Core employee identification fields")
+
+	// Descriptions are restored on the document so JSON-schema building still sees them.
+	assert.True(t, opDoc.OperationDefinitions[0].Description.IsDefined,
+		"operation description should be restored after printing")
+	assert.True(t, opDoc.VariableDefinitions[0].Description.IsDefined,
+		"variable description should be restored after printing")
+	assert.True(t, opDoc.FragmentDefinitions[0].Description.IsDefined,
+		"fragment description should be restored after printing")
+}
+
+// TestLoadOperationsPreservesRawWhenNoDescriptions proves that operations
+// without any executable-definition descriptions skip the re-print pass and
+// keep the original file content as OperationString (preserves author formatting).
+func TestLoadOperationsPreservesRawWhenNoDescriptions(t *testing.T) {
+	schemaStr := `
+schema { query: Query }
+type Query { employees: [Employee!]! }
+type Employee { id: ID! name: String! }
+`
+	schemaDoc, report := astparser.ParseGraphqlDocumentString(schemaStr)
+	require.False(t, report.HasErrors())
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schemaDoc))
+
+	tempDir := t.TempDir()
+	// Distinctive whitespace / comments the astprinter would reformat away.
+	raw := "query ListEmployees {\n  # author comment\n  employees {\n    id\n    name\n  }\n}\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "ListEmployees.graphql"), []byte(raw), 0644))
+
+	loader := NewOperationLoader(zap.NewNop(), &schemaDoc)
+	operations, err := loader.LoadOperationsFromDirectory(tempDir)
+	require.NoError(t, err)
+	require.Len(t, operations, 1)
+	require.Equal(t, raw, operations[0].OperationString,
+		"operations without descriptions should preserve the raw file content")
+}
+
 // TestLoadOperationsFromEmptyDirectory tests loading from an empty directory
 func TestLoadOperationsFromEmptyDirectory(t *testing.T) {
 	tempDir := t.TempDir()
@@ -165,4 +318,79 @@ func TestLoadOperationsFromEmptyDirectory(t *testing.T) {
 	operations, err := loader.LoadOperationsFromDirectory(tempDir)
 	require.NoError(t, err)
 	assert.Len(t, operations, 0, "Empty directory should return no operations")
+}
+
+func TestLoadOperationsFromManifest(t *testing.T) {
+	schemaDoc, report := astparser.ParseGraphqlDocumentString(`
+schema {
+	query: Query
+	subscription: Subscription
+}
+
+type Query {
+	employees: [Employee!]!
+}
+
+type Subscription {
+	employeeUpdated: Employee!
+}
+
+type Employee {
+	id: ID!
+}
+`)
+	require.False(t, report.HasErrors())
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&schemaDoc))
+
+	t.Run("uses document names and skips anonymous and duplicate operations in key order", func(t *testing.T) {
+		const namedOp = `query ListEmployees { employees { id } }`
+		const duplicateOp = `query ListEmployees { employees { id } } # duplicate`
+		const anonymousOp = `{ employees { id } }`
+
+		core, logs := observer.New(zap.ErrorLevel)
+		loader := NewOperationLoader(zap.New(core), &schemaDoc)
+		operations := loader.LoadOperationsFromManifest(map[string]string{
+			"a": namedOp,
+			"b": duplicateOp,
+			"c": anonymousOp,
+		})
+
+		require.Len(t, operations, 1)
+		require.Equal(t, "ListEmployees", operations[0].Name)
+		require.Equal(t, namedOp, operations[0].OperationString)
+		anonymous := logs.FilterMessage("Skipping anonymous MCP operation").All()
+		require.Len(t, anonymous, 1)
+		require.Equal(t, "c", anonymous[0].ContextMap()["manifest_key"])
+		duplicates := logs.FilterMessage("MCP operation already exists").All()
+		require.Len(t, duplicates, 1)
+		require.Equal(t, "b", duplicates[0].ContextMap()["manifest_key"])
+		require.Equal(t, "ListEmployees", duplicates[0].ContextMap()["operation"])
+	})
+
+	t.Run("skips unsupported subscriptions when the manifest is otherwise valid", func(t *testing.T) {
+		loader := NewOperationLoader(zap.NewNop(), &schemaDoc)
+		operations := loader.LoadOperationsFromManifest(map[string]string{
+			"subscription": `subscription Updates { employeeUpdated { id } }`,
+		})
+
+		require.Empty(t, operations)
+	})
+
+	for _, candidate := range []struct {
+		name string
+		body string
+	}{
+		{"skips an operation that cannot be parsed and keeps the other operations", `query {`},
+		{"skips an operation that fails validation and keeps the other operations", `query Invalid { unknownField }`},
+	} {
+		t.Run(candidate.name, func(t *testing.T) {
+			loader := NewOperationLoader(zap.NewNop(), &schemaDoc)
+			operations := loader.LoadOperationsFromManifest(map[string]string{
+				"a": `query Valid { employees { id } }`,
+				"b": candidate.body,
+			})
+			require.Len(t, operations, 1)
+			require.Equal(t, "Valid", operations[0].Name)
+		})
+	}
 }

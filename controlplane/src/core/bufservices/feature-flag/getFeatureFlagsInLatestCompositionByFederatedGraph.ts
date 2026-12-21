@@ -1,13 +1,14 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
+  FeatureSubgraphInFlagComposition,
   GetFeatureFlagsInLatestCompositionByFederatedGraphRequest,
   GetFeatureFlagsInLatestCompositionByFederatedGraphResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { FeatureFlagDTO } from '../../../types/index.js';
+import { PlainMessage, FeatureFlagDTO } from '../../../types/index.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
+import { GraphCompositionRepository } from '../../repositories/GraphCompositionRepository.js';
 import { NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
@@ -38,6 +39,7 @@ export function getFeatureFlagsInLatestCompositionByFederatedGraph(
             details: `Namespace ${req.namespace} not found`,
           },
           featureFlags: [],
+          featureSubgraphs: [],
         };
       }
 
@@ -49,6 +51,7 @@ export function getFeatureFlagsInLatestCompositionByFederatedGraph(
             details: `Federated Graph '${req.federatedGraphName}' not found`,
           },
           featureFlags: [],
+          featureSubgraphs: [],
         };
       }
 
@@ -56,35 +59,53 @@ export function getFeatureFlagsInLatestCompositionByFederatedGraph(
         throw new UnauthorizedError();
       }
 
-      if (!federatedGraph.schemaVersionId) {
-        return {
-          response: {
-            code: EnumStatusCode.OK,
-          },
-          featureFlags: [],
-        };
-      }
-
       // Get feature flag IDs from the latest valid composition
-      const ffsInLatestValidComposition = await featureFlagRepo.getFeatureFlagSchemaVersionsByBaseSchemaVersion({
-        baseSchemaVersionId: federatedGraph.schemaVersionId,
+      const ffsInLatestValidComposition = await featureFlagRepo.getFeatureFlagSchemaVersionsInLatestComposition({
+        federatedGraphId: federatedGraph.id,
+        federatedGraphTargetId: federatedGraph.targetId,
       });
 
       const featureFlags: FeatureFlagDTO[] = [];
-      if (ffsInLatestValidComposition) {
-        for (const ff of ffsInLatestValidComposition) {
-          if (!ff.featureFlagId) {
-            continue;
-          }
-          const flag = await featureFlagRepo.getFeatureFlagById({
-            featureFlagId: ff.featureFlagId,
-            namespaceId: namespace.id,
-            includeSubgraphs: false,
-          });
-          if (flag) {
-            featureFlags.push(flag);
-          }
+      const flagIdByComposedSchemaVersionId = new Map<string, string>();
+      for (const ff of ffsInLatestValidComposition ?? []) {
+        if (!ff.featureFlagId) {
+          continue;
         }
+        const flag = await featureFlagRepo.getFeatureFlagById({
+          featureFlagId: ff.featureFlagId,
+          namespaceId: namespace.id,
+          includeSubgraphs: false,
+        });
+        if (flag) {
+          // True means the composition reported for this flag is its last successful one, not its latest.
+          featureFlags.push({ ...flag, hasFailedLatestComposition: ff.hasFailedLatestComposition });
+          flagIdByComposedSchemaVersionId.set(ff.id, ff.featureFlagId);
+        }
+      }
+
+      const compositionRepo = new GraphCompositionRepository(logger, opts.db);
+      const pinnedFeatureSubgraphs = await compositionRepo.getFeatureSubgraphsByComposedSchemaVersionIds({
+        schemaVersionIds: [...flagIdByComposedSchemaVersionId.keys()],
+        organizationId: authContext.organizationId,
+        rbac: authContext.rbac,
+      });
+
+      const featureSubgraphs: PlainMessage<FeatureSubgraphInFlagComposition>[] = [];
+      for (const pinned of pinnedFeatureSubgraphs) {
+        const featureFlagId = flagIdByComposedSchemaVersionId.get(pinned.composedSchemaVersionId);
+        if (!featureFlagId) {
+          continue;
+        }
+
+        featureSubgraphs.push({
+          featureFlagId,
+          id: pinned.id,
+          name: pinned.name,
+          targetId: pinned.targetId,
+          schemaVersionId: pinned.schemaVersionId,
+          routingUrl: pinned.routingUrl,
+          subscriptionUrl: pinned.subscriptionUrl ?? '',
+        });
       }
 
       return {
@@ -92,6 +113,7 @@ export function getFeatureFlagsInLatestCompositionByFederatedGraph(
           code: EnumStatusCode.OK,
         },
         featureFlags,
+        featureSubgraphs,
       };
     },
   );

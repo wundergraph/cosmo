@@ -1,3 +1,5 @@
+import { NamespaceGateEmptyState } from '@/components/dashboard/namespace-gate-empty-state';
+import { useParams } from 'next/navigation';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { formatDateTime } from '@/lib/format-date';
 import { cn } from '@/lib/utils';
@@ -15,6 +17,7 @@ import {
   PiGear,
   PiGraphLight,
   PiKey,
+  PiLockKey,
   PiReceipt,
   PiUserGear,
   PiUsers,
@@ -29,7 +32,9 @@ import { UserGroupIcon } from '@heroicons/react/24/outline';
 import { useCheckUserAccess } from '@/hooks/use-check-user-access';
 import { useUser } from '@/hooks/use-user';
 import { useStarBannerDisabled } from '@/hooks/use-star-banner-disabled';
+import { useBannerCount } from '@/hooks/use-banner-count';
 import { useWorkspace } from '@/hooks/use-workspace';
+import { buildUrl } from '@/lib/build-url';
 
 export const StarBanner = ({
   isDisabled,
@@ -75,6 +80,20 @@ export const OrganizationBanner = () => {
   const org = useCurrentOrganization();
 
   if (!org?.deactivation && !org?.deletion) {
+    if (org?.billing?.isBillDue) {
+      return (
+        <div className="flex w-full bg-destructive text-xs lg:justify-center xl:text-sm">
+          <p className="flex items-center gap-x-2 px-4 py-2">
+            <ExclamationTriangleIcon className="flex-shrink-0" />
+            <span className="flex gap-x-1 font-bold text-gray-950 dark:text-primary-foreground">
+              Your account has an unpaid balance and some features may be paused soon. To keep uninterrupted access to
+              Cosmo, please contact your admin.
+            </span>
+          </p>
+        </div>
+      );
+    }
+
     return null;
   }
 
@@ -104,18 +123,15 @@ export const OrganizationBanner = () => {
 export const DashboardLayout = ({ children }: LayoutProps) => {
   const router = useRouter();
   const user = useUser();
-  const organizationSlug = router.query.organizationSlug as string;
+  const { organizationSlug } = useParams<{ organizationSlug: string }>();
   const checkUserAccess = useCheckUserAccess();
   const [isStarBannerDisabled, setDisableStarBanner] = useStarBannerDisabled();
-  const { namespace } = useWorkspace();
+  const { namespace, namespaceByName, isLoading: isWorkspaceLoading } = useWorkspace();
 
   const isAdmin = checkUserAccess({ rolesToBe: ['organization-admin'] });
   const isAdminOrDeveloper = checkUserAccess({ rolesToBe: ['organization-admin', 'organization-developer'] });
   const isApiKeyManager = checkUserAccess({ rolesToBe: ['organization-apikey-manager'] });
-  const isOrganizationDeactivated = !!user?.currentOrganization.deactivation;
-  const isOrganizationPendingDeletion = !!user?.currentOrganization?.deletion;
-
-  const isBannerDisplayed = isOrganizationDeactivated || isOrganizationPendingDeletion || !isStarBannerDisabled;
+  const bannerCount = useBannerCount();
 
   const plans = useQuery(
     getBillingPlans,
@@ -126,8 +142,10 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
   );
 
   const links = useMemo(() => {
-    const basePath = `/${user?.currentOrganization.slug || organizationSlug}`;
     const nsQueryString = `?namespace=${encodeURIComponent(namespace.name)}`;
+    const basePath = buildUrl('/:organizationSlug', {
+      organizationSlug: user?.currentOrganization.slug || organizationSlug,
+    });
 
     const navigation: Partial<NavLink>[] = [
       {
@@ -220,12 +238,19 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
     }
 
     if (isAdmin) {
-      navigation.push({
-        title: 'Audit log',
-        href: basePath + '/audit-log',
-        icon: <AiOutlineAudit className="size-4" />,
-        separator: !isAdminOrDeveloper,
-      });
+      navigation.push(
+        {
+          title: 'Audit log',
+          href: basePath + '/audit-log',
+          icon: <AiOutlineAudit className="size-4" />,
+        },
+        {
+          title: 'Login Methods',
+          href: basePath + `/login-methods`,
+          icon: <PiLockKey className="size-4" />,
+          separator: !isAdminOrDeveloper,
+        },
+      );
     }
 
     if (isAdminOrDeveloper) {
@@ -276,6 +301,30 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
     user?.invitations,
   ]);
 
+  // When the current route is namespace-scoped and the workspace returns zero
+  // namespaces (most often because the IdP gate blocks the user's login method
+  // from every namespace), render an explainer in place of the page content.
+  // Org-level routes (settings, members, login-methods, audit log, ...) are
+  // unaffected so admins can still navigate to fix the mapping.
+  //
+  // Two flavors of namespace-scoped routes exist:
+  //   1. Index pages at `/[organizationSlug]/<page>` that take a `?namespace=`
+  //      query (graphs, subgraphs, feature-flags, policies, etc.).
+  //   2. Deep-link pages under `/[organizationSlug]/[namespace]/...`.
+  const NAMESPACE_SCOPED_PATH_PREFIXES = [
+    '/[organizationSlug]/graphs',
+    '/[organizationSlug]/subgraphs',
+    '/[organizationSlug]/feature-flags',
+    '/[organizationSlug]/policies',
+    '/[organizationSlug]/check-extensions',
+    '/[organizationSlug]/cache-warmer',
+  ];
+  const isNamespaceScopedRoute =
+    router.pathname.includes('[namespace]') ||
+    NAMESPACE_SCOPED_PATH_PREFIXES.some((prefix) => router.pathname.startsWith(prefix));
+  const hasNoNamespaces = !isWorkspaceLoading && namespaceByName.size === 0;
+  const bodyContent = isNamespaceScopedRoute && hasNoNamespaces ? <NamespaceGateEmptyState /> : children;
+
   return (
     <div className="2xl:flex 2xl:flex-1 2xl:flex-col 2xl:items-center">
       <StarBanner isDisabled={isStarBannerDisabled} setDisableStarBanner={setDisableStarBanner} />
@@ -284,15 +333,16 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
         className={cn(
           'flex w-full flex-1 flex-col bg-background font-sans antialiased lg:grid lg:grid-cols-[auto_minmax(10px,1fr)] lg:divide-x',
           {
-            'min-h-[calc(100vh-36px)]': isBannerDisplayed,
-            'min-h-screen': !isBannerDisplayed,
+            'min-h-[calc(100vh-72px)]': bannerCount === 2,
+            'min-h-[calc(100vh-36px)]': bannerCount === 1,
+            'min-h-screen': bannerCount === 0,
           },
         )}
       >
-        <SideNav links={links} isBannerDisplayed={isBannerDisplayed}>
-          {children}
+        <SideNav links={links} bannerCount={bannerCount}>
+          {bodyContent}
         </SideNav>
-        <main className="flex-1 lg:pt-0">{children}</main>
+        <main className="flex-1 lg:pt-0">{bodyContent}</main>
       </div>
     </div>
   );

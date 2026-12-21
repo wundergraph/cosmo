@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -6,12 +5,13 @@ import {
   GetNamespaceProposalConfigResponse,
   LintSeverity,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { CacheWarmerRepository } from '../../../core/repositories/CacheWarmerRepository.js';
 import { OrganizationRepository } from '../../../core/repositories/OrganizationRepository.js';
 import { NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
+import { UnauthorizedError } from '../../errors/errors.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { ProposalRepository } from '../../repositories/ProposalRepository.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getNamespaceProposalConfig(
   opts: RouterOptions,
@@ -27,11 +27,11 @@ export function getNamespaceProposalConfig(
     const namespaceRepo = new NamespaceRepository(opts.db, authContext.organizationId);
     const proposalRepo = new ProposalRepository(opts.db, authContext.organizationId);
 
-    const proposalsFeature = await organizationRepo.getFeature({
+    const proposalsFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'proposals',
     });
-    if (!proposalsFeature?.enabled) {
+    if (!proposalsFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
@@ -54,6 +54,10 @@ export function getNamespaceProposalConfig(
         checkSeverityLevel: LintSeverity.error,
         publishSeverityLevel: LintSeverity.error,
       };
+    }
+
+    if (!authContext.rbac.hasNamespaceReadAccess(namespace)) {
+      throw new UnauthorizedError();
     }
 
     if (!namespace.enableProposals) {

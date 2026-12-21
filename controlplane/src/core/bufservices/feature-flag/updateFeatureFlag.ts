@@ -1,17 +1,19 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   UpdateFeatureFlagRequest,
   UpdateFeatureFlagResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { joinLabel } from '@wundergraph/cosmo-shared';
+import { PlainMessage } from '../../../types/index.js';
+import { UnauthorizedError } from '../../errors/errors.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError, isValidLabels } from '../../util.js';
-import { UnauthorizedError } from '../../errors/errors.js';
 import { CompositionService } from '../../services/CompositionService.js';
+import { flushMapperIntoResponse, RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
+import { enrichLogger, getLogger, handleError, isValidLabels, normalizeLabels } from '../../util.js';
 
 export function updateFeatureFlag(
   opts: RouterOptions,
@@ -96,11 +98,69 @@ export function updateFeatureFlag(
       };
     }
 
+    // Determine whether the request actually changes anything. The update only touches the labels
+    // (when labels are provided or unsetLabels is set) and the feature subgraph set (when feature
+    // subgraph names are provided). If neither differs from what is currently stored, there is
+    // nothing to recompose, so we skip the write and composition entirely.
+    let labelsChanged = false;
+    const currentLabels = normalizeLabels(featureFlagDTO.labels).map((l) => joinLabel(l));
+    if (req.unsetLabels) {
+      labelsChanged = currentLabels.length > 0;
+    } else if (req.labels.length > 0) {
+      const newLabels = normalizeLabels(req.labels).map((l) => joinLabel(l));
+      labelsChanged =
+        currentLabels.length !== newLabels.length || currentLabels.some((label) => !newLabels.includes(label));
+    }
+
+    let featureSubgraphsChanged = false;
+    if (featureSubgraphIds.length > 0) {
+      const currentFeatureSubgraphIds = new Set(featureFlagDTO.featureSubgraphs.map((fs) => fs.id));
+      featureSubgraphsChanged =
+        featureSubgraphIds.length !== currentFeatureSubgraphIds.size ||
+        featureSubgraphIds.some((id) => !currentFeatureSubgraphIds.has(id));
+    }
+
+    if (!labelsChanged && !featureSubgraphsChanged) {
+      const auditLogRepo = new AuditLogRepository(opts.db);
+      await auditLogRepo.addAuditLog({
+        organizationId: authContext.organizationId,
+        organizationSlug: authContext.organizationSlug,
+        auditAction: 'feature_flag.updated',
+        action: 'updated',
+        actorId: authContext.userId,
+        auditableType: 'feature_flag',
+        auditableDisplayName: featureFlagDTO.name,
+        apiKeyName: authContext.apiKeyName,
+        actorDisplayName: authContext.userDisplayName,
+        actorType: auditActorType(authContext),
+        targetNamespaceId: namespace.id,
+        targetNamespaceDisplayName: namespace.name,
+      });
+
+      return {
+        response: {
+          code: EnumStatusCode.OK,
+        },
+        compositionErrors: [],
+        deploymentErrors: [],
+        compositionWarnings: [],
+        hasChanged: false,
+      };
+    }
+
     const prevFederatedGraphs = await featureFlagRepo.getFederatedGraphsByFeatureFlag({
       featureFlagId: featureFlagDTO.id,
       namespaceId: namespace.id,
       excludeDisabled: true,
     });
+
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
 
     const { deploymentErrors, compositionErrors, compositionWarnings, notFoundError } = await opts.db.transaction(
       async (tx) => {
@@ -123,7 +183,7 @@ export function updateFeatureFlag(
           auditableDisplayName: featureFlagDTO.name,
           apiKeyName: authContext.apiKeyName,
           actorDisplayName: authContext.userDisplayName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: namespace.id,
           targetNamespaceDisplayName: namespace.name,
         });
@@ -152,6 +212,7 @@ export function updateFeatureFlag(
           opts.chClient,
           opts.webhookProxyUrl,
           req.disableResolvabilityValidation,
+          mapperUpdater,
         );
 
         const compositionResult = await compositionService.composeAndDeployFeatureFlag({
@@ -180,7 +241,7 @@ export function updateFeatureFlag(
       };
     }
 
-    return {
+    return flushMapperIntoResponse(mapperUpdater, {
       response: {
         code:
           compositionErrors.length > 0
@@ -192,6 +253,7 @@ export function updateFeatureFlag(
       compositionErrors,
       deploymentErrors,
       compositionWarnings,
-    };
+      hasChanged: true,
+    });
   });
 }

@@ -215,7 +215,7 @@ func TestValidateExposedMetrics(t *testing.T) {
 			"go_memstats_heap_released_bytes",
 			"go_memstats_heap_sys_bytes",
 			"go_memstats_last_gc_time_seconds",
-			"go_memstats_lookups_total",
+			// "go_memstats_lookups_total", // Deprecated by go and not exposed anymore.
 			"go_memstats_mallocs_total",
 			"go_memstats_mcache_inuse_bytes",
 			"go_memstats_mcache_sys_bytes",
@@ -272,51 +272,55 @@ func TestValidateExposedMetrics(t *testing.T) {
 
 		expectedLabels := []*io_prometheus_client.LabelPair{
 			{
-				Name:  PointerOf("host_name"),
-				Value: PointerOf(mainListenAddr),
+				Name:  new("host_name"),
+				Value: new(mainListenAddr),
 			},
 			{
-				Name:  PointerOf("http_request_method"),
-				Value: PointerOf("POST"),
+				Name:  new("http_request_method"),
+				Value: new("POST"),
 			},
 			{
-				Name:  PointerOf("network_protocol_name"),
-				Value: PointerOf("connect"),
+				Name:  new("network_protocol_name"),
+				Value: new("connect"),
 			},
 			{
-				Name:  PointerOf("otel_scope_name"),
-				Value: PointerOf("cosmo.graphqlmetrics.prometheus"),
+				Name:  new("otel_scope_name"),
+				Value: new("cosmo.graphqlmetrics.prometheus"),
 			},
 			{
-				Name:  PointerOf("otel_scope_version"),
-				Value: PointerOf("0.0.1"),
+				Name:  new("otel_scope_version"),
+				Value: new("0.0.1"),
 			},
 			{
-				Name:  PointerOf("rpc_grpc_status_code"),
-				Value: PointerOf("0"),
+				Name:  new("otel_scope_schema_url"),
+				Value: new(""),
 			},
 			{
-				Name:  PointerOf("rpc_method"),
-				Value: PointerOf("PublishGraphQLMetrics"),
+				Name:  new("rpc_grpc_status_code"),
+				Value: new("0"),
 			},
 			{
-				Name:  PointerOf("rpc_service"),
-				Value: PointerOf("wg.cosmo.graphqlmetrics.v1.GraphQLMetricsService"),
+				Name:  new("rpc_method"),
+				Value: new("PublishGraphQLMetrics"),
 			},
 			{
-				Name:  PointerOf("rpc_system"),
-				Value: PointerOf("connect_rpc"),
+				Name:  new("rpc_service"),
+				Value: new("wg.cosmo.graphqlmetrics.v1.GraphQLMetricsService"),
 			},
 			{
-				Name:  PointerOf("wg_federated_graph_id"),
-				Value: PointerOf("fed123"),
+				Name:  new("rpc_system"),
+				Value: new("connect_rpc"),
 			},
 			{
-				Name:  PointerOf("wg_organization_id"),
-				Value: PointerOf("org123"),
+				Name:  new("wg_federated_graph_id"),
+				Value: new("fed123"),
+			},
+			{
+				Name:  new("wg_organization_id"),
+				Value: new("org123"),
 			},
 		}
-		require.Equal(t, expectedLabels, labels)
+		require.ElementsMatch(t, expectedLabels, labels)
 	})
 }
 
@@ -395,51 +399,55 @@ func TestValidateExposedAttributesWithoutClaims(t *testing.T) {
 
 		expectedLabels := []*io_prometheus_client.LabelPair{
 			{
-				Name:  PointerOf("host_name"),
-				Value: PointerOf(mainListenAddr),
+				Name:  new("host_name"),
+				Value: new(mainListenAddr),
 			},
 			{
-				Name:  PointerOf("http_request_method"),
-				Value: PointerOf("POST"),
+				Name:  new("http_request_method"),
+				Value: new("POST"),
 			},
 			{
-				Name:  PointerOf("network_protocol_name"),
-				Value: PointerOf("connect"),
+				Name:  new("network_protocol_name"),
+				Value: new("connect"),
 			},
 			{
-				Name:  PointerOf("otel_scope_name"),
-				Value: PointerOf("cosmo.graphqlmetrics.prometheus"),
+				Name:  new("otel_scope_name"),
+				Value: new("cosmo.graphqlmetrics.prometheus"),
 			},
 			{
-				Name:  PointerOf("otel_scope_version"),
-				Value: PointerOf("0.0.1"),
+				Name:  new("otel_scope_version"),
+				Value: new("0.0.1"),
 			},
 			{
-				Name:  PointerOf("rpc_grpc_status_code"),
-				Value: PointerOf("3"),
+				Name:  new("rpc_grpc_status_code"),
+				Value: new("3"),
 			},
 			{
-				Name:  PointerOf("rpc_method"),
-				Value: PointerOf("PublishGraphQLMetrics"),
+				Name:  new("otel_scope_schema_url"),
+				Value: new(""),
 			},
 			{
-				Name:  PointerOf("rpc_service"),
-				Value: PointerOf("wg.cosmo.graphqlmetrics.v1.GraphQLMetricsService"),
+				Name:  new("rpc_method"),
+				Value: new("PublishGraphQLMetrics"),
 			},
 			{
-				Name:  PointerOf("rpc_system"),
-				Value: PointerOf("connect_rpc"),
+				Name:  new("rpc_service"),
+				Value: new("wg.cosmo.graphqlmetrics.v1.GraphQLMetricsService"),
 			},
 			{
-				Name:  PointerOf("wg_federated_graph_id"),
-				Value: PointerOf(""),
+				Name:  new("rpc_system"),
+				Value: new("connect_rpc"),
 			},
 			{
-				Name:  PointerOf("wg_organization_id"),
-				Value: PointerOf(""),
+				Name:  new("wg_federated_graph_id"),
+				Value: new(""),
+			},
+			{
+				Name:  new("wg_organization_id"),
+				Value: new(""),
 			},
 		}
-		require.Equal(t, expectedLabels, labels)
+		require.ElementsMatch(t, expectedLabels, labels)
 	})
 }
 
@@ -450,8 +458,4 @@ func findMetricFamilyByName(mf []*io_prometheus_client.MetricFamily, name string
 		}
 	}
 	return nil
-}
-
-func PointerOf[T any](t T) *T {
-	return &t
 }

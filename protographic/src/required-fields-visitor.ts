@@ -18,10 +18,16 @@ import {
   SelectionSetNode,
   visit,
 } from 'graphql';
-import { ArgumentMapping, FieldMapping } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
+import { create } from '@bufbuild/protobuf';
+import {
+  ArgumentMappingSchema,
+  FieldMappingSchema,
+  type FieldMapping,
+} from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
 import {
   CompositeMessageDefinition,
   CompositeMessageKind,
+  ProtoFieldType,
   ProtoMessage,
   ProtoMessageField,
   RPCMethod,
@@ -37,7 +43,7 @@ import {
   formatKeyElements,
   graphqlArgumentToProtoField,
 } from './naming-conventions.js';
-import { getProtoTypeFromGraphQL } from './proto-utils.js';
+import { createNestedListWrapper, getProtoTypeFromGraphQL, listNameByNestingLevel } from './proto-utils.js';
 import { AbstractSelectionRewriter } from './abstract-selection-rewriter.js';
 
 /**
@@ -45,6 +51,14 @@ import { AbstractSelectionRewriter } from './abstract-selection-rewriter.js';
  * Each entity can have multiple @key directives, and each key needs its own RPC mapping.
  */
 type RequiredFieldMappings = Record<string, RequiredFieldMapping>;
+
+/**
+ * Options for RequiredFieldsVisitor
+ */
+export type RequiredFieldsVisitorOptions = {
+  /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */
+  useWrapperTypes?: boolean;
+};
 
 /**
  * Represents the mapping configuration for a single @requires field.
@@ -89,7 +103,7 @@ export class RequiredFieldsVisitor {
   private readonly fieldSetDoc: DocumentNode;
 
   private ancestors: GraphQLObjectType[] = [];
-  private currentType: GraphQLObjectType | undefined = this.objectType;
+  private currentType: GraphQLObjectType | undefined;
   private keyDirectives: DirectiveNode[] = [];
   private currentKeyFieldsString = '';
 
@@ -113,6 +127,9 @@ export class RequiredFieldsVisitor {
   /** Whether any field argument uses a protobuf wrapper type */
   private _usesWrapperTypes = false;
 
+  /** Generated ListOfX wrapper message definitions, keyed by wrapper name */
+  private _nestedListWrappers = new Map<string, string>();
+
   /**
    * Creates a new RequiredFieldsVisitor.
    *
@@ -128,7 +145,9 @@ export class RequiredFieldsVisitor {
     private readonly objectType: GraphQLObjectType,
     private readonly requiredField: GraphQLField<any, any, any>,
     fieldSet: string,
+    private readonly options: RequiredFieldsVisitorOptions = {},
   ) {
+    this.currentType = objectType;
     this.resolveKeyDirectives();
     this.fieldSetDoc = parse(`{ ${fieldSet} }`);
     this.normalizeSelectionSet();
@@ -153,16 +172,15 @@ export class RequiredFieldsVisitor {
         continue;
       }
 
-      const argumentMappings = this.requiredField.args.map(
-        (arg) =>
-          new ArgumentMapping({
-            original: arg.name,
-            mapped: graphqlArgumentToProtoField(arg.name),
-          }),
+      const argumentMappings = this.requiredField.args.map((arg) =>
+        create(ArgumentMappingSchema, {
+          original: arg.name,
+          mapped: graphqlArgumentToProtoField(arg.name),
+        }),
       );
 
       this.mapping[this.currentKeyFieldsString] = {
-        requiredFieldMapping: new FieldMapping({
+        requiredFieldMapping: create(FieldMappingSchema, {
           original: this.requiredField.name,
           mapped: graphqlFieldToProtoField(this.requiredField.name),
           argumentMappings,
@@ -214,6 +232,49 @@ export class RequiredFieldsVisitor {
    */
   public get usesWrapperTypes(): boolean {
     return this._usesWrapperTypes;
+  }
+
+  /**
+   * Returns the ListOfX wrapper message definitions generated while resolving
+   * required field types, keyed by wrapper name.
+   * Used by the caller to include these wrapper messages in the final proto output.
+   */
+  public get nestedListWrappers(): Map<string, string> {
+    return this._nestedListWrappers;
+  }
+
+  /**
+   * Maps a GraphQL type to its protobuf type and tracks the wrapper types and
+   * list wrapper messages it uses, so the caller can include them in the final proto output.
+   */
+  private getProtoType(graphqlType: GraphQLType): ProtoFieldType {
+    const protoType = getProtoTypeFromGraphQL(false, graphqlType, { useWrapperTypes: this.options.useWrapperTypes });
+    if (protoType.isWrapper) {
+      this._usesWrapperTypes = true;
+    }
+
+    this.trackListWrapper(protoType);
+    return protoType;
+  }
+
+  /**
+   * Tracks list wrapper messages produced by getProtoTypeFromGraphQL so the caller
+   * can include their definitions in the final proto output.
+   */
+  private trackListWrapper(protoType: ProtoFieldType): void {
+    const listWrapper = protoType.listWrapper;
+    if (!listWrapper) {
+      return;
+    }
+
+    for (let i = 1; i <= listWrapper.nestingLevel; i++) {
+      const wrapperName = listNameByNestingLevel(i, listWrapper.baseType);
+      if (this._nestedListWrappers.has(wrapperName)) {
+        continue;
+      }
+
+      this._nestedListWrappers.set(wrapperName, createNestedListWrapper(false, i, listWrapper.baseType));
+    }
   }
 
   /**
@@ -359,15 +420,13 @@ export class RequiredFieldsVisitor {
       const requireArgsMessage: ProtoMessage = {
         messageName: requireArgsMessageName,
         fields: this.requiredField.args.map((d, i): ProtoMessageField => {
-          const protoType = getProtoTypeFromGraphQL(false, d.type);
-          if (protoType.isWrapper) {
-            this._usesWrapperTypes = true;
-          }
+          const protoType = this.getProtoType(d.type);
           return {
             fieldName: graphqlArgumentToProtoField(d.name),
             typeName: protoType.typeName,
             fieldNumber: i + 1,
             isRepeated: protoType.isRepeated,
+            isOptional: protoType.isOptional,
           };
         }),
       };
@@ -398,7 +457,7 @@ export class RequiredFieldsVisitor {
     });
 
     // Get the type name from the required field
-    const typeInfo = getProtoTypeFromGraphQL(false, this.requiredField.type);
+    const typeInfo = this.getProtoType(this.requiredField.type);
 
     this.messageDefinitions.push({
       messageName: resultMessageName,
@@ -408,6 +467,7 @@ export class RequiredFieldsVisitor {
           typeName: typeInfo.typeName,
           fieldNumber: 1,
           isRepeated: typeInfo.isRepeated,
+          isOptional: typeInfo.isOptional,
         },
       ],
     });
@@ -445,12 +505,13 @@ export class RequiredFieldsVisitor {
       return;
     }
 
-    const typeInfo = getProtoTypeFromGraphQL(false, fieldDefinition.type);
+    const typeInfo = this.getProtoType(fieldDefinition.type);
     this.current.fields.push({
       fieldName: protoFieldName,
       typeName: typeInfo.typeName,
       fieldNumber: this.current?.fields.length + 1,
       isRepeated: typeInfo.isRepeated,
+      isOptional: typeInfo.isOptional,
       graphqlName: fieldDefinition.name,
       compositeType,
     });

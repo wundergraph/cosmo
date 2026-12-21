@@ -1,12 +1,12 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { InviteUserRequest, InviteUserResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { UserInviteService } from '../../services/UserInviteService.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function inviteUser(
   opts: RouterOptions,
@@ -35,6 +35,7 @@ export function inviteUser(
     await service.inviteUser({
       organizationId: authContext.organizationId,
       inviterUserId: authContext.userId,
+      inviterEmail: authContext.userDisplayName,
       email: req.email,
       groups: req.groups,
     });
@@ -49,7 +50,7 @@ export function inviteUser(
       auditableType: 'user',
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
     });
 
     return {

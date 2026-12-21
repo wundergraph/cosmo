@@ -47,6 +47,42 @@ const (
 	// PlatformServiceGetPlaygroundScriptsProcedure is the fully-qualified name of the PlatformService's
 	// GetPlaygroundScripts RPC.
 	PlatformServiceGetPlaygroundScriptsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetPlaygroundScripts"
+	// PlatformServiceGetPlaygroundDefaultHeadersProcedure is the fully-qualified name of the
+	// PlatformService's GetPlaygroundDefaultHeaders RPC.
+	PlatformServiceGetPlaygroundDefaultHeadersProcedure = "/wg.cosmo.platform.v1.PlatformService/GetPlaygroundDefaultHeaders"
+	// PlatformServiceUpdatePlaygroundDefaultHeadersProcedure is the fully-qualified name of the
+	// PlatformService's UpdatePlaygroundDefaultHeaders RPC.
+	PlatformServiceUpdatePlaygroundDefaultHeadersProcedure = "/wg.cosmo.platform.v1.PlatformService/UpdatePlaygroundDefaultHeaders"
+	// PlatformServiceGetGraphCollectionsProcedure is the fully-qualified name of the PlatformService's
+	// GetGraphCollections RPC.
+	PlatformServiceGetGraphCollectionsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetGraphCollections"
+	// PlatformServiceGetGraphCollectionOperationProcedure is the fully-qualified name of the
+	// PlatformService's GetGraphCollectionOperation RPC.
+	PlatformServiceGetGraphCollectionOperationProcedure = "/wg.cosmo.platform.v1.PlatformService/GetGraphCollectionOperation"
+	// PlatformServiceCreateGraphCollectionProcedure is the fully-qualified name of the
+	// PlatformService's CreateGraphCollection RPC.
+	PlatformServiceCreateGraphCollectionProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateGraphCollection"
+	// PlatformServiceRenameGraphCollectionProcedure is the fully-qualified name of the
+	// PlatformService's RenameGraphCollection RPC.
+	PlatformServiceRenameGraphCollectionProcedure = "/wg.cosmo.platform.v1.PlatformService/RenameGraphCollection"
+	// PlatformServiceShareGraphCollectionProcedure is the fully-qualified name of the PlatformService's
+	// ShareGraphCollection RPC.
+	PlatformServiceShareGraphCollectionProcedure = "/wg.cosmo.platform.v1.PlatformService/ShareGraphCollection"
+	// PlatformServiceDeleteGraphCollectionProcedure is the fully-qualified name of the
+	// PlatformService's DeleteGraphCollection RPC.
+	PlatformServiceDeleteGraphCollectionProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteGraphCollection"
+	// PlatformServiceCreateGraphCollectionOperationProcedure is the fully-qualified name of the
+	// PlatformService's CreateGraphCollectionOperation RPC.
+	PlatformServiceCreateGraphCollectionOperationProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateGraphCollectionOperation"
+	// PlatformServiceUpdateGraphCollectionOperationProcedure is the fully-qualified name of the
+	// PlatformService's UpdateGraphCollectionOperation RPC.
+	PlatformServiceUpdateGraphCollectionOperationProcedure = "/wg.cosmo.platform.v1.PlatformService/UpdateGraphCollectionOperation"
+	// PlatformServiceRenameGraphCollectionOperationProcedure is the fully-qualified name of the
+	// PlatformService's RenameGraphCollectionOperation RPC.
+	PlatformServiceRenameGraphCollectionOperationProcedure = "/wg.cosmo.platform.v1.PlatformService/RenameGraphCollectionOperation"
+	// PlatformServiceDeleteGraphCollectionOperationProcedure is the fully-qualified name of the
+	// PlatformService's DeleteGraphCollectionOperation RPC.
+	PlatformServiceDeleteGraphCollectionOperationProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteGraphCollectionOperation"
 	// PlatformServiceCreateNamespaceProcedure is the fully-qualified name of the PlatformService's
 	// CreateNamespace RPC.
 	PlatformServiceCreateNamespaceProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateNamespace"
@@ -98,9 +134,18 @@ const (
 	// PlatformServiceCreateFederatedSubgraphProcedure is the fully-qualified name of the
 	// PlatformService's CreateFederatedSubgraph RPC.
 	PlatformServiceCreateFederatedSubgraphProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateFederatedSubgraph"
+	// PlatformServiceCreateFederatedSubgraphsProcedure is the fully-qualified name of the
+	// PlatformService's CreateFederatedSubgraphs RPC.
+	PlatformServiceCreateFederatedSubgraphsProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateFederatedSubgraphs"
 	// PlatformServicePublishFederatedSubgraphProcedure is the fully-qualified name of the
 	// PlatformService's PublishFederatedSubgraph RPC.
 	PlatformServicePublishFederatedSubgraphProcedure = "/wg.cosmo.platform.v1.PlatformService/PublishFederatedSubgraph"
+	// PlatformServicePublishFederatedSubgraphsProcedure is the fully-qualified name of the
+	// PlatformService's PublishFederatedSubgraphs RPC.
+	PlatformServicePublishFederatedSubgraphsProcedure = "/wg.cosmo.platform.v1.PlatformService/PublishFederatedSubgraphs"
+	// PlatformServiceGetBatchPublishJobStatusProcedure is the fully-qualified name of the
+	// PlatformService's GetBatchPublishJobStatus RPC.
+	PlatformServiceGetBatchPublishJobStatusProcedure = "/wg.cosmo.platform.v1.PlatformService/GetBatchPublishJobStatus"
 	// PlatformServiceCreateFederatedGraphProcedure is the fully-qualified name of the PlatformService's
 	// CreateFederatedGraph RPC.
 	PlatformServiceCreateFederatedGraphProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateFederatedGraph"
@@ -160,6 +205,9 @@ const (
 	// PlatformServiceListOrganizationsProcedure is the fully-qualified name of the PlatformService's
 	// ListOrganizations RPC.
 	PlatformServiceListOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListOrganizations"
+	// PlatformServiceListAllOrganizationsProcedure is the fully-qualified name of the PlatformService's
+	// ListAllOrganizations RPC.
+	PlatformServiceListAllOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListAllOrganizations"
 	// PlatformServiceGetFederatedGraphsProcedure is the fully-qualified name of the PlatformService's
 	// GetFederatedGraphs RPC.
 	PlatformServiceGetFederatedGraphsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetFederatedGraphs"
@@ -319,6 +367,18 @@ const (
 	// PlatformServiceDeleteIntegrationProcedure is the fully-qualified name of the PlatformService's
 	// DeleteIntegration RPC.
 	PlatformServiceDeleteIntegrationProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteIntegration"
+	// PlatformServiceGetAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's GetAuditLogStreamConfig RPC.
+	PlatformServiceGetAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/GetAuditLogStreamConfig"
+	// PlatformServiceUpsertAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's UpsertAuditLogStreamConfig RPC.
+	PlatformServiceUpsertAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/UpsertAuditLogStreamConfig"
+	// PlatformServiceDeleteAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's DeleteAuditLogStreamConfig RPC.
+	PlatformServiceDeleteAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteAuditLogStreamConfig"
+	// PlatformServiceTestAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's TestAuditLogStreamConfig RPC.
+	PlatformServiceTestAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/TestAuditLogStreamConfig"
 	// PlatformServiceDeleteUserProcedure is the fully-qualified name of the PlatformService's
 	// DeleteUser RPC.
 	PlatformServiceDeleteUserProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteUser"
@@ -346,6 +406,9 @@ const (
 	// PlatformServiceGetOIDCProviderProcedure is the fully-qualified name of the PlatformService's
 	// GetOIDCProvider RPC.
 	PlatformServiceGetOIDCProviderProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOIDCProvider"
+	// PlatformServiceListOIDCProvidersProcedure is the fully-qualified name of the PlatformService's
+	// ListOIDCProviders RPC.
+	PlatformServiceListOIDCProvidersProcedure = "/wg.cosmo.platform.v1.PlatformService/ListOIDCProviders"
 	// PlatformServiceDeleteOIDCProviderProcedure is the fully-qualified name of the PlatformService's
 	// DeleteOIDCProvider RPC.
 	PlatformServiceDeleteOIDCProviderProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteOIDCProvider"
@@ -355,6 +418,12 @@ const (
 	// PlatformServiceGetClientsProcedure is the fully-qualified name of the PlatformService's
 	// GetClients RPC.
 	PlatformServiceGetClientsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetClients"
+	// PlatformServicePreviewDeleteClientProcedure is the fully-qualified name of the PlatformService's
+	// PreviewDeleteClient RPC.
+	PlatformServicePreviewDeleteClientProcedure = "/wg.cosmo.platform.v1.PlatformService/PreviewDeleteClient"
+	// PlatformServiceDeleteClientProcedure is the fully-qualified name of the PlatformService's
+	// DeleteClient RPC.
+	PlatformServiceDeleteClientProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteClient"
 	// PlatformServiceGetRoutersProcedure is the fully-qualified name of the PlatformService's
 	// GetRouters RPC.
 	PlatformServiceGetRoutersProcedure = "/wg.cosmo.platform.v1.PlatformService/GetRouters"
@@ -382,6 +451,9 @@ const (
 	// PlatformServiceUpdateFeatureSettingsProcedure is the fully-qualified name of the
 	// PlatformService's UpdateFeatureSettings RPC.
 	PlatformServiceUpdateFeatureSettingsProcedure = "/wg.cosmo.platform.v1.PlatformService/UpdateFeatureSettings"
+	// PlatformServiceAcceptFeatureTermsProcedure is the fully-qualified name of the PlatformService's
+	// AcceptFeatureTerms RPC.
+	PlatformServiceAcceptFeatureTermsProcedure = "/wg.cosmo.platform.v1.PlatformService/AcceptFeatureTerms"
 	// PlatformServiceGetSubgraphMembersProcedure is the fully-qualified name of the PlatformService's
 	// GetSubgraphMembers RPC.
 	PlatformServiceGetSubgraphMembersProcedure = "/wg.cosmo.platform.v1.PlatformService/GetSubgraphMembers"
@@ -427,6 +499,9 @@ const (
 	// PlatformServiceGetFieldUsageProcedure is the fully-qualified name of the PlatformService's
 	// GetFieldUsage RPC.
 	PlatformServiceGetFieldUsageProcedure = "/wg.cosmo.platform.v1.PlatformService/GetFieldUsage"
+	// PlatformServiceGetGraphFieldUsageProcedure is the fully-qualified name of the PlatformService's
+	// GetGraphFieldUsage RPC.
+	PlatformServiceGetGraphFieldUsageProcedure = "/wg.cosmo.platform.v1.PlatformService/GetGraphFieldUsage"
 	// PlatformServiceGetOrganizationRequestsCountProcedure is the fully-qualified name of the
 	// PlatformService's GetOrganizationRequestsCount RPC.
 	PlatformServiceGetOrganizationRequestsCountProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOrganizationRequestsCount"
@@ -511,6 +586,9 @@ const (
 	// PlatformServiceGetBillingPlansProcedure is the fully-qualified name of the PlatformService's
 	// GetBillingPlans RPC.
 	PlatformServiceGetBillingPlansProcedure = "/wg.cosmo.platform.v1.PlatformService/GetBillingPlans"
+	// PlatformServiceGetOrganizationBillingProcedure is the fully-qualified name of the
+	// PlatformService's GetOrganizationBilling RPC.
+	PlatformServiceGetOrganizationBillingProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOrganizationBilling"
 	// PlatformServiceCreateCheckoutSessionProcedure is the fully-qualified name of the
 	// PlatformService's CreateCheckoutSession RPC.
 	PlatformServiceCreateCheckoutSessionProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateCheckoutSession"
@@ -544,6 +622,18 @@ const (
 	// PlatformServiceGetNamespaceProposalConfigProcedure is the fully-qualified name of the
 	// PlatformService's GetNamespaceProposalConfig RPC.
 	PlatformServiceGetNamespaceProposalConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/GetNamespaceProposalConfig"
+	// PlatformServiceUpdateNamespaceLoginMethodsProcedure is the fully-qualified name of the
+	// PlatformService's UpdateNamespaceLoginMethods RPC.
+	PlatformServiceUpdateNamespaceLoginMethodsProcedure = "/wg.cosmo.platform.v1.PlatformService/UpdateNamespaceLoginMethods"
+	// PlatformServiceListNamespaceLoginMethodsProcedure is the fully-qualified name of the
+	// PlatformService's ListNamespaceLoginMethods RPC.
+	PlatformServiceListNamespaceLoginMethodsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListNamespaceLoginMethods"
+	// PlatformServiceGetOrganizationLoginMethodsProcedure is the fully-qualified name of the
+	// PlatformService's GetOrganizationLoginMethods RPC.
+	PlatformServiceGetOrganizationLoginMethodsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOrganizationLoginMethods"
+	// PlatformServiceUpdateOrganizationLoginMethodsProcedure is the fully-qualified name of the
+	// PlatformService's UpdateOrganizationLoginMethods RPC.
+	PlatformServiceUpdateOrganizationLoginMethodsProcedure = "/wg.cosmo.platform.v1.PlatformService/UpdateOrganizationLoginMethods"
 	// PlatformServiceGetProposalsByFederatedGraphProcedure is the fully-qualified name of the
 	// PlatformService's GetProposalsByFederatedGraph RPC.
 	PlatformServiceGetProposalsByFederatedGraphProcedure = "/wg.cosmo.platform.v1.PlatformService/GetProposalsByFederatedGraph"
@@ -577,6 +667,9 @@ const (
 	// PlatformServiceRecomposeGraphProcedure is the fully-qualified name of the PlatformService's
 	// RecomposeGraph RPC.
 	PlatformServiceRecomposeGraphProcedure = "/wg.cosmo.platform.v1.PlatformService/RecomposeGraph"
+	// PlatformServiceRecomposeFeatureFlagProcedure is the fully-qualified name of the PlatformService's
+	// RecomposeFeatureFlag RPC.
+	PlatformServiceRecomposeFeatureFlagProcedure = "/wg.cosmo.platform.v1.PlatformService/RecomposeFeatureFlag"
 	// PlatformServiceGetOnboardingProcedure is the fully-qualified name of the PlatformService's
 	// GetOnboarding RPC.
 	PlatformServiceGetOnboardingProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOnboarding"
@@ -588,195 +681,6 @@ const (
 	PlatformServiceFinishOnboardingProcedure = "/wg.cosmo.platform.v1.PlatformService/FinishOnboarding"
 )
 
-// These variables are the protoreflect.Descriptor objects for the RPCs defined in this package.
-var (
-	platformServiceServiceDescriptor                                                  = v1.File_wg_cosmo_platform_v1_platform_proto.Services().ByName("PlatformService")
-	platformServiceCreatePlaygroundScriptMethodDescriptor                             = platformServiceServiceDescriptor.Methods().ByName("CreatePlaygroundScript")
-	platformServiceDeletePlaygroundScriptMethodDescriptor                             = platformServiceServiceDescriptor.Methods().ByName("DeletePlaygroundScript")
-	platformServiceUpdatePlaygroundScriptMethodDescriptor                             = platformServiceServiceDescriptor.Methods().ByName("UpdatePlaygroundScript")
-	platformServiceGetPlaygroundScriptsMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("GetPlaygroundScripts")
-	platformServiceCreateNamespaceMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("CreateNamespace")
-	platformServiceDeleteNamespaceMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("DeleteNamespace")
-	platformServiceRenameNamespaceMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("RenameNamespace")
-	platformServiceGetNamespacesMethodDescriptor                                      = platformServiceServiceDescriptor.Methods().ByName("GetNamespaces")
-	platformServiceGetNamespaceMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("GetNamespace")
-	platformServiceGetWorkspaceMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("GetWorkspace")
-	platformServiceCreateContractMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("CreateContract")
-	platformServiceUpdateContractMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("UpdateContract")
-	platformServiceMoveFederatedGraphMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("MoveFederatedGraph")
-	platformServiceMoveSubgraphMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("MoveSubgraph")
-	platformServiceMoveMonographMethodDescriptor                                      = platformServiceServiceDescriptor.Methods().ByName("MoveMonograph")
-	platformServiceCreateMonographMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("CreateMonograph")
-	platformServicePublishMonographMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("PublishMonograph")
-	platformServiceDeleteMonographMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("DeleteMonograph")
-	platformServiceUpdateMonographMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("UpdateMonograph")
-	platformServiceMigrateMonographMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("MigrateMonograph")
-	platformServiceCreateFederatedSubgraphMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("CreateFederatedSubgraph")
-	platformServicePublishFederatedSubgraphMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("PublishFederatedSubgraph")
-	platformServiceCreateFederatedGraphMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("CreateFederatedGraph")
-	platformServiceDeleteFederatedGraphMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("DeleteFederatedGraph")
-	platformServiceDeleteFederatedSubgraphMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("DeleteFederatedSubgraph")
-	platformServiceCheckSubgraphSchemaMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("CheckSubgraphSchema")
-	platformServiceGetProposedSchemaOfCheckedSubgraphMethodDescriptor                 = platformServiceServiceDescriptor.Methods().ByName("GetProposedSchemaOfCheckedSubgraph")
-	platformServiceFixSubgraphSchemaMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("FixSubgraphSchema")
-	platformServiceUpdateFederatedGraphMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("UpdateFederatedGraph")
-	platformServiceUpdateSubgraphMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("UpdateSubgraph")
-	platformServiceCheckFederatedGraphMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("CheckFederatedGraph")
-	platformServiceWhoAmIMethodDescriptor                                             = platformServiceServiceDescriptor.Methods().ByName("WhoAmI")
-	platformServiceGenerateRouterTokenMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("GenerateRouterToken")
-	platformServiceGetRouterTokensMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetRouterTokens")
-	platformServiceDeleteRouterTokenMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("DeleteRouterToken")
-	platformServicePublishPersistedOperationsMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("PublishPersistedOperations")
-	platformServiceCheckPersistedOperationTrafficMethodDescriptor                     = platformServiceServiceDescriptor.Methods().ByName("CheckPersistedOperationTraffic")
-	platformServiceDeletePersistedOperationMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("DeletePersistedOperation")
-	platformServiceGetPersistedOperationsMethodDescriptor                             = platformServiceServiceDescriptor.Methods().ByName("GetPersistedOperations")
-	platformServiceGetAuditLogsMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("GetAuditLogs")
-	platformServiceInitializeCosmoUserMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("InitializeCosmoUser")
-	platformServiceListOrganizationsMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("ListOrganizations")
-	platformServiceGetFederatedGraphsMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("GetFederatedGraphs")
-	platformServiceGetFederatedGraphsBySubgraphLabelsMethodDescriptor                 = platformServiceServiceDescriptor.Methods().ByName("GetFederatedGraphsBySubgraphLabels")
-	platformServiceGetFederatedGraphByNameMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("GetFederatedGraphByName")
-	platformServiceGetFederatedGraphSDLByNameMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("GetFederatedGraphSDLByName")
-	platformServiceGetSubgraphsMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphs")
-	platformServiceGetSubgraphByNameMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphByName")
-	platformServiceGetSubgraphSDLFromLatestCompositionMethodDescriptor                = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphSDLFromLatestComposition")
-	platformServiceGetLatestSubgraphSDLMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("GetLatestSubgraphSDL")
-	platformServiceGetChecksByFederatedGraphNameMethodDescriptor                      = platformServiceServiceDescriptor.Methods().ByName("GetChecksByFederatedGraphName")
-	platformServiceGetCheckSummaryMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetCheckSummary")
-	platformServiceGetCheckOperationsMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("GetCheckOperations")
-	platformServiceForceCheckSuccessMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("ForceCheckSuccess")
-	platformServiceCreateOperationOverridesMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("CreateOperationOverrides")
-	platformServiceRemoveOperationOverridesMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("RemoveOperationOverrides")
-	platformServiceCreateOperationIgnoreAllOverrideMethodDescriptor                   = platformServiceServiceDescriptor.Methods().ByName("CreateOperationIgnoreAllOverride")
-	platformServiceRemoveOperationIgnoreAllOverrideMethodDescriptor                   = platformServiceServiceDescriptor.Methods().ByName("RemoveOperationIgnoreAllOverride")
-	platformServiceGetOperationOverridesMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("GetOperationOverrides")
-	platformServiceGetAllOverridesMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetAllOverrides")
-	platformServiceToggleChangeOverridesForAllOperationsMethodDescriptor              = platformServiceServiceDescriptor.Methods().ByName("ToggleChangeOverridesForAllOperations")
-	platformServiceCreateIgnoreOverridesForAllOperationsMethodDescriptor              = platformServiceServiceDescriptor.Methods().ByName("CreateIgnoreOverridesForAllOperations")
-	platformServiceGetOperationContentMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("GetOperationContent")
-	platformServiceGetFederatedGraphChangelogMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("GetFederatedGraphChangelog")
-	platformServiceCreateFederatedGraphTokenMethodDescriptor                          = platformServiceServiceDescriptor.Methods().ByName("CreateFederatedGraphToken")
-	platformServiceGetOrganizationBySlugMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationBySlug")
-	platformServiceGetOrganizationMembersMethodDescriptor                             = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationMembers")
-	platformServiceGetPendingOrganizationMembersMethodDescriptor                      = platformServiceServiceDescriptor.Methods().ByName("GetPendingOrganizationMembers")
-	platformServiceIsMemberLimitReachedMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("IsMemberLimitReached")
-	platformServiceInviteUserMethodDescriptor                                         = platformServiceServiceDescriptor.Methods().ByName("InviteUser")
-	platformServiceInviteUsersMethodDescriptor                                        = platformServiceServiceDescriptor.Methods().ByName("InviteUsers")
-	platformServiceGetAPIKeysMethodDescriptor                                         = platformServiceServiceDescriptor.Methods().ByName("GetAPIKeys")
-	platformServiceCreateAPIKeyMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("CreateAPIKey")
-	platformServiceUpdateAPIKeyMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("UpdateAPIKey")
-	platformServiceDeleteAPIKeyMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("DeleteAPIKey")
-	platformServiceRemoveOrganizationMemberMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("RemoveOrganizationMember")
-	platformServiceRemoveInvitationMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("RemoveInvitation")
-	platformServiceMigrateFromApolloMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("MigrateFromApollo")
-	platformServiceCreateOrganizationGroupMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("CreateOrganizationGroup")
-	platformServiceGetOrganizationGroupsMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationGroups")
-	platformServiceGetOrganizationGroupMembersMethodDescriptor                        = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationGroupMembers")
-	platformServiceUpdateOrganizationGroupMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("UpdateOrganizationGroup")
-	platformServiceDeleteOrganizationGroupMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("DeleteOrganizationGroup")
-	platformServiceCreateOrganizationWebhookConfigMethodDescriptor                    = platformServiceServiceDescriptor.Methods().ByName("CreateOrganizationWebhookConfig")
-	platformServiceGetOrganizationWebhookConfigsMethodDescriptor                      = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationWebhookConfigs")
-	platformServiceGetOrganizationWebhookMetaMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationWebhookMeta")
-	platformServiceUpdateOrganizationWebhookConfigMethodDescriptor                    = platformServiceServiceDescriptor.Methods().ByName("UpdateOrganizationWebhookConfig")
-	platformServiceDeleteOrganizationWebhookConfigMethodDescriptor                    = platformServiceServiceDescriptor.Methods().ByName("DeleteOrganizationWebhookConfig")
-	platformServiceGetOrganizationWebhookHistoryMethodDescriptor                      = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationWebhookHistory")
-	platformServiceGetWebhookDeliveryDetailsMethodDescriptor                          = platformServiceServiceDescriptor.Methods().ByName("GetWebhookDeliveryDetails")
-	platformServiceRedeliverWebhookMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("RedeliverWebhook")
-	platformServiceCreateIntegrationMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("CreateIntegration")
-	platformServiceGetOrganizationIntegrationsMethodDescriptor                        = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationIntegrations")
-	platformServiceUpdateIntegrationConfigMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("UpdateIntegrationConfig")
-	platformServiceDeleteIntegrationMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("DeleteIntegration")
-	platformServiceDeleteUserMethodDescriptor                                         = platformServiceServiceDescriptor.Methods().ByName("DeleteUser")
-	platformServiceDeleteOrganizationMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("DeleteOrganization")
-	platformServiceRestoreOrganizationMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("RestoreOrganization")
-	platformServiceLeaveOrganizationMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("LeaveOrganization")
-	platformServiceUpdateOrganizationDetailsMethodDescriptor                          = platformServiceServiceDescriptor.Methods().ByName("UpdateOrganizationDetails")
-	platformServiceUpdateOrgMemberGroupMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("UpdateOrgMemberGroup")
-	platformServiceIsGitHubAppInstalledMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("IsGitHubAppInstalled")
-	platformServiceCreateOIDCProviderMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("CreateOIDCProvider")
-	platformServiceGetOIDCProviderMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetOIDCProvider")
-	platformServiceDeleteOIDCProviderMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("DeleteOIDCProvider")
-	platformServiceUpdateIDPMappersMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("UpdateIDPMappers")
-	platformServiceGetClientsMethodDescriptor                                         = platformServiceServiceDescriptor.Methods().ByName("GetClients")
-	platformServiceGetRoutersMethodDescriptor                                         = platformServiceServiceDescriptor.Methods().ByName("GetRouters")
-	platformServiceGetInvitationsMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("GetInvitations")
-	platformServiceAcceptOrDeclineInvitationMethodDescriptor                          = platformServiceServiceDescriptor.Methods().ByName("AcceptOrDeclineInvitation")
-	platformServiceGetCompositionsMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetCompositions")
-	platformServiceGetCompositionDetailsMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("GetCompositionDetails")
-	platformServiceGetSdlBySchemaVersionMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("GetSdlBySchemaVersion")
-	platformServiceGetChangelogBySchemaVersionMethodDescriptor                        = platformServiceServiceDescriptor.Methods().ByName("GetChangelogBySchemaVersion")
-	platformServiceGetUserAccessibleResourcesMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("GetUserAccessibleResources")
-	platformServiceUpdateFeatureSettingsMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("UpdateFeatureSettings")
-	platformServiceGetSubgraphMembersMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphMembers")
-	platformServiceAddReadmeMethodDescriptor                                          = platformServiceServiceDescriptor.Methods().ByName("AddReadme")
-	platformServiceGetUserAccessiblePermissionsMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("GetUserAccessiblePermissions")
-	platformServiceCreateFeatureFlagMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("CreateFeatureFlag")
-	platformServiceDeleteFeatureFlagMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("DeleteFeatureFlag")
-	platformServiceUpdateFeatureFlagMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("UpdateFeatureFlag")
-	platformServiceEnableFeatureFlagMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("EnableFeatureFlag")
-	platformServiceGetAnalyticsViewMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("GetAnalyticsView")
-	platformServiceGetDashboardAnalyticsViewMethodDescriptor                          = platformServiceServiceDescriptor.Methods().ByName("GetDashboardAnalyticsView")
-	platformServiceGetTraceMethodDescriptor                                           = platformServiceServiceDescriptor.Methods().ByName("GetTrace")
-	platformServiceGetGraphMetricsMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetGraphMetrics")
-	platformServiceGetMetricsErrorRateMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("GetMetricsErrorRate")
-	platformServiceGetSubgraphMetricsMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphMetrics")
-	platformServiceGetSubgraphMetricsErrorRateMethodDescriptor                        = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphMetricsErrorRate")
-	platformServiceGetFieldUsageMethodDescriptor                                      = platformServiceServiceDescriptor.Methods().ByName("GetFieldUsage")
-	platformServiceGetOrganizationRequestsCountMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("GetOrganizationRequestsCount")
-	platformServiceCreateOrganizationMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("CreateOrganization")
-	platformServiceEnableLintingForTheNamespaceMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("EnableLintingForTheNamespace")
-	platformServiceConfigureNamespaceLintConfigMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("ConfigureNamespaceLintConfig")
-	platformServiceGetNamespaceLintConfigMethodDescriptor                             = platformServiceServiceDescriptor.Methods().ByName("GetNamespaceLintConfig")
-	platformServiceGetNamespaceChecksConfigMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("GetNamespaceChecksConfig")
-	platformServiceUpdateNamespaceChecksConfigMethodDescriptor                        = platformServiceServiceDescriptor.Methods().ByName("UpdateNamespaceChecksConfig")
-	platformServiceEnableGraphPruningMethodDescriptor                                 = platformServiceServiceDescriptor.Methods().ByName("EnableGraphPruning")
-	platformServiceConfigureNamespaceGraphPruningConfigMethodDescriptor               = platformServiceServiceDescriptor.Methods().ByName("ConfigureNamespaceGraphPruningConfig")
-	platformServiceGetNamespaceGraphPruningConfigMethodDescriptor                     = platformServiceServiceDescriptor.Methods().ByName("GetNamespaceGraphPruningConfig")
-	platformServiceGetFeatureFlagsMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetFeatureFlags")
-	platformServiceGetFeatureFlagByNameMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("GetFeatureFlagByName")
-	platformServiceGetFeatureSubgraphsByFeatureFlagMethodDescriptor                   = platformServiceServiceDescriptor.Methods().ByName("GetFeatureSubgraphsByFeatureFlag")
-	platformServiceGetFeatureSubgraphsMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("GetFeatureSubgraphs")
-	platformServiceGetFeatureFlagsByFederatedGraphMethodDescriptor                    = platformServiceServiceDescriptor.Methods().ByName("GetFeatureFlagsByFederatedGraph")
-	platformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphMethodDescriptor = platformServiceServiceDescriptor.Methods().ByName("GetFeatureFlagsInLatestCompositionByFederatedGraph")
-	platformServiceGetFeatureSubgraphsByFederatedGraphMethodDescriptor                = platformServiceServiceDescriptor.Methods().ByName("GetFeatureSubgraphsByFederatedGraph")
-	platformServiceGetFederatedGraphByIdMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("GetFederatedGraphById")
-	platformServiceGetSubgraphByIdMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphById")
-	platformServicePushCacheWarmerOperationMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("PushCacheWarmerOperation")
-	platformServiceGetCacheWarmerOperationsMethodDescriptor                           = platformServiceServiceDescriptor.Methods().ByName("GetCacheWarmerOperations")
-	platformServiceComputeCacheWarmerOperationsMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("ComputeCacheWarmerOperations")
-	platformServiceConfigureCacheWarmerMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("ConfigureCacheWarmer")
-	platformServiceGetCacheWarmerConfigMethodDescriptor                               = platformServiceServiceDescriptor.Methods().ByName("GetCacheWarmerConfig")
-	platformServiceDeleteCacheWarmerOperationMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("DeleteCacheWarmerOperation")
-	platformServiceGetSubgraphCheckExtensionsConfigMethodDescriptor                   = platformServiceServiceDescriptor.Methods().ByName("GetSubgraphCheckExtensionsConfig")
-	platformServiceConfigureSubgraphCheckExtensionsMethodDescriptor                   = platformServiceServiceDescriptor.Methods().ByName("ConfigureSubgraphCheckExtensions")
-	platformServiceGetBillingPlansMethodDescriptor                                    = platformServiceServiceDescriptor.Methods().ByName("GetBillingPlans")
-	platformServiceCreateCheckoutSessionMethodDescriptor                              = platformServiceServiceDescriptor.Methods().ByName("CreateCheckoutSession")
-	platformServiceCreateBillingPortalSessionMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("CreateBillingPortalSession")
-	platformServiceUpgradePlanMethodDescriptor                                        = platformServiceServiceDescriptor.Methods().ByName("UpgradePlan")
-	platformServiceListRouterCompatibilityVersionsMethodDescriptor                    = platformServiceServiceDescriptor.Methods().ByName("ListRouterCompatibilityVersions")
-	platformServiceSetGraphRouterCompatibilityVersionMethodDescriptor                 = platformServiceServiceDescriptor.Methods().ByName("SetGraphRouterCompatibilityVersion")
-	platformServiceCreateProposalMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("CreateProposal")
-	platformServiceGetProposalMethodDescriptor                                        = platformServiceServiceDescriptor.Methods().ByName("GetProposal")
-	platformServiceUpdateProposalMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("UpdateProposal")
-	platformServiceEnableProposalsForNamespaceMethodDescriptor                        = platformServiceServiceDescriptor.Methods().ByName("EnableProposalsForNamespace")
-	platformServiceConfigureNamespaceProposalConfigMethodDescriptor                   = platformServiceServiceDescriptor.Methods().ByName("ConfigureNamespaceProposalConfig")
-	platformServiceGetNamespaceProposalConfigMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("GetNamespaceProposalConfig")
-	platformServiceGetProposalsByFederatedGraphMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("GetProposalsByFederatedGraph")
-	platformServiceGetProposalChecksMethodDescriptor                                  = platformServiceServiceDescriptor.Methods().ByName("GetProposalChecks")
-	platformServiceGetOperationsMethodDescriptor                                      = platformServiceServiceDescriptor.Methods().ByName("GetOperations")
-	platformServiceGetClientsFromAnalyticsMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("GetClientsFromAnalytics")
-	platformServiceGetOperationClientsMethodDescriptor                                = platformServiceServiceDescriptor.Methods().ByName("GetOperationClients")
-	platformServiceGetOperationDeprecatedFieldsMethodDescriptor                       = platformServiceServiceDescriptor.Methods().ByName("GetOperationDeprecatedFields")
-	platformServiceValidateAndFetchPluginDataMethodDescriptor                         = platformServiceServiceDescriptor.Methods().ByName("ValidateAndFetchPluginData")
-	platformServiceLinkSubgraphMethodDescriptor                                       = platformServiceServiceDescriptor.Methods().ByName("LinkSubgraph")
-	platformServiceUnlinkSubgraphMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("UnlinkSubgraph")
-	platformServiceVerifyAPIKeyGraphAccessMethodDescriptor                            = platformServiceServiceDescriptor.Methods().ByName("VerifyAPIKeyGraphAccess")
-	platformServiceRecomposeGraphMethodDescriptor                                     = platformServiceServiceDescriptor.Methods().ByName("RecomposeGraph")
-	platformServiceGetOnboardingMethodDescriptor                                      = platformServiceServiceDescriptor.Methods().ByName("GetOnboarding")
-	platformServiceCreateOnboardingMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("CreateOnboarding")
-	platformServiceFinishOnboardingMethodDescriptor                                   = platformServiceServiceDescriptor.Methods().ByName("FinishOnboarding")
-)
-
 // PlatformServiceClient is a client for the wg.cosmo.platform.v1.PlatformService service.
 type PlatformServiceClient interface {
 	// PlaygroundScripts
@@ -784,6 +688,20 @@ type PlatformServiceClient interface {
 	DeletePlaygroundScript(context.Context, *connect.Request[v1.DeletePlaygroundScriptRequest]) (*connect.Response[v1.DeletePlaygroundScriptResponse], error)
 	UpdatePlaygroundScript(context.Context, *connect.Request[v1.UpdatePlaygroundScriptRequest]) (*connect.Response[v1.UpdatePlaygroundScriptResponse], error)
 	GetPlaygroundScripts(context.Context, *connect.Request[v1.GetPlaygroundScriptsRequest]) (*connect.Response[v1.GetPlaygroundScriptsResponse], error)
+	// Playground default headers
+	GetPlaygroundDefaultHeaders(context.Context, *connect.Request[v1.GetPlaygroundDefaultHeadersRequest]) (*connect.Response[v1.GetPlaygroundDefaultHeadersResponse], error)
+	UpdatePlaygroundDefaultHeaders(context.Context, *connect.Request[v1.UpdatePlaygroundDefaultHeadersRequest]) (*connect.Response[v1.UpdatePlaygroundDefaultHeadersResponse], error)
+	// GraphCollections
+	GetGraphCollections(context.Context, *connect.Request[v1.GetGraphCollectionsRequest]) (*connect.Response[v1.GetGraphCollectionsResponse], error)
+	GetGraphCollectionOperation(context.Context, *connect.Request[v1.GetGraphCollectionOperationRequest]) (*connect.Response[v1.GetGraphCollectionOperationResponse], error)
+	CreateGraphCollection(context.Context, *connect.Request[v1.CreateGraphCollectionRequest]) (*connect.Response[v1.CreateGraphCollectionResponse], error)
+	RenameGraphCollection(context.Context, *connect.Request[v1.RenameGraphCollectionRequest]) (*connect.Response[v1.RenameGraphCollectionResponse], error)
+	ShareGraphCollection(context.Context, *connect.Request[v1.ShareGraphCollectionRequest]) (*connect.Response[v1.ShareGraphCollectionResponse], error)
+	DeleteGraphCollection(context.Context, *connect.Request[v1.DeleteGraphCollectionRequest]) (*connect.Response[v1.DeleteGraphCollectionResponse], error)
+	CreateGraphCollectionOperation(context.Context, *connect.Request[v1.CreateGraphCollectionOperationRequest]) (*connect.Response[v1.CreateGraphCollectionOperationResponse], error)
+	UpdateGraphCollectionOperation(context.Context, *connect.Request[v1.UpdateGraphCollectionOperationRequest]) (*connect.Response[v1.UpdateGraphCollectionOperationResponse], error)
+	RenameGraphCollectionOperation(context.Context, *connect.Request[v1.RenameGraphCollectionOperationRequest]) (*connect.Response[v1.RenameGraphCollectionOperationResponse], error)
+	DeleteGraphCollectionOperation(context.Context, *connect.Request[v1.DeleteGraphCollectionOperationRequest]) (*connect.Response[v1.DeleteGraphCollectionOperationResponse], error)
 	// Namespaces
 	CreateNamespace(context.Context, *connect.Request[v1.CreateNamespaceRequest]) (*connect.Response[v1.CreateNamespaceResponse], error)
 	DeleteNamespace(context.Context, *connect.Request[v1.DeleteNamespaceRequest]) (*connect.Response[v1.DeleteNamespaceResponse], error)
@@ -810,8 +728,16 @@ type PlatformServiceClient interface {
 	MigrateMonograph(context.Context, *connect.Request[v1.MigrateMonographRequest]) (*connect.Response[v1.MigrateMonographResponse], error)
 	// CreateFederatedSubgraph creates a federated subgraph on the control plane.
 	CreateFederatedSubgraph(context.Context, *connect.Request[v1.CreateFederatedSubgraphRequest]) (*connect.Response[v1.CreateFederatedSubgraphResponse], error)
+	// CreateFederatedSubgraphs creates multiple federated subgraphs on the control plane in a single request. Either
+	// every subgraph is created or none is.
+	CreateFederatedSubgraphs(context.Context, *connect.Request[v1.CreateFederatedSubgraphsRequest]) (*connect.Response[v1.CreateFederatedSubgraphsResponse], error)
 	// PublishFederatedSubgraph pushes the schema of the subgraph to the control plane.
 	PublishFederatedSubgraph(context.Context, *connect.Request[v1.PublishFederatedSubgraphRequest]) (*connect.Response[v1.PublishFederatedSubgraphResponse], error)
+	// PublishFederatedSubgraphs pushes the schemas of multiple existing subgraphs to the control plane in a single
+	// request. Affected federated graphs (and their contracts / feature flags) are composed exactly once each.
+	PublishFederatedSubgraphs(context.Context, *connect.Request[v1.PublishFederatedSubgraphsRequest]) (*connect.Response[v1.PublishFederatedSubgraphsResponse], error)
+	// Gets the status of a batch publish job by the provided job identifier.
+	GetBatchPublishJobStatus(context.Context, *connect.Request[v1.GetBatchPublishJobStatusRequest]) (*connect.Response[v1.GetBatchPublishJobStatusResponse], error)
 	// CreateFederatedGraph creates a federated graph on the control plane.
 	CreateFederatedGraph(context.Context, *connect.Request[v1.CreateFederatedGraphRequest]) (*connect.Response[v1.CreateFederatedGraphResponse], error)
 	// DeleteFederatedGraph deletes a federated graph from the control plane.
@@ -850,6 +776,8 @@ type PlatformServiceClient interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -957,6 +885,14 @@ type PlatformServiceClient interface {
 	UpdateIntegrationConfig(context.Context, *connect.Request[v1.UpdateIntegrationConfigRequest]) (*connect.Response[v1.UpdateIntegrationConfigResponse], error)
 	// DeleteIntegration deletes an organization web integration hook
 	DeleteIntegration(context.Context, *connect.Request[v1.DeleteIntegrationRequest]) (*connect.Response[v1.DeleteIntegrationResponse], error)
+	// GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
+	GetAuditLogStreamConfig(context.Context, *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error)
+	// UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
+	UpsertAuditLogStreamConfig(context.Context, *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error)
+	// DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
+	DeleteAuditLogStreamConfig(context.Context, *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error)
+	// TestAuditLogStreamConfig sends a single test event to the configured collector
+	TestAuditLogStreamConfig(context.Context, *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error)
 	// DeleteUser deletes the user
 	DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error)
 	// DeleteOrganization deletes an organization
@@ -975,12 +911,18 @@ type PlatformServiceClient interface {
 	CreateOIDCProvider(context.Context, *connect.Request[v1.CreateOIDCProviderRequest]) (*connect.Response[v1.CreateOIDCProviderResponse], error)
 	// GetOIDCProvider gets the oidc provider connected the organization
 	GetOIDCProvider(context.Context, *connect.Request[v1.GetOIDCProviderRequest]) (*connect.Response[v1.GetOIDCProviderResponse], error)
+	// ListOIDCProviders lists all OIDC providers configured for the organization
+	ListOIDCProviders(context.Context, *connect.Request[v1.ListOIDCProvidersRequest]) (*connect.Response[v1.ListOIDCProvidersResponse], error)
 	// DeleteOIDCProvider deletes the oidc provider connected the organization
 	DeleteOIDCProvider(context.Context, *connect.Request[v1.DeleteOIDCProviderRequest]) (*connect.Response[v1.DeleteOIDCProviderResponse], error)
 	// UpdateIDPMappers updates the mappings of the oidc provider
 	UpdateIDPMappers(context.Context, *connect.Request[v1.UpdateIDPMappersRequest]) (*connect.Response[v1.UpdateIDPMappersResponse], error)
 	// GetClients returns all the clients of the federated graph
 	GetClients(context.Context, *connect.Request[v1.GetClientsRequest]) (*connect.Response[v1.GetClientsResponse], error)
+	// PreviewDeleteClient returns the affected operation count for deleting a client
+	PreviewDeleteClient(context.Context, *connect.Request[v1.PreviewDeleteClientRequest]) (*connect.Response[v1.PreviewDeleteClientResponse], error)
+	// DeleteClient deletes a registered client and its persisted operations
+	DeleteClient(context.Context, *connect.Request[v1.DeleteClientRequest]) (*connect.Response[v1.DeleteClientResponse], error)
 	// GetRouters returns all active routers of the federated graph
 	GetRouters(context.Context, *connect.Request[v1.GetRoutersRequest]) (*connect.Response[v1.GetRoutersResponse], error)
 	// GetInvitations returns all the invitations a user has received
@@ -997,8 +939,10 @@ type PlatformServiceClient interface {
 	GetChangelogBySchemaVersion(context.Context, *connect.Request[v1.GetChangelogBySchemaVersionRequest]) (*connect.Response[v1.GetChangelogBySchemaVersionResponse], error)
 	// GetUserAccessibleResources returns all the federated and subgraphs where the user has write permissions
 	GetUserAccessibleResources(context.Context, *connect.Request[v1.GetUserAccessibleResourcesRequest]) (*connect.Response[v1.GetUserAccessibleResourcesResponse], error)
-	// UpdateFeatureSettings updates the setinngs of features(ai, rbac, scim) of the organization
+	// UpdateFeatureSettings updates the settings of features of the organization
 	UpdateFeatureSettings(context.Context, *connect.Request[v1.UpdateFeatureSettingsRequest]) (*connect.Response[v1.UpdateFeatureSettingsResponse], error)
+	// AcceptFeatureTerms accepts the terms for an organization feature
+	AcceptFeatureTerms(context.Context, *connect.Request[v1.AcceptFeatureTermsRequest]) (*connect.Response[v1.AcceptFeatureTermsResponse], error)
 	// GetSubgraphMembers gets all the members of the subgraph
 	GetSubgraphMembers(context.Context, *connect.Request[v1.GetSubgraphMembersRequest]) (*connect.Response[v1.GetSubgraphMembersResponse], error)
 	// AddReadme adds a readme of a target, can be a subgraph or a federated graph
@@ -1022,6 +966,7 @@ type PlatformServiceClient interface {
 	GetSubgraphMetrics(context.Context, *connect.Request[v1.GetSubgraphMetricsRequest]) (*connect.Response[v1.GetSubgraphMetricsResponse], error)
 	GetSubgraphMetricsErrorRate(context.Context, *connect.Request[v1.GetSubgraphMetricsErrorRateRequest]) (*connect.Response[v1.GetSubgraphMetricsErrorRateResponse], error)
 	GetFieldUsage(context.Context, *connect.Request[v1.GetFieldUsageRequest]) (*connect.Response[v1.GetFieldUsageResponse], error)
+	GetGraphFieldUsage(context.Context, *connect.Request[v1.GetGraphFieldUsageRequest]) (*connect.Response[v1.GetGraphFieldUsageResponse], error)
 	GetOrganizationRequestsCount(context.Context, *connect.Request[v1.GetOrganizationRequestsCountRequest]) (*connect.Response[v1.GetOrganizationRequestsCountResponse], error)
 	CreateOrganization(context.Context, *connect.Request[v1.CreateOrganizationRequest]) (*connect.Response[v1.CreateOrganizationResponse], error)
 	// EnableLintingForTheNamespace enables the lint check for the namespace passed.
@@ -1072,10 +1017,13 @@ type PlatformServiceClient interface {
 	DeleteCacheWarmerOperation(context.Context, *connect.Request[v1.DeleteCacheWarmerOperationRequest]) (*connect.Response[v1.DeleteCacheWarmerOperationResponse], error)
 	GetSubgraphCheckExtensionsConfig(context.Context, *connect.Request[v1.GetSubgraphCheckExtensionsConfigRequest]) (*connect.Response[v1.GetSubgraphCheckExtensionsConfigResponse], error)
 	ConfigureSubgraphCheckExtensions(context.Context, *connect.Request[v1.ConfigureSubgraphCheckExtensionsRequest]) (*connect.Response[v1.ConfigureSubgraphCheckExtensionsResponse], error)
+	//
 	// Billing
-	// -----------------------------------------------------------------------------------------------------------------------------
+	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -1099,6 +1047,14 @@ type PlatformServiceClient interface {
 	ConfigureNamespaceProposalConfig(context.Context, *connect.Request[v1.ConfigureNamespaceProposalConfigRequest]) (*connect.Response[v1.ConfigureNamespaceProposalConfigResponse], error)
 	// GetNamespaceProposalConfig returns the proposal config of the namespace passed.
 	GetNamespaceProposalConfig(context.Context, *connect.Request[v1.GetNamespaceProposalConfigRequest]) (*connect.Response[v1.GetNamespaceProposalConfigResponse], error)
+	// UpdateNamespaceLoginMethods replaces the org's per-namespace login-method configuration in one call.
+	UpdateNamespaceLoginMethods(context.Context, *connect.Request[v1.UpdateNamespaceLoginMethodsRequest]) (*connect.Response[v1.UpdateNamespaceLoginMethodsResponse], error)
+	// ListNamespaceLoginMethods returns the login-method configuration for every restricted namespace in the org.
+	ListNamespaceLoginMethods(context.Context, *connect.Request[v1.ListNamespaceLoginMethodsRequest]) (*connect.Response[v1.ListNamespaceLoginMethodsResponse], error)
+	// GetOrganizationLoginMethods returns the org's allowed login methods (empty restriction = all allowed).
+	GetOrganizationLoginMethods(context.Context, *connect.Request[v1.GetOrganizationLoginMethodsRequest]) (*connect.Response[v1.GetOrganizationLoginMethodsResponse], error)
+	// UpdateOrganizationLoginMethods replaces the org's allowed login methods and reconciles namespace mappings.
+	UpdateOrganizationLoginMethods(context.Context, *connect.Request[v1.UpdateOrganizationLoginMethodsRequest]) (*connect.Response[v1.UpdateOrganizationLoginMethodsResponse], error)
 	// GetProposalsByFederatedGraph returns proposals for a federated graph.
 	GetProposalsByFederatedGraph(context.Context, *connect.Request[v1.GetProposalsByFederatedGraphRequest]) (*connect.Response[v1.GetProposalsByFederatedGraphResponse], error)
 	// GetProposalChecks returns checks for a proposal.
@@ -1121,6 +1077,8 @@ type PlatformServiceClient interface {
 	VerifyAPIKeyGraphAccess(context.Context, *connect.Request[v1.VerifyAPIKeyGraphAccessRequest]) (*connect.Response[v1.VerifyAPIKeyGraphAccessResponse], error)
 	// RecomposeGraph triggers a recomposition of the federated graph (or monograph) using its current subgraphs
 	RecomposeGraph(context.Context, *connect.Request[v1.RecomposeGraphRequest]) (*connect.Response[v1.RecomposeGraphResponse], error)
+	// RecomposeFeatureFlag triggers a recomposition of the feature flag using its current subgraphs
+	RecomposeFeatureFlag(context.Context, *connect.Request[v1.RecomposeFeatureFlagRequest]) (*connect.Response[v1.RecomposeFeatureFlagResponse], error)
 	// Onboarding
 	GetOnboarding(context.Context, *connect.Request[v1.GetOnboardingRequest]) (*connect.Response[v1.GetOnboardingResponse], error)
 	CreateOnboarding(context.Context, *connect.Request[v1.CreateOnboardingRequest]) (*connect.Response[v1.CreateOnboardingResponse], error)
@@ -1136,1116 +1094,1304 @@ type PlatformServiceClient interface {
 // http://api.acme.com or https://acme.com/grpc).
 func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) PlatformServiceClient {
 	baseURL = strings.TrimRight(baseURL, "/")
+	platformServiceMethods := v1.File_wg_cosmo_platform_v1_platform_proto.Services().ByName("PlatformService").Methods()
 	return &platformServiceClient{
 		createPlaygroundScript: connect.NewClient[v1.CreatePlaygroundScriptRequest, v1.CreatePlaygroundScriptResponse](
 			httpClient,
 			baseURL+PlatformServiceCreatePlaygroundScriptProcedure,
-			connect.WithSchema(platformServiceCreatePlaygroundScriptMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreatePlaygroundScript")),
 			connect.WithClientOptions(opts...),
 		),
 		deletePlaygroundScript: connect.NewClient[v1.DeletePlaygroundScriptRequest, v1.DeletePlaygroundScriptResponse](
 			httpClient,
 			baseURL+PlatformServiceDeletePlaygroundScriptProcedure,
-			connect.WithSchema(platformServiceDeletePlaygroundScriptMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeletePlaygroundScript")),
 			connect.WithClientOptions(opts...),
 		),
 		updatePlaygroundScript: connect.NewClient[v1.UpdatePlaygroundScriptRequest, v1.UpdatePlaygroundScriptResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdatePlaygroundScriptProcedure,
-			connect.WithSchema(platformServiceUpdatePlaygroundScriptMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdatePlaygroundScript")),
 			connect.WithClientOptions(opts...),
 		),
 		getPlaygroundScripts: connect.NewClient[v1.GetPlaygroundScriptsRequest, v1.GetPlaygroundScriptsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetPlaygroundScriptsProcedure,
-			connect.WithSchema(platformServiceGetPlaygroundScriptsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundScripts")),
+			connect.WithClientOptions(opts...),
+		),
+		getPlaygroundDefaultHeaders: connect.NewClient[v1.GetPlaygroundDefaultHeadersRequest, v1.GetPlaygroundDefaultHeadersResponse](
+			httpClient,
+			baseURL+PlatformServiceGetPlaygroundDefaultHeadersProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundDefaultHeaders")),
+			connect.WithClientOptions(opts...),
+		),
+		updatePlaygroundDefaultHeaders: connect.NewClient[v1.UpdatePlaygroundDefaultHeadersRequest, v1.UpdatePlaygroundDefaultHeadersResponse](
+			httpClient,
+			baseURL+PlatformServiceUpdatePlaygroundDefaultHeadersProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpdatePlaygroundDefaultHeaders")),
+			connect.WithClientOptions(opts...),
+		),
+		getGraphCollections: connect.NewClient[v1.GetGraphCollectionsRequest, v1.GetGraphCollectionsResponse](
+			httpClient,
+			baseURL+PlatformServiceGetGraphCollectionsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetGraphCollections")),
+			connect.WithClientOptions(opts...),
+		),
+		getGraphCollectionOperation: connect.NewClient[v1.GetGraphCollectionOperationRequest, v1.GetGraphCollectionOperationResponse](
+			httpClient,
+			baseURL+PlatformServiceGetGraphCollectionOperationProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetGraphCollectionOperation")),
+			connect.WithClientOptions(opts...),
+		),
+		createGraphCollection: connect.NewClient[v1.CreateGraphCollectionRequest, v1.CreateGraphCollectionResponse](
+			httpClient,
+			baseURL+PlatformServiceCreateGraphCollectionProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("CreateGraphCollection")),
+			connect.WithClientOptions(opts...),
+		),
+		renameGraphCollection: connect.NewClient[v1.RenameGraphCollectionRequest, v1.RenameGraphCollectionResponse](
+			httpClient,
+			baseURL+PlatformServiceRenameGraphCollectionProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("RenameGraphCollection")),
+			connect.WithClientOptions(opts...),
+		),
+		shareGraphCollection: connect.NewClient[v1.ShareGraphCollectionRequest, v1.ShareGraphCollectionResponse](
+			httpClient,
+			baseURL+PlatformServiceShareGraphCollectionProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ShareGraphCollection")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteGraphCollection: connect.NewClient[v1.DeleteGraphCollectionRequest, v1.DeleteGraphCollectionResponse](
+			httpClient,
+			baseURL+PlatformServiceDeleteGraphCollectionProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("DeleteGraphCollection")),
+			connect.WithClientOptions(opts...),
+		),
+		createGraphCollectionOperation: connect.NewClient[v1.CreateGraphCollectionOperationRequest, v1.CreateGraphCollectionOperationResponse](
+			httpClient,
+			baseURL+PlatformServiceCreateGraphCollectionOperationProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("CreateGraphCollectionOperation")),
+			connect.WithClientOptions(opts...),
+		),
+		updateGraphCollectionOperation: connect.NewClient[v1.UpdateGraphCollectionOperationRequest, v1.UpdateGraphCollectionOperationResponse](
+			httpClient,
+			baseURL+PlatformServiceUpdateGraphCollectionOperationProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpdateGraphCollectionOperation")),
+			connect.WithClientOptions(opts...),
+		),
+		renameGraphCollectionOperation: connect.NewClient[v1.RenameGraphCollectionOperationRequest, v1.RenameGraphCollectionOperationResponse](
+			httpClient,
+			baseURL+PlatformServiceRenameGraphCollectionOperationProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("RenameGraphCollectionOperation")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteGraphCollectionOperation: connect.NewClient[v1.DeleteGraphCollectionOperationRequest, v1.DeleteGraphCollectionOperationResponse](
+			httpClient,
+			baseURL+PlatformServiceDeleteGraphCollectionOperationProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("DeleteGraphCollectionOperation")),
 			connect.WithClientOptions(opts...),
 		),
 		createNamespace: connect.NewClient[v1.CreateNamespaceRequest, v1.CreateNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateNamespaceProcedure,
-			connect.WithSchema(platformServiceCreateNamespaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateNamespace")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteNamespace: connect.NewClient[v1.DeleteNamespaceRequest, v1.DeleteNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteNamespaceProcedure,
-			connect.WithSchema(platformServiceDeleteNamespaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteNamespace")),
 			connect.WithClientOptions(opts...),
 		),
 		renameNamespace: connect.NewClient[v1.RenameNamespaceRequest, v1.RenameNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceRenameNamespaceProcedure,
-			connect.WithSchema(platformServiceRenameNamespaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RenameNamespace")),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespaces: connect.NewClient[v1.GetNamespacesRequest, v1.GetNamespacesResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespacesProcedure,
-			connect.WithSchema(platformServiceGetNamespacesMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetNamespaces")),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespace: connect.NewClient[v1.GetNamespaceRequest, v1.GetNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceProcedure,
-			connect.WithSchema(platformServiceGetNamespaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetNamespace")),
 			connect.WithClientOptions(opts...),
 		),
 		getWorkspace: connect.NewClient[v1.GetWorkspaceRequest, v1.GetWorkspaceResponse](
 			httpClient,
 			baseURL+PlatformServiceGetWorkspaceProcedure,
-			connect.WithSchema(platformServiceGetWorkspaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetWorkspace")),
 			connect.WithClientOptions(opts...),
 		),
 		createContract: connect.NewClient[v1.CreateContractRequest, v1.CreateContractResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateContractProcedure,
-			connect.WithSchema(platformServiceCreateContractMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateContract")),
 			connect.WithClientOptions(opts...),
 		),
 		updateContract: connect.NewClient[v1.UpdateContractRequest, v1.UpdateContractResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateContractProcedure,
-			connect.WithSchema(platformServiceUpdateContractMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateContract")),
 			connect.WithClientOptions(opts...),
 		),
 		moveFederatedGraph: connect.NewClient[v1.MoveGraphRequest, v1.MoveGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceMoveFederatedGraphProcedure,
-			connect.WithSchema(platformServiceMoveFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("MoveFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		moveSubgraph: connect.NewClient[v1.MoveGraphRequest, v1.MoveGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceMoveSubgraphProcedure,
-			connect.WithSchema(platformServiceMoveSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("MoveSubgraph")),
 			connect.WithClientOptions(opts...),
 		),
 		moveMonograph: connect.NewClient[v1.MoveGraphRequest, v1.MoveGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceMoveMonographProcedure,
-			connect.WithSchema(platformServiceMoveMonographMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("MoveMonograph")),
 			connect.WithClientOptions(opts...),
 		),
 		createMonograph: connect.NewClient[v1.CreateMonographRequest, v1.CreateMonographResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateMonographProcedure,
-			connect.WithSchema(platformServiceCreateMonographMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateMonograph")),
 			connect.WithClientOptions(opts...),
 		),
 		publishMonograph: connect.NewClient[v1.PublishMonographRequest, v1.PublishMonographResponse](
 			httpClient,
 			baseURL+PlatformServicePublishMonographProcedure,
-			connect.WithSchema(platformServicePublishMonographMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("PublishMonograph")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteMonograph: connect.NewClient[v1.DeleteMonographRequest, v1.DeleteMonographResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteMonographProcedure,
-			connect.WithSchema(platformServiceDeleteMonographMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteMonograph")),
 			connect.WithClientOptions(opts...),
 		),
 		updateMonograph: connect.NewClient[v1.UpdateMonographRequest, v1.UpdateMonographResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateMonographProcedure,
-			connect.WithSchema(platformServiceUpdateMonographMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateMonograph")),
 			connect.WithClientOptions(opts...),
 		),
 		migrateMonograph: connect.NewClient[v1.MigrateMonographRequest, v1.MigrateMonographResponse](
 			httpClient,
 			baseURL+PlatformServiceMigrateMonographProcedure,
-			connect.WithSchema(platformServiceMigrateMonographMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("MigrateMonograph")),
 			connect.WithClientOptions(opts...),
 		),
 		createFederatedSubgraph: connect.NewClient[v1.CreateFederatedSubgraphRequest, v1.CreateFederatedSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateFederatedSubgraphProcedure,
-			connect.WithSchema(platformServiceCreateFederatedSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateFederatedSubgraph")),
+			connect.WithClientOptions(opts...),
+		),
+		createFederatedSubgraphs: connect.NewClient[v1.CreateFederatedSubgraphsRequest, v1.CreateFederatedSubgraphsResponse](
+			httpClient,
+			baseURL+PlatformServiceCreateFederatedSubgraphsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("CreateFederatedSubgraphs")),
 			connect.WithClientOptions(opts...),
 		),
 		publishFederatedSubgraph: connect.NewClient[v1.PublishFederatedSubgraphRequest, v1.PublishFederatedSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServicePublishFederatedSubgraphProcedure,
-			connect.WithSchema(platformServicePublishFederatedSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("PublishFederatedSubgraph")),
+			connect.WithClientOptions(opts...),
+		),
+		publishFederatedSubgraphs: connect.NewClient[v1.PublishFederatedSubgraphsRequest, v1.PublishFederatedSubgraphsResponse](
+			httpClient,
+			baseURL+PlatformServicePublishFederatedSubgraphsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("PublishFederatedSubgraphs")),
+			connect.WithClientOptions(opts...),
+		),
+		getBatchPublishJobStatus: connect.NewClient[v1.GetBatchPublishJobStatusRequest, v1.GetBatchPublishJobStatusResponse](
+			httpClient,
+			baseURL+PlatformServiceGetBatchPublishJobStatusProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetBatchPublishJobStatus")),
 			connect.WithClientOptions(opts...),
 		),
 		createFederatedGraph: connect.NewClient[v1.CreateFederatedGraphRequest, v1.CreateFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateFederatedGraphProcedure,
-			connect.WithSchema(platformServiceCreateFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteFederatedGraph: connect.NewClient[v1.DeleteFederatedGraphRequest, v1.DeleteFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteFederatedGraphProcedure,
-			connect.WithSchema(platformServiceDeleteFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteFederatedSubgraph: connect.NewClient[v1.DeleteFederatedSubgraphRequest, v1.DeleteFederatedSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteFederatedSubgraphProcedure,
-			connect.WithSchema(platformServiceDeleteFederatedSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteFederatedSubgraph")),
 			connect.WithClientOptions(opts...),
 		),
 		checkSubgraphSchema: connect.NewClient[v1.CheckSubgraphSchemaRequest, v1.CheckSubgraphSchemaResponse](
 			httpClient,
 			baseURL+PlatformServiceCheckSubgraphSchemaProcedure,
-			connect.WithSchema(platformServiceCheckSubgraphSchemaMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CheckSubgraphSchema")),
 			connect.WithClientOptions(opts...),
 		),
 		getProposedSchemaOfCheckedSubgraph: connect.NewClient[v1.GetProposedSchemaOfCheckedSubgraphRequest, v1.GetProposedSchemaOfCheckedSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetProposedSchemaOfCheckedSubgraphProcedure,
-			connect.WithSchema(platformServiceGetProposedSchemaOfCheckedSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetProposedSchemaOfCheckedSubgraph")),
 			connect.WithClientOptions(opts...),
 		),
 		fixSubgraphSchema: connect.NewClient[v1.FixSubgraphSchemaRequest, v1.FixSubgraphSchemaResponse](
 			httpClient,
 			baseURL+PlatformServiceFixSubgraphSchemaProcedure,
-			connect.WithSchema(platformServiceFixSubgraphSchemaMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("FixSubgraphSchema")),
 			connect.WithClientOptions(opts...),
 		),
 		updateFederatedGraph: connect.NewClient[v1.UpdateFederatedGraphRequest, v1.UpdateFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateFederatedGraphProcedure,
-			connect.WithSchema(platformServiceUpdateFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		updateSubgraph: connect.NewClient[v1.UpdateSubgraphRequest, v1.UpdateSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateSubgraphProcedure,
-			connect.WithSchema(platformServiceUpdateSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateSubgraph")),
 			connect.WithClientOptions(opts...),
 		),
 		checkFederatedGraph: connect.NewClient[v1.CheckFederatedGraphRequest, v1.CheckFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceCheckFederatedGraphProcedure,
-			connect.WithSchema(platformServiceCheckFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CheckFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		whoAmI: connect.NewClient[v1.WhoAmIRequest, v1.WhoAmIResponse](
 			httpClient,
 			baseURL+PlatformServiceWhoAmIProcedure,
-			connect.WithSchema(platformServiceWhoAmIMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("WhoAmI")),
 			connect.WithClientOptions(opts...),
 		),
 		generateRouterToken: connect.NewClient[v1.GenerateRouterTokenRequest, v1.GenerateRouterTokenResponse](
 			httpClient,
 			baseURL+PlatformServiceGenerateRouterTokenProcedure,
-			connect.WithSchema(platformServiceGenerateRouterTokenMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GenerateRouterToken")),
 			connect.WithClientOptions(opts...),
 		),
 		getRouterTokens: connect.NewClient[v1.GetRouterTokensRequest, v1.GetRouterTokensResponse](
 			httpClient,
 			baseURL+PlatformServiceGetRouterTokensProcedure,
-			connect.WithSchema(platformServiceGetRouterTokensMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetRouterTokens")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteRouterToken: connect.NewClient[v1.DeleteRouterTokenRequest, v1.DeleteRouterTokenResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteRouterTokenProcedure,
-			connect.WithSchema(platformServiceDeleteRouterTokenMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteRouterToken")),
 			connect.WithClientOptions(opts...),
 		),
 		publishPersistedOperations: connect.NewClient[v1.PublishPersistedOperationsRequest, v1.PublishPersistedOperationsResponse](
 			httpClient,
 			baseURL+PlatformServicePublishPersistedOperationsProcedure,
-			connect.WithSchema(platformServicePublishPersistedOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("PublishPersistedOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		checkPersistedOperationTraffic: connect.NewClient[v1.CheckPersistedOperationTrafficRequest, v1.CheckPersistedOperationTrafficResponse](
 			httpClient,
 			baseURL+PlatformServiceCheckPersistedOperationTrafficProcedure,
-			connect.WithSchema(platformServiceCheckPersistedOperationTrafficMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CheckPersistedOperationTraffic")),
 			connect.WithClientOptions(opts...),
 		),
 		deletePersistedOperation: connect.NewClient[v1.DeletePersistedOperationRequest, v1.DeletePersistedOperationResponse](
 			httpClient,
 			baseURL+PlatformServiceDeletePersistedOperationProcedure,
-			connect.WithSchema(platformServiceDeletePersistedOperationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeletePersistedOperation")),
 			connect.WithClientOptions(opts...),
 		),
 		getPersistedOperations: connect.NewClient[v1.GetPersistedOperationsRequest, v1.GetPersistedOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetPersistedOperationsProcedure,
-			connect.WithSchema(platformServiceGetPersistedOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetPersistedOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		getAuditLogs: connect.NewClient[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetAuditLogsProcedure,
-			connect.WithSchema(platformServiceGetAuditLogsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogs")),
 			connect.WithClientOptions(opts...),
 		),
 		initializeCosmoUser: connect.NewClient[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse](
 			httpClient,
 			baseURL+PlatformServiceInitializeCosmoUserProcedure,
-			connect.WithSchema(platformServiceInitializeCosmoUserMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("InitializeCosmoUser")),
 			connect.WithClientOptions(opts...),
 		),
 		listOrganizations: connect.NewClient[v1.ListOrganizationsRequest, v1.ListOrganizationsResponse](
 			httpClient,
 			baseURL+PlatformServiceListOrganizationsProcedure,
-			connect.WithSchema(platformServiceListOrganizationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+			connect.WithClientOptions(opts...),
+		),
+		listAllOrganizations: connect.NewClient[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse](
+			httpClient,
+			baseURL+PlatformServiceListAllOrganizationsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphs: connect.NewClient[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphsProcedure,
-			connect.WithSchema(platformServiceGetFederatedGraphsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphs")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphsBySubgraphLabels: connect.NewClient[v1.GetFederatedGraphsBySubgraphLabelsRequest, v1.GetFederatedGraphsBySubgraphLabelsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure,
-			connect.WithSchema(platformServiceGetFederatedGraphsBySubgraphLabelsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphsBySubgraphLabels")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphByName: connect.NewClient[v1.GetFederatedGraphByNameRequest, v1.GetFederatedGraphByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphByNameProcedure,
-			connect.WithSchema(platformServiceGetFederatedGraphByNameMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphByName")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphSDLByName: connect.NewClient[v1.GetFederatedGraphSDLByNameRequest, v1.GetFederatedGraphSDLByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphSDLByNameProcedure,
-			connect.WithSchema(platformServiceGetFederatedGraphSDLByNameMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphSDLByName")),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphs: connect.NewClient[v1.GetSubgraphsRequest, v1.GetSubgraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphsProcedure,
-			connect.WithSchema(platformServiceGetSubgraphsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphs")),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphByName: connect.NewClient[v1.GetSubgraphByNameRequest, v1.GetSubgraphByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphByNameProcedure,
-			connect.WithSchema(platformServiceGetSubgraphByNameMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphByName")),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphSDLFromLatestComposition: connect.NewClient[v1.GetSubgraphSDLFromLatestCompositionRequest, v1.GetSubgraphSDLFromLatestCompositionResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphSDLFromLatestCompositionProcedure,
-			connect.WithSchema(platformServiceGetSubgraphSDLFromLatestCompositionMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphSDLFromLatestComposition")),
 			connect.WithClientOptions(opts...),
 		),
 		getLatestSubgraphSDL: connect.NewClient[v1.GetLatestSubgraphSDLRequest, v1.GetLatestSubgraphSDLResponse](
 			httpClient,
 			baseURL+PlatformServiceGetLatestSubgraphSDLProcedure,
-			connect.WithSchema(platformServiceGetLatestSubgraphSDLMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetLatestSubgraphSDL")),
 			connect.WithClientOptions(opts...),
 		),
 		getChecksByFederatedGraphName: connect.NewClient[v1.GetChecksByFederatedGraphNameRequest, v1.GetChecksByFederatedGraphNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetChecksByFederatedGraphNameProcedure,
-			connect.WithSchema(platformServiceGetChecksByFederatedGraphNameMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetChecksByFederatedGraphName")),
 			connect.WithClientOptions(opts...),
 		),
 		getCheckSummary: connect.NewClient[v1.GetCheckSummaryRequest, v1.GetCheckSummaryResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCheckSummaryProcedure,
-			connect.WithSchema(platformServiceGetCheckSummaryMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetCheckSummary")),
 			connect.WithClientOptions(opts...),
 		),
 		getCheckOperations: connect.NewClient[v1.GetCheckOperationsRequest, v1.GetCheckOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCheckOperationsProcedure,
-			connect.WithSchema(platformServiceGetCheckOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetCheckOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		forceCheckSuccess: connect.NewClient[v1.ForceCheckSuccessRequest, v1.ForceCheckSuccessResponse](
 			httpClient,
 			baseURL+PlatformServiceForceCheckSuccessProcedure,
-			connect.WithSchema(platformServiceForceCheckSuccessMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ForceCheckSuccess")),
 			connect.WithClientOptions(opts...),
 		),
 		createOperationOverrides: connect.NewClient[v1.CreateOperationOverridesRequest, v1.CreateOperationOverridesResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOperationOverridesProcedure,
-			connect.WithSchema(platformServiceCreateOperationOverridesMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOperationOverrides")),
 			connect.WithClientOptions(opts...),
 		),
 		removeOperationOverrides: connect.NewClient[v1.RemoveOperationOverridesRequest, v1.RemoveOperationOverridesResponse](
 			httpClient,
 			baseURL+PlatformServiceRemoveOperationOverridesProcedure,
-			connect.WithSchema(platformServiceRemoveOperationOverridesMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RemoveOperationOverrides")),
 			connect.WithClientOptions(opts...),
 		),
 		createOperationIgnoreAllOverride: connect.NewClient[v1.CreateOperationIgnoreAllOverrideRequest, v1.CreateOperationIgnoreAllOverrideResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOperationIgnoreAllOverrideProcedure,
-			connect.WithSchema(platformServiceCreateOperationIgnoreAllOverrideMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOperationIgnoreAllOverride")),
 			connect.WithClientOptions(opts...),
 		),
 		removeOperationIgnoreAllOverride: connect.NewClient[v1.RemoveOperationIgnoreAllOverrideRequest, v1.RemoveOperationIgnoreAllOverrideResponse](
 			httpClient,
 			baseURL+PlatformServiceRemoveOperationIgnoreAllOverrideProcedure,
-			connect.WithSchema(platformServiceRemoveOperationIgnoreAllOverrideMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RemoveOperationIgnoreAllOverride")),
 			connect.WithClientOptions(opts...),
 		),
 		getOperationOverrides: connect.NewClient[v1.GetOperationOverridesRequest, v1.GetOperationOverridesResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationOverridesProcedure,
-			connect.WithSchema(platformServiceGetOperationOverridesMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOperationOverrides")),
 			connect.WithClientOptions(opts...),
 		),
 		getAllOverrides: connect.NewClient[v1.GetAllOverridesRequest, v1.GetAllOverridesResponse](
 			httpClient,
 			baseURL+PlatformServiceGetAllOverridesProcedure,
-			connect.WithSchema(platformServiceGetAllOverridesMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetAllOverrides")),
 			connect.WithClientOptions(opts...),
 		),
 		toggleChangeOverridesForAllOperations: connect.NewClient[v1.ToggleChangeOverridesForAllOperationsRequest, v1.ToggleChangeOverridesForAllOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceToggleChangeOverridesForAllOperationsProcedure,
-			connect.WithSchema(platformServiceToggleChangeOverridesForAllOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ToggleChangeOverridesForAllOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		createIgnoreOverridesForAllOperations: connect.NewClient[v1.CreateIgnoreOverridesForAllOperationsRequest, v1.CreateIgnoreOverridesForAllOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateIgnoreOverridesForAllOperationsProcedure,
-			connect.WithSchema(platformServiceCreateIgnoreOverridesForAllOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateIgnoreOverridesForAllOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		getOperationContent: connect.NewClient[v1.GetOperationContentRequest, v1.GetOperationContentResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationContentProcedure,
-			connect.WithSchema(platformServiceGetOperationContentMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOperationContent")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphChangelog: connect.NewClient[v1.GetFederatedGraphChangelogRequest, v1.GetFederatedGraphChangelogResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphChangelogProcedure,
-			connect.WithSchema(platformServiceGetFederatedGraphChangelogMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphChangelog")),
 			connect.WithClientOptions(opts...),
 		),
 		createFederatedGraphToken: connect.NewClient[v1.CreateFederatedGraphTokenRequest, v1.CreateFederatedGraphTokenResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateFederatedGraphTokenProcedure,
-			connect.WithSchema(platformServiceCreateFederatedGraphTokenMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateFederatedGraphToken")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationBySlug: connect.NewClient[v1.GetOrganizationBySlugRequest, v1.GetOrganizationBySlugResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationBySlugProcedure,
-			connect.WithSchema(platformServiceGetOrganizationBySlugMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBySlug")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationMembers: connect.NewClient[v1.GetOrganizationMembersRequest, v1.GetOrganizationMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationMembersProcedure,
-			connect.WithSchema(platformServiceGetOrganizationMembersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationMembers")),
 			connect.WithClientOptions(opts...),
 		),
 		getPendingOrganizationMembers: connect.NewClient[v1.GetPendingOrganizationMembersRequest, v1.GetPendingOrganizationMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetPendingOrganizationMembersProcedure,
-			connect.WithSchema(platformServiceGetPendingOrganizationMembersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetPendingOrganizationMembers")),
 			connect.WithClientOptions(opts...),
 		),
 		isMemberLimitReached: connect.NewClient[v1.IsMemberLimitReachedRequest, v1.IsMemberLimitReachedResponse](
 			httpClient,
 			baseURL+PlatformServiceIsMemberLimitReachedProcedure,
-			connect.WithSchema(platformServiceIsMemberLimitReachedMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("IsMemberLimitReached")),
 			connect.WithClientOptions(opts...),
 		),
 		inviteUser: connect.NewClient[v1.InviteUserRequest, v1.InviteUserResponse](
 			httpClient,
 			baseURL+PlatformServiceInviteUserProcedure,
-			connect.WithSchema(platformServiceInviteUserMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("InviteUser")),
 			connect.WithClientOptions(opts...),
 		),
 		inviteUsers: connect.NewClient[v1.InviteUsersRequest, v1.InviteUsersResponse](
 			httpClient,
 			baseURL+PlatformServiceInviteUsersProcedure,
-			connect.WithSchema(platformServiceInviteUsersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("InviteUsers")),
 			connect.WithClientOptions(opts...),
 		),
 		getAPIKeys: connect.NewClient[v1.GetAPIKeysRequest, v1.GetAPIKeysResponse](
 			httpClient,
 			baseURL+PlatformServiceGetAPIKeysProcedure,
-			connect.WithSchema(platformServiceGetAPIKeysMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetAPIKeys")),
 			connect.WithClientOptions(opts...),
 		),
 		createAPIKey: connect.NewClient[v1.CreateAPIKeyRequest, v1.CreateAPIKeyResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateAPIKeyProcedure,
-			connect.WithSchema(platformServiceCreateAPIKeyMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateAPIKey")),
 			connect.WithClientOptions(opts...),
 		),
 		updateAPIKey: connect.NewClient[v1.UpdateAPIKeyRequest, v1.UpdateAPIKeyResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateAPIKeyProcedure,
-			connect.WithSchema(platformServiceUpdateAPIKeyMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateAPIKey")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteAPIKey: connect.NewClient[v1.DeleteAPIKeyRequest, v1.DeleteAPIKeyResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteAPIKeyProcedure,
-			connect.WithSchema(platformServiceDeleteAPIKeyMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteAPIKey")),
 			connect.WithClientOptions(opts...),
 		),
 		removeOrganizationMember: connect.NewClient[v1.RemoveOrganizationMemberRequest, v1.RemoveOrganizationMemberResponse](
 			httpClient,
 			baseURL+PlatformServiceRemoveOrganizationMemberProcedure,
-			connect.WithSchema(platformServiceRemoveOrganizationMemberMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RemoveOrganizationMember")),
 			connect.WithClientOptions(opts...),
 		),
 		removeInvitation: connect.NewClient[v1.RemoveInvitationRequest, v1.RemoveInvitationResponse](
 			httpClient,
 			baseURL+PlatformServiceRemoveInvitationProcedure,
-			connect.WithSchema(platformServiceRemoveInvitationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RemoveInvitation")),
 			connect.WithClientOptions(opts...),
 		),
 		migrateFromApollo: connect.NewClient[v1.MigrateFromApolloRequest, v1.MigrateFromApolloResponse](
 			httpClient,
 			baseURL+PlatformServiceMigrateFromApolloProcedure,
-			connect.WithSchema(platformServiceMigrateFromApolloMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("MigrateFromApollo")),
 			connect.WithClientOptions(opts...),
 		),
 		createOrganizationGroup: connect.NewClient[v1.CreateOrganizationGroupRequest, v1.CreateOrganizationGroupResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOrganizationGroupProcedure,
-			connect.WithSchema(platformServiceCreateOrganizationGroupMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOrganizationGroup")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationGroups: connect.NewClient[v1.GetOrganizationGroupsRequest, v1.GetOrganizationGroupsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationGroupsProcedure,
-			connect.WithSchema(platformServiceGetOrganizationGroupsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroups")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationGroupMembers: connect.NewClient[v1.GetOrganizationGroupMembersRequest, v1.GetOrganizationGroupMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationGroupMembersProcedure,
-			connect.WithSchema(platformServiceGetOrganizationGroupMembersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroupMembers")),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrganizationGroup: connect.NewClient[v1.UpdateOrganizationGroupRequest, v1.UpdateOrganizationGroupResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateOrganizationGroupProcedure,
-			connect.WithSchema(platformServiceUpdateOrganizationGroupMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationGroup")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteOrganizationGroup: connect.NewClient[v1.DeleteOrganizationGroupRequest, v1.DeleteOrganizationGroupResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteOrganizationGroupProcedure,
-			connect.WithSchema(platformServiceDeleteOrganizationGroupMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteOrganizationGroup")),
 			connect.WithClientOptions(opts...),
 		),
 		createOrganizationWebhookConfig: connect.NewClient[v1.CreateOrganizationWebhookConfigRequest, v1.CreateOrganizationWebhookConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOrganizationWebhookConfigProcedure,
-			connect.WithSchema(platformServiceCreateOrganizationWebhookConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOrganizationWebhookConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationWebhookConfigs: connect.NewClient[v1.GetOrganizationWebhookConfigsRequest, v1.GetOrganizationWebhookConfigsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationWebhookConfigsProcedure,
-			connect.WithSchema(platformServiceGetOrganizationWebhookConfigsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookConfigs")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationWebhookMeta: connect.NewClient[v1.GetOrganizationWebhookMetaRequest, v1.GetOrganizationWebhookMetaResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationWebhookMetaProcedure,
-			connect.WithSchema(platformServiceGetOrganizationWebhookMetaMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookMeta")),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrganizationWebhookConfig: connect.NewClient[v1.UpdateOrganizationWebhookConfigRequest, v1.UpdateOrganizationWebhookConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateOrganizationWebhookConfigProcedure,
-			connect.WithSchema(platformServiceUpdateOrganizationWebhookConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationWebhookConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteOrganizationWebhookConfig: connect.NewClient[v1.DeleteOrganizationWebhookConfigRequest, v1.DeleteOrganizationWebhookConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteOrganizationWebhookConfigProcedure,
-			connect.WithSchema(platformServiceDeleteOrganizationWebhookConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteOrganizationWebhookConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationWebhookHistory: connect.NewClient[v1.GetOrganizationWebhookHistoryRequest, v1.GetOrganizationWebhookHistoryResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationWebhookHistoryProcedure,
-			connect.WithSchema(platformServiceGetOrganizationWebhookHistoryMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookHistory")),
 			connect.WithClientOptions(opts...),
 		),
 		getWebhookDeliveryDetails: connect.NewClient[v1.GetWebhookDeliveryDetailsRequest, v1.GetWebhookDeliveryDetailsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetWebhookDeliveryDetailsProcedure,
-			connect.WithSchema(platformServiceGetWebhookDeliveryDetailsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetWebhookDeliveryDetails")),
 			connect.WithClientOptions(opts...),
 		),
 		redeliverWebhook: connect.NewClient[v1.RedeliverWebhookRequest, v1.RedeliverWebhookResponse](
 			httpClient,
 			baseURL+PlatformServiceRedeliverWebhookProcedure,
-			connect.WithSchema(platformServiceRedeliverWebhookMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RedeliverWebhook")),
 			connect.WithClientOptions(opts...),
 		),
 		createIntegration: connect.NewClient[v1.CreateIntegrationRequest, v1.CreateIntegrationResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateIntegrationProcedure,
-			connect.WithSchema(platformServiceCreateIntegrationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateIntegration")),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationIntegrations: connect.NewClient[v1.GetOrganizationIntegrationsRequest, v1.GetOrganizationIntegrationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationIntegrationsProcedure,
-			connect.WithSchema(platformServiceGetOrganizationIntegrationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationIntegrations")),
 			connect.WithClientOptions(opts...),
 		),
 		updateIntegrationConfig: connect.NewClient[v1.UpdateIntegrationConfigRequest, v1.UpdateIntegrationConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateIntegrationConfigProcedure,
-			connect.WithSchema(platformServiceUpdateIntegrationConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateIntegrationConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteIntegration: connect.NewClient[v1.DeleteIntegrationRequest, v1.DeleteIntegrationResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteIntegrationProcedure,
-			connect.WithSchema(platformServiceDeleteIntegrationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteIntegration")),
+			connect.WithClientOptions(opts...),
+		),
+		getAuditLogStreamConfig: connect.NewClient[v1.GetAuditLogStreamConfigRequest, v1.GetAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceGetAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogStreamConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		upsertAuditLogStreamConfig: connect.NewClient[v1.UpsertAuditLogStreamConfigRequest, v1.UpsertAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceUpsertAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpsertAuditLogStreamConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteAuditLogStreamConfig: connect.NewClient[v1.DeleteAuditLogStreamConfigRequest, v1.DeleteAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceDeleteAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("DeleteAuditLogStreamConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		testAuditLogStreamConfig: connect.NewClient[v1.TestAuditLogStreamConfigRequest, v1.TestAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceTestAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("TestAuditLogStreamConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteUser: connect.NewClient[v1.DeleteUserRequest, v1.DeleteUserResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteUserProcedure,
-			connect.WithSchema(platformServiceDeleteUserMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteUser")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteOrganization: connect.NewClient[v1.DeleteOrganizationRequest, v1.DeleteOrganizationResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteOrganizationProcedure,
-			connect.WithSchema(platformServiceDeleteOrganizationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteOrganization")),
 			connect.WithClientOptions(opts...),
 		),
 		restoreOrganization: connect.NewClient[v1.RestoreOrganizationRequest, v1.RestoreOrganizationResponse](
 			httpClient,
 			baseURL+PlatformServiceRestoreOrganizationProcedure,
-			connect.WithSchema(platformServiceRestoreOrganizationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RestoreOrganization")),
 			connect.WithClientOptions(opts...),
 		),
 		leaveOrganization: connect.NewClient[v1.LeaveOrganizationRequest, v1.LeaveOrganizationResponse](
 			httpClient,
 			baseURL+PlatformServiceLeaveOrganizationProcedure,
-			connect.WithSchema(platformServiceLeaveOrganizationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("LeaveOrganization")),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrganizationDetails: connect.NewClient[v1.UpdateOrganizationDetailsRequest, v1.UpdateOrganizationDetailsResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateOrganizationDetailsProcedure,
-			connect.WithSchema(platformServiceUpdateOrganizationDetailsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationDetails")),
 			connect.WithClientOptions(opts...),
 		),
 		updateOrgMemberGroup: connect.NewClient[v1.UpdateOrgMemberGroupRequest, v1.UpdateOrgMemberGroupResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateOrgMemberGroupProcedure,
-			connect.WithSchema(platformServiceUpdateOrgMemberGroupMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateOrgMemberGroup")),
 			connect.WithClientOptions(opts...),
 		),
 		isGitHubAppInstalled: connect.NewClient[v1.IsGitHubAppInstalledRequest, v1.IsGitHubAppInstalledResponse](
 			httpClient,
 			baseURL+PlatformServiceIsGitHubAppInstalledProcedure,
-			connect.WithSchema(platformServiceIsGitHubAppInstalledMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("IsGitHubAppInstalled")),
 			connect.WithClientOptions(opts...),
 		),
 		createOIDCProvider: connect.NewClient[v1.CreateOIDCProviderRequest, v1.CreateOIDCProviderResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOIDCProviderProcedure,
-			connect.WithSchema(platformServiceCreateOIDCProviderMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOIDCProvider")),
 			connect.WithClientOptions(opts...),
 		),
 		getOIDCProvider: connect.NewClient[v1.GetOIDCProviderRequest, v1.GetOIDCProviderResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOIDCProviderProcedure,
-			connect.WithSchema(platformServiceGetOIDCProviderMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOIDCProvider")),
+			connect.WithClientOptions(opts...),
+		),
+		listOIDCProviders: connect.NewClient[v1.ListOIDCProvidersRequest, v1.ListOIDCProvidersResponse](
+			httpClient,
+			baseURL+PlatformServiceListOIDCProvidersProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ListOIDCProviders")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteOIDCProvider: connect.NewClient[v1.DeleteOIDCProviderRequest, v1.DeleteOIDCProviderResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteOIDCProviderProcedure,
-			connect.WithSchema(platformServiceDeleteOIDCProviderMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteOIDCProvider")),
 			connect.WithClientOptions(opts...),
 		),
 		updateIDPMappers: connect.NewClient[v1.UpdateIDPMappersRequest, v1.UpdateIDPMappersResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateIDPMappersProcedure,
-			connect.WithSchema(platformServiceUpdateIDPMappersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateIDPMappers")),
 			connect.WithClientOptions(opts...),
 		),
 		getClients: connect.NewClient[v1.GetClientsRequest, v1.GetClientsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetClientsProcedure,
-			connect.WithSchema(platformServiceGetClientsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetClients")),
+			connect.WithClientOptions(opts...),
+		),
+		previewDeleteClient: connect.NewClient[v1.PreviewDeleteClientRequest, v1.PreviewDeleteClientResponse](
+			httpClient,
+			baseURL+PlatformServicePreviewDeleteClientProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("PreviewDeleteClient")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteClient: connect.NewClient[v1.DeleteClientRequest, v1.DeleteClientResponse](
+			httpClient,
+			baseURL+PlatformServiceDeleteClientProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("DeleteClient")),
 			connect.WithClientOptions(opts...),
 		),
 		getRouters: connect.NewClient[v1.GetRoutersRequest, v1.GetRoutersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetRoutersProcedure,
-			connect.WithSchema(platformServiceGetRoutersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetRouters")),
 			connect.WithClientOptions(opts...),
 		),
 		getInvitations: connect.NewClient[v1.GetInvitationsRequest, v1.GetInvitationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetInvitationsProcedure,
-			connect.WithSchema(platformServiceGetInvitationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetInvitations")),
 			connect.WithClientOptions(opts...),
 		),
 		acceptOrDeclineInvitation: connect.NewClient[v1.AcceptOrDeclineInvitationRequest, v1.AcceptOrDeclineInvitationResponse](
 			httpClient,
 			baseURL+PlatformServiceAcceptOrDeclineInvitationProcedure,
-			connect.WithSchema(platformServiceAcceptOrDeclineInvitationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("AcceptOrDeclineInvitation")),
 			connect.WithClientOptions(opts...),
 		),
 		getCompositions: connect.NewClient[v1.GetCompositionsRequest, v1.GetCompositionsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCompositionsProcedure,
-			connect.WithSchema(platformServiceGetCompositionsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetCompositions")),
 			connect.WithClientOptions(opts...),
 		),
 		getCompositionDetails: connect.NewClient[v1.GetCompositionDetailsRequest, v1.GetCompositionDetailsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCompositionDetailsProcedure,
-			connect.WithSchema(platformServiceGetCompositionDetailsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetCompositionDetails")),
 			connect.WithClientOptions(opts...),
 		),
 		getSdlBySchemaVersion: connect.NewClient[v1.GetSdlBySchemaVersionRequest, v1.GetSdlBySchemaVersionResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSdlBySchemaVersionProcedure,
-			connect.WithSchema(platformServiceGetSdlBySchemaVersionMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSdlBySchemaVersion")),
 			connect.WithClientOptions(opts...),
 		),
 		getChangelogBySchemaVersion: connect.NewClient[v1.GetChangelogBySchemaVersionRequest, v1.GetChangelogBySchemaVersionResponse](
 			httpClient,
 			baseURL+PlatformServiceGetChangelogBySchemaVersionProcedure,
-			connect.WithSchema(platformServiceGetChangelogBySchemaVersionMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetChangelogBySchemaVersion")),
 			connect.WithClientOptions(opts...),
 		),
 		getUserAccessibleResources: connect.NewClient[v1.GetUserAccessibleResourcesRequest, v1.GetUserAccessibleResourcesResponse](
 			httpClient,
 			baseURL+PlatformServiceGetUserAccessibleResourcesProcedure,
-			connect.WithSchema(platformServiceGetUserAccessibleResourcesMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetUserAccessibleResources")),
 			connect.WithClientOptions(opts...),
 		),
 		updateFeatureSettings: connect.NewClient[v1.UpdateFeatureSettingsRequest, v1.UpdateFeatureSettingsResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateFeatureSettingsProcedure,
-			connect.WithSchema(platformServiceUpdateFeatureSettingsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateFeatureSettings")),
+			connect.WithClientOptions(opts...),
+		),
+		acceptFeatureTerms: connect.NewClient[v1.AcceptFeatureTermsRequest, v1.AcceptFeatureTermsResponse](
+			httpClient,
+			baseURL+PlatformServiceAcceptFeatureTermsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("AcceptFeatureTerms")),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphMembers: connect.NewClient[v1.GetSubgraphMembersRequest, v1.GetSubgraphMembersResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphMembersProcedure,
-			connect.WithSchema(platformServiceGetSubgraphMembersMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMembers")),
 			connect.WithClientOptions(opts...),
 		),
 		addReadme: connect.NewClient[v1.AddReadmeRequest, v1.AddReadmeResponse](
 			httpClient,
 			baseURL+PlatformServiceAddReadmeProcedure,
-			connect.WithSchema(platformServiceAddReadmeMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("AddReadme")),
 			connect.WithClientOptions(opts...),
 		),
 		getUserAccessiblePermissions: connect.NewClient[v1.GetUserAccessiblePermissionsRequest, v1.GetUserAccessiblePermissionsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetUserAccessiblePermissionsProcedure,
-			connect.WithSchema(platformServiceGetUserAccessiblePermissionsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetUserAccessiblePermissions")),
 			connect.WithClientOptions(opts...),
 		),
 		createFeatureFlag: connect.NewClient[v1.CreateFeatureFlagRequest, v1.CreateFeatureFlagResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateFeatureFlagProcedure,
-			connect.WithSchema(platformServiceCreateFeatureFlagMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateFeatureFlag")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteFeatureFlag: connect.NewClient[v1.DeleteFeatureFlagRequest, v1.DeleteFeatureFlagResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteFeatureFlagProcedure,
-			connect.WithSchema(platformServiceDeleteFeatureFlagMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteFeatureFlag")),
 			connect.WithClientOptions(opts...),
 		),
 		updateFeatureFlag: connect.NewClient[v1.UpdateFeatureFlagRequest, v1.UpdateFeatureFlagResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateFeatureFlagProcedure,
-			connect.WithSchema(platformServiceUpdateFeatureFlagMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateFeatureFlag")),
 			connect.WithClientOptions(opts...),
 		),
 		enableFeatureFlag: connect.NewClient[v1.EnableFeatureFlagRequest, v1.EnableFeatureFlagResponse](
 			httpClient,
 			baseURL+PlatformServiceEnableFeatureFlagProcedure,
-			connect.WithSchema(platformServiceEnableFeatureFlagMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("EnableFeatureFlag")),
 			connect.WithClientOptions(opts...),
 		),
 		getAnalyticsView: connect.NewClient[v1.GetAnalyticsViewRequest, v1.GetAnalyticsViewResponse](
 			httpClient,
 			baseURL+PlatformServiceGetAnalyticsViewProcedure,
-			connect.WithSchema(platformServiceGetAnalyticsViewMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetAnalyticsView")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getDashboardAnalyticsView: connect.NewClient[v1.GetDashboardAnalyticsViewRequest, v1.GetDashboardAnalyticsViewResponse](
 			httpClient,
 			baseURL+PlatformServiceGetDashboardAnalyticsViewProcedure,
-			connect.WithSchema(platformServiceGetDashboardAnalyticsViewMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetDashboardAnalyticsView")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getTrace: connect.NewClient[v1.GetTraceRequest, v1.GetTraceResponse](
 			httpClient,
 			baseURL+PlatformServiceGetTraceProcedure,
-			connect.WithSchema(platformServiceGetTraceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetTrace")),
 			connect.WithClientOptions(opts...),
 		),
 		getGraphMetrics: connect.NewClient[v1.GetGraphMetricsRequest, v1.GetGraphMetricsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetGraphMetricsProcedure,
-			connect.WithSchema(platformServiceGetGraphMetricsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetGraphMetrics")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getMetricsErrorRate: connect.NewClient[v1.GetMetricsErrorRateRequest, v1.GetMetricsErrorRateResponse](
 			httpClient,
 			baseURL+PlatformServiceGetMetricsErrorRateProcedure,
-			connect.WithSchema(platformServiceGetMetricsErrorRateMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetMetricsErrorRate")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphMetrics: connect.NewClient[v1.GetSubgraphMetricsRequest, v1.GetSubgraphMetricsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphMetricsProcedure,
-			connect.WithSchema(platformServiceGetSubgraphMetricsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMetrics")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphMetricsErrorRate: connect.NewClient[v1.GetSubgraphMetricsErrorRateRequest, v1.GetSubgraphMetricsErrorRateResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphMetricsErrorRateProcedure,
-			connect.WithSchema(platformServiceGetSubgraphMetricsErrorRateMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMetricsErrorRate")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getFieldUsage: connect.NewClient[v1.GetFieldUsageRequest, v1.GetFieldUsageResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFieldUsageProcedure,
-			connect.WithSchema(platformServiceGetFieldUsageMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFieldUsage")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getGraphFieldUsage: connect.NewClient[v1.GetGraphFieldUsageRequest, v1.GetGraphFieldUsageResponse](
+			httpClient,
+			baseURL+PlatformServiceGetGraphFieldUsageProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetGraphFieldUsage")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
 		getOrganizationRequestsCount: connect.NewClient[v1.GetOrganizationRequestsCountRequest, v1.GetOrganizationRequestsCountResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOrganizationRequestsCountProcedure,
-			connect.WithSchema(platformServiceGetOrganizationRequestsCountMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationRequestsCount")),
 			connect.WithClientOptions(opts...),
 		),
 		createOrganization: connect.NewClient[v1.CreateOrganizationRequest, v1.CreateOrganizationResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOrganizationProcedure,
-			connect.WithSchema(platformServiceCreateOrganizationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOrganization")),
 			connect.WithClientOptions(opts...),
 		),
 		enableLintingForTheNamespace: connect.NewClient[v1.EnableLintingForTheNamespaceRequest, v1.EnableLintingForTheNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceEnableLintingForTheNamespaceProcedure,
-			connect.WithSchema(platformServiceEnableLintingForTheNamespaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("EnableLintingForTheNamespace")),
 			connect.WithClientOptions(opts...),
 		),
 		configureNamespaceLintConfig: connect.NewClient[v1.ConfigureNamespaceLintConfigRequest, v1.ConfigureNamespaceLintConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceConfigureNamespaceLintConfigProcedure,
-			connect.WithSchema(platformServiceConfigureNamespaceLintConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ConfigureNamespaceLintConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespaceLintConfig: connect.NewClient[v1.GetNamespaceLintConfigRequest, v1.GetNamespaceLintConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceLintConfigProcedure,
-			connect.WithSchema(platformServiceGetNamespaceLintConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceLintConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespaceChecksConfig: connect.NewClient[v1.GetNamespaceChecksConfigurationRequest, v1.GetNamespaceChecksConfigurationResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceChecksConfigProcedure,
-			connect.WithSchema(platformServiceGetNamespaceChecksConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceChecksConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		updateNamespaceChecksConfig: connect.NewClient[v1.UpdateNamespaceChecksConfigurationRequest, v1.UpdateNamespaceChecksConfigurationResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateNamespaceChecksConfigProcedure,
-			connect.WithSchema(platformServiceUpdateNamespaceChecksConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateNamespaceChecksConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		enableGraphPruning: connect.NewClient[v1.EnableGraphPruningRequest, v1.EnableGraphPruningResponse](
 			httpClient,
 			baseURL+PlatformServiceEnableGraphPruningProcedure,
-			connect.WithSchema(platformServiceEnableGraphPruningMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("EnableGraphPruning")),
 			connect.WithClientOptions(opts...),
 		),
 		configureNamespaceGraphPruningConfig: connect.NewClient[v1.ConfigureNamespaceGraphPruningConfigRequest, v1.ConfigureNamespaceGraphPruningConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceConfigureNamespaceGraphPruningConfigProcedure,
-			connect.WithSchema(platformServiceConfigureNamespaceGraphPruningConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ConfigureNamespaceGraphPruningConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespaceGraphPruningConfig: connect.NewClient[v1.GetNamespaceGraphPruningConfigRequest, v1.GetNamespaceGraphPruningConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceGraphPruningConfigProcedure,
-			connect.WithSchema(platformServiceGetNamespaceGraphPruningConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceGraphPruningConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlags: connect.NewClient[v1.GetFeatureFlagsRequest, v1.GetFeatureFlagsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagsProcedure,
-			connect.WithSchema(platformServiceGetFeatureFlagsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlags")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlagByName: connect.NewClient[v1.GetFeatureFlagByNameRequest, v1.GetFeatureFlagByNameResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagByNameProcedure,
-			connect.WithSchema(platformServiceGetFeatureFlagByNameMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagByName")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureSubgraphsByFeatureFlag: connect.NewClient[v1.GetFeatureSubgraphsByFeatureFlagRequest, v1.GetFeatureSubgraphsByFeatureFlagResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureSubgraphsByFeatureFlagProcedure,
-			connect.WithSchema(platformServiceGetFeatureSubgraphsByFeatureFlagMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFeatureFlag")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureSubgraphs: connect.NewClient[v1.GetFeatureSubgraphsRequest, v1.GetFeatureSubgraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureSubgraphsProcedure,
-			connect.WithSchema(platformServiceGetFeatureSubgraphsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphs")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlagsByFederatedGraph: connect.NewClient[v1.GetFeatureFlagsByFederatedGraphRequest, v1.GetFeatureFlagsByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagsByFederatedGraphProcedure,
-			connect.WithSchema(platformServiceGetFeatureFlagsByFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsByFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureFlagsInLatestCompositionByFederatedGraph: connect.NewClient[v1.GetFeatureFlagsInLatestCompositionByFederatedGraphRequest, v1.GetFeatureFlagsInLatestCompositionByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphProcedure,
-			connect.WithSchema(platformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsInLatestCompositionByFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		getFeatureSubgraphsByFederatedGraph: connect.NewClient[v1.GetFeatureSubgraphsByFederatedGraphRequest, v1.GetFeatureSubgraphsByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFeatureSubgraphsByFederatedGraphProcedure,
-			connect.WithSchema(platformServiceGetFeatureSubgraphsByFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphById: connect.NewClient[v1.GetFederatedGraphByIdRequest, v1.GetFederatedGraphByIdResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphByIdProcedure,
-			connect.WithSchema(platformServiceGetFederatedGraphByIdMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphById")),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphById: connect.NewClient[v1.GetSubgraphByIdRequest, v1.GetSubgraphByIdResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphByIdProcedure,
-			connect.WithSchema(platformServiceGetSubgraphByIdMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphById")),
 			connect.WithClientOptions(opts...),
 		),
 		pushCacheWarmerOperation: connect.NewClient[v1.PushCacheWarmerOperationRequest, v1.PushCacheWarmerOperationResponse](
 			httpClient,
 			baseURL+PlatformServicePushCacheWarmerOperationProcedure,
-			connect.WithSchema(platformServicePushCacheWarmerOperationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("PushCacheWarmerOperation")),
 			connect.WithClientOptions(opts...),
 		),
 		getCacheWarmerOperations: connect.NewClient[v1.GetCacheWarmerOperationsRequest, v1.GetCacheWarmerOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCacheWarmerOperationsProcedure,
-			connect.WithSchema(platformServiceGetCacheWarmerOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		computeCacheWarmerOperations: connect.NewClient[v1.ComputeCacheWarmerOperationsRequest, v1.ComputeCacheWarmerOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceComputeCacheWarmerOperationsProcedure,
-			connect.WithSchema(platformServiceComputeCacheWarmerOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ComputeCacheWarmerOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		configureCacheWarmer: connect.NewClient[v1.ConfigureCacheWarmerRequest, v1.ConfigureCacheWarmerResponse](
 			httpClient,
 			baseURL+PlatformServiceConfigureCacheWarmerProcedure,
-			connect.WithSchema(platformServiceConfigureCacheWarmerMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ConfigureCacheWarmer")),
 			connect.WithClientOptions(opts...),
 		),
 		getCacheWarmerConfig: connect.NewClient[v1.GetCacheWarmerConfigRequest, v1.GetCacheWarmerConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceGetCacheWarmerConfigProcedure,
-			connect.WithSchema(platformServiceGetCacheWarmerConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteCacheWarmerOperation: connect.NewClient[v1.DeleteCacheWarmerOperationRequest, v1.DeleteCacheWarmerOperationResponse](
 			httpClient,
 			baseURL+PlatformServiceDeleteCacheWarmerOperationProcedure,
-			connect.WithSchema(platformServiceDeleteCacheWarmerOperationMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("DeleteCacheWarmerOperation")),
 			connect.WithClientOptions(opts...),
 		),
 		getSubgraphCheckExtensionsConfig: connect.NewClient[v1.GetSubgraphCheckExtensionsConfigRequest, v1.GetSubgraphCheckExtensionsConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceGetSubgraphCheckExtensionsConfigProcedure,
-			connect.WithSchema(platformServiceGetSubgraphCheckExtensionsConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetSubgraphCheckExtensionsConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		configureSubgraphCheckExtensions: connect.NewClient[v1.ConfigureSubgraphCheckExtensionsRequest, v1.ConfigureSubgraphCheckExtensionsResponse](
 			httpClient,
 			baseURL+PlatformServiceConfigureSubgraphCheckExtensionsProcedure,
-			connect.WithSchema(platformServiceConfigureSubgraphCheckExtensionsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ConfigureSubgraphCheckExtensions")),
 			connect.WithClientOptions(opts...),
 		),
 		getBillingPlans: connect.NewClient[v1.GetBillingPlansRequest, v1.GetBillingPlansResponse](
 			httpClient,
 			baseURL+PlatformServiceGetBillingPlansProcedure,
-			connect.WithSchema(platformServiceGetBillingPlansMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
+			connect.WithClientOptions(opts...),
+		),
+		getOrganizationBilling: connect.NewClient[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse](
+			httpClient,
+			baseURL+PlatformServiceGetOrganizationBillingProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
 			connect.WithClientOptions(opts...),
 		),
 		createCheckoutSession: connect.NewClient[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateCheckoutSessionProcedure,
-			connect.WithSchema(platformServiceCreateCheckoutSessionMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateCheckoutSession")),
 			connect.WithClientOptions(opts...),
 		),
 		createBillingPortalSession: connect.NewClient[v1.CreateBillingPortalSessionRequest, v1.CreateBillingPortalSessionResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateBillingPortalSessionProcedure,
-			connect.WithSchema(platformServiceCreateBillingPortalSessionMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateBillingPortalSession")),
 			connect.WithClientOptions(opts...),
 		),
 		upgradePlan: connect.NewClient[v1.UpgradePlanRequest, v1.UpgradePlanResponse](
 			httpClient,
 			baseURL+PlatformServiceUpgradePlanProcedure,
-			connect.WithSchema(platformServiceUpgradePlanMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpgradePlan")),
 			connect.WithClientOptions(opts...),
 		),
 		listRouterCompatibilityVersions: connect.NewClient[v1.ListRouterCompatibilityVersionsRequest, v1.ListRouterCompatibilityVersionsResponse](
 			httpClient,
 			baseURL+PlatformServiceListRouterCompatibilityVersionsProcedure,
-			connect.WithSchema(platformServiceListRouterCompatibilityVersionsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ListRouterCompatibilityVersions")),
 			connect.WithClientOptions(opts...),
 		),
 		setGraphRouterCompatibilityVersion: connect.NewClient[v1.SetGraphRouterCompatibilityVersionRequest, v1.SetGraphRouterCompatibilityVersionResponse](
 			httpClient,
 			baseURL+PlatformServiceSetGraphRouterCompatibilityVersionProcedure,
-			connect.WithSchema(platformServiceSetGraphRouterCompatibilityVersionMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("SetGraphRouterCompatibilityVersion")),
 			connect.WithClientOptions(opts...),
 		),
 		createProposal: connect.NewClient[v1.CreateProposalRequest, v1.CreateProposalResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateProposalProcedure,
-			connect.WithSchema(platformServiceCreateProposalMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateProposal")),
 			connect.WithClientOptions(opts...),
 		),
 		getProposal: connect.NewClient[v1.GetProposalRequest, v1.GetProposalResponse](
 			httpClient,
 			baseURL+PlatformServiceGetProposalProcedure,
-			connect.WithSchema(platformServiceGetProposalMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetProposal")),
 			connect.WithClientOptions(opts...),
 		),
 		updateProposal: connect.NewClient[v1.UpdateProposalRequest, v1.UpdateProposalResponse](
 			httpClient,
 			baseURL+PlatformServiceUpdateProposalProcedure,
-			connect.WithSchema(platformServiceUpdateProposalMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UpdateProposal")),
 			connect.WithClientOptions(opts...),
 		),
 		enableProposalsForNamespace: connect.NewClient[v1.EnableProposalsForNamespaceRequest, v1.EnableProposalsForNamespaceResponse](
 			httpClient,
 			baseURL+PlatformServiceEnableProposalsForNamespaceProcedure,
-			connect.WithSchema(platformServiceEnableProposalsForNamespaceMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("EnableProposalsForNamespace")),
 			connect.WithClientOptions(opts...),
 		),
 		configureNamespaceProposalConfig: connect.NewClient[v1.ConfigureNamespaceProposalConfigRequest, v1.ConfigureNamespaceProposalConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceConfigureNamespaceProposalConfigProcedure,
-			connect.WithSchema(platformServiceConfigureNamespaceProposalConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ConfigureNamespaceProposalConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		getNamespaceProposalConfig: connect.NewClient[v1.GetNamespaceProposalConfigRequest, v1.GetNamespaceProposalConfigResponse](
 			httpClient,
 			baseURL+PlatformServiceGetNamespaceProposalConfigProcedure,
-			connect.WithSchema(platformServiceGetNamespaceProposalConfigMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetNamespaceProposalConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		updateNamespaceLoginMethods: connect.NewClient[v1.UpdateNamespaceLoginMethodsRequest, v1.UpdateNamespaceLoginMethodsResponse](
+			httpClient,
+			baseURL+PlatformServiceUpdateNamespaceLoginMethodsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpdateNamespaceLoginMethods")),
+			connect.WithClientOptions(opts...),
+		),
+		listNamespaceLoginMethods: connect.NewClient[v1.ListNamespaceLoginMethodsRequest, v1.ListNamespaceLoginMethodsResponse](
+			httpClient,
+			baseURL+PlatformServiceListNamespaceLoginMethodsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ListNamespaceLoginMethods")),
+			connect.WithClientOptions(opts...),
+		),
+		getOrganizationLoginMethods: connect.NewClient[v1.GetOrganizationLoginMethodsRequest, v1.GetOrganizationLoginMethodsResponse](
+			httpClient,
+			baseURL+PlatformServiceGetOrganizationLoginMethodsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationLoginMethods")),
+			connect.WithClientOptions(opts...),
+		),
+		updateOrganizationLoginMethods: connect.NewClient[v1.UpdateOrganizationLoginMethodsRequest, v1.UpdateOrganizationLoginMethodsResponse](
+			httpClient,
+			baseURL+PlatformServiceUpdateOrganizationLoginMethodsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationLoginMethods")),
 			connect.WithClientOptions(opts...),
 		),
 		getProposalsByFederatedGraph: connect.NewClient[v1.GetProposalsByFederatedGraphRequest, v1.GetProposalsByFederatedGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceGetProposalsByFederatedGraphProcedure,
-			connect.WithSchema(platformServiceGetProposalsByFederatedGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetProposalsByFederatedGraph")),
 			connect.WithClientOptions(opts...),
 		),
 		getProposalChecks: connect.NewClient[v1.GetProposalChecksRequest, v1.GetProposalChecksResponse](
 			httpClient,
 			baseURL+PlatformServiceGetProposalChecksProcedure,
-			connect.WithSchema(platformServiceGetProposalChecksMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetProposalChecks")),
 			connect.WithClientOptions(opts...),
 		),
 		getOperations: connect.NewClient[v1.GetOperationsRequest, v1.GetOperationsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationsProcedure,
-			connect.WithSchema(platformServiceGetOperationsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOperations")),
 			connect.WithClientOptions(opts...),
 		),
 		getClientsFromAnalytics: connect.NewClient[v1.GetClientsFromAnalyticsRequest, v1.GetClientsFromAnalyticsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetClientsFromAnalyticsProcedure,
-			connect.WithSchema(platformServiceGetClientsFromAnalyticsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetClientsFromAnalytics")),
 			connect.WithClientOptions(opts...),
 		),
 		getOperationClients: connect.NewClient[v1.GetOperationClientsRequest, v1.GetOperationClientsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationClientsProcedure,
-			connect.WithSchema(platformServiceGetOperationClientsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOperationClients")),
 			connect.WithClientOptions(opts...),
 		),
 		getOperationDeprecatedFields: connect.NewClient[v1.GetOperationDeprecatedFieldsRequest, v1.GetOperationDeprecatedFieldsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOperationDeprecatedFieldsProcedure,
-			connect.WithSchema(platformServiceGetOperationDeprecatedFieldsMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOperationDeprecatedFields")),
 			connect.WithClientOptions(opts...),
 		),
 		validateAndFetchPluginData: connect.NewClient[v1.ValidateAndFetchPluginDataRequest, v1.ValidateAndFetchPluginDataResponse](
 			httpClient,
 			baseURL+PlatformServiceValidateAndFetchPluginDataProcedure,
-			connect.WithSchema(platformServiceValidateAndFetchPluginDataMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("ValidateAndFetchPluginData")),
 			connect.WithClientOptions(opts...),
 		),
 		linkSubgraph: connect.NewClient[v1.LinkSubgraphRequest, v1.LinkSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServiceLinkSubgraphProcedure,
-			connect.WithSchema(platformServiceLinkSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("LinkSubgraph")),
 			connect.WithClientOptions(opts...),
 		),
 		unlinkSubgraph: connect.NewClient[v1.UnlinkSubgraphRequest, v1.UnlinkSubgraphResponse](
 			httpClient,
 			baseURL+PlatformServiceUnlinkSubgraphProcedure,
-			connect.WithSchema(platformServiceUnlinkSubgraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("UnlinkSubgraph")),
 			connect.WithClientOptions(opts...),
 		),
 		verifyAPIKeyGraphAccess: connect.NewClient[v1.VerifyAPIKeyGraphAccessRequest, v1.VerifyAPIKeyGraphAccessResponse](
 			httpClient,
 			baseURL+PlatformServiceVerifyAPIKeyGraphAccessProcedure,
-			connect.WithSchema(platformServiceVerifyAPIKeyGraphAccessMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("VerifyAPIKeyGraphAccess")),
 			connect.WithClientOptions(opts...),
 		),
 		recomposeGraph: connect.NewClient[v1.RecomposeGraphRequest, v1.RecomposeGraphResponse](
 			httpClient,
 			baseURL+PlatformServiceRecomposeGraphProcedure,
-			connect.WithSchema(platformServiceRecomposeGraphMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("RecomposeGraph")),
+			connect.WithClientOptions(opts...),
+		),
+		recomposeFeatureFlag: connect.NewClient[v1.RecomposeFeatureFlagRequest, v1.RecomposeFeatureFlagResponse](
+			httpClient,
+			baseURL+PlatformServiceRecomposeFeatureFlagProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("RecomposeFeatureFlag")),
 			connect.WithClientOptions(opts...),
 		),
 		getOnboarding: connect.NewClient[v1.GetOnboardingRequest, v1.GetOnboardingResponse](
 			httpClient,
 			baseURL+PlatformServiceGetOnboardingProcedure,
-			connect.WithSchema(platformServiceGetOnboardingMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("GetOnboarding")),
 			connect.WithClientOptions(opts...),
 		),
 		createOnboarding: connect.NewClient[v1.CreateOnboardingRequest, v1.CreateOnboardingResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateOnboardingProcedure,
-			connect.WithSchema(platformServiceCreateOnboardingMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("CreateOnboarding")),
 			connect.WithClientOptions(opts...),
 		),
 		finishOnboarding: connect.NewClient[v1.FinishOnboardingRequest, v1.FinishOnboardingResponse](
 			httpClient,
 			baseURL+PlatformServiceFinishOnboardingProcedure,
-			connect.WithSchema(platformServiceFinishOnboardingMethodDescriptor),
+			connect.WithSchema(platformServiceMethods.ByName("FinishOnboarding")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -2257,6 +2403,18 @@ type platformServiceClient struct {
 	deletePlaygroundScript                             *connect.Client[v1.DeletePlaygroundScriptRequest, v1.DeletePlaygroundScriptResponse]
 	updatePlaygroundScript                             *connect.Client[v1.UpdatePlaygroundScriptRequest, v1.UpdatePlaygroundScriptResponse]
 	getPlaygroundScripts                               *connect.Client[v1.GetPlaygroundScriptsRequest, v1.GetPlaygroundScriptsResponse]
+	getPlaygroundDefaultHeaders                        *connect.Client[v1.GetPlaygroundDefaultHeadersRequest, v1.GetPlaygroundDefaultHeadersResponse]
+	updatePlaygroundDefaultHeaders                     *connect.Client[v1.UpdatePlaygroundDefaultHeadersRequest, v1.UpdatePlaygroundDefaultHeadersResponse]
+	getGraphCollections                                *connect.Client[v1.GetGraphCollectionsRequest, v1.GetGraphCollectionsResponse]
+	getGraphCollectionOperation                        *connect.Client[v1.GetGraphCollectionOperationRequest, v1.GetGraphCollectionOperationResponse]
+	createGraphCollection                              *connect.Client[v1.CreateGraphCollectionRequest, v1.CreateGraphCollectionResponse]
+	renameGraphCollection                              *connect.Client[v1.RenameGraphCollectionRequest, v1.RenameGraphCollectionResponse]
+	shareGraphCollection                               *connect.Client[v1.ShareGraphCollectionRequest, v1.ShareGraphCollectionResponse]
+	deleteGraphCollection                              *connect.Client[v1.DeleteGraphCollectionRequest, v1.DeleteGraphCollectionResponse]
+	createGraphCollectionOperation                     *connect.Client[v1.CreateGraphCollectionOperationRequest, v1.CreateGraphCollectionOperationResponse]
+	updateGraphCollectionOperation                     *connect.Client[v1.UpdateGraphCollectionOperationRequest, v1.UpdateGraphCollectionOperationResponse]
+	renameGraphCollectionOperation                     *connect.Client[v1.RenameGraphCollectionOperationRequest, v1.RenameGraphCollectionOperationResponse]
+	deleteGraphCollectionOperation                     *connect.Client[v1.DeleteGraphCollectionOperationRequest, v1.DeleteGraphCollectionOperationResponse]
 	createNamespace                                    *connect.Client[v1.CreateNamespaceRequest, v1.CreateNamespaceResponse]
 	deleteNamespace                                    *connect.Client[v1.DeleteNamespaceRequest, v1.DeleteNamespaceResponse]
 	renameNamespace                                    *connect.Client[v1.RenameNamespaceRequest, v1.RenameNamespaceResponse]
@@ -2274,7 +2432,10 @@ type platformServiceClient struct {
 	updateMonograph                                    *connect.Client[v1.UpdateMonographRequest, v1.UpdateMonographResponse]
 	migrateMonograph                                   *connect.Client[v1.MigrateMonographRequest, v1.MigrateMonographResponse]
 	createFederatedSubgraph                            *connect.Client[v1.CreateFederatedSubgraphRequest, v1.CreateFederatedSubgraphResponse]
+	createFederatedSubgraphs                           *connect.Client[v1.CreateFederatedSubgraphsRequest, v1.CreateFederatedSubgraphsResponse]
 	publishFederatedSubgraph                           *connect.Client[v1.PublishFederatedSubgraphRequest, v1.PublishFederatedSubgraphResponse]
+	publishFederatedSubgraphs                          *connect.Client[v1.PublishFederatedSubgraphsRequest, v1.PublishFederatedSubgraphsResponse]
+	getBatchPublishJobStatus                           *connect.Client[v1.GetBatchPublishJobStatusRequest, v1.GetBatchPublishJobStatusResponse]
 	createFederatedGraph                               *connect.Client[v1.CreateFederatedGraphRequest, v1.CreateFederatedGraphResponse]
 	deleteFederatedGraph                               *connect.Client[v1.DeleteFederatedGraphRequest, v1.DeleteFederatedGraphResponse]
 	deleteFederatedSubgraph                            *connect.Client[v1.DeleteFederatedSubgraphRequest, v1.DeleteFederatedSubgraphResponse]
@@ -2295,6 +2456,7 @@ type platformServiceClient struct {
 	getAuditLogs                                       *connect.Client[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse]
 	initializeCosmoUser                                *connect.Client[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse]
 	listOrganizations                                  *connect.Client[v1.ListOrganizationsRequest, v1.ListOrganizationsResponse]
+	listAllOrganizations                               *connect.Client[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse]
 	getFederatedGraphs                                 *connect.Client[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse]
 	getFederatedGraphsBySubgraphLabels                 *connect.Client[v1.GetFederatedGraphsBySubgraphLabelsRequest, v1.GetFederatedGraphsBySubgraphLabelsResponse]
 	getFederatedGraphByName                            *connect.Client[v1.GetFederatedGraphByNameRequest, v1.GetFederatedGraphByNameResponse]
@@ -2348,6 +2510,10 @@ type platformServiceClient struct {
 	getOrganizationIntegrations                        *connect.Client[v1.GetOrganizationIntegrationsRequest, v1.GetOrganizationIntegrationsResponse]
 	updateIntegrationConfig                            *connect.Client[v1.UpdateIntegrationConfigRequest, v1.UpdateIntegrationConfigResponse]
 	deleteIntegration                                  *connect.Client[v1.DeleteIntegrationRequest, v1.DeleteIntegrationResponse]
+	getAuditLogStreamConfig                            *connect.Client[v1.GetAuditLogStreamConfigRequest, v1.GetAuditLogStreamConfigResponse]
+	upsertAuditLogStreamConfig                         *connect.Client[v1.UpsertAuditLogStreamConfigRequest, v1.UpsertAuditLogStreamConfigResponse]
+	deleteAuditLogStreamConfig                         *connect.Client[v1.DeleteAuditLogStreamConfigRequest, v1.DeleteAuditLogStreamConfigResponse]
+	testAuditLogStreamConfig                           *connect.Client[v1.TestAuditLogStreamConfigRequest, v1.TestAuditLogStreamConfigResponse]
 	deleteUser                                         *connect.Client[v1.DeleteUserRequest, v1.DeleteUserResponse]
 	deleteOrganization                                 *connect.Client[v1.DeleteOrganizationRequest, v1.DeleteOrganizationResponse]
 	restoreOrganization                                *connect.Client[v1.RestoreOrganizationRequest, v1.RestoreOrganizationResponse]
@@ -2357,9 +2523,12 @@ type platformServiceClient struct {
 	isGitHubAppInstalled                               *connect.Client[v1.IsGitHubAppInstalledRequest, v1.IsGitHubAppInstalledResponse]
 	createOIDCProvider                                 *connect.Client[v1.CreateOIDCProviderRequest, v1.CreateOIDCProviderResponse]
 	getOIDCProvider                                    *connect.Client[v1.GetOIDCProviderRequest, v1.GetOIDCProviderResponse]
+	listOIDCProviders                                  *connect.Client[v1.ListOIDCProvidersRequest, v1.ListOIDCProvidersResponse]
 	deleteOIDCProvider                                 *connect.Client[v1.DeleteOIDCProviderRequest, v1.DeleteOIDCProviderResponse]
 	updateIDPMappers                                   *connect.Client[v1.UpdateIDPMappersRequest, v1.UpdateIDPMappersResponse]
 	getClients                                         *connect.Client[v1.GetClientsRequest, v1.GetClientsResponse]
+	previewDeleteClient                                *connect.Client[v1.PreviewDeleteClientRequest, v1.PreviewDeleteClientResponse]
+	deleteClient                                       *connect.Client[v1.DeleteClientRequest, v1.DeleteClientResponse]
 	getRouters                                         *connect.Client[v1.GetRoutersRequest, v1.GetRoutersResponse]
 	getInvitations                                     *connect.Client[v1.GetInvitationsRequest, v1.GetInvitationsResponse]
 	acceptOrDeclineInvitation                          *connect.Client[v1.AcceptOrDeclineInvitationRequest, v1.AcceptOrDeclineInvitationResponse]
@@ -2369,6 +2538,7 @@ type platformServiceClient struct {
 	getChangelogBySchemaVersion                        *connect.Client[v1.GetChangelogBySchemaVersionRequest, v1.GetChangelogBySchemaVersionResponse]
 	getUserAccessibleResources                         *connect.Client[v1.GetUserAccessibleResourcesRequest, v1.GetUserAccessibleResourcesResponse]
 	updateFeatureSettings                              *connect.Client[v1.UpdateFeatureSettingsRequest, v1.UpdateFeatureSettingsResponse]
+	acceptFeatureTerms                                 *connect.Client[v1.AcceptFeatureTermsRequest, v1.AcceptFeatureTermsResponse]
 	getSubgraphMembers                                 *connect.Client[v1.GetSubgraphMembersRequest, v1.GetSubgraphMembersResponse]
 	addReadme                                          *connect.Client[v1.AddReadmeRequest, v1.AddReadmeResponse]
 	getUserAccessiblePermissions                       *connect.Client[v1.GetUserAccessiblePermissionsRequest, v1.GetUserAccessiblePermissionsResponse]
@@ -2384,6 +2554,7 @@ type platformServiceClient struct {
 	getSubgraphMetrics                                 *connect.Client[v1.GetSubgraphMetricsRequest, v1.GetSubgraphMetricsResponse]
 	getSubgraphMetricsErrorRate                        *connect.Client[v1.GetSubgraphMetricsErrorRateRequest, v1.GetSubgraphMetricsErrorRateResponse]
 	getFieldUsage                                      *connect.Client[v1.GetFieldUsageRequest, v1.GetFieldUsageResponse]
+	getGraphFieldUsage                                 *connect.Client[v1.GetGraphFieldUsageRequest, v1.GetGraphFieldUsageResponse]
 	getOrganizationRequestsCount                       *connect.Client[v1.GetOrganizationRequestsCountRequest, v1.GetOrganizationRequestsCountResponse]
 	createOrganization                                 *connect.Client[v1.CreateOrganizationRequest, v1.CreateOrganizationResponse]
 	enableLintingForTheNamespace                       *connect.Client[v1.EnableLintingForTheNamespaceRequest, v1.EnableLintingForTheNamespaceResponse]
@@ -2412,6 +2583,7 @@ type platformServiceClient struct {
 	getSubgraphCheckExtensionsConfig                   *connect.Client[v1.GetSubgraphCheckExtensionsConfigRequest, v1.GetSubgraphCheckExtensionsConfigResponse]
 	configureSubgraphCheckExtensions                   *connect.Client[v1.ConfigureSubgraphCheckExtensionsRequest, v1.ConfigureSubgraphCheckExtensionsResponse]
 	getBillingPlans                                    *connect.Client[v1.GetBillingPlansRequest, v1.GetBillingPlansResponse]
+	getOrganizationBilling                             *connect.Client[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse]
 	createCheckoutSession                              *connect.Client[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse]
 	createBillingPortalSession                         *connect.Client[v1.CreateBillingPortalSessionRequest, v1.CreateBillingPortalSessionResponse]
 	upgradePlan                                        *connect.Client[v1.UpgradePlanRequest, v1.UpgradePlanResponse]
@@ -2423,6 +2595,10 @@ type platformServiceClient struct {
 	enableProposalsForNamespace                        *connect.Client[v1.EnableProposalsForNamespaceRequest, v1.EnableProposalsForNamespaceResponse]
 	configureNamespaceProposalConfig                   *connect.Client[v1.ConfigureNamespaceProposalConfigRequest, v1.ConfigureNamespaceProposalConfigResponse]
 	getNamespaceProposalConfig                         *connect.Client[v1.GetNamespaceProposalConfigRequest, v1.GetNamespaceProposalConfigResponse]
+	updateNamespaceLoginMethods                        *connect.Client[v1.UpdateNamespaceLoginMethodsRequest, v1.UpdateNamespaceLoginMethodsResponse]
+	listNamespaceLoginMethods                          *connect.Client[v1.ListNamespaceLoginMethodsRequest, v1.ListNamespaceLoginMethodsResponse]
+	getOrganizationLoginMethods                        *connect.Client[v1.GetOrganizationLoginMethodsRequest, v1.GetOrganizationLoginMethodsResponse]
+	updateOrganizationLoginMethods                     *connect.Client[v1.UpdateOrganizationLoginMethodsRequest, v1.UpdateOrganizationLoginMethodsResponse]
 	getProposalsByFederatedGraph                       *connect.Client[v1.GetProposalsByFederatedGraphRequest, v1.GetProposalsByFederatedGraphResponse]
 	getProposalChecks                                  *connect.Client[v1.GetProposalChecksRequest, v1.GetProposalChecksResponse]
 	getOperations                                      *connect.Client[v1.GetOperationsRequest, v1.GetOperationsResponse]
@@ -2434,6 +2610,7 @@ type platformServiceClient struct {
 	unlinkSubgraph                                     *connect.Client[v1.UnlinkSubgraphRequest, v1.UnlinkSubgraphResponse]
 	verifyAPIKeyGraphAccess                            *connect.Client[v1.VerifyAPIKeyGraphAccessRequest, v1.VerifyAPIKeyGraphAccessResponse]
 	recomposeGraph                                     *connect.Client[v1.RecomposeGraphRequest, v1.RecomposeGraphResponse]
+	recomposeFeatureFlag                               *connect.Client[v1.RecomposeFeatureFlagRequest, v1.RecomposeFeatureFlagResponse]
 	getOnboarding                                      *connect.Client[v1.GetOnboardingRequest, v1.GetOnboardingResponse]
 	createOnboarding                                   *connect.Client[v1.CreateOnboardingRequest, v1.CreateOnboardingResponse]
 	finishOnboarding                                   *connect.Client[v1.FinishOnboardingRequest, v1.FinishOnboardingResponse]
@@ -2457,6 +2634,73 @@ func (c *platformServiceClient) UpdatePlaygroundScript(ctx context.Context, req 
 // GetPlaygroundScripts calls wg.cosmo.platform.v1.PlatformService.GetPlaygroundScripts.
 func (c *platformServiceClient) GetPlaygroundScripts(ctx context.Context, req *connect.Request[v1.GetPlaygroundScriptsRequest]) (*connect.Response[v1.GetPlaygroundScriptsResponse], error) {
 	return c.getPlaygroundScripts.CallUnary(ctx, req)
+}
+
+// GetPlaygroundDefaultHeaders calls
+// wg.cosmo.platform.v1.PlatformService.GetPlaygroundDefaultHeaders.
+func (c *platformServiceClient) GetPlaygroundDefaultHeaders(ctx context.Context, req *connect.Request[v1.GetPlaygroundDefaultHeadersRequest]) (*connect.Response[v1.GetPlaygroundDefaultHeadersResponse], error) {
+	return c.getPlaygroundDefaultHeaders.CallUnary(ctx, req)
+}
+
+// UpdatePlaygroundDefaultHeaders calls
+// wg.cosmo.platform.v1.PlatformService.UpdatePlaygroundDefaultHeaders.
+func (c *platformServiceClient) UpdatePlaygroundDefaultHeaders(ctx context.Context, req *connect.Request[v1.UpdatePlaygroundDefaultHeadersRequest]) (*connect.Response[v1.UpdatePlaygroundDefaultHeadersResponse], error) {
+	return c.updatePlaygroundDefaultHeaders.CallUnary(ctx, req)
+}
+
+// GetGraphCollections calls wg.cosmo.platform.v1.PlatformService.GetGraphCollections.
+func (c *platformServiceClient) GetGraphCollections(ctx context.Context, req *connect.Request[v1.GetGraphCollectionsRequest]) (*connect.Response[v1.GetGraphCollectionsResponse], error) {
+	return c.getGraphCollections.CallUnary(ctx, req)
+}
+
+// GetGraphCollectionOperation calls
+// wg.cosmo.platform.v1.PlatformService.GetGraphCollectionOperation.
+func (c *platformServiceClient) GetGraphCollectionOperation(ctx context.Context, req *connect.Request[v1.GetGraphCollectionOperationRequest]) (*connect.Response[v1.GetGraphCollectionOperationResponse], error) {
+	return c.getGraphCollectionOperation.CallUnary(ctx, req)
+}
+
+// CreateGraphCollection calls wg.cosmo.platform.v1.PlatformService.CreateGraphCollection.
+func (c *platformServiceClient) CreateGraphCollection(ctx context.Context, req *connect.Request[v1.CreateGraphCollectionRequest]) (*connect.Response[v1.CreateGraphCollectionResponse], error) {
+	return c.createGraphCollection.CallUnary(ctx, req)
+}
+
+// RenameGraphCollection calls wg.cosmo.platform.v1.PlatformService.RenameGraphCollection.
+func (c *platformServiceClient) RenameGraphCollection(ctx context.Context, req *connect.Request[v1.RenameGraphCollectionRequest]) (*connect.Response[v1.RenameGraphCollectionResponse], error) {
+	return c.renameGraphCollection.CallUnary(ctx, req)
+}
+
+// ShareGraphCollection calls wg.cosmo.platform.v1.PlatformService.ShareGraphCollection.
+func (c *platformServiceClient) ShareGraphCollection(ctx context.Context, req *connect.Request[v1.ShareGraphCollectionRequest]) (*connect.Response[v1.ShareGraphCollectionResponse], error) {
+	return c.shareGraphCollection.CallUnary(ctx, req)
+}
+
+// DeleteGraphCollection calls wg.cosmo.platform.v1.PlatformService.DeleteGraphCollection.
+func (c *platformServiceClient) DeleteGraphCollection(ctx context.Context, req *connect.Request[v1.DeleteGraphCollectionRequest]) (*connect.Response[v1.DeleteGraphCollectionResponse], error) {
+	return c.deleteGraphCollection.CallUnary(ctx, req)
+}
+
+// CreateGraphCollectionOperation calls
+// wg.cosmo.platform.v1.PlatformService.CreateGraphCollectionOperation.
+func (c *platformServiceClient) CreateGraphCollectionOperation(ctx context.Context, req *connect.Request[v1.CreateGraphCollectionOperationRequest]) (*connect.Response[v1.CreateGraphCollectionOperationResponse], error) {
+	return c.createGraphCollectionOperation.CallUnary(ctx, req)
+}
+
+// UpdateGraphCollectionOperation calls
+// wg.cosmo.platform.v1.PlatformService.UpdateGraphCollectionOperation.
+func (c *platformServiceClient) UpdateGraphCollectionOperation(ctx context.Context, req *connect.Request[v1.UpdateGraphCollectionOperationRequest]) (*connect.Response[v1.UpdateGraphCollectionOperationResponse], error) {
+	return c.updateGraphCollectionOperation.CallUnary(ctx, req)
+}
+
+// RenameGraphCollectionOperation calls
+// wg.cosmo.platform.v1.PlatformService.RenameGraphCollectionOperation.
+func (c *platformServiceClient) RenameGraphCollectionOperation(ctx context.Context, req *connect.Request[v1.RenameGraphCollectionOperationRequest]) (*connect.Response[v1.RenameGraphCollectionOperationResponse], error) {
+	return c.renameGraphCollectionOperation.CallUnary(ctx, req)
+}
+
+// DeleteGraphCollectionOperation calls
+// wg.cosmo.platform.v1.PlatformService.DeleteGraphCollectionOperation.
+func (c *platformServiceClient) DeleteGraphCollectionOperation(ctx context.Context, req *connect.Request[v1.DeleteGraphCollectionOperationRequest]) (*connect.Response[v1.DeleteGraphCollectionOperationResponse], error) {
+	return c.deleteGraphCollectionOperation.CallUnary(ctx, req)
 }
 
 // CreateNamespace calls wg.cosmo.platform.v1.PlatformService.CreateNamespace.
@@ -2544,9 +2788,24 @@ func (c *platformServiceClient) CreateFederatedSubgraph(ctx context.Context, req
 	return c.createFederatedSubgraph.CallUnary(ctx, req)
 }
 
+// CreateFederatedSubgraphs calls wg.cosmo.platform.v1.PlatformService.CreateFederatedSubgraphs.
+func (c *platformServiceClient) CreateFederatedSubgraphs(ctx context.Context, req *connect.Request[v1.CreateFederatedSubgraphsRequest]) (*connect.Response[v1.CreateFederatedSubgraphsResponse], error) {
+	return c.createFederatedSubgraphs.CallUnary(ctx, req)
+}
+
 // PublishFederatedSubgraph calls wg.cosmo.platform.v1.PlatformService.PublishFederatedSubgraph.
 func (c *platformServiceClient) PublishFederatedSubgraph(ctx context.Context, req *connect.Request[v1.PublishFederatedSubgraphRequest]) (*connect.Response[v1.PublishFederatedSubgraphResponse], error) {
 	return c.publishFederatedSubgraph.CallUnary(ctx, req)
+}
+
+// PublishFederatedSubgraphs calls wg.cosmo.platform.v1.PlatformService.PublishFederatedSubgraphs.
+func (c *platformServiceClient) PublishFederatedSubgraphs(ctx context.Context, req *connect.Request[v1.PublishFederatedSubgraphsRequest]) (*connect.Response[v1.PublishFederatedSubgraphsResponse], error) {
+	return c.publishFederatedSubgraphs.CallUnary(ctx, req)
+}
+
+// GetBatchPublishJobStatus calls wg.cosmo.platform.v1.PlatformService.GetBatchPublishJobStatus.
+func (c *platformServiceClient) GetBatchPublishJobStatus(ctx context.Context, req *connect.Request[v1.GetBatchPublishJobStatusRequest]) (*connect.Response[v1.GetBatchPublishJobStatusResponse], error) {
+	return c.getBatchPublishJobStatus.CallUnary(ctx, req)
 }
 
 // CreateFederatedGraph calls wg.cosmo.platform.v1.PlatformService.CreateFederatedGraph.
@@ -2649,6 +2908,11 @@ func (c *platformServiceClient) InitializeCosmoUser(ctx context.Context, req *co
 // ListOrganizations calls wg.cosmo.platform.v1.PlatformService.ListOrganizations.
 func (c *platformServiceClient) ListOrganizations(ctx context.Context, req *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error) {
 	return c.listOrganizations.CallUnary(ctx, req)
+}
+
+// ListAllOrganizations calls wg.cosmo.platform.v1.PlatformService.ListAllOrganizations.
+func (c *platformServiceClient) ListAllOrganizations(ctx context.Context, req *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return c.listAllOrganizations.CallUnary(ctx, req)
 }
 
 // GetFederatedGraphs calls wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs.
@@ -2931,6 +3195,26 @@ func (c *platformServiceClient) DeleteIntegration(ctx context.Context, req *conn
 	return c.deleteIntegration.CallUnary(ctx, req)
 }
 
+// GetAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.GetAuditLogStreamConfig.
+func (c *platformServiceClient) GetAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error) {
+	return c.getAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
+// UpsertAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.UpsertAuditLogStreamConfig.
+func (c *platformServiceClient) UpsertAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error) {
+	return c.upsertAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
+// DeleteAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.DeleteAuditLogStreamConfig.
+func (c *platformServiceClient) DeleteAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error) {
+	return c.deleteAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
+// TestAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.TestAuditLogStreamConfig.
+func (c *platformServiceClient) TestAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error) {
+	return c.testAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
 // DeleteUser calls wg.cosmo.platform.v1.PlatformService.DeleteUser.
 func (c *platformServiceClient) DeleteUser(ctx context.Context, req *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error) {
 	return c.deleteUser.CallUnary(ctx, req)
@@ -2976,6 +3260,11 @@ func (c *platformServiceClient) GetOIDCProvider(ctx context.Context, req *connec
 	return c.getOIDCProvider.CallUnary(ctx, req)
 }
 
+// ListOIDCProviders calls wg.cosmo.platform.v1.PlatformService.ListOIDCProviders.
+func (c *platformServiceClient) ListOIDCProviders(ctx context.Context, req *connect.Request[v1.ListOIDCProvidersRequest]) (*connect.Response[v1.ListOIDCProvidersResponse], error) {
+	return c.listOIDCProviders.CallUnary(ctx, req)
+}
+
 // DeleteOIDCProvider calls wg.cosmo.platform.v1.PlatformService.DeleteOIDCProvider.
 func (c *platformServiceClient) DeleteOIDCProvider(ctx context.Context, req *connect.Request[v1.DeleteOIDCProviderRequest]) (*connect.Response[v1.DeleteOIDCProviderResponse], error) {
 	return c.deleteOIDCProvider.CallUnary(ctx, req)
@@ -2989,6 +3278,16 @@ func (c *platformServiceClient) UpdateIDPMappers(ctx context.Context, req *conne
 // GetClients calls wg.cosmo.platform.v1.PlatformService.GetClients.
 func (c *platformServiceClient) GetClients(ctx context.Context, req *connect.Request[v1.GetClientsRequest]) (*connect.Response[v1.GetClientsResponse], error) {
 	return c.getClients.CallUnary(ctx, req)
+}
+
+// PreviewDeleteClient calls wg.cosmo.platform.v1.PlatformService.PreviewDeleteClient.
+func (c *platformServiceClient) PreviewDeleteClient(ctx context.Context, req *connect.Request[v1.PreviewDeleteClientRequest]) (*connect.Response[v1.PreviewDeleteClientResponse], error) {
+	return c.previewDeleteClient.CallUnary(ctx, req)
+}
+
+// DeleteClient calls wg.cosmo.platform.v1.PlatformService.DeleteClient.
+func (c *platformServiceClient) DeleteClient(ctx context.Context, req *connect.Request[v1.DeleteClientRequest]) (*connect.Response[v1.DeleteClientResponse], error) {
+	return c.deleteClient.CallUnary(ctx, req)
 }
 
 // GetRouters calls wg.cosmo.platform.v1.PlatformService.GetRouters.
@@ -3035,6 +3334,11 @@ func (c *platformServiceClient) GetUserAccessibleResources(ctx context.Context, 
 // UpdateFeatureSettings calls wg.cosmo.platform.v1.PlatformService.UpdateFeatureSettings.
 func (c *platformServiceClient) UpdateFeatureSettings(ctx context.Context, req *connect.Request[v1.UpdateFeatureSettingsRequest]) (*connect.Response[v1.UpdateFeatureSettingsResponse], error) {
 	return c.updateFeatureSettings.CallUnary(ctx, req)
+}
+
+// AcceptFeatureTerms calls wg.cosmo.platform.v1.PlatformService.AcceptFeatureTerms.
+func (c *platformServiceClient) AcceptFeatureTerms(ctx context.Context, req *connect.Request[v1.AcceptFeatureTermsRequest]) (*connect.Response[v1.AcceptFeatureTermsResponse], error) {
+	return c.acceptFeatureTerms.CallUnary(ctx, req)
 }
 
 // GetSubgraphMembers calls wg.cosmo.platform.v1.PlatformService.GetSubgraphMembers.
@@ -3112,6 +3416,11 @@ func (c *platformServiceClient) GetSubgraphMetricsErrorRate(ctx context.Context,
 // GetFieldUsage calls wg.cosmo.platform.v1.PlatformService.GetFieldUsage.
 func (c *platformServiceClient) GetFieldUsage(ctx context.Context, req *connect.Request[v1.GetFieldUsageRequest]) (*connect.Response[v1.GetFieldUsageResponse], error) {
 	return c.getFieldUsage.CallUnary(ctx, req)
+}
+
+// GetGraphFieldUsage calls wg.cosmo.platform.v1.PlatformService.GetGraphFieldUsage.
+func (c *platformServiceClient) GetGraphFieldUsage(ctx context.Context, req *connect.Request[v1.GetGraphFieldUsageRequest]) (*connect.Response[v1.GetGraphFieldUsageResponse], error) {
+	return c.getGraphFieldUsage.CallUnary(ctx, req)
 }
 
 // GetOrganizationRequestsCount calls
@@ -3267,6 +3576,11 @@ func (c *platformServiceClient) GetBillingPlans(ctx context.Context, req *connec
 	return c.getBillingPlans.CallUnary(ctx, req)
 }
 
+// GetOrganizationBilling calls wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling.
+func (c *platformServiceClient) GetOrganizationBilling(ctx context.Context, req *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return c.getOrganizationBilling.CallUnary(ctx, req)
+}
+
 // CreateCheckoutSession calls wg.cosmo.platform.v1.PlatformService.CreateCheckoutSession.
 func (c *platformServiceClient) CreateCheckoutSession(ctx context.Context, req *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {
 	return c.createCheckoutSession.CallUnary(ctx, req)
@@ -3326,6 +3640,29 @@ func (c *platformServiceClient) GetNamespaceProposalConfig(ctx context.Context, 
 	return c.getNamespaceProposalConfig.CallUnary(ctx, req)
 }
 
+// UpdateNamespaceLoginMethods calls
+// wg.cosmo.platform.v1.PlatformService.UpdateNamespaceLoginMethods.
+func (c *platformServiceClient) UpdateNamespaceLoginMethods(ctx context.Context, req *connect.Request[v1.UpdateNamespaceLoginMethodsRequest]) (*connect.Response[v1.UpdateNamespaceLoginMethodsResponse], error) {
+	return c.updateNamespaceLoginMethods.CallUnary(ctx, req)
+}
+
+// ListNamespaceLoginMethods calls wg.cosmo.platform.v1.PlatformService.ListNamespaceLoginMethods.
+func (c *platformServiceClient) ListNamespaceLoginMethods(ctx context.Context, req *connect.Request[v1.ListNamespaceLoginMethodsRequest]) (*connect.Response[v1.ListNamespaceLoginMethodsResponse], error) {
+	return c.listNamespaceLoginMethods.CallUnary(ctx, req)
+}
+
+// GetOrganizationLoginMethods calls
+// wg.cosmo.platform.v1.PlatformService.GetOrganizationLoginMethods.
+func (c *platformServiceClient) GetOrganizationLoginMethods(ctx context.Context, req *connect.Request[v1.GetOrganizationLoginMethodsRequest]) (*connect.Response[v1.GetOrganizationLoginMethodsResponse], error) {
+	return c.getOrganizationLoginMethods.CallUnary(ctx, req)
+}
+
+// UpdateOrganizationLoginMethods calls
+// wg.cosmo.platform.v1.PlatformService.UpdateOrganizationLoginMethods.
+func (c *platformServiceClient) UpdateOrganizationLoginMethods(ctx context.Context, req *connect.Request[v1.UpdateOrganizationLoginMethodsRequest]) (*connect.Response[v1.UpdateOrganizationLoginMethodsResponse], error) {
+	return c.updateOrganizationLoginMethods.CallUnary(ctx, req)
+}
+
 // GetProposalsByFederatedGraph calls
 // wg.cosmo.platform.v1.PlatformService.GetProposalsByFederatedGraph.
 func (c *platformServiceClient) GetProposalsByFederatedGraph(ctx context.Context, req *connect.Request[v1.GetProposalsByFederatedGraphRequest]) (*connect.Response[v1.GetProposalsByFederatedGraphResponse], error) {
@@ -3383,6 +3720,11 @@ func (c *platformServiceClient) RecomposeGraph(ctx context.Context, req *connect
 	return c.recomposeGraph.CallUnary(ctx, req)
 }
 
+// RecomposeFeatureFlag calls wg.cosmo.platform.v1.PlatformService.RecomposeFeatureFlag.
+func (c *platformServiceClient) RecomposeFeatureFlag(ctx context.Context, req *connect.Request[v1.RecomposeFeatureFlagRequest]) (*connect.Response[v1.RecomposeFeatureFlagResponse], error) {
+	return c.recomposeFeatureFlag.CallUnary(ctx, req)
+}
+
 // GetOnboarding calls wg.cosmo.platform.v1.PlatformService.GetOnboarding.
 func (c *platformServiceClient) GetOnboarding(ctx context.Context, req *connect.Request[v1.GetOnboardingRequest]) (*connect.Response[v1.GetOnboardingResponse], error) {
 	return c.getOnboarding.CallUnary(ctx, req)
@@ -3405,6 +3747,20 @@ type PlatformServiceHandler interface {
 	DeletePlaygroundScript(context.Context, *connect.Request[v1.DeletePlaygroundScriptRequest]) (*connect.Response[v1.DeletePlaygroundScriptResponse], error)
 	UpdatePlaygroundScript(context.Context, *connect.Request[v1.UpdatePlaygroundScriptRequest]) (*connect.Response[v1.UpdatePlaygroundScriptResponse], error)
 	GetPlaygroundScripts(context.Context, *connect.Request[v1.GetPlaygroundScriptsRequest]) (*connect.Response[v1.GetPlaygroundScriptsResponse], error)
+	// Playground default headers
+	GetPlaygroundDefaultHeaders(context.Context, *connect.Request[v1.GetPlaygroundDefaultHeadersRequest]) (*connect.Response[v1.GetPlaygroundDefaultHeadersResponse], error)
+	UpdatePlaygroundDefaultHeaders(context.Context, *connect.Request[v1.UpdatePlaygroundDefaultHeadersRequest]) (*connect.Response[v1.UpdatePlaygroundDefaultHeadersResponse], error)
+	// GraphCollections
+	GetGraphCollections(context.Context, *connect.Request[v1.GetGraphCollectionsRequest]) (*connect.Response[v1.GetGraphCollectionsResponse], error)
+	GetGraphCollectionOperation(context.Context, *connect.Request[v1.GetGraphCollectionOperationRequest]) (*connect.Response[v1.GetGraphCollectionOperationResponse], error)
+	CreateGraphCollection(context.Context, *connect.Request[v1.CreateGraphCollectionRequest]) (*connect.Response[v1.CreateGraphCollectionResponse], error)
+	RenameGraphCollection(context.Context, *connect.Request[v1.RenameGraphCollectionRequest]) (*connect.Response[v1.RenameGraphCollectionResponse], error)
+	ShareGraphCollection(context.Context, *connect.Request[v1.ShareGraphCollectionRequest]) (*connect.Response[v1.ShareGraphCollectionResponse], error)
+	DeleteGraphCollection(context.Context, *connect.Request[v1.DeleteGraphCollectionRequest]) (*connect.Response[v1.DeleteGraphCollectionResponse], error)
+	CreateGraphCollectionOperation(context.Context, *connect.Request[v1.CreateGraphCollectionOperationRequest]) (*connect.Response[v1.CreateGraphCollectionOperationResponse], error)
+	UpdateGraphCollectionOperation(context.Context, *connect.Request[v1.UpdateGraphCollectionOperationRequest]) (*connect.Response[v1.UpdateGraphCollectionOperationResponse], error)
+	RenameGraphCollectionOperation(context.Context, *connect.Request[v1.RenameGraphCollectionOperationRequest]) (*connect.Response[v1.RenameGraphCollectionOperationResponse], error)
+	DeleteGraphCollectionOperation(context.Context, *connect.Request[v1.DeleteGraphCollectionOperationRequest]) (*connect.Response[v1.DeleteGraphCollectionOperationResponse], error)
 	// Namespaces
 	CreateNamespace(context.Context, *connect.Request[v1.CreateNamespaceRequest]) (*connect.Response[v1.CreateNamespaceResponse], error)
 	DeleteNamespace(context.Context, *connect.Request[v1.DeleteNamespaceRequest]) (*connect.Response[v1.DeleteNamespaceResponse], error)
@@ -3431,8 +3787,16 @@ type PlatformServiceHandler interface {
 	MigrateMonograph(context.Context, *connect.Request[v1.MigrateMonographRequest]) (*connect.Response[v1.MigrateMonographResponse], error)
 	// CreateFederatedSubgraph creates a federated subgraph on the control plane.
 	CreateFederatedSubgraph(context.Context, *connect.Request[v1.CreateFederatedSubgraphRequest]) (*connect.Response[v1.CreateFederatedSubgraphResponse], error)
+	// CreateFederatedSubgraphs creates multiple federated subgraphs on the control plane in a single request. Either
+	// every subgraph is created or none is.
+	CreateFederatedSubgraphs(context.Context, *connect.Request[v1.CreateFederatedSubgraphsRequest]) (*connect.Response[v1.CreateFederatedSubgraphsResponse], error)
 	// PublishFederatedSubgraph pushes the schema of the subgraph to the control plane.
 	PublishFederatedSubgraph(context.Context, *connect.Request[v1.PublishFederatedSubgraphRequest]) (*connect.Response[v1.PublishFederatedSubgraphResponse], error)
+	// PublishFederatedSubgraphs pushes the schemas of multiple existing subgraphs to the control plane in a single
+	// request. Affected federated graphs (and their contracts / feature flags) are composed exactly once each.
+	PublishFederatedSubgraphs(context.Context, *connect.Request[v1.PublishFederatedSubgraphsRequest]) (*connect.Response[v1.PublishFederatedSubgraphsResponse], error)
+	// Gets the status of a batch publish job by the provided job identifier.
+	GetBatchPublishJobStatus(context.Context, *connect.Request[v1.GetBatchPublishJobStatusRequest]) (*connect.Response[v1.GetBatchPublishJobStatusResponse], error)
 	// CreateFederatedGraph creates a federated graph on the control plane.
 	CreateFederatedGraph(context.Context, *connect.Request[v1.CreateFederatedGraphRequest]) (*connect.Response[v1.CreateFederatedGraphResponse], error)
 	// DeleteFederatedGraph deletes a federated graph from the control plane.
@@ -3471,6 +3835,8 @@ type PlatformServiceHandler interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -3578,6 +3944,14 @@ type PlatformServiceHandler interface {
 	UpdateIntegrationConfig(context.Context, *connect.Request[v1.UpdateIntegrationConfigRequest]) (*connect.Response[v1.UpdateIntegrationConfigResponse], error)
 	// DeleteIntegration deletes an organization web integration hook
 	DeleteIntegration(context.Context, *connect.Request[v1.DeleteIntegrationRequest]) (*connect.Response[v1.DeleteIntegrationResponse], error)
+	// GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
+	GetAuditLogStreamConfig(context.Context, *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error)
+	// UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
+	UpsertAuditLogStreamConfig(context.Context, *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error)
+	// DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
+	DeleteAuditLogStreamConfig(context.Context, *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error)
+	// TestAuditLogStreamConfig sends a single test event to the configured collector
+	TestAuditLogStreamConfig(context.Context, *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error)
 	// DeleteUser deletes the user
 	DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error)
 	// DeleteOrganization deletes an organization
@@ -3596,12 +3970,18 @@ type PlatformServiceHandler interface {
 	CreateOIDCProvider(context.Context, *connect.Request[v1.CreateOIDCProviderRequest]) (*connect.Response[v1.CreateOIDCProviderResponse], error)
 	// GetOIDCProvider gets the oidc provider connected the organization
 	GetOIDCProvider(context.Context, *connect.Request[v1.GetOIDCProviderRequest]) (*connect.Response[v1.GetOIDCProviderResponse], error)
+	// ListOIDCProviders lists all OIDC providers configured for the organization
+	ListOIDCProviders(context.Context, *connect.Request[v1.ListOIDCProvidersRequest]) (*connect.Response[v1.ListOIDCProvidersResponse], error)
 	// DeleteOIDCProvider deletes the oidc provider connected the organization
 	DeleteOIDCProvider(context.Context, *connect.Request[v1.DeleteOIDCProviderRequest]) (*connect.Response[v1.DeleteOIDCProviderResponse], error)
 	// UpdateIDPMappers updates the mappings of the oidc provider
 	UpdateIDPMappers(context.Context, *connect.Request[v1.UpdateIDPMappersRequest]) (*connect.Response[v1.UpdateIDPMappersResponse], error)
 	// GetClients returns all the clients of the federated graph
 	GetClients(context.Context, *connect.Request[v1.GetClientsRequest]) (*connect.Response[v1.GetClientsResponse], error)
+	// PreviewDeleteClient returns the affected operation count for deleting a client
+	PreviewDeleteClient(context.Context, *connect.Request[v1.PreviewDeleteClientRequest]) (*connect.Response[v1.PreviewDeleteClientResponse], error)
+	// DeleteClient deletes a registered client and its persisted operations
+	DeleteClient(context.Context, *connect.Request[v1.DeleteClientRequest]) (*connect.Response[v1.DeleteClientResponse], error)
 	// GetRouters returns all active routers of the federated graph
 	GetRouters(context.Context, *connect.Request[v1.GetRoutersRequest]) (*connect.Response[v1.GetRoutersResponse], error)
 	// GetInvitations returns all the invitations a user has received
@@ -3618,8 +3998,10 @@ type PlatformServiceHandler interface {
 	GetChangelogBySchemaVersion(context.Context, *connect.Request[v1.GetChangelogBySchemaVersionRequest]) (*connect.Response[v1.GetChangelogBySchemaVersionResponse], error)
 	// GetUserAccessibleResources returns all the federated and subgraphs where the user has write permissions
 	GetUserAccessibleResources(context.Context, *connect.Request[v1.GetUserAccessibleResourcesRequest]) (*connect.Response[v1.GetUserAccessibleResourcesResponse], error)
-	// UpdateFeatureSettings updates the setinngs of features(ai, rbac, scim) of the organization
+	// UpdateFeatureSettings updates the settings of features of the organization
 	UpdateFeatureSettings(context.Context, *connect.Request[v1.UpdateFeatureSettingsRequest]) (*connect.Response[v1.UpdateFeatureSettingsResponse], error)
+	// AcceptFeatureTerms accepts the terms for an organization feature
+	AcceptFeatureTerms(context.Context, *connect.Request[v1.AcceptFeatureTermsRequest]) (*connect.Response[v1.AcceptFeatureTermsResponse], error)
 	// GetSubgraphMembers gets all the members of the subgraph
 	GetSubgraphMembers(context.Context, *connect.Request[v1.GetSubgraphMembersRequest]) (*connect.Response[v1.GetSubgraphMembersResponse], error)
 	// AddReadme adds a readme of a target, can be a subgraph or a federated graph
@@ -3643,6 +4025,7 @@ type PlatformServiceHandler interface {
 	GetSubgraphMetrics(context.Context, *connect.Request[v1.GetSubgraphMetricsRequest]) (*connect.Response[v1.GetSubgraphMetricsResponse], error)
 	GetSubgraphMetricsErrorRate(context.Context, *connect.Request[v1.GetSubgraphMetricsErrorRateRequest]) (*connect.Response[v1.GetSubgraphMetricsErrorRateResponse], error)
 	GetFieldUsage(context.Context, *connect.Request[v1.GetFieldUsageRequest]) (*connect.Response[v1.GetFieldUsageResponse], error)
+	GetGraphFieldUsage(context.Context, *connect.Request[v1.GetGraphFieldUsageRequest]) (*connect.Response[v1.GetGraphFieldUsageResponse], error)
 	GetOrganizationRequestsCount(context.Context, *connect.Request[v1.GetOrganizationRequestsCountRequest]) (*connect.Response[v1.GetOrganizationRequestsCountResponse], error)
 	CreateOrganization(context.Context, *connect.Request[v1.CreateOrganizationRequest]) (*connect.Response[v1.CreateOrganizationResponse], error)
 	// EnableLintingForTheNamespace enables the lint check for the namespace passed.
@@ -3693,10 +4076,13 @@ type PlatformServiceHandler interface {
 	DeleteCacheWarmerOperation(context.Context, *connect.Request[v1.DeleteCacheWarmerOperationRequest]) (*connect.Response[v1.DeleteCacheWarmerOperationResponse], error)
 	GetSubgraphCheckExtensionsConfig(context.Context, *connect.Request[v1.GetSubgraphCheckExtensionsConfigRequest]) (*connect.Response[v1.GetSubgraphCheckExtensionsConfigResponse], error)
 	ConfigureSubgraphCheckExtensions(context.Context, *connect.Request[v1.ConfigureSubgraphCheckExtensionsRequest]) (*connect.Response[v1.ConfigureSubgraphCheckExtensionsResponse], error)
+	//
 	// Billing
-	// -----------------------------------------------------------------------------------------------------------------------------
+	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -3720,6 +4106,14 @@ type PlatformServiceHandler interface {
 	ConfigureNamespaceProposalConfig(context.Context, *connect.Request[v1.ConfigureNamespaceProposalConfigRequest]) (*connect.Response[v1.ConfigureNamespaceProposalConfigResponse], error)
 	// GetNamespaceProposalConfig returns the proposal config of the namespace passed.
 	GetNamespaceProposalConfig(context.Context, *connect.Request[v1.GetNamespaceProposalConfigRequest]) (*connect.Response[v1.GetNamespaceProposalConfigResponse], error)
+	// UpdateNamespaceLoginMethods replaces the org's per-namespace login-method configuration in one call.
+	UpdateNamespaceLoginMethods(context.Context, *connect.Request[v1.UpdateNamespaceLoginMethodsRequest]) (*connect.Response[v1.UpdateNamespaceLoginMethodsResponse], error)
+	// ListNamespaceLoginMethods returns the login-method configuration for every restricted namespace in the org.
+	ListNamespaceLoginMethods(context.Context, *connect.Request[v1.ListNamespaceLoginMethodsRequest]) (*connect.Response[v1.ListNamespaceLoginMethodsResponse], error)
+	// GetOrganizationLoginMethods returns the org's allowed login methods (empty restriction = all allowed).
+	GetOrganizationLoginMethods(context.Context, *connect.Request[v1.GetOrganizationLoginMethodsRequest]) (*connect.Response[v1.GetOrganizationLoginMethodsResponse], error)
+	// UpdateOrganizationLoginMethods replaces the org's allowed login methods and reconciles namespace mappings.
+	UpdateOrganizationLoginMethods(context.Context, *connect.Request[v1.UpdateOrganizationLoginMethodsRequest]) (*connect.Response[v1.UpdateOrganizationLoginMethodsResponse], error)
 	// GetProposalsByFederatedGraph returns proposals for a federated graph.
 	GetProposalsByFederatedGraph(context.Context, *connect.Request[v1.GetProposalsByFederatedGraphRequest]) (*connect.Response[v1.GetProposalsByFederatedGraphResponse], error)
 	// GetProposalChecks returns checks for a proposal.
@@ -3742,6 +4136,8 @@ type PlatformServiceHandler interface {
 	VerifyAPIKeyGraphAccess(context.Context, *connect.Request[v1.VerifyAPIKeyGraphAccessRequest]) (*connect.Response[v1.VerifyAPIKeyGraphAccessResponse], error)
 	// RecomposeGraph triggers a recomposition of the federated graph (or monograph) using its current subgraphs
 	RecomposeGraph(context.Context, *connect.Request[v1.RecomposeGraphRequest]) (*connect.Response[v1.RecomposeGraphResponse], error)
+	// RecomposeFeatureFlag triggers a recomposition of the feature flag using its current subgraphs
+	RecomposeFeatureFlag(context.Context, *connect.Request[v1.RecomposeFeatureFlagRequest]) (*connect.Response[v1.RecomposeFeatureFlagResponse], error)
 	// Onboarding
 	GetOnboarding(context.Context, *connect.Request[v1.GetOnboardingRequest]) (*connect.Response[v1.GetOnboardingResponse], error)
 	CreateOnboarding(context.Context, *connect.Request[v1.CreateOnboardingRequest]) (*connect.Response[v1.CreateOnboardingResponse], error)
@@ -3754,1115 +4150,1303 @@ type PlatformServiceHandler interface {
 // By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
 // and JSON codecs. They also support gzip compression.
 func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	platformServiceMethods := v1.File_wg_cosmo_platform_v1_platform_proto.Services().ByName("PlatformService").Methods()
 	platformServiceCreatePlaygroundScriptHandler := connect.NewUnaryHandler(
 		PlatformServiceCreatePlaygroundScriptProcedure,
 		svc.CreatePlaygroundScript,
-		connect.WithSchema(platformServiceCreatePlaygroundScriptMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreatePlaygroundScript")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeletePlaygroundScriptHandler := connect.NewUnaryHandler(
 		PlatformServiceDeletePlaygroundScriptProcedure,
 		svc.DeletePlaygroundScript,
-		connect.WithSchema(platformServiceDeletePlaygroundScriptMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeletePlaygroundScript")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdatePlaygroundScriptHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdatePlaygroundScriptProcedure,
 		svc.UpdatePlaygroundScript,
-		connect.WithSchema(platformServiceUpdatePlaygroundScriptMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdatePlaygroundScript")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetPlaygroundScriptsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetPlaygroundScriptsProcedure,
 		svc.GetPlaygroundScripts,
-		connect.WithSchema(platformServiceGetPlaygroundScriptsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundScripts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetPlaygroundDefaultHeadersHandler := connect.NewUnaryHandler(
+		PlatformServiceGetPlaygroundDefaultHeadersProcedure,
+		svc.GetPlaygroundDefaultHeaders,
+		connect.WithSchema(platformServiceMethods.ByName("GetPlaygroundDefaultHeaders")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceUpdatePlaygroundDefaultHeadersHandler := connect.NewUnaryHandler(
+		PlatformServiceUpdatePlaygroundDefaultHeadersProcedure,
+		svc.UpdatePlaygroundDefaultHeaders,
+		connect.WithSchema(platformServiceMethods.ByName("UpdatePlaygroundDefaultHeaders")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetGraphCollectionsHandler := connect.NewUnaryHandler(
+		PlatformServiceGetGraphCollectionsProcedure,
+		svc.GetGraphCollections,
+		connect.WithSchema(platformServiceMethods.ByName("GetGraphCollections")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetGraphCollectionOperationHandler := connect.NewUnaryHandler(
+		PlatformServiceGetGraphCollectionOperationProcedure,
+		svc.GetGraphCollectionOperation,
+		connect.WithSchema(platformServiceMethods.ByName("GetGraphCollectionOperation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceCreateGraphCollectionHandler := connect.NewUnaryHandler(
+		PlatformServiceCreateGraphCollectionProcedure,
+		svc.CreateGraphCollection,
+		connect.WithSchema(platformServiceMethods.ByName("CreateGraphCollection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceRenameGraphCollectionHandler := connect.NewUnaryHandler(
+		PlatformServiceRenameGraphCollectionProcedure,
+		svc.RenameGraphCollection,
+		connect.WithSchema(platformServiceMethods.ByName("RenameGraphCollection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceShareGraphCollectionHandler := connect.NewUnaryHandler(
+		PlatformServiceShareGraphCollectionProcedure,
+		svc.ShareGraphCollection,
+		connect.WithSchema(platformServiceMethods.ByName("ShareGraphCollection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceDeleteGraphCollectionHandler := connect.NewUnaryHandler(
+		PlatformServiceDeleteGraphCollectionProcedure,
+		svc.DeleteGraphCollection,
+		connect.WithSchema(platformServiceMethods.ByName("DeleteGraphCollection")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceCreateGraphCollectionOperationHandler := connect.NewUnaryHandler(
+		PlatformServiceCreateGraphCollectionOperationProcedure,
+		svc.CreateGraphCollectionOperation,
+		connect.WithSchema(platformServiceMethods.ByName("CreateGraphCollectionOperation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceUpdateGraphCollectionOperationHandler := connect.NewUnaryHandler(
+		PlatformServiceUpdateGraphCollectionOperationProcedure,
+		svc.UpdateGraphCollectionOperation,
+		connect.WithSchema(platformServiceMethods.ByName("UpdateGraphCollectionOperation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceRenameGraphCollectionOperationHandler := connect.NewUnaryHandler(
+		PlatformServiceRenameGraphCollectionOperationProcedure,
+		svc.RenameGraphCollectionOperation,
+		connect.WithSchema(platformServiceMethods.ByName("RenameGraphCollectionOperation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceDeleteGraphCollectionOperationHandler := connect.NewUnaryHandler(
+		PlatformServiceDeleteGraphCollectionOperationProcedure,
+		svc.DeleteGraphCollectionOperation,
+		connect.WithSchema(platformServiceMethods.ByName("DeleteGraphCollectionOperation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateNamespaceProcedure,
 		svc.CreateNamespace,
-		connect.WithSchema(platformServiceCreateNamespaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateNamespace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteNamespaceProcedure,
 		svc.DeleteNamespace,
-		connect.WithSchema(platformServiceDeleteNamespaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteNamespace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRenameNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceRenameNamespaceProcedure,
 		svc.RenameNamespace,
-		connect.WithSchema(platformServiceRenameNamespaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RenameNamespace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespacesHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespacesProcedure,
 		svc.GetNamespaces,
-		connect.WithSchema(platformServiceGetNamespacesMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetNamespaces")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceProcedure,
 		svc.GetNamespace,
-		connect.WithSchema(platformServiceGetNamespaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetNamespace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetWorkspaceHandler := connect.NewUnaryHandler(
 		PlatformServiceGetWorkspaceProcedure,
 		svc.GetWorkspace,
-		connect.WithSchema(platformServiceGetWorkspaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetWorkspace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateContractHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateContractProcedure,
 		svc.CreateContract,
-		connect.WithSchema(platformServiceCreateContractMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateContract")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateContractHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateContractProcedure,
 		svc.UpdateContract,
-		connect.WithSchema(platformServiceUpdateContractMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateContract")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceMoveFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceMoveFederatedGraphProcedure,
 		svc.MoveFederatedGraph,
-		connect.WithSchema(platformServiceMoveFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("MoveFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceMoveSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceMoveSubgraphProcedure,
 		svc.MoveSubgraph,
-		connect.WithSchema(platformServiceMoveSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("MoveSubgraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceMoveMonographHandler := connect.NewUnaryHandler(
 		PlatformServiceMoveMonographProcedure,
 		svc.MoveMonograph,
-		connect.WithSchema(platformServiceMoveMonographMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("MoveMonograph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateMonographHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateMonographProcedure,
 		svc.CreateMonograph,
-		connect.WithSchema(platformServiceCreateMonographMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateMonograph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServicePublishMonographHandler := connect.NewUnaryHandler(
 		PlatformServicePublishMonographProcedure,
 		svc.PublishMonograph,
-		connect.WithSchema(platformServicePublishMonographMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("PublishMonograph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteMonographHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteMonographProcedure,
 		svc.DeleteMonograph,
-		connect.WithSchema(platformServiceDeleteMonographMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteMonograph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateMonographHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateMonographProcedure,
 		svc.UpdateMonograph,
-		connect.WithSchema(platformServiceUpdateMonographMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateMonograph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceMigrateMonographHandler := connect.NewUnaryHandler(
 		PlatformServiceMigrateMonographProcedure,
 		svc.MigrateMonograph,
-		connect.WithSchema(platformServiceMigrateMonographMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("MigrateMonograph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFederatedSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateFederatedSubgraphProcedure,
 		svc.CreateFederatedSubgraph,
-		connect.WithSchema(platformServiceCreateFederatedSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateFederatedSubgraph")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceCreateFederatedSubgraphsHandler := connect.NewUnaryHandler(
+		PlatformServiceCreateFederatedSubgraphsProcedure,
+		svc.CreateFederatedSubgraphs,
+		connect.WithSchema(platformServiceMethods.ByName("CreateFederatedSubgraphs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServicePublishFederatedSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServicePublishFederatedSubgraphProcedure,
 		svc.PublishFederatedSubgraph,
-		connect.WithSchema(platformServicePublishFederatedSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("PublishFederatedSubgraph")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServicePublishFederatedSubgraphsHandler := connect.NewUnaryHandler(
+		PlatformServicePublishFederatedSubgraphsProcedure,
+		svc.PublishFederatedSubgraphs,
+		connect.WithSchema(platformServiceMethods.ByName("PublishFederatedSubgraphs")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetBatchPublishJobStatusHandler := connect.NewUnaryHandler(
+		PlatformServiceGetBatchPublishJobStatusProcedure,
+		svc.GetBatchPublishJobStatus,
+		connect.WithSchema(platformServiceMethods.ByName("GetBatchPublishJobStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateFederatedGraphProcedure,
 		svc.CreateFederatedGraph,
-		connect.WithSchema(platformServiceCreateFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteFederatedGraphProcedure,
 		svc.DeleteFederatedGraph,
-		connect.WithSchema(platformServiceDeleteFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteFederatedSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteFederatedSubgraphProcedure,
 		svc.DeleteFederatedSubgraph,
-		connect.WithSchema(platformServiceDeleteFederatedSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteFederatedSubgraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCheckSubgraphSchemaHandler := connect.NewUnaryHandler(
 		PlatformServiceCheckSubgraphSchemaProcedure,
 		svc.CheckSubgraphSchema,
-		connect.WithSchema(platformServiceCheckSubgraphSchemaMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CheckSubgraphSchema")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetProposedSchemaOfCheckedSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetProposedSchemaOfCheckedSubgraphProcedure,
 		svc.GetProposedSchemaOfCheckedSubgraph,
-		connect.WithSchema(platformServiceGetProposedSchemaOfCheckedSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetProposedSchemaOfCheckedSubgraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceFixSubgraphSchemaHandler := connect.NewUnaryHandler(
 		PlatformServiceFixSubgraphSchemaProcedure,
 		svc.FixSubgraphSchema,
-		connect.WithSchema(platformServiceFixSubgraphSchemaMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("FixSubgraphSchema")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateFederatedGraphProcedure,
 		svc.UpdateFederatedGraph,
-		connect.WithSchema(platformServiceUpdateFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateSubgraphProcedure,
 		svc.UpdateSubgraph,
-		connect.WithSchema(platformServiceUpdateSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateSubgraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCheckFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceCheckFederatedGraphProcedure,
 		svc.CheckFederatedGraph,
-		connect.WithSchema(platformServiceCheckFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CheckFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceWhoAmIHandler := connect.NewUnaryHandler(
 		PlatformServiceWhoAmIProcedure,
 		svc.WhoAmI,
-		connect.WithSchema(platformServiceWhoAmIMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("WhoAmI")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGenerateRouterTokenHandler := connect.NewUnaryHandler(
 		PlatformServiceGenerateRouterTokenProcedure,
 		svc.GenerateRouterToken,
-		connect.WithSchema(platformServiceGenerateRouterTokenMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GenerateRouterToken")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetRouterTokensHandler := connect.NewUnaryHandler(
 		PlatformServiceGetRouterTokensProcedure,
 		svc.GetRouterTokens,
-		connect.WithSchema(platformServiceGetRouterTokensMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetRouterTokens")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteRouterTokenHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteRouterTokenProcedure,
 		svc.DeleteRouterToken,
-		connect.WithSchema(platformServiceDeleteRouterTokenMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteRouterToken")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServicePublishPersistedOperationsHandler := connect.NewUnaryHandler(
 		PlatformServicePublishPersistedOperationsProcedure,
 		svc.PublishPersistedOperations,
-		connect.WithSchema(platformServicePublishPersistedOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("PublishPersistedOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCheckPersistedOperationTrafficHandler := connect.NewUnaryHandler(
 		PlatformServiceCheckPersistedOperationTrafficProcedure,
 		svc.CheckPersistedOperationTraffic,
-		connect.WithSchema(platformServiceCheckPersistedOperationTrafficMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CheckPersistedOperationTraffic")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeletePersistedOperationHandler := connect.NewUnaryHandler(
 		PlatformServiceDeletePersistedOperationProcedure,
 		svc.DeletePersistedOperation,
-		connect.WithSchema(platformServiceDeletePersistedOperationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeletePersistedOperation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetPersistedOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetPersistedOperationsProcedure,
 		svc.GetPersistedOperations,
-		connect.WithSchema(platformServiceGetPersistedOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetPersistedOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetAuditLogsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetAuditLogsProcedure,
 		svc.GetAuditLogs,
-		connect.WithSchema(platformServiceGetAuditLogsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceInitializeCosmoUserHandler := connect.NewUnaryHandler(
 		PlatformServiceInitializeCosmoUserProcedure,
 		svc.InitializeCosmoUser,
-		connect.WithSchema(platformServiceInitializeCosmoUserMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("InitializeCosmoUser")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceListOrganizationsHandler := connect.NewUnaryHandler(
 		PlatformServiceListOrganizationsProcedure,
 		svc.ListOrganizations,
-		connect.WithSchema(platformServiceListOrganizationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceListAllOrganizationsHandler := connect.NewUnaryHandler(
+		PlatformServiceListAllOrganizationsProcedure,
+		svc.ListAllOrganizations,
+		connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphsProcedure,
 		svc.GetFederatedGraphs,
-		connect.WithSchema(platformServiceGetFederatedGraphsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphsBySubgraphLabelsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure,
 		svc.GetFederatedGraphsBySubgraphLabels,
-		connect.WithSchema(platformServiceGetFederatedGraphsBySubgraphLabelsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphsBySubgraphLabels")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphByNameProcedure,
 		svc.GetFederatedGraphByName,
-		connect.WithSchema(platformServiceGetFederatedGraphByNameMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphByName")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphSDLByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphSDLByNameProcedure,
 		svc.GetFederatedGraphSDLByName,
-		connect.WithSchema(platformServiceGetFederatedGraphSDLByNameMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphSDLByName")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphsProcedure,
 		svc.GetSubgraphs,
-		connect.WithSchema(platformServiceGetSubgraphsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphByNameProcedure,
 		svc.GetSubgraphByName,
-		connect.WithSchema(platformServiceGetSubgraphByNameMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphByName")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphSDLFromLatestCompositionHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphSDLFromLatestCompositionProcedure,
 		svc.GetSubgraphSDLFromLatestComposition,
-		connect.WithSchema(platformServiceGetSubgraphSDLFromLatestCompositionMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphSDLFromLatestComposition")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetLatestSubgraphSDLHandler := connect.NewUnaryHandler(
 		PlatformServiceGetLatestSubgraphSDLProcedure,
 		svc.GetLatestSubgraphSDL,
-		connect.WithSchema(platformServiceGetLatestSubgraphSDLMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetLatestSubgraphSDL")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetChecksByFederatedGraphNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetChecksByFederatedGraphNameProcedure,
 		svc.GetChecksByFederatedGraphName,
-		connect.WithSchema(platformServiceGetChecksByFederatedGraphNameMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetChecksByFederatedGraphName")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCheckSummaryHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCheckSummaryProcedure,
 		svc.GetCheckSummary,
-		connect.WithSchema(platformServiceGetCheckSummaryMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetCheckSummary")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCheckOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCheckOperationsProcedure,
 		svc.GetCheckOperations,
-		connect.WithSchema(platformServiceGetCheckOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetCheckOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceForceCheckSuccessHandler := connect.NewUnaryHandler(
 		PlatformServiceForceCheckSuccessProcedure,
 		svc.ForceCheckSuccess,
-		connect.WithSchema(platformServiceForceCheckSuccessMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ForceCheckSuccess")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOperationOverridesHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOperationOverridesProcedure,
 		svc.CreateOperationOverrides,
-		connect.WithSchema(platformServiceCreateOperationOverridesMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOperationOverrides")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRemoveOperationOverridesHandler := connect.NewUnaryHandler(
 		PlatformServiceRemoveOperationOverridesProcedure,
 		svc.RemoveOperationOverrides,
-		connect.WithSchema(platformServiceRemoveOperationOverridesMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RemoveOperationOverrides")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOperationIgnoreAllOverrideHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOperationIgnoreAllOverrideProcedure,
 		svc.CreateOperationIgnoreAllOverride,
-		connect.WithSchema(platformServiceCreateOperationIgnoreAllOverrideMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOperationIgnoreAllOverride")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRemoveOperationIgnoreAllOverrideHandler := connect.NewUnaryHandler(
 		PlatformServiceRemoveOperationIgnoreAllOverrideProcedure,
 		svc.RemoveOperationIgnoreAllOverride,
-		connect.WithSchema(platformServiceRemoveOperationIgnoreAllOverrideMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RemoveOperationIgnoreAllOverride")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationOverridesHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationOverridesProcedure,
 		svc.GetOperationOverrides,
-		connect.WithSchema(platformServiceGetOperationOverridesMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOperationOverrides")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetAllOverridesHandler := connect.NewUnaryHandler(
 		PlatformServiceGetAllOverridesProcedure,
 		svc.GetAllOverrides,
-		connect.WithSchema(platformServiceGetAllOverridesMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetAllOverrides")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceToggleChangeOverridesForAllOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceToggleChangeOverridesForAllOperationsProcedure,
 		svc.ToggleChangeOverridesForAllOperations,
-		connect.WithSchema(platformServiceToggleChangeOverridesForAllOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ToggleChangeOverridesForAllOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateIgnoreOverridesForAllOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateIgnoreOverridesForAllOperationsProcedure,
 		svc.CreateIgnoreOverridesForAllOperations,
-		connect.WithSchema(platformServiceCreateIgnoreOverridesForAllOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateIgnoreOverridesForAllOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationContentHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationContentProcedure,
 		svc.GetOperationContent,
-		connect.WithSchema(platformServiceGetOperationContentMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOperationContent")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphChangelogHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphChangelogProcedure,
 		svc.GetFederatedGraphChangelog,
-		connect.WithSchema(platformServiceGetFederatedGraphChangelogMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphChangelog")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFederatedGraphTokenHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateFederatedGraphTokenProcedure,
 		svc.CreateFederatedGraphToken,
-		connect.WithSchema(platformServiceCreateFederatedGraphTokenMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateFederatedGraphToken")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationBySlugHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationBySlugProcedure,
 		svc.GetOrganizationBySlug,
-		connect.WithSchema(platformServiceGetOrganizationBySlugMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBySlug")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationMembersProcedure,
 		svc.GetOrganizationMembers,
-		connect.WithSchema(platformServiceGetOrganizationMembersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetPendingOrganizationMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetPendingOrganizationMembersProcedure,
 		svc.GetPendingOrganizationMembers,
-		connect.WithSchema(platformServiceGetPendingOrganizationMembersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetPendingOrganizationMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceIsMemberLimitReachedHandler := connect.NewUnaryHandler(
 		PlatformServiceIsMemberLimitReachedProcedure,
 		svc.IsMemberLimitReached,
-		connect.WithSchema(platformServiceIsMemberLimitReachedMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("IsMemberLimitReached")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceInviteUserHandler := connect.NewUnaryHandler(
 		PlatformServiceInviteUserProcedure,
 		svc.InviteUser,
-		connect.WithSchema(platformServiceInviteUserMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("InviteUser")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceInviteUsersHandler := connect.NewUnaryHandler(
 		PlatformServiceInviteUsersProcedure,
 		svc.InviteUsers,
-		connect.WithSchema(platformServiceInviteUsersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("InviteUsers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetAPIKeysHandler := connect.NewUnaryHandler(
 		PlatformServiceGetAPIKeysProcedure,
 		svc.GetAPIKeys,
-		connect.WithSchema(platformServiceGetAPIKeysMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetAPIKeys")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateAPIKeyHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateAPIKeyProcedure,
 		svc.CreateAPIKey,
-		connect.WithSchema(platformServiceCreateAPIKeyMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateAPIKey")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateAPIKeyHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateAPIKeyProcedure,
 		svc.UpdateAPIKey,
-		connect.WithSchema(platformServiceUpdateAPIKeyMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateAPIKey")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteAPIKeyHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteAPIKeyProcedure,
 		svc.DeleteAPIKey,
-		connect.WithSchema(platformServiceDeleteAPIKeyMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteAPIKey")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRemoveOrganizationMemberHandler := connect.NewUnaryHandler(
 		PlatformServiceRemoveOrganizationMemberProcedure,
 		svc.RemoveOrganizationMember,
-		connect.WithSchema(platformServiceRemoveOrganizationMemberMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RemoveOrganizationMember")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRemoveInvitationHandler := connect.NewUnaryHandler(
 		PlatformServiceRemoveInvitationProcedure,
 		svc.RemoveInvitation,
-		connect.WithSchema(platformServiceRemoveInvitationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RemoveInvitation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceMigrateFromApolloHandler := connect.NewUnaryHandler(
 		PlatformServiceMigrateFromApolloProcedure,
 		svc.MigrateFromApollo,
-		connect.WithSchema(platformServiceMigrateFromApolloMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("MigrateFromApollo")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOrganizationGroupHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOrganizationGroupProcedure,
 		svc.CreateOrganizationGroup,
-		connect.WithSchema(platformServiceCreateOrganizationGroupMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOrganizationGroup")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationGroupsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationGroupsProcedure,
 		svc.GetOrganizationGroups,
-		connect.WithSchema(platformServiceGetOrganizationGroupsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroups")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationGroupMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationGroupMembersProcedure,
 		svc.GetOrganizationGroupMembers,
-		connect.WithSchema(platformServiceGetOrganizationGroupMembersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationGroupMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrganizationGroupHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateOrganizationGroupProcedure,
 		svc.UpdateOrganizationGroup,
-		connect.WithSchema(platformServiceUpdateOrganizationGroupMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationGroup")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteOrganizationGroupHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteOrganizationGroupProcedure,
 		svc.DeleteOrganizationGroup,
-		connect.WithSchema(platformServiceDeleteOrganizationGroupMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteOrganizationGroup")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOrganizationWebhookConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOrganizationWebhookConfigProcedure,
 		svc.CreateOrganizationWebhookConfig,
-		connect.WithSchema(platformServiceCreateOrganizationWebhookConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOrganizationWebhookConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationWebhookConfigsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationWebhookConfigsProcedure,
 		svc.GetOrganizationWebhookConfigs,
-		connect.WithSchema(platformServiceGetOrganizationWebhookConfigsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookConfigs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationWebhookMetaHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationWebhookMetaProcedure,
 		svc.GetOrganizationWebhookMeta,
-		connect.WithSchema(platformServiceGetOrganizationWebhookMetaMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookMeta")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrganizationWebhookConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateOrganizationWebhookConfigProcedure,
 		svc.UpdateOrganizationWebhookConfig,
-		connect.WithSchema(platformServiceUpdateOrganizationWebhookConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationWebhookConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteOrganizationWebhookConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteOrganizationWebhookConfigProcedure,
 		svc.DeleteOrganizationWebhookConfig,
-		connect.WithSchema(platformServiceDeleteOrganizationWebhookConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteOrganizationWebhookConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationWebhookHistoryHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationWebhookHistoryProcedure,
 		svc.GetOrganizationWebhookHistory,
-		connect.WithSchema(platformServiceGetOrganizationWebhookHistoryMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationWebhookHistory")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetWebhookDeliveryDetailsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetWebhookDeliveryDetailsProcedure,
 		svc.GetWebhookDeliveryDetails,
-		connect.WithSchema(platformServiceGetWebhookDeliveryDetailsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetWebhookDeliveryDetails")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRedeliverWebhookHandler := connect.NewUnaryHandler(
 		PlatformServiceRedeliverWebhookProcedure,
 		svc.RedeliverWebhook,
-		connect.WithSchema(platformServiceRedeliverWebhookMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RedeliverWebhook")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateIntegrationHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateIntegrationProcedure,
 		svc.CreateIntegration,
-		connect.WithSchema(platformServiceCreateIntegrationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateIntegration")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationIntegrationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationIntegrationsProcedure,
 		svc.GetOrganizationIntegrations,
-		connect.WithSchema(platformServiceGetOrganizationIntegrationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationIntegrations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateIntegrationConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateIntegrationConfigProcedure,
 		svc.UpdateIntegrationConfig,
-		connect.WithSchema(platformServiceUpdateIntegrationConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateIntegrationConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteIntegrationHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteIntegrationProcedure,
 		svc.DeleteIntegration,
-		connect.WithSchema(platformServiceDeleteIntegrationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteIntegration")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceGetAuditLogStreamConfigProcedure,
+		svc.GetAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogStreamConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceUpsertAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceUpsertAuditLogStreamConfigProcedure,
+		svc.UpsertAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("UpsertAuditLogStreamConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceDeleteAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceDeleteAuditLogStreamConfigProcedure,
+		svc.DeleteAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("DeleteAuditLogStreamConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceTestAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceTestAuditLogStreamConfigProcedure,
+		svc.TestAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("TestAuditLogStreamConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteUserHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteUserProcedure,
 		svc.DeleteUser,
-		connect.WithSchema(platformServiceDeleteUserMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteUser")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteOrganizationHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteOrganizationProcedure,
 		svc.DeleteOrganization,
-		connect.WithSchema(platformServiceDeleteOrganizationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteOrganization")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRestoreOrganizationHandler := connect.NewUnaryHandler(
 		PlatformServiceRestoreOrganizationProcedure,
 		svc.RestoreOrganization,
-		connect.WithSchema(platformServiceRestoreOrganizationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RestoreOrganization")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceLeaveOrganizationHandler := connect.NewUnaryHandler(
 		PlatformServiceLeaveOrganizationProcedure,
 		svc.LeaveOrganization,
-		connect.WithSchema(platformServiceLeaveOrganizationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("LeaveOrganization")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrganizationDetailsHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateOrganizationDetailsProcedure,
 		svc.UpdateOrganizationDetails,
-		connect.WithSchema(platformServiceUpdateOrganizationDetailsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationDetails")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateOrgMemberGroupHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateOrgMemberGroupProcedure,
 		svc.UpdateOrgMemberGroup,
-		connect.WithSchema(platformServiceUpdateOrgMemberGroupMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateOrgMemberGroup")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceIsGitHubAppInstalledHandler := connect.NewUnaryHandler(
 		PlatformServiceIsGitHubAppInstalledProcedure,
 		svc.IsGitHubAppInstalled,
-		connect.WithSchema(platformServiceIsGitHubAppInstalledMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("IsGitHubAppInstalled")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOIDCProviderHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOIDCProviderProcedure,
 		svc.CreateOIDCProvider,
-		connect.WithSchema(platformServiceCreateOIDCProviderMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOIDCProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOIDCProviderHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOIDCProviderProcedure,
 		svc.GetOIDCProvider,
-		connect.WithSchema(platformServiceGetOIDCProviderMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOIDCProvider")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceListOIDCProvidersHandler := connect.NewUnaryHandler(
+		PlatformServiceListOIDCProvidersProcedure,
+		svc.ListOIDCProviders,
+		connect.WithSchema(platformServiceMethods.ByName("ListOIDCProviders")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteOIDCProviderHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteOIDCProviderProcedure,
 		svc.DeleteOIDCProvider,
-		connect.WithSchema(platformServiceDeleteOIDCProviderMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteOIDCProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateIDPMappersHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateIDPMappersProcedure,
 		svc.UpdateIDPMappers,
-		connect.WithSchema(platformServiceUpdateIDPMappersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateIDPMappers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetClientsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetClientsProcedure,
 		svc.GetClients,
-		connect.WithSchema(platformServiceGetClientsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetClients")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServicePreviewDeleteClientHandler := connect.NewUnaryHandler(
+		PlatformServicePreviewDeleteClientProcedure,
+		svc.PreviewDeleteClient,
+		connect.WithSchema(platformServiceMethods.ByName("PreviewDeleteClient")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceDeleteClientHandler := connect.NewUnaryHandler(
+		PlatformServiceDeleteClientProcedure,
+		svc.DeleteClient,
+		connect.WithSchema(platformServiceMethods.ByName("DeleteClient")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetRoutersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetRoutersProcedure,
 		svc.GetRouters,
-		connect.WithSchema(platformServiceGetRoutersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetRouters")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetInvitationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetInvitationsProcedure,
 		svc.GetInvitations,
-		connect.WithSchema(platformServiceGetInvitationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetInvitations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceAcceptOrDeclineInvitationHandler := connect.NewUnaryHandler(
 		PlatformServiceAcceptOrDeclineInvitationProcedure,
 		svc.AcceptOrDeclineInvitation,
-		connect.WithSchema(platformServiceAcceptOrDeclineInvitationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("AcceptOrDeclineInvitation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCompositionsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCompositionsProcedure,
 		svc.GetCompositions,
-		connect.WithSchema(platformServiceGetCompositionsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetCompositions")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCompositionDetailsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCompositionDetailsProcedure,
 		svc.GetCompositionDetails,
-		connect.WithSchema(platformServiceGetCompositionDetailsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetCompositionDetails")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSdlBySchemaVersionHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSdlBySchemaVersionProcedure,
 		svc.GetSdlBySchemaVersion,
-		connect.WithSchema(platformServiceGetSdlBySchemaVersionMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSdlBySchemaVersion")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetChangelogBySchemaVersionHandler := connect.NewUnaryHandler(
 		PlatformServiceGetChangelogBySchemaVersionProcedure,
 		svc.GetChangelogBySchemaVersion,
-		connect.WithSchema(platformServiceGetChangelogBySchemaVersionMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetChangelogBySchemaVersion")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetUserAccessibleResourcesHandler := connect.NewUnaryHandler(
 		PlatformServiceGetUserAccessibleResourcesProcedure,
 		svc.GetUserAccessibleResources,
-		connect.WithSchema(platformServiceGetUserAccessibleResourcesMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetUserAccessibleResources")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateFeatureSettingsHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateFeatureSettingsProcedure,
 		svc.UpdateFeatureSettings,
-		connect.WithSchema(platformServiceUpdateFeatureSettingsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateFeatureSettings")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceAcceptFeatureTermsHandler := connect.NewUnaryHandler(
+		PlatformServiceAcceptFeatureTermsProcedure,
+		svc.AcceptFeatureTerms,
+		connect.WithSchema(platformServiceMethods.ByName("AcceptFeatureTerms")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphMembersHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphMembersProcedure,
 		svc.GetSubgraphMembers,
-		connect.WithSchema(platformServiceGetSubgraphMembersMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceAddReadmeHandler := connect.NewUnaryHandler(
 		PlatformServiceAddReadmeProcedure,
 		svc.AddReadme,
-		connect.WithSchema(platformServiceAddReadmeMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("AddReadme")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetUserAccessiblePermissionsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetUserAccessiblePermissionsProcedure,
 		svc.GetUserAccessiblePermissions,
-		connect.WithSchema(platformServiceGetUserAccessiblePermissionsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetUserAccessiblePermissions")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateFeatureFlagHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateFeatureFlagProcedure,
 		svc.CreateFeatureFlag,
-		connect.WithSchema(platformServiceCreateFeatureFlagMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateFeatureFlag")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteFeatureFlagHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteFeatureFlagProcedure,
 		svc.DeleteFeatureFlag,
-		connect.WithSchema(platformServiceDeleteFeatureFlagMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteFeatureFlag")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateFeatureFlagHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateFeatureFlagProcedure,
 		svc.UpdateFeatureFlag,
-		connect.WithSchema(platformServiceUpdateFeatureFlagMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateFeatureFlag")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceEnableFeatureFlagHandler := connect.NewUnaryHandler(
 		PlatformServiceEnableFeatureFlagProcedure,
 		svc.EnableFeatureFlag,
-		connect.WithSchema(platformServiceEnableFeatureFlagMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("EnableFeatureFlag")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetAnalyticsViewHandler := connect.NewUnaryHandler(
 		PlatformServiceGetAnalyticsViewProcedure,
 		svc.GetAnalyticsView,
-		connect.WithSchema(platformServiceGetAnalyticsViewMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetAnalyticsView")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetDashboardAnalyticsViewHandler := connect.NewUnaryHandler(
 		PlatformServiceGetDashboardAnalyticsViewProcedure,
 		svc.GetDashboardAnalyticsView,
-		connect.WithSchema(platformServiceGetDashboardAnalyticsViewMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetDashboardAnalyticsView")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetTraceHandler := connect.NewUnaryHandler(
 		PlatformServiceGetTraceProcedure,
 		svc.GetTrace,
-		connect.WithSchema(platformServiceGetTraceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetTrace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetGraphMetricsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetGraphMetricsProcedure,
 		svc.GetGraphMetrics,
-		connect.WithSchema(platformServiceGetGraphMetricsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetGraphMetrics")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetMetricsErrorRateHandler := connect.NewUnaryHandler(
 		PlatformServiceGetMetricsErrorRateProcedure,
 		svc.GetMetricsErrorRate,
-		connect.WithSchema(platformServiceGetMetricsErrorRateMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetMetricsErrorRate")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphMetricsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphMetricsProcedure,
 		svc.GetSubgraphMetrics,
-		connect.WithSchema(platformServiceGetSubgraphMetricsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMetrics")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphMetricsErrorRateHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphMetricsErrorRateProcedure,
 		svc.GetSubgraphMetricsErrorRate,
-		connect.WithSchema(platformServiceGetSubgraphMetricsErrorRateMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphMetricsErrorRate")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFieldUsageHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFieldUsageProcedure,
 		svc.GetFieldUsage,
-		connect.WithSchema(platformServiceGetFieldUsageMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFieldUsage")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetGraphFieldUsageHandler := connect.NewUnaryHandler(
+		PlatformServiceGetGraphFieldUsageProcedure,
+		svc.GetGraphFieldUsage,
+		connect.WithSchema(platformServiceMethods.ByName("GetGraphFieldUsage")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOrganizationRequestsCountHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOrganizationRequestsCountProcedure,
 		svc.GetOrganizationRequestsCount,
-		connect.WithSchema(platformServiceGetOrganizationRequestsCountMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationRequestsCount")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOrganizationHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOrganizationProcedure,
 		svc.CreateOrganization,
-		connect.WithSchema(platformServiceCreateOrganizationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOrganization")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceEnableLintingForTheNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceEnableLintingForTheNamespaceProcedure,
 		svc.EnableLintingForTheNamespace,
-		connect.WithSchema(platformServiceEnableLintingForTheNamespaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("EnableLintingForTheNamespace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceConfigureNamespaceLintConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceConfigureNamespaceLintConfigProcedure,
 		svc.ConfigureNamespaceLintConfig,
-		connect.WithSchema(platformServiceConfigureNamespaceLintConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ConfigureNamespaceLintConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceLintConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceLintConfigProcedure,
 		svc.GetNamespaceLintConfig,
-		connect.WithSchema(platformServiceGetNamespaceLintConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceLintConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceChecksConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceChecksConfigProcedure,
 		svc.GetNamespaceChecksConfig,
-		connect.WithSchema(platformServiceGetNamespaceChecksConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceChecksConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateNamespaceChecksConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateNamespaceChecksConfigProcedure,
 		svc.UpdateNamespaceChecksConfig,
-		connect.WithSchema(platformServiceUpdateNamespaceChecksConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateNamespaceChecksConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceEnableGraphPruningHandler := connect.NewUnaryHandler(
 		PlatformServiceEnableGraphPruningProcedure,
 		svc.EnableGraphPruning,
-		connect.WithSchema(platformServiceEnableGraphPruningMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("EnableGraphPruning")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceConfigureNamespaceGraphPruningConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceConfigureNamespaceGraphPruningConfigProcedure,
 		svc.ConfigureNamespaceGraphPruningConfig,
-		connect.WithSchema(platformServiceConfigureNamespaceGraphPruningConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ConfigureNamespaceGraphPruningConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceGraphPruningConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceGraphPruningConfigProcedure,
 		svc.GetNamespaceGraphPruningConfig,
-		connect.WithSchema(platformServiceGetNamespaceGraphPruningConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceGraphPruningConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagsProcedure,
 		svc.GetFeatureFlags,
-		connect.WithSchema(platformServiceGetFeatureFlagsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlags")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagByNameHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagByNameProcedure,
 		svc.GetFeatureFlagByName,
-		connect.WithSchema(platformServiceGetFeatureFlagByNameMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagByName")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureSubgraphsByFeatureFlagHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureSubgraphsByFeatureFlagProcedure,
 		svc.GetFeatureSubgraphsByFeatureFlag,
-		connect.WithSchema(platformServiceGetFeatureSubgraphsByFeatureFlagMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFeatureFlag")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureSubgraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureSubgraphsProcedure,
 		svc.GetFeatureSubgraphs,
-		connect.WithSchema(platformServiceGetFeatureSubgraphsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagsByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagsByFederatedGraphProcedure,
 		svc.GetFeatureFlagsByFederatedGraph,
-		connect.WithSchema(platformServiceGetFeatureFlagsByFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsByFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphProcedure,
 		svc.GetFeatureFlagsInLatestCompositionByFederatedGraph,
-		connect.WithSchema(platformServiceGetFeatureFlagsInLatestCompositionByFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureFlagsInLatestCompositionByFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFeatureSubgraphsByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFeatureSubgraphsByFederatedGraphProcedure,
 		svc.GetFeatureSubgraphsByFederatedGraph,
-		connect.WithSchema(platformServiceGetFeatureSubgraphsByFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFeatureSubgraphsByFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphByIdHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphByIdProcedure,
 		svc.GetFederatedGraphById,
-		connect.WithSchema(platformServiceGetFederatedGraphByIdMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetFederatedGraphById")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphByIdHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphByIdProcedure,
 		svc.GetSubgraphById,
-		connect.WithSchema(platformServiceGetSubgraphByIdMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphById")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServicePushCacheWarmerOperationHandler := connect.NewUnaryHandler(
 		PlatformServicePushCacheWarmerOperationProcedure,
 		svc.PushCacheWarmerOperation,
-		connect.WithSchema(platformServicePushCacheWarmerOperationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("PushCacheWarmerOperation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCacheWarmerOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCacheWarmerOperationsProcedure,
 		svc.GetCacheWarmerOperations,
-		connect.WithSchema(platformServiceGetCacheWarmerOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceComputeCacheWarmerOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceComputeCacheWarmerOperationsProcedure,
 		svc.ComputeCacheWarmerOperations,
-		connect.WithSchema(platformServiceComputeCacheWarmerOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ComputeCacheWarmerOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceConfigureCacheWarmerHandler := connect.NewUnaryHandler(
 		PlatformServiceConfigureCacheWarmerProcedure,
 		svc.ConfigureCacheWarmer,
-		connect.WithSchema(platformServiceConfigureCacheWarmerMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ConfigureCacheWarmer")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetCacheWarmerConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetCacheWarmerConfigProcedure,
 		svc.GetCacheWarmerConfig,
-		connect.WithSchema(platformServiceGetCacheWarmerConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetCacheWarmerConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteCacheWarmerOperationHandler := connect.NewUnaryHandler(
 		PlatformServiceDeleteCacheWarmerOperationProcedure,
 		svc.DeleteCacheWarmerOperation,
-		connect.WithSchema(platformServiceDeleteCacheWarmerOperationMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("DeleteCacheWarmerOperation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetSubgraphCheckExtensionsConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetSubgraphCheckExtensionsConfigProcedure,
 		svc.GetSubgraphCheckExtensionsConfig,
-		connect.WithSchema(platformServiceGetSubgraphCheckExtensionsConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetSubgraphCheckExtensionsConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceConfigureSubgraphCheckExtensionsHandler := connect.NewUnaryHandler(
 		PlatformServiceConfigureSubgraphCheckExtensionsProcedure,
 		svc.ConfigureSubgraphCheckExtensions,
-		connect.WithSchema(platformServiceConfigureSubgraphCheckExtensionsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ConfigureSubgraphCheckExtensions")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetBillingPlansHandler := connect.NewUnaryHandler(
 		PlatformServiceGetBillingPlansProcedure,
 		svc.GetBillingPlans,
-		connect.WithSchema(platformServiceGetBillingPlansMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetOrganizationBillingHandler := connect.NewUnaryHandler(
+		PlatformServiceGetOrganizationBillingProcedure,
+		svc.GetOrganizationBilling,
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateCheckoutSessionHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateCheckoutSessionProcedure,
 		svc.CreateCheckoutSession,
-		connect.WithSchema(platformServiceCreateCheckoutSessionMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateCheckoutSession")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateBillingPortalSessionHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateBillingPortalSessionProcedure,
 		svc.CreateBillingPortalSession,
-		connect.WithSchema(platformServiceCreateBillingPortalSessionMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateBillingPortalSession")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpgradePlanHandler := connect.NewUnaryHandler(
 		PlatformServiceUpgradePlanProcedure,
 		svc.UpgradePlan,
-		connect.WithSchema(platformServiceUpgradePlanMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpgradePlan")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceListRouterCompatibilityVersionsHandler := connect.NewUnaryHandler(
 		PlatformServiceListRouterCompatibilityVersionsProcedure,
 		svc.ListRouterCompatibilityVersions,
-		connect.WithSchema(platformServiceListRouterCompatibilityVersionsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ListRouterCompatibilityVersions")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceSetGraphRouterCompatibilityVersionHandler := connect.NewUnaryHandler(
 		PlatformServiceSetGraphRouterCompatibilityVersionProcedure,
 		svc.SetGraphRouterCompatibilityVersion,
-		connect.WithSchema(platformServiceSetGraphRouterCompatibilityVersionMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("SetGraphRouterCompatibilityVersion")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateProposalHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateProposalProcedure,
 		svc.CreateProposal,
-		connect.WithSchema(platformServiceCreateProposalMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateProposal")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetProposalHandler := connect.NewUnaryHandler(
 		PlatformServiceGetProposalProcedure,
 		svc.GetProposal,
-		connect.WithSchema(platformServiceGetProposalMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetProposal")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUpdateProposalHandler := connect.NewUnaryHandler(
 		PlatformServiceUpdateProposalProcedure,
 		svc.UpdateProposal,
-		connect.WithSchema(platformServiceUpdateProposalMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UpdateProposal")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceEnableProposalsForNamespaceHandler := connect.NewUnaryHandler(
 		PlatformServiceEnableProposalsForNamespaceProcedure,
 		svc.EnableProposalsForNamespace,
-		connect.WithSchema(platformServiceEnableProposalsForNamespaceMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("EnableProposalsForNamespace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceConfigureNamespaceProposalConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceConfigureNamespaceProposalConfigProcedure,
 		svc.ConfigureNamespaceProposalConfig,
-		connect.WithSchema(platformServiceConfigureNamespaceProposalConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ConfigureNamespaceProposalConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetNamespaceProposalConfigHandler := connect.NewUnaryHandler(
 		PlatformServiceGetNamespaceProposalConfigProcedure,
 		svc.GetNamespaceProposalConfig,
-		connect.WithSchema(platformServiceGetNamespaceProposalConfigMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetNamespaceProposalConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceUpdateNamespaceLoginMethodsHandler := connect.NewUnaryHandler(
+		PlatformServiceUpdateNamespaceLoginMethodsProcedure,
+		svc.UpdateNamespaceLoginMethods,
+		connect.WithSchema(platformServiceMethods.ByName("UpdateNamespaceLoginMethods")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceListNamespaceLoginMethodsHandler := connect.NewUnaryHandler(
+		PlatformServiceListNamespaceLoginMethodsProcedure,
+		svc.ListNamespaceLoginMethods,
+		connect.WithSchema(platformServiceMethods.ByName("ListNamespaceLoginMethods")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetOrganizationLoginMethodsHandler := connect.NewUnaryHandler(
+		PlatformServiceGetOrganizationLoginMethodsProcedure,
+		svc.GetOrganizationLoginMethods,
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationLoginMethods")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceUpdateOrganizationLoginMethodsHandler := connect.NewUnaryHandler(
+		PlatformServiceUpdateOrganizationLoginMethodsProcedure,
+		svc.UpdateOrganizationLoginMethods,
+		connect.WithSchema(platformServiceMethods.ByName("UpdateOrganizationLoginMethods")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetProposalsByFederatedGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceGetProposalsByFederatedGraphProcedure,
 		svc.GetProposalsByFederatedGraph,
-		connect.WithSchema(platformServiceGetProposalsByFederatedGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetProposalsByFederatedGraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetProposalChecksHandler := connect.NewUnaryHandler(
 		PlatformServiceGetProposalChecksProcedure,
 		svc.GetProposalChecks,
-		connect.WithSchema(platformServiceGetProposalChecksMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetProposalChecks")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationsProcedure,
 		svc.GetOperations,
-		connect.WithSchema(platformServiceGetOperationsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOperations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetClientsFromAnalyticsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetClientsFromAnalyticsProcedure,
 		svc.GetClientsFromAnalytics,
-		connect.WithSchema(platformServiceGetClientsFromAnalyticsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetClientsFromAnalytics")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationClientsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationClientsProcedure,
 		svc.GetOperationClients,
-		connect.WithSchema(platformServiceGetOperationClientsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOperationClients")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOperationDeprecatedFieldsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOperationDeprecatedFieldsProcedure,
 		svc.GetOperationDeprecatedFields,
-		connect.WithSchema(platformServiceGetOperationDeprecatedFieldsMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOperationDeprecatedFields")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceValidateAndFetchPluginDataHandler := connect.NewUnaryHandler(
 		PlatformServiceValidateAndFetchPluginDataProcedure,
 		svc.ValidateAndFetchPluginData,
-		connect.WithSchema(platformServiceValidateAndFetchPluginDataMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("ValidateAndFetchPluginData")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceLinkSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceLinkSubgraphProcedure,
 		svc.LinkSubgraph,
-		connect.WithSchema(platformServiceLinkSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("LinkSubgraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceUnlinkSubgraphHandler := connect.NewUnaryHandler(
 		PlatformServiceUnlinkSubgraphProcedure,
 		svc.UnlinkSubgraph,
-		connect.WithSchema(platformServiceUnlinkSubgraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("UnlinkSubgraph")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceVerifyAPIKeyGraphAccessHandler := connect.NewUnaryHandler(
 		PlatformServiceVerifyAPIKeyGraphAccessProcedure,
 		svc.VerifyAPIKeyGraphAccess,
-		connect.WithSchema(platformServiceVerifyAPIKeyGraphAccessMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("VerifyAPIKeyGraphAccess")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceRecomposeGraphHandler := connect.NewUnaryHandler(
 		PlatformServiceRecomposeGraphProcedure,
 		svc.RecomposeGraph,
-		connect.WithSchema(platformServiceRecomposeGraphMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("RecomposeGraph")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceRecomposeFeatureFlagHandler := connect.NewUnaryHandler(
+		PlatformServiceRecomposeFeatureFlagProcedure,
+		svc.RecomposeFeatureFlag,
+		connect.WithSchema(platformServiceMethods.ByName("RecomposeFeatureFlag")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetOnboardingHandler := connect.NewUnaryHandler(
 		PlatformServiceGetOnboardingProcedure,
 		svc.GetOnboarding,
-		connect.WithSchema(platformServiceGetOnboardingMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("GetOnboarding")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceCreateOnboardingHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateOnboardingProcedure,
 		svc.CreateOnboarding,
-		connect.WithSchema(platformServiceCreateOnboardingMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("CreateOnboarding")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceFinishOnboardingHandler := connect.NewUnaryHandler(
 		PlatformServiceFinishOnboardingProcedure,
 		svc.FinishOnboarding,
-		connect.WithSchema(platformServiceFinishOnboardingMethodDescriptor),
+		connect.WithSchema(platformServiceMethods.ByName("FinishOnboarding")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/wg.cosmo.platform.v1.PlatformService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -4875,6 +5459,30 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceUpdatePlaygroundScriptHandler.ServeHTTP(w, r)
 		case PlatformServiceGetPlaygroundScriptsProcedure:
 			platformServiceGetPlaygroundScriptsHandler.ServeHTTP(w, r)
+		case PlatformServiceGetPlaygroundDefaultHeadersProcedure:
+			platformServiceGetPlaygroundDefaultHeadersHandler.ServeHTTP(w, r)
+		case PlatformServiceUpdatePlaygroundDefaultHeadersProcedure:
+			platformServiceUpdatePlaygroundDefaultHeadersHandler.ServeHTTP(w, r)
+		case PlatformServiceGetGraphCollectionsProcedure:
+			platformServiceGetGraphCollectionsHandler.ServeHTTP(w, r)
+		case PlatformServiceGetGraphCollectionOperationProcedure:
+			platformServiceGetGraphCollectionOperationHandler.ServeHTTP(w, r)
+		case PlatformServiceCreateGraphCollectionProcedure:
+			platformServiceCreateGraphCollectionHandler.ServeHTTP(w, r)
+		case PlatformServiceRenameGraphCollectionProcedure:
+			platformServiceRenameGraphCollectionHandler.ServeHTTP(w, r)
+		case PlatformServiceShareGraphCollectionProcedure:
+			platformServiceShareGraphCollectionHandler.ServeHTTP(w, r)
+		case PlatformServiceDeleteGraphCollectionProcedure:
+			platformServiceDeleteGraphCollectionHandler.ServeHTTP(w, r)
+		case PlatformServiceCreateGraphCollectionOperationProcedure:
+			platformServiceCreateGraphCollectionOperationHandler.ServeHTTP(w, r)
+		case PlatformServiceUpdateGraphCollectionOperationProcedure:
+			platformServiceUpdateGraphCollectionOperationHandler.ServeHTTP(w, r)
+		case PlatformServiceRenameGraphCollectionOperationProcedure:
+			platformServiceRenameGraphCollectionOperationHandler.ServeHTTP(w, r)
+		case PlatformServiceDeleteGraphCollectionOperationProcedure:
+			platformServiceDeleteGraphCollectionOperationHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateNamespaceProcedure:
 			platformServiceCreateNamespaceHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteNamespaceProcedure:
@@ -4909,8 +5517,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceMigrateMonographHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateFederatedSubgraphProcedure:
 			platformServiceCreateFederatedSubgraphHandler.ServeHTTP(w, r)
+		case PlatformServiceCreateFederatedSubgraphsProcedure:
+			platformServiceCreateFederatedSubgraphsHandler.ServeHTTP(w, r)
 		case PlatformServicePublishFederatedSubgraphProcedure:
 			platformServicePublishFederatedSubgraphHandler.ServeHTTP(w, r)
+		case PlatformServicePublishFederatedSubgraphsProcedure:
+			platformServicePublishFederatedSubgraphsHandler.ServeHTTP(w, r)
+		case PlatformServiceGetBatchPublishJobStatusProcedure:
+			platformServiceGetBatchPublishJobStatusHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateFederatedGraphProcedure:
 			platformServiceCreateFederatedGraphHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteFederatedGraphProcedure:
@@ -4951,6 +5565,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceInitializeCosmoUserHandler.ServeHTTP(w, r)
 		case PlatformServiceListOrganizationsProcedure:
 			platformServiceListOrganizationsHandler.ServeHTTP(w, r)
+		case PlatformServiceListAllOrganizationsProcedure:
+			platformServiceListAllOrganizationsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsProcedure:
 			platformServiceGetFederatedGraphsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure:
@@ -5057,6 +5673,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceUpdateIntegrationConfigHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteIntegrationProcedure:
 			platformServiceDeleteIntegrationHandler.ServeHTTP(w, r)
+		case PlatformServiceGetAuditLogStreamConfigProcedure:
+			platformServiceGetAuditLogStreamConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceUpsertAuditLogStreamConfigProcedure:
+			platformServiceUpsertAuditLogStreamConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceDeleteAuditLogStreamConfigProcedure:
+			platformServiceDeleteAuditLogStreamConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceTestAuditLogStreamConfigProcedure:
+			platformServiceTestAuditLogStreamConfigHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteUserProcedure:
 			platformServiceDeleteUserHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteOrganizationProcedure:
@@ -5075,12 +5699,18 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceCreateOIDCProviderHandler.ServeHTTP(w, r)
 		case PlatformServiceGetOIDCProviderProcedure:
 			platformServiceGetOIDCProviderHandler.ServeHTTP(w, r)
+		case PlatformServiceListOIDCProvidersProcedure:
+			platformServiceListOIDCProvidersHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteOIDCProviderProcedure:
 			platformServiceDeleteOIDCProviderHandler.ServeHTTP(w, r)
 		case PlatformServiceUpdateIDPMappersProcedure:
 			platformServiceUpdateIDPMappersHandler.ServeHTTP(w, r)
 		case PlatformServiceGetClientsProcedure:
 			platformServiceGetClientsHandler.ServeHTTP(w, r)
+		case PlatformServicePreviewDeleteClientProcedure:
+			platformServicePreviewDeleteClientHandler.ServeHTTP(w, r)
+		case PlatformServiceDeleteClientProcedure:
+			platformServiceDeleteClientHandler.ServeHTTP(w, r)
 		case PlatformServiceGetRoutersProcedure:
 			platformServiceGetRoutersHandler.ServeHTTP(w, r)
 		case PlatformServiceGetInvitationsProcedure:
@@ -5099,6 +5729,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceGetUserAccessibleResourcesHandler.ServeHTTP(w, r)
 		case PlatformServiceUpdateFeatureSettingsProcedure:
 			platformServiceUpdateFeatureSettingsHandler.ServeHTTP(w, r)
+		case PlatformServiceAcceptFeatureTermsProcedure:
+			platformServiceAcceptFeatureTermsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetSubgraphMembersProcedure:
 			platformServiceGetSubgraphMembersHandler.ServeHTTP(w, r)
 		case PlatformServiceAddReadmeProcedure:
@@ -5129,6 +5761,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceGetSubgraphMetricsErrorRateHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFieldUsageProcedure:
 			platformServiceGetFieldUsageHandler.ServeHTTP(w, r)
+		case PlatformServiceGetGraphFieldUsageProcedure:
+			platformServiceGetGraphFieldUsageHandler.ServeHTTP(w, r)
 		case PlatformServiceGetOrganizationRequestsCountProcedure:
 			platformServiceGetOrganizationRequestsCountHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateOrganizationProcedure:
@@ -5185,6 +5819,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceConfigureSubgraphCheckExtensionsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetBillingPlansProcedure:
 			platformServiceGetBillingPlansHandler.ServeHTTP(w, r)
+		case PlatformServiceGetOrganizationBillingProcedure:
+			platformServiceGetOrganizationBillingHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateCheckoutSessionProcedure:
 			platformServiceCreateCheckoutSessionHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateBillingPortalSessionProcedure:
@@ -5207,6 +5843,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceConfigureNamespaceProposalConfigHandler.ServeHTTP(w, r)
 		case PlatformServiceGetNamespaceProposalConfigProcedure:
 			platformServiceGetNamespaceProposalConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceUpdateNamespaceLoginMethodsProcedure:
+			platformServiceUpdateNamespaceLoginMethodsHandler.ServeHTTP(w, r)
+		case PlatformServiceListNamespaceLoginMethodsProcedure:
+			platformServiceListNamespaceLoginMethodsHandler.ServeHTTP(w, r)
+		case PlatformServiceGetOrganizationLoginMethodsProcedure:
+			platformServiceGetOrganizationLoginMethodsHandler.ServeHTTP(w, r)
+		case PlatformServiceUpdateOrganizationLoginMethodsProcedure:
+			platformServiceUpdateOrganizationLoginMethodsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetProposalsByFederatedGraphProcedure:
 			platformServiceGetProposalsByFederatedGraphHandler.ServeHTTP(w, r)
 		case PlatformServiceGetProposalChecksProcedure:
@@ -5229,6 +5873,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceVerifyAPIKeyGraphAccessHandler.ServeHTTP(w, r)
 		case PlatformServiceRecomposeGraphProcedure:
 			platformServiceRecomposeGraphHandler.ServeHTTP(w, r)
+		case PlatformServiceRecomposeFeatureFlagProcedure:
+			platformServiceRecomposeFeatureFlagHandler.ServeHTTP(w, r)
 		case PlatformServiceGetOnboardingProcedure:
 			platformServiceGetOnboardingHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateOnboardingProcedure:
@@ -5258,6 +5904,54 @@ func (UnimplementedPlatformServiceHandler) UpdatePlaygroundScript(context.Contex
 
 func (UnimplementedPlatformServiceHandler) GetPlaygroundScripts(context.Context, *connect.Request[v1.GetPlaygroundScriptsRequest]) (*connect.Response[v1.GetPlaygroundScriptsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetPlaygroundScripts is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetPlaygroundDefaultHeaders(context.Context, *connect.Request[v1.GetPlaygroundDefaultHeadersRequest]) (*connect.Response[v1.GetPlaygroundDefaultHeadersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetPlaygroundDefaultHeaders is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) UpdatePlaygroundDefaultHeaders(context.Context, *connect.Request[v1.UpdatePlaygroundDefaultHeadersRequest]) (*connect.Response[v1.UpdatePlaygroundDefaultHeadersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpdatePlaygroundDefaultHeaders is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetGraphCollections(context.Context, *connect.Request[v1.GetGraphCollectionsRequest]) (*connect.Response[v1.GetGraphCollectionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetGraphCollections is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetGraphCollectionOperation(context.Context, *connect.Request[v1.GetGraphCollectionOperationRequest]) (*connect.Response[v1.GetGraphCollectionOperationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetGraphCollectionOperation is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) CreateGraphCollection(context.Context, *connect.Request[v1.CreateGraphCollectionRequest]) (*connect.Response[v1.CreateGraphCollectionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.CreateGraphCollection is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) RenameGraphCollection(context.Context, *connect.Request[v1.RenameGraphCollectionRequest]) (*connect.Response[v1.RenameGraphCollectionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.RenameGraphCollection is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) ShareGraphCollection(context.Context, *connect.Request[v1.ShareGraphCollectionRequest]) (*connect.Response[v1.ShareGraphCollectionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ShareGraphCollection is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) DeleteGraphCollection(context.Context, *connect.Request[v1.DeleteGraphCollectionRequest]) (*connect.Response[v1.DeleteGraphCollectionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteGraphCollection is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) CreateGraphCollectionOperation(context.Context, *connect.Request[v1.CreateGraphCollectionOperationRequest]) (*connect.Response[v1.CreateGraphCollectionOperationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.CreateGraphCollectionOperation is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) UpdateGraphCollectionOperation(context.Context, *connect.Request[v1.UpdateGraphCollectionOperationRequest]) (*connect.Response[v1.UpdateGraphCollectionOperationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpdateGraphCollectionOperation is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) RenameGraphCollectionOperation(context.Context, *connect.Request[v1.RenameGraphCollectionOperationRequest]) (*connect.Response[v1.RenameGraphCollectionOperationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.RenameGraphCollectionOperation is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) DeleteGraphCollectionOperation(context.Context, *connect.Request[v1.DeleteGraphCollectionOperationRequest]) (*connect.Response[v1.DeleteGraphCollectionOperationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteGraphCollectionOperation is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) CreateNamespace(context.Context, *connect.Request[v1.CreateNamespaceRequest]) (*connect.Response[v1.CreateNamespaceResponse], error) {
@@ -5328,8 +6022,20 @@ func (UnimplementedPlatformServiceHandler) CreateFederatedSubgraph(context.Conte
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.CreateFederatedSubgraph is not implemented"))
 }
 
+func (UnimplementedPlatformServiceHandler) CreateFederatedSubgraphs(context.Context, *connect.Request[v1.CreateFederatedSubgraphsRequest]) (*connect.Response[v1.CreateFederatedSubgraphsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.CreateFederatedSubgraphs is not implemented"))
+}
+
 func (UnimplementedPlatformServiceHandler) PublishFederatedSubgraph(context.Context, *connect.Request[v1.PublishFederatedSubgraphRequest]) (*connect.Response[v1.PublishFederatedSubgraphResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.PublishFederatedSubgraph is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) PublishFederatedSubgraphs(context.Context, *connect.Request[v1.PublishFederatedSubgraphsRequest]) (*connect.Response[v1.PublishFederatedSubgraphsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.PublishFederatedSubgraphs is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetBatchPublishJobStatus(context.Context, *connect.Request[v1.GetBatchPublishJobStatusRequest]) (*connect.Response[v1.GetBatchPublishJobStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetBatchPublishJobStatus is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) CreateFederatedGraph(context.Context, *connect.Request[v1.CreateFederatedGraphRequest]) (*connect.Response[v1.CreateFederatedGraphResponse], error) {
@@ -5410,6 +6116,10 @@ func (UnimplementedPlatformServiceHandler) InitializeCosmoUser(context.Context, 
 
 func (UnimplementedPlatformServiceHandler) ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListOrganizations is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListAllOrganizations is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error) {
@@ -5624,6 +6334,22 @@ func (UnimplementedPlatformServiceHandler) DeleteIntegration(context.Context, *c
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteIntegration is not implemented"))
 }
 
+func (UnimplementedPlatformServiceHandler) GetAuditLogStreamConfig(context.Context, *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetAuditLogStreamConfig is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) UpsertAuditLogStreamConfig(context.Context, *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpsertAuditLogStreamConfig is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) DeleteAuditLogStreamConfig(context.Context, *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteAuditLogStreamConfig is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) TestAuditLogStreamConfig(context.Context, *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.TestAuditLogStreamConfig is not implemented"))
+}
+
 func (UnimplementedPlatformServiceHandler) DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteUser is not implemented"))
 }
@@ -5660,6 +6386,10 @@ func (UnimplementedPlatformServiceHandler) GetOIDCProvider(context.Context, *con
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetOIDCProvider is not implemented"))
 }
 
+func (UnimplementedPlatformServiceHandler) ListOIDCProviders(context.Context, *connect.Request[v1.ListOIDCProvidersRequest]) (*connect.Response[v1.ListOIDCProvidersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListOIDCProviders is not implemented"))
+}
+
 func (UnimplementedPlatformServiceHandler) DeleteOIDCProvider(context.Context, *connect.Request[v1.DeleteOIDCProviderRequest]) (*connect.Response[v1.DeleteOIDCProviderResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteOIDCProvider is not implemented"))
 }
@@ -5670,6 +6400,14 @@ func (UnimplementedPlatformServiceHandler) UpdateIDPMappers(context.Context, *co
 
 func (UnimplementedPlatformServiceHandler) GetClients(context.Context, *connect.Request[v1.GetClientsRequest]) (*connect.Response[v1.GetClientsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetClients is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) PreviewDeleteClient(context.Context, *connect.Request[v1.PreviewDeleteClientRequest]) (*connect.Response[v1.PreviewDeleteClientResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.PreviewDeleteClient is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) DeleteClient(context.Context, *connect.Request[v1.DeleteClientRequest]) (*connect.Response[v1.DeleteClientResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteClient is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetRouters(context.Context, *connect.Request[v1.GetRoutersRequest]) (*connect.Response[v1.GetRoutersResponse], error) {
@@ -5706,6 +6444,10 @@ func (UnimplementedPlatformServiceHandler) GetUserAccessibleResources(context.Co
 
 func (UnimplementedPlatformServiceHandler) UpdateFeatureSettings(context.Context, *connect.Request[v1.UpdateFeatureSettingsRequest]) (*connect.Response[v1.UpdateFeatureSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpdateFeatureSettings is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) AcceptFeatureTerms(context.Context, *connect.Request[v1.AcceptFeatureTermsRequest]) (*connect.Response[v1.AcceptFeatureTermsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.AcceptFeatureTerms is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetSubgraphMembers(context.Context, *connect.Request[v1.GetSubgraphMembersRequest]) (*connect.Response[v1.GetSubgraphMembersResponse], error) {
@@ -5766,6 +6508,10 @@ func (UnimplementedPlatformServiceHandler) GetSubgraphMetricsErrorRate(context.C
 
 func (UnimplementedPlatformServiceHandler) GetFieldUsage(context.Context, *connect.Request[v1.GetFieldUsageRequest]) (*connect.Response[v1.GetFieldUsageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetFieldUsage is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetGraphFieldUsage(context.Context, *connect.Request[v1.GetGraphFieldUsageRequest]) (*connect.Response[v1.GetGraphFieldUsageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetGraphFieldUsage is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetOrganizationRequestsCount(context.Context, *connect.Request[v1.GetOrganizationRequestsCountRequest]) (*connect.Response[v1.GetOrganizationRequestsCountResponse], error) {
@@ -5880,6 +6626,10 @@ func (UnimplementedPlatformServiceHandler) GetBillingPlans(context.Context, *con
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetBillingPlans is not implemented"))
 }
 
+func (UnimplementedPlatformServiceHandler) GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling is not implemented"))
+}
+
 func (UnimplementedPlatformServiceHandler) CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.CreateCheckoutSession is not implemented"))
 }
@@ -5924,6 +6674,22 @@ func (UnimplementedPlatformServiceHandler) GetNamespaceProposalConfig(context.Co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetNamespaceProposalConfig is not implemented"))
 }
 
+func (UnimplementedPlatformServiceHandler) UpdateNamespaceLoginMethods(context.Context, *connect.Request[v1.UpdateNamespaceLoginMethodsRequest]) (*connect.Response[v1.UpdateNamespaceLoginMethodsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpdateNamespaceLoginMethods is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) ListNamespaceLoginMethods(context.Context, *connect.Request[v1.ListNamespaceLoginMethodsRequest]) (*connect.Response[v1.ListNamespaceLoginMethodsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListNamespaceLoginMethods is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetOrganizationLoginMethods(context.Context, *connect.Request[v1.GetOrganizationLoginMethodsRequest]) (*connect.Response[v1.GetOrganizationLoginMethodsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetOrganizationLoginMethods is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) UpdateOrganizationLoginMethods(context.Context, *connect.Request[v1.UpdateOrganizationLoginMethodsRequest]) (*connect.Response[v1.UpdateOrganizationLoginMethodsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpdateOrganizationLoginMethods is not implemented"))
+}
+
 func (UnimplementedPlatformServiceHandler) GetProposalsByFederatedGraph(context.Context, *connect.Request[v1.GetProposalsByFederatedGraphRequest]) (*connect.Response[v1.GetProposalsByFederatedGraphResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetProposalsByFederatedGraph is not implemented"))
 }
@@ -5966,6 +6732,10 @@ func (UnimplementedPlatformServiceHandler) VerifyAPIKeyGraphAccess(context.Conte
 
 func (UnimplementedPlatformServiceHandler) RecomposeGraph(context.Context, *connect.Request[v1.RecomposeGraphRequest]) (*connect.Response[v1.RecomposeGraphResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.RecomposeGraph is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) RecomposeFeatureFlag(context.Context, *connect.Request[v1.RecomposeFeatureFlagRequest]) (*connect.Response[v1.RecomposeFeatureFlagResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.RecomposeFeatureFlag is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetOnboarding(context.Context, *connect.Request[v1.GetOnboardingRequest]) (*connect.Response[v1.GetOnboardingResponse], error) {

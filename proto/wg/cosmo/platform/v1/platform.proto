@@ -86,6 +86,63 @@ message SubgraphPublishStats {
   int32 deploymentErrors = 3;
 }
 
+// A single subgraph entry to publish as part of a batch publish request.
+message PublishSubgraph {
+  // The name of the subgraph to publish.
+  string name = 1;
+  // The schema to publish for the subgraph.
+  string schema = 2;
+}
+
+message PublishFederatedSubgraphsRequest {
+  // The namespace all the subgraphs belong to.
+  string namespace = 1;
+  // The subgraphs to publish. Each must already exist in the namespace. Feature subgraphs are detected automatically.
+  repeated PublishSubgraph subgraphs = 2;
+  optional bool disable_resolvability_validation = 3;
+  // Optional limit for the number of errors/warnings returned.
+  optional int32 limit = 4;
+  // Optional value indicating whether the batch publish should occur asynchronously or wait for completion before returning.
+  optional bool async = 5;
+}
+
+message PublishFederatedSubgraphsResponse {
+  Response response = 1;
+  repeated CompositionError compositionErrors = 2;
+  repeated DeploymentError deploymentErrors = 3;
+  repeated CompositionWarning compositionWarnings = 4;
+  optional SubgraphPublishStats counts = 5;
+  // The names of the subgraphs whose schema actually changed as a result of this batch publish.
+  repeated string updatedSubgraphNames = 6;
+  // The job identifier the client can use to obtain details about the status of the enqueued job
+  optional string jobId = 7;
+}
+
+message GetBatchPublishJobStatusRequest {
+  string jobId = 1;
+  // Optional limit for the number of errors/warnings returned.
+  optional int32 limit = 2;
+}
+
+enum BatchPublishJobStatus {
+  PENDING = 0;
+  PROCESSING = 1;
+  FAILED = 2;
+  COMPLETED = 3;
+}
+
+message GetBatchPublishJobStatusResponse {
+  Response response = 1;
+  optional BatchPublishJobStatus status = 2;
+  optional string failureReason = 3;
+  repeated CompositionError compositionErrors = 4;
+  repeated DeploymentError deploymentErrors = 5;
+  repeated CompositionWarning compositionWarnings = 6;
+  optional SubgraphPublishStats counts = 7;
+  // The names of the subgraphs whose schema actually changed as a result of this batch publish.
+  repeated string updatedSubgraphNames = 8;
+}
+
 message GitInfo {
   string commit_sha = 1;
   string account_id = 2;
@@ -166,7 +223,7 @@ message CreateFederatedSubgraphRequest {
   repeated Label labels = 3;
   // subscription protocol to use when subscribing to this subgraph
   optional wg.cosmo.common.GraphQLSubscriptionProtocol subscription_protocol = 5;
-    // url used for subscriptions
+  // url used for subscriptions
   optional string subscription_url = 6;
   // readme of the subgraph
   optional string readme = 7;
@@ -176,6 +233,38 @@ message CreateFederatedSubgraphRequest {
   optional bool is_feature_subgraph = 11;
   optional string base_subgraph_name = 12;
   SubgraphType type = 13;
+}
+
+// A single subgraph entry to create as part of a batch create request.
+message CreateSubgraph {
+  // The FQDN of the subgraph to be created e.g. "wg.team1.orders"
+  string name = 1;
+  // routing_url is the URL of the service which will be used to route the requests to the subgraph.
+  optional string routing_url = 2;
+  // labels are the labels of the services which will form the federated graph. If the proposed is not valid, the service will be rejected.
+  repeated Label labels = 3;
+  // subscription protocol to use when subscribing to this subgraph
+  optional wg.cosmo.common.GraphQLSubscriptionProtocol subscription_protocol = 4;
+  // url used for subscriptions
+  optional string subscription_url = 5;
+  // readme of the subgraph
+  optional string readme = 6;
+  optional wg.cosmo.common.GraphQLWebsocketSubprotocol websocket_subprotocol = 7;
+  optional bool is_event_driven_graph = 8;
+}
+
+message CreateFederatedSubgraphsRequest {
+  // The namespace all the subgraphs will be created in.
+  string namespace = 1;
+  // The subgraphs to create. None of them may already exist in the namespace. Plugins and gRPC services are not
+  // supported, because each requires artifacts that a batch request cannot carry.
+  repeated CreateSubgraph subgraphs = 2;
+}
+
+message CreateFederatedSubgraphsResponse {
+  Response response = 1;
+  // The names of the subgraphs that were created.
+  repeated string createdSubgraphNames = 2;
 }
 
 message DeleteFederatedGraphRequest {
@@ -215,6 +304,7 @@ message FederatedGraphSchemaChange {
   bool isBreaking = 4;
   string federatedGraphName = 5;
   optional bool hasOverride = 6;
+  string featureFlag = 7;
 }
 
 message CompositionError {
@@ -306,6 +396,9 @@ message CheckSubgraphSchemaResponse {
   optional SchemaCheckCounts counts = 19;
   // Breaking changes detected in the composed federated graph schema (not subgraph level)
   repeated FederatedGraphSchemaChange composedSchemaBreakingChanges = 20;
+  // Set when a feature subgraph is checked but is not assigned to any enabled feature flag covering a
+  // federated graph, so no composition check was performed. Informational; no composition ran.
+  optional string featureSubgraphCheckMessage = 21;
 }
 
 message SchemaCheckCounts{
@@ -457,6 +550,8 @@ message GetFederatedGraphByNameResponse {
   FederatedGraph graph = 2;
   repeated Subgraph subgraphs = 3;
   string graphRequestToken = 4;
+  // The feature subgraphs that are part of the feature flags which match this federated graph.
+  repeated Subgraph featureSubgraphs = 5;
 }
 
 message GetFederatedGraphSDLByNameRequest {
@@ -582,6 +677,7 @@ message SchemaCheck {
   repeated LinkedCheck linkedChecks = 22;
   optional string check_extension_delivery_id = 23;
   optional string check_extension_error_message = 24;
+  bool hasFeatureSubgraphCheck = 25;
 }
 
 message GetChecksByFederatedGraphNameResponse {
@@ -625,16 +721,17 @@ message GetCheckSummaryResponse {
   repeated AffectedGraph affected_graphs = 3;
   optional string proposedSubgraphSchemaSDL = 4;
   repeated SchemaChange changes = 6;
-  repeated string compositionErrors = 7;
+  repeated CompositionError compositionErrors = 7;
   int32 traffic_check_days = 8;
   repeated LintIssue lintIssues = 9;
   repeated GraphPruningIssue graphPruningIssues = 10;
-  repeated string compositionWarnings = 11;
+  repeated CompositionWarning compositionWarnings = 11;
   optional string proposalId = 12;
   optional string proposalName = 13;
   repeated ProposalSchemaMatch proposalMatches = 14;
   bool isProposalsEnabled = 15;
   repeated FederatedGraphSchemaChange composedSchemaBreakingChanges = 16;
+  bool can_override_check_changes = 17;
 }
 
 message GetCheckOperationsRequest {
@@ -666,6 +763,8 @@ message GetCheckOperationsResponse {
   int32 totalOperationsCount = 6;
   bool doAllOperationsHaveIgnoreAllOverride = 7;
   bool doAllOperationsHaveAllTheirChangesMarkedSafe = 8;
+  bool can_override_check_changes = 9;
+  bool can_ignore_operations = 10;
 }
 
 message GetOperationContentRequest {
@@ -685,6 +784,7 @@ message GetFederatedGraphChangelogRequest {
   Pagination pagination = 2;
   DateRange dateRange = 3;
   string namespace = 4;
+  optional string featureFlagName = 5;
 }
 
 message FederatedGraphChangelog{
@@ -700,6 +800,9 @@ message FederatedGraphChangelogOutput{
   string schemaVersionId = 2;
   repeated FederatedGraphChangelog changelogs = 3;
   string compositionId = 4;
+  // Empty for changelogs of the base graph composition
+  string featureFlagId = 5;
+  string featureFlagName = 6;
 }
 
 message GetFederatedGraphChangelogResponse {
@@ -1247,6 +1350,33 @@ message WhoAmIResponse {
   optional string userEmail = 3;
   string organizationSlug = 4;
   string organizationId = 5;
+  LoginMethod login_method = 6;
+  // Whether the caller has staff access to every organization. API keys never do.
+  bool has_staff_access = 7;
+}
+
+enum LoginMethodType {
+  LOGIN_METHOD_TYPE_UNSPECIFIED = 0;
+  LOGIN_METHOD_TYPE_SSO = 1;
+  LOGIN_METHOD_TYPE_PASSWORD = 2;
+  LOGIN_METHOD_TYPE_API_KEY = 3;
+  LOGIN_METHOD_TYPE_SOCIAL = 4;
+}
+
+enum SocialLoginProvider {
+  SOCIAL_LOGIN_PROVIDER_UNSPECIFIED = 0;
+  SOCIAL_LOGIN_PROVIDER_GOOGLE = 1;
+  SOCIAL_LOGIN_PROVIDER_GITHUB = 2;
+}
+
+message LoginMethod {
+  LoginMethodType type = 1;
+  // Only populated when type = LOGIN_METHOD_TYPE_SSO.
+  string sso_provider_id = 2;
+  string sso_provider_name = 3;
+  string sso_alias = 4;
+  // Only populated when type = LOGIN_METHOD_TYPE_SOCIAL.
+  SocialLoginProvider social_provider = 5;
 }
 
 message RouterToken {
@@ -1586,6 +1716,56 @@ message GetBillingPlansResponse {
   repeated BillingPlan plans = 2;
 }
 
+message GetOrganizationBillingRequest {
+}
+
+message GetOrganizationBillingResponse {
+  message Plan {
+    string id = 1;
+    string name = 2;
+    int32 price = 3;
+  }
+
+  message Subscription {
+    string status = 1;
+    optional string trialEnd = 2;
+    string currentPeriodStart = 3;
+    string currentPeriodEnd = 4;
+    bool cancelAtPeriodEnd = 5;
+    optional string cancelAt = 6;
+    optional string canceledAt = 7;
+  }
+
+  // Where the enforced value of a feature comes from.
+  enum FeatureSource {
+    FEATURE_SOURCE_UNSPECIFIED = 0;
+    // The organization's own value for the feature.
+    FEATURE_SOURCE_OVERRIDE = 1;
+    // The organization's plan's entry for the feature.
+    FEATURE_SOURCE_PLAN = 2;
+    // Neither has a value, so the feature's default applies.
+    FEATURE_SOURCE_DEFAULT = 3;
+  }
+
+  // A feature as enforced for the organization.
+  message Feature {
+    string id = 1;
+    // Whether a flag feature, such as rbac, is on. A limit feature is enforced by its limit alone, so it can be
+    // disabled and still have a limit.
+    bool enabled = 2;
+    // The enforced limit of a limit feature, in that feature's own unit. Unset when the feature is unlimited, and
+    // always unset for a flag feature. Can be negative for a feature whose code reads a stored negative value itself.
+    optional double limit = 3;
+    FeatureSource source = 4;
+  }
+
+  Response response = 1;
+  optional Plan plan = 2;
+  bool isBillDue = 3;
+  optional Subscription subscription = 4;
+  repeated Feature features = 5;
+}
+
 message CreateCheckoutSessionRequest {
   string plan = 1;
 }
@@ -1616,7 +1796,7 @@ message UpgradePlanResponse {
 /**
  * MetricsDashboard
  */
- message GetGraphMetricsRequest {
+message GetGraphMetricsRequest {
   string federatedGraphName = 1;
   int32 range = 2;
   DateRange dateRange = 3;
@@ -1685,7 +1865,7 @@ message MetricsErrorRateSeriesItem {
   float errorRate = 3;
 }
 
- message GetSubgraphMetricsRequest {
+message GetSubgraphMetricsRequest {
   string subgraphName = 1;
   string namespace = 2;
   int32 range = 4;
@@ -1760,6 +1940,7 @@ message CreateOperationOverridesRequest {
   string operation_hash = 3;
   string operation_name = 4;
   repeated OverrideChange changes = 5;
+  optional string check_id = 6;
 }
 
 message CreateOperationOverridesResponse {
@@ -1782,6 +1963,7 @@ message RemoveOperationOverridesRequest {
   string namespace = 2;
   string operation_hash = 3;
   repeated OverrideChange changes = 4;
+  optional string check_id = 5;
 }
 
 message RemoveOperationOverridesResponse {
@@ -1808,6 +1990,7 @@ message GetOperationOverridesResponse {
   Response response = 1;
   repeated OverrideChange changes = 2;
   bool ignore_all = 3;
+  bool can_manage_overrides = 4;
 }
 
 message GetAllOverridesRequest {
@@ -1849,7 +2032,7 @@ message CreateOIDCProviderRequest {
   string name = 1;
   string discoveryEndpoint = 2;
   string clientID = 3;
-  string clientSecrect = 4;
+  string clientSecret = 4;
   repeated GroupMapper mappers = 5;
 }
 
@@ -1860,7 +2043,27 @@ message CreateOIDCProviderResponse {
   string loginURL = 4;
 }
 
-message GetOIDCProviderRequest {}
+message OIDCProvider {
+  string id = 1;
+  string name = 2;
+  string alias = 3;
+  string endpoint = 4;
+  string login_url = 5;
+  string sign_in_redirect_url = 6;
+  string sign_out_redirect_url = 7;
+  string createdAt = 8;
+}
+
+message ListOIDCProvidersRequest {}
+
+message ListOIDCProvidersResponse {
+  Response response = 1;
+  repeated OIDCProvider providers = 2;
+}
+
+message GetOIDCProviderRequest {
+  string id = 1;
+}
 
 message GetOIDCProviderResponse {
   Response response = 1;
@@ -1872,7 +2075,9 @@ message GetOIDCProviderResponse {
   repeated GroupMapper mappers = 7;
 }
 
-message DeleteOIDCProviderRequest {}
+message DeleteOIDCProviderRequest {
+  string id = 1;
+}
 
 message DeleteOIDCProviderResponse {
   Response response = 1;
@@ -1880,6 +2085,7 @@ message DeleteOIDCProviderResponse {
 
 message UpdateIDPMappersRequest {
   repeated GroupMapper mappers = 1;
+  string id = 2;
 }
 
 message UpdateIDPMappersResponse {
@@ -1910,18 +2116,18 @@ message GetAuditLogsRequest {
 }
 
 message AuditLog {
-   string id = 1;
-   string actorDisplayName = 2;
-   string action = 3;
-   string actorType = 4;
-   string auditAction = 5;
-   string auditableDisplayName = 6;
-   string targetDisplayName = 7;
-   string targetType = 8;
-   string createdAt = 9;
-   string targetNamespaceId = 10;
-   string targetNamespaceDisplayName = 11;
-   string apiKeyName = 12;
+  string id = 1;
+  string actorDisplayName = 2;
+  string action = 3;
+  string actorType = 4;
+  string auditAction = 5;
+  string auditableDisplayName = 6;
+  string targetDisplayName = 7;
+  string targetType = 8;
+  string createdAt = 9;
+  string targetNamespaceId = 10;
+  string targetNamespaceDisplayName = 11;
+  string apiKeyName = 12;
 }
 
 message GetAuditLogsResponse {
@@ -1961,6 +2167,8 @@ message GraphComposition {
   optional string triggeredBySubgraphName = 12;
   optional string compositionWarnings = 13;
   string router_compatibility_version = 14;
+  bool isFeatureFlagComposition = 15;
+  optional string featureFlagName = 16;
 }
 
 message GraphCompositionSubgraph {
@@ -2067,6 +2275,7 @@ enum Feature {
   rbac = 0;
   ai = 1;
   scim = 2;
+  promptToQuery = 3;
 }
 
 message UpdateFeatureSettingsRequest {
@@ -2075,6 +2284,14 @@ message UpdateFeatureSettingsRequest {
 }
 
 message UpdateFeatureSettingsResponse {
+  Response response = 1;
+}
+
+message AcceptFeatureTermsRequest {
+  optional Feature featureId = 1;
+}
+
+message AcceptFeatureTermsResponse {
   Response response = 1;
 }
 
@@ -2139,16 +2356,51 @@ message ClientInfo{
   string lastUpdatedAt = 4;
   string createdBy = 5;
   string lastUpdatedBy = 6;
+  optional int32 persistedOperationsCount = 7;
+  optional bool hasTraffic = 8;
 }
 
 message GetClientsRequest {
   string fedGraphName = 1;
   string namespace = 2;
+  bool includeTraffic = 3;
 }
 
 message GetClientsResponse {
   Response response = 1;
   repeated ClientInfo clients = 2;
+}
+
+message PreviewDeleteClientRequest {
+  string fedGraphName = 1;
+  string namespace = 2;
+  string clientName = 3;
+}
+
+message PreviewDeleteClientResponse {
+  Response response = 1;
+  ClientInfo client = 2;
+  int32 persistedOperationsCount = 3;
+  bool hasTraffic = 4;
+  string organizationSlug = 5;
+}
+
+message DeleteClientRequest {
+  string fedGraphName = 1;
+  string namespace = 2;
+  string clientName = 3;
+}
+
+message DeleteClientResponse {
+  message Operation {
+    string id = 1;
+    string operationId = 2;
+    repeated string operationNames = 3;
+  }
+
+  Response response = 1;
+  ClientInfo client = 2;
+  int32 deletedOperationsCount = 3;
 }
 
 message GetFieldUsageRequest {
@@ -2187,6 +2439,31 @@ message GetFieldUsageResponse {
   repeated RequestSeriesItem request_series = 2;
   repeated ClientWithOperations clients = 3;
   FieldUsageMeta meta = 4;
+}
+
+message GetGraphFieldUsageRequest {
+  string federatedGraphName = 1;
+  string namespace = 2;
+  optional int32 range = 3; // range in hours, must be positive, 24 when neither range nor dateRange is set
+  optional DateRange dateRange = 4; // takes precedence over range, an invalid dateRange is an error and never falls back to range
+}
+
+message GetGraphFieldUsageResponse {
+  message Subgraph {
+    string subgraphId = 1;
+    string subgraphName = 2;
+    int64 requestCount = 3; // requests this subgraph resolved the field in
+  }
+  message Field {
+    string typeName = 1;
+    string fieldName = 2;
+    int64 requestCount = 3;
+    repeated Subgraph subgraphs = 4; // a request resolved by several subgraphs counts for each of them, deleted or unresolvable subgraphs are left out but stay in requestCount
+  }
+  Response response = 1;
+  repeated Field fields = 2; // only fields that were used in the window, in no defined order
+  optional DateRange dateRange = 3; // the window that was queried, after the analytics retention limit
+  optional int32 analyticsRetentionInDays = 4; // the longest window the organization's plan allows
 }
 
 message CreateNamespaceRequest {
@@ -2251,7 +2528,7 @@ message GetNamespaceLintConfigResponse {
 }
 
 message GetNamespaceChecksConfigurationRequest {
-   string namespace = 1;
+  string namespace = 1;
 }
 
 message GetNamespaceChecksConfigurationResponse {
@@ -2431,6 +2708,7 @@ message UpdateFeatureFlagResponse {
   repeated CompositionError composition_errors = 2;
   repeated DeploymentError deployment_errors = 3;
   repeated CompositionWarning compositionWarnings = 4;
+  optional bool has_changed = 5;
 }
 
 message EnableFeatureFlagRequest {
@@ -2470,6 +2748,7 @@ message FeatureFlag {
   string created_by = 6;
   string created_at = 7;
   string updated_at = 8;
+  optional bool has_failed_latest_composition = 9;
 }
 
 message GetFeatureFlagsRequest {
@@ -2543,10 +2822,24 @@ message GetFeatureFlagsInLatestCompositionByFederatedGraphRequest {
   string namespace = 2;
 }
 
+// Feature flags compose independently, so the same feature subgraph can appear once per flag with
+// a different schema_version_id.
+message FeatureSubgraphInFlagComposition {
+  string feature_flag_id = 1;
+  string id = 2;
+  string name = 3;
+  string target_id = 4;
+  // The version that flag's composition used, not the latest published version.
+  string schema_version_id = 5;
+  string routing_url = 6;
+  string subscription_url = 7;
+}
+
 message GetFeatureFlagsInLatestCompositionByFederatedGraphResponse {
   Response response = 1;
   // feature flags that are part of the latest valid composition of the federated graph
   repeated FeatureFlag feature_flags = 2;
+  repeated FeatureSubgraphInFlagComposition feature_subgraphs = 3;
 }
 
 message GetFeatureSubgraphsByFederatedGraphRequest {
@@ -2656,6 +2949,207 @@ message GetPlaygroundScriptsResponse {
   repeated PlaygroundScript scripts = 2;
 }
 
+message PlaygroundHeader {
+  string key = 1;
+  string value = 2;
+}
+
+message PlaygroundHeaderList {
+  repeated PlaygroundHeader headers = 1;
+}
+
+message GetPlaygroundDefaultHeadersRequest {
+  string federatedGraphName = 1;
+  string namespace = 2;
+}
+
+message GetPlaygroundDefaultHeadersResponse {
+  Response response = 1;
+  repeated PlaygroundHeader graphHeaders = 2;
+  repeated PlaygroundHeader personalHeaders = 3;
+  bool canEditGraphHeaders = 4;
+}
+
+message UpdatePlaygroundDefaultHeadersRequest {
+  string federatedGraphName = 1;
+  string namespace = 2;
+  // Each scope is three-state. These are wrapped messages rather than plain
+  // `repeated` fields because proto3 repeated has no presence, so an omitted
+  // list and an empty one would be identical on the wire - and both meanings
+  // are needed here:
+  //   omitted            -> leave that scope's stored headers unchanged
+  //   present, empty     -> clear that scope, deleting its row
+  //   present, non-empty -> replace that scope's headers with these
+  // A caller without permission for a scope omits it; sending it is rejected
+  // rather than silently ignored.
+  PlaygroundHeaderList graphHeaders = 3;
+  PlaygroundHeaderList personalHeaders = 4;
+}
+
+message UpdatePlaygroundDefaultHeadersResponse {
+  Response response = 1;
+}
+
+// GraphCollections: saved playground operations grouped into collections that
+// belong to one federated graph. A collection is either private to its creator
+// or team-scoped, meaning visible to everyone with access to the graph.
+message GraphCollection {
+  string id = 1;
+  string name = 2;
+  // Derived server-side from private_to_user_id IS NULL.
+  bool isTeamScoped = 3;
+  string createdByEmail = 4;
+  // Whether the caller may mutate this collection, evaluated server-side so
+  // the frontend never re-implements the permission rules.
+  bool canEdit = 5;
+  string createdAt = 6;
+  string updatedAt = 7;
+  repeated GraphCollectionOperationMeta operations = 8;
+}
+
+message GraphCollectionOperationMeta {
+  string id = 1;
+  // The user-assigned label.
+  string name = 2;
+  string updatedAt = 3;
+  string updatedByEmail = 4;
+}
+
+message GraphCollectionOperation {
+  string id = 1;
+  string collectionId = 2;
+  string name = 3;
+  string query = 4;
+  string variables = 5;
+  // Server-computed. Echo this back as expectedContentHash when saving.
+  string contentHash = 6;
+  string updatedAt = 7;
+  string updatedByEmail = 8;
+}
+
+// Enum value names are global in protobuf, so these carry the message prefix.
+enum GraphCollectionSortBy {
+  GRAPH_COLLECTION_SORT_NAME = 0;
+  GRAPH_COLLECTION_SORT_CREATED_AT = 1;
+}
+
+message GetGraphCollectionsRequest {
+  string federatedGraphName = 1;
+  string namespace = 2;
+  optional GraphCollectionSortBy sortBy = 3;
+}
+
+message GetGraphCollectionsResponse {
+  Response response = 1;
+  repeated GraphCollection collections = 2;
+  bool canCreateTeamCollection = 3;
+}
+
+message GetGraphCollectionOperationRequest {
+  string id = 1;
+  string federatedGraphId = 2;
+  string collectionId = 3;
+}
+
+message GetGraphCollectionOperationResponse {
+  Response response = 1;
+  GraphCollectionOperation operation = 2;
+}
+
+message CreateGraphCollectionRequest {
+  string federatedGraphName = 1;
+  string namespace = 2;
+  string name = 3;
+  bool teamScoped = 4;
+}
+
+message CreateGraphCollectionResponse {
+  Response response = 1;
+  string id = 2;
+}
+
+message RenameGraphCollectionRequest {
+  string id = 1;
+  string name = 2;
+  string federatedGraphId = 3;
+}
+
+message RenameGraphCollectionResponse {
+  Response response = 1;
+}
+
+// Promotes a private collection to team scope. Irreversible: there is no RPC
+// that returns a team collection to private.
+message ShareGraphCollectionRequest {
+  string id = 1;
+  string federatedGraphId = 2;
+}
+
+message ShareGraphCollectionResponse {
+  Response response = 1;
+}
+
+message DeleteGraphCollectionRequest {
+  string id = 1;
+  string federatedGraphId = 2;
+}
+
+message DeleteGraphCollectionResponse {
+  Response response = 1;
+}
+
+message CreateGraphCollectionOperationRequest {
+  string collectionId = 1;
+  string name = 2;
+  string query = 3;
+  string variables = 4;
+  string federatedGraphId = 5;
+}
+
+message CreateGraphCollectionOperationResponse {
+  Response response = 1;
+  string id = 2;
+  string contentHash = 3;
+}
+
+message UpdateGraphCollectionOperationRequest {
+  string id = 1;
+  string query = 2;
+  string variables = 3;
+  // The content hash the caller loaded. The write is rejected with
+  // ERR_CONFLICT when the stored hash no longer matches, rather than silently
+  // overwriting whoever saved in the meantime.
+  string expectedContentHash = 4;
+  string federatedGraphId = 5;
+  string collectionId = 6;
+}
+
+message UpdateGraphCollectionOperationResponse {
+  Response response = 1;
+  string contentHash = 2;
+}
+
+message RenameGraphCollectionOperationRequest {
+  string id = 1;
+  string name = 2;
+  string federatedGraphId = 3;
+  string collectionId = 4;
+}
+
+message RenameGraphCollectionOperationResponse {
+  Response response = 1;
+}
+
+message DeleteGraphCollectionOperationRequest {
+  string id = 1;
+  string federatedGraphId = 2;
+  string collectionId = 3;
+}
+
+message DeleteGraphCollectionOperationResponse {
+  Response response = 1;
+}
+
 message GetFederatedGraphByIdRequest {
   string id = 1;
   bool includeMetrics = 2;
@@ -2696,6 +3190,7 @@ message WorkspaceNamespace {
   string id = 1;
   string name = 2;
   repeated WorkspaceFederatedGraph graphs = 3;
+  repeated WorkspaceSubgraph subgraphs = 4;
 }
 
 message WorkspaceFederatedGraph {
@@ -2703,13 +3198,15 @@ message WorkspaceFederatedGraph {
   string targetId = 2;
   string name = 3;
   bool isContract = 4;
-  repeated WorkspaceSubgraph subgraphs = 5;
+  repeated string subgraphTargetIds = 5;
 }
 
 message WorkspaceSubgraph {
   string id = 1;
   string targetId = 2;
   string name = 3;
+  optional string baseSubgraphId = 4;
+  bool isFeatureSubgraph = 5;
 }
 
 message GetWorkspaceRequest {}
@@ -2807,20 +3304,20 @@ message GetSubgraphCheckExtensionsConfigResponse {
 }
 
 message ConfigureSubgraphCheckExtensionsRequest {
-   string namespace = 1;
-   bool enableSubgraphCheckExtensions = 2;
-   string endpoint = 3;
-   optional string secretKey = 4;
-   bool includeComposedSdl = 5;
-   bool includeLintingIssues = 6;
-   bool includePruningIssues = 7;
-   bool includeSchemaChanges = 8;
-   bool includeAffectedOperations = 9;
+  string namespace = 1;
+  bool enableSubgraphCheckExtensions = 2;
+  string endpoint = 3;
+  optional string secretKey = 4;
+  bool includeComposedSdl = 5;
+  bool includeLintingIssues = 6;
+  bool includePruningIssues = 7;
+  bool includeSchemaChanges = 8;
+  bool includeAffectedOperations = 9;
 }
 
 message ConfigureSubgraphCheckExtensionsResponse {
   Response response = 1;
- }
+}
 
 message DeleteCacheWarmerOperationRequest {
   string id = 1;
@@ -2890,8 +3387,8 @@ message ProposalSubgraph {
 }
 
 enum ProposalOrigin {
-   INTERNAL = 0;
-   EXTERNAL = 1;
+  INTERNAL = 0;
+  EXTERNAL = 1;
 }
 
 enum ProposalNamingConvention {
@@ -2926,7 +3423,7 @@ message CreateProposalResponse {
   string checkUrl = 15;
   string proposalUrl = 16;
   string proposalName = 17;
-   // If true, it means the traffic check failed for the linked check
+  // If true, it means the traffic check failed for the linked check
   optional bool isLinkedTrafficCheckFailed = 18;
   // If true, it means the graph pruning check failed for the linked check
   optional bool isLinkedPruningCheckFailed = 19;
@@ -2956,12 +3453,14 @@ message GetProposalsByFederatedGraphRequest {
   string endDate = 4;
   int32 limit = 5;
   int32 offset = 6;
+  optional string proposalName = 7;
 }
 
 message GetProposalsByFederatedGraphResponse {
   Response response = 1;
   repeated Proposal proposals = 2;
   bool isProposalsEnabled = 3;
+  int32 totalCount = 4;
 }
 
 message GetProposalChecksRequest {
@@ -3006,7 +3505,7 @@ message UpdateProposalResponse {
   bool lintingSkipped = 12;
   bool graphPruningSkipped = 13;
   string checkUrl = 14;
-   // If true, it means the traffic check failed for the linked check
+  // If true, it means the traffic check failed for the linked check
   optional bool isLinkedTrafficCheckFailed = 15;
   // If true, it means the graph pruning check failed for the linked check
   optional bool isLinkedPruningCheckFailed = 16;
@@ -3042,6 +3541,66 @@ message GetNamespaceProposalConfigResponse {
   bool enabled = 2;
   LintSeverity checkSeverityLevel = 3;
   LintSeverity publishSeverityLevel = 4;
+}
+
+message NamespaceLoginMethodMapping {
+  string namespace_id = 1;
+  repeated string allowed_sso_provider_ids = 2;
+  bool allow_password_login = 3;
+  bool allow_google_login = 4;
+  bool allow_github_login = 5;
+}
+
+message UpdateNamespaceLoginMethodsRequest {
+  repeated NamespaceLoginMethodMapping mappings = 1;
+}
+
+message UpdateNamespaceLoginMethodsResponse {
+  Response response = 1;
+}
+
+message ListNamespaceLoginMethodsRequest {}
+
+message ListNamespaceLoginMethodsResponse {
+  Response response = 1;
+  // One entry per namespace that is restricted to specific login methods.
+  // Namespaces with no mapping (default-open) are omitted.
+  repeated NamespaceLoginMethodMapping mappings = 2;
+}
+
+message OrganizationLoginMethods {
+  repeated string allowed_sso_provider_ids = 1;
+  bool allow_password_login = 2;
+  bool allow_google_login = 3;
+  bool allow_github_login = 4;
+  // Output only. False when the org has no restriction configured (all methods allowed).
+  bool is_restricted = 5;
+}
+
+message GetOrganizationLoginMethodsRequest {}
+
+message GetOrganizationLoginMethodsResponse {
+  Response response = 1;
+  OrganizationLoginMethods login_methods = 2;
+}
+
+message UpdateOrganizationLoginMethodsRequest {
+  repeated string allowed_sso_provider_ids = 1;
+  bool allow_password_login = 2;
+  bool allow_google_login = 3;
+  bool allow_github_login = 4;
+  // Set true to confirm that namespace mappings may be altered by this change.
+  // Left false (a preview), if the change would strip methods from existing
+  // namespace mappings the server returns requires_confirmation and makes no changes.
+  bool confirm_namespace_changes = 5;
+}
+
+message UpdateOrganizationLoginMethodsResponse {
+  Response response = 1;
+  // True when the change needs confirmation because it would alter namespace
+  // mappings listed in affected_namespaces. No changes were made in this case.
+  bool requires_confirmation = 2;
+  repeated Namespace affected_namespaces = 3;
 }
 
 enum OperationsFetchBasedOn {
@@ -3193,25 +3752,60 @@ message VerifyAPIKeyGraphAccessResponse {
 }
 
 message InitializeCosmoUserRequest {
-   string token = 1;
+  string token = 1;
 }
 
 message InitializeCosmoUserResponse {
-   Response response = 1;
+  Response response = 1;
 }
 
 message ListOrganizationsRequest {}
 
 message ListOrganizationsResponse {
-   message OrganizationMembership {
-     string id = 1;
-     string slug = 2;
-     string name = 3;
-     repeated string roles = 4;
-   }
+  message OrganizationMembership {
+    string id = 1;
+    string slug = 2;
+    string name = 3;
+    repeated string roles = 4;
+  }
 
-   Response response = 1;
-   repeated OrganizationMembership organizations = 2;
+  Response response = 1;
+  repeated OrganizationMembership organizations = 2;
+}
+
+message ListAllOrganizationsRequest {
+  Pagination pagination = 1;
+  // Matches organizations whose name or slug contains it, ignoring case.
+  optional string query = 2;
+}
+
+message ListAllOrganizationsResponse {
+  message Organization {
+    message Deactivation {
+      optional string reason = 1;
+      string initiatedAt = 2;
+    }
+
+    message Deletion {
+      string queuedAt = 1;
+      optional string queuedBy = 2;
+    }
+
+    string id = 1;
+    string slug = 2;
+    string name = 3;
+    string createdAt = 4;
+    // Active members only.
+    int32 memberCount = 5;
+    optional Deactivation deactivation = 6;
+    optional Deletion deletion = 7;
+    // The billing plan ID. Unset when billing is not configured.
+    optional string plan = 8;
+  }
+
+  Response response = 1;
+  repeated Organization organizations = 2;
+  int32 totalCount = 3;
 }
 
 message RecomposeGraphRequest {
@@ -3230,6 +3824,21 @@ message RecomposeGraphResponse {
   optional SubgraphPublishStats errorCounts = 5;
 }
 
+message RecomposeFeatureFlagRequest {
+  string name = 1;
+  string namespace = 2;
+  optional int32 limit = 3;
+  optional bool disable_resolvability_validation = 5;
+}
+
+message RecomposeFeatureFlagResponse {
+  Response response = 1;
+  repeated CompositionError compositionErrors = 2;
+  repeated DeploymentError deploymentErrors = 3;
+  repeated CompositionWarning compositionWarnings = 4;
+  optional SubgraphPublishStats errorCounts = 5;
+}
+
 message GetOnboardingRequest {}
 
 message GetOnboardingResponse {
@@ -3237,21 +3846,14 @@ message GetOnboardingResponse {
   optional string finishedAt = 3;
   int32 federatedGraphsCount = 4;
   bool enabled = 5;
-  bool slack = 6;
-  bool email = 7;
 }
 
-message CreateOnboardingRequest {
-  bool slack = 1;
-  bool email = 2;
-}
+message CreateOnboardingRequest {}
 
 message CreateOnboardingResponse {
   Response response = 1;
   optional string finishedAt = 2;
   int32 federatedGraphsCount = 3;
-  bool slack = 4;
-  bool email = 5;
 }
 
 message FinishOnboardingRequest {}
@@ -3262,12 +3864,75 @@ message FinishOnboardingResponse {
   string finishedAt = 3;
 }
 
+message AuditLogStreamConfig {
+  // Splunk HTTP Event Collector URL, e.g. https://splunk.example.com:8088
+  string endpoint = 1;
+  // Last four characters of the HEC token. The full token is never returned.
+  string token_suffix = 2;
+  optional string index = 3;
+  optional string source = 4;
+  string sourcetype = 5;
+  bool enabled = 6;
+  optional string last_success_at = 7;
+  optional string last_error = 8;
+  optional string last_error_at = 9;
+}
+
+message GetAuditLogStreamConfigRequest {}
+
+message GetAuditLogStreamConfigResponse {
+  Response response = 1;
+  optional AuditLogStreamConfig config = 2;
+}
+
+message UpsertAuditLogStreamConfigRequest {
+  string endpoint = 1;
+  // Required when creating. When updating, leave empty to keep the stored token.
+  optional string token = 2;
+  optional string index = 3;
+  optional string source = 4;
+  optional string sourcetype = 5;
+  bool enabled = 6;
+}
+
+message UpsertAuditLogStreamConfigResponse {
+  Response response = 1;
+}
+
+message DeleteAuditLogStreamConfigRequest {}
+
+message DeleteAuditLogStreamConfigResponse {
+  Response response = 1;
+}
+
+message TestAuditLogStreamConfigRequest {}
+
+message TestAuditLogStreamConfigResponse {
+  Response response = 1;
+}
+
 service PlatformService {
   // PlaygroundScripts
   rpc CreatePlaygroundScript(CreatePlaygroundScriptRequest) returns (CreatePlaygroundScriptResponse) {}
   rpc DeletePlaygroundScript(DeletePlaygroundScriptRequest) returns (DeletePlaygroundScriptResponse) {}
   rpc UpdatePlaygroundScript(UpdatePlaygroundScriptRequest) returns (UpdatePlaygroundScriptResponse) {}
   rpc GetPlaygroundScripts(GetPlaygroundScriptsRequest) returns (GetPlaygroundScriptsResponse) {}
+
+  // Playground default headers
+  rpc GetPlaygroundDefaultHeaders(GetPlaygroundDefaultHeadersRequest) returns (GetPlaygroundDefaultHeadersResponse) {}
+  rpc UpdatePlaygroundDefaultHeaders(UpdatePlaygroundDefaultHeadersRequest) returns (UpdatePlaygroundDefaultHeadersResponse) {}
+
+  // GraphCollections
+  rpc GetGraphCollections(GetGraphCollectionsRequest) returns (GetGraphCollectionsResponse) {}
+  rpc GetGraphCollectionOperation(GetGraphCollectionOperationRequest) returns (GetGraphCollectionOperationResponse) {}
+  rpc CreateGraphCollection(CreateGraphCollectionRequest) returns (CreateGraphCollectionResponse) {}
+  rpc RenameGraphCollection(RenameGraphCollectionRequest) returns (RenameGraphCollectionResponse) {}
+  rpc ShareGraphCollection(ShareGraphCollectionRequest) returns (ShareGraphCollectionResponse) {}
+  rpc DeleteGraphCollection(DeleteGraphCollectionRequest) returns (DeleteGraphCollectionResponse) {}
+  rpc CreateGraphCollectionOperation(CreateGraphCollectionOperationRequest) returns (CreateGraphCollectionOperationResponse) {}
+  rpc UpdateGraphCollectionOperation(UpdateGraphCollectionOperationRequest) returns (UpdateGraphCollectionOperationResponse) {}
+  rpc RenameGraphCollectionOperation(RenameGraphCollectionOperationRequest) returns (RenameGraphCollectionOperationResponse) {}
+  rpc DeleteGraphCollectionOperation(DeleteGraphCollectionOperationRequest) returns (DeleteGraphCollectionOperationResponse) {}
 
   // Namespaces
   rpc CreateNamespace(CreateNamespaceRequest) returns (CreateNamespaceResponse) {}
@@ -3300,8 +3965,16 @@ service PlatformService {
 
   // CreateFederatedSubgraph creates a federated subgraph on the control plane.
   rpc CreateFederatedSubgraph(CreateFederatedSubgraphRequest) returns (CreateFederatedSubgraphResponse) {}
+  // CreateFederatedSubgraphs creates multiple federated subgraphs on the control plane in a single request. Either
+  // every subgraph is created or none is.
+  rpc CreateFederatedSubgraphs(CreateFederatedSubgraphsRequest) returns (CreateFederatedSubgraphsResponse) {}
   // PublishFederatedSubgraph pushes the schema of the subgraph to the control plane.
   rpc PublishFederatedSubgraph(PublishFederatedSubgraphRequest) returns (PublishFederatedSubgraphResponse) {}
+  // PublishFederatedSubgraphs pushes the schemas of multiple existing subgraphs to the control plane in a single
+  // request. Affected federated graphs (and their contracts / feature flags) are composed exactly once each.
+  rpc PublishFederatedSubgraphs(PublishFederatedSubgraphsRequest) returns (PublishFederatedSubgraphsResponse) {}
+  // Gets the status of a batch publish job by the provided job identifier.
+  rpc GetBatchPublishJobStatus(GetBatchPublishJobStatusRequest) returns (GetBatchPublishJobStatusResponse) {}
   // CreateFederatedGraph creates a federated graph on the control plane.
   rpc CreateFederatedGraph(CreateFederatedGraphRequest) returns (CreateFederatedGraphResponse) {}
   // DeleteFederatedGraph deletes a federated graph from the control plane.
@@ -3342,6 +4015,9 @@ service PlatformService {
 
   // ListOrganizations returns all the organization the authenticated user is a member of
   rpc ListOrganizations(ListOrganizationsRequest) returns (ListOrganizationsResponse) {}
+
+  // ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+  rpc ListAllOrganizations(ListAllOrganizationsRequest) returns (ListAllOrganizationsResponse) {}
 
   // For Studio and CLI
 
@@ -3462,6 +4138,15 @@ service PlatformService {
   // DeleteIntegration deletes an organization web integration hook
   rpc DeleteIntegration(DeleteIntegrationRequest) returns (DeleteIntegrationResponse) {}
 
+  // GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
+  rpc GetAuditLogStreamConfig(GetAuditLogStreamConfigRequest) returns (GetAuditLogStreamConfigResponse) {}
+  // UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
+  rpc UpsertAuditLogStreamConfig(UpsertAuditLogStreamConfigRequest) returns (UpsertAuditLogStreamConfigResponse) {}
+  // DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
+  rpc DeleteAuditLogStreamConfig(DeleteAuditLogStreamConfigRequest) returns (DeleteAuditLogStreamConfigResponse) {}
+  // TestAuditLogStreamConfig sends a single test event to the configured collector
+  rpc TestAuditLogStreamConfig(TestAuditLogStreamConfigRequest) returns (TestAuditLogStreamConfigResponse) {}
+
   // DeleteUser deletes the user
   rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse) {}
   // DeleteOrganization deletes an organization
@@ -3482,12 +4167,18 @@ service PlatformService {
   rpc CreateOIDCProvider(CreateOIDCProviderRequest) returns (CreateOIDCProviderResponse) {}
   // GetOIDCProvider gets the oidc provider connected the organization
   rpc GetOIDCProvider(GetOIDCProviderRequest) returns (GetOIDCProviderResponse) {}
+  // ListOIDCProviders lists all OIDC providers configured for the organization
+  rpc ListOIDCProviders(ListOIDCProvidersRequest) returns (ListOIDCProvidersResponse) {}
   // DeleteOIDCProvider deletes the oidc provider connected the organization
   rpc DeleteOIDCProvider(DeleteOIDCProviderRequest) returns (DeleteOIDCProviderResponse) {}
   // UpdateIDPMappers updates the mappings of the oidc provider
   rpc UpdateIDPMappers(UpdateIDPMappersRequest) returns (UpdateIDPMappersResponse) {}
   // GetClients returns all the clients of the federated graph
   rpc GetClients(GetClientsRequest) returns (GetClientsResponse) {}
+  // PreviewDeleteClient returns the affected operation count for deleting a client
+  rpc PreviewDeleteClient(PreviewDeleteClientRequest) returns (PreviewDeleteClientResponse) {}
+  // DeleteClient deletes a registered client and its persisted operations
+  rpc DeleteClient(DeleteClientRequest) returns (DeleteClientResponse) {}
   // GetRouters returns all active routers of the federated graph
   rpc GetRouters(GetRoutersRequest) returns (GetRoutersResponse) {}
   // GetInvitations returns all the invitations a user has received
@@ -3496,7 +4187,7 @@ service PlatformService {
   rpc AcceptOrDeclineInvitation(AcceptOrDeclineInvitationRequest) returns (AcceptOrDeclineInvitationResponse) {}
   // GetCompositions returns all the compositions of the federated graph
   rpc GetCompositions(GetCompositionsRequest) returns (GetCompositionsResponse) {}
-   // GetCompositionDetails returns the details of that composition
+  // GetCompositionDetails returns the details of that composition
   rpc GetCompositionDetails(GetCompositionDetailsRequest) returns (GetCompositionDetailsResponse) {}
   // GetSdlBySchemaVersion returns the sdl based on the schema version
   rpc GetSdlBySchemaVersion(GetSdlBySchemaVersionRequest) returns (GetSdlBySchemaVersionResponse) {}
@@ -3504,8 +4195,10 @@ service PlatformService {
   rpc GetChangelogBySchemaVersion(GetChangelogBySchemaVersionRequest) returns (GetChangelogBySchemaVersionResponse) {}
   // GetUserAccessibleResources returns all the federated and subgraphs where the user has write permissions
   rpc GetUserAccessibleResources(GetUserAccessibleResourcesRequest) returns (GetUserAccessibleResourcesResponse) {}
-  // UpdateFeatureSettings updates the setinngs of features(ai, rbac, scim) of the organization
+  // UpdateFeatureSettings updates the settings of features of the organization
   rpc UpdateFeatureSettings(UpdateFeatureSettingsRequest) returns (UpdateFeatureSettingsResponse) {}
+  // AcceptFeatureTerms accepts the terms for an organization feature
+  rpc AcceptFeatureTerms(AcceptFeatureTermsRequest) returns (AcceptFeatureTermsResponse) {}
   // GetSubgraphMembers gets all the members of the subgraph
   rpc GetSubgraphMembers(GetSubgraphMembersRequest) returns (GetSubgraphMembersResponse) {}
   // AddReadme adds a readme of a target, can be a subgraph or a federated graph
@@ -3550,6 +4243,10 @@ service PlatformService {
   }
 
   rpc GetFieldUsage(GetFieldUsageRequest) returns (GetFieldUsageResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  rpc GetGraphFieldUsage(GetGraphFieldUsageRequest) returns (GetGraphFieldUsageResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
@@ -3613,6 +4310,8 @@ service PlatformService {
   //-----------------------------------------------------------------------------------------------------------------------------
   // Return the available billing plans
   rpc GetBillingPlans(GetBillingPlansRequest) returns (GetBillingPlansResponse) { }
+  // Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+  rpc GetOrganizationBilling(GetOrganizationBillingRequest) returns (GetOrganizationBillingResponse) { }
   // Create a Stripe checkout session
   rpc CreateCheckoutSession(CreateCheckoutSessionRequest) returns (CreateCheckoutSessionResponse) { }
   // Create a Stripe billing portal session
@@ -3639,6 +4338,14 @@ service PlatformService {
   rpc ConfigureNamespaceProposalConfig(ConfigureNamespaceProposalConfigRequest) returns (ConfigureNamespaceProposalConfigResponse) {}
   // GetNamespaceProposalConfig returns the proposal config of the namespace passed.
   rpc GetNamespaceProposalConfig(GetNamespaceProposalConfigRequest) returns (GetNamespaceProposalConfigResponse) {}
+  // UpdateNamespaceLoginMethods replaces the org's per-namespace login-method configuration in one call.
+  rpc UpdateNamespaceLoginMethods(UpdateNamespaceLoginMethodsRequest) returns (UpdateNamespaceLoginMethodsResponse) {}
+  // ListNamespaceLoginMethods returns the login-method configuration for every restricted namespace in the org.
+  rpc ListNamespaceLoginMethods(ListNamespaceLoginMethodsRequest) returns (ListNamespaceLoginMethodsResponse) {}
+  // GetOrganizationLoginMethods returns the org's allowed login methods (empty restriction = all allowed).
+  rpc GetOrganizationLoginMethods(GetOrganizationLoginMethodsRequest) returns (GetOrganizationLoginMethodsResponse) {}
+  // UpdateOrganizationLoginMethods replaces the org's allowed login methods and reconciles namespace mappings.
+  rpc UpdateOrganizationLoginMethods(UpdateOrganizationLoginMethodsRequest) returns (UpdateOrganizationLoginMethodsResponse) {}
   // GetProposalsByFederatedGraph returns proposals for a federated graph.
   rpc GetProposalsByFederatedGraph(GetProposalsByFederatedGraphRequest) returns (GetProposalsByFederatedGraphResponse) {}
   // GetProposalChecks returns checks for a proposal.
@@ -3663,6 +4370,8 @@ service PlatformService {
   rpc VerifyAPIKeyGraphAccess(VerifyAPIKeyGraphAccessRequest) returns (VerifyAPIKeyGraphAccessResponse) {}
   // RecomposeGraph triggers a recomposition of the federated graph (or monograph) using its current subgraphs
   rpc RecomposeGraph(RecomposeGraphRequest) returns (RecomposeGraphResponse) {}
+  // RecomposeFeatureFlag triggers a recomposition of the feature flag using its current subgraphs
+  rpc RecomposeFeatureFlag(RecomposeFeatureFlagRequest) returns (RecomposeFeatureFlagResponse) {}
 
   // Onboarding
   rpc GetOnboarding(GetOnboardingRequest) returns (GetOnboardingResponse) {}

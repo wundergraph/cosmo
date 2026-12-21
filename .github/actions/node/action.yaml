@@ -1,39 +1,26 @@
 name: 'Setup Node'
-description: 'This action install node and cache modules. It uses pnpm as package manager.'
+description: 'This action installs Node and pnpm with mise, and caches the pnpm store'
 inputs:
-  node-version:
-    description: 'The node version to install'
+  tools:
+    description: Space-separated mise tools to install in addition to Node and pnpm.
+    default: ''
     required: false
 
 runs:
-  using: 'composite'
+  using: composite
   steps:
-    # `node-version` takes priority if not empty, otherwise fallback to root `package.json`
-    - uses: actions/setup-node@v6.4.0
+    - uses: ./.github/actions/mise
       with:
-        node-version: ${{ inputs.node-version }}
-        node-version-file: './package.json'
+        tools: node pnpm ${{ inputs.tools }}
 
-    # Using version from `package.json` field
-    - uses: pnpm/action-setup@v5.0.0
-      id: pnpm-install
-      with:
-        run_install: false
-
-    - name: Get pnpm store directory
+    - name: Find pnpm store directory
+      id: pnpm-store
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       shell: bash
-      id: pnpm-cache
-      run: |
-        echo "pnpm_cache_dir=$(pnpm store path)" >> $GITHUB_OUTPUT
 
     - uses: actions/cache@v4
-      name: Setup pnpm cache
       with:
-        path: ${{ steps.pnpm-cache.outputs.pnpm_cache_dir }}
-        key: ${{ runner.os }}-pnpm-8-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: |
-          ${{ runner.os }}-pnpm-8-store-
-
-    - name: setup pnpm config registry
-      run: pnpm config set registry https://registry.npmjs.org
-      shell: bash
+          pnpm-store-${{ runner.os }}-${{ runner.arch }}-

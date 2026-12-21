@@ -26,3 +26,9 @@ go.work.sum
 
 # Serena
 .serena/
+
+# Claude Code
+.claude/worktrees/
+
+# Go module cache used by the release workflows
+/.gomodcache/

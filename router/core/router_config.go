@@ -1,14 +1,14 @@
 package core
 
 import (
-	"crypto/tls"
+	"io"
 	"net/http"
 	"time"
 
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/internal/graphqlmetrics"
+	"github.com/wundergraph/cosmo/router/internal/operationmanifest"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
-	"github.com/wundergraph/cosmo/router/internal/persistedoperation/pqlmanifest"
 	rd "github.com/wundergraph/cosmo/router/internal/rediscloser"
 	"github.com/wundergraph/cosmo/router/internal/retrytransport"
 	"github.com/wundergraph/cosmo/router/pkg/config"
@@ -19,23 +19,38 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/health"
 	"github.com/wundergraph/cosmo/router/pkg/mcpserver"
 	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
+	"github.com/wundergraph/cosmo/router/pkg/profile/pyroscope"
 	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
+	"github.com/wundergraph/cosmo/router/pkg/responsecaching"
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/atomic"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 )
 
 type subscriptionHooks struct {
-	onStart         onStartHooks
-	onPublishEvents onPublishEventsHooks
-	onReceiveEvents onReceiveEventsHooks
+	onCreate             onCreateHooks
+	onStart              onStartHooks
+	onEnd                onEndHooks
+	onPublishEvents      onPublishEventsHooks
+	onReceiveEvents      onReceiveEventsHooks
+	beforeEventsDispatch beforeEventsDispatchHooks
+}
+
+type onCreateHooks struct {
+	handlers []func(ctx SubscriptionOnCreateHandlerContext) error
 }
 
 type onStartHooks struct {
 	handlers []func(ctx SubscriptionOnStartHandlerContext) error
+}
+
+type onEndHooks struct {
+	handlers []func(ctx SubscriptionOnEndHandlerContext)
 }
 
 type onPublishEventsHooks struct {
@@ -48,16 +63,29 @@ type onReceiveEventsHooks struct {
 	timeout               time.Duration
 }
 
+type beforeEventsDispatchHooks struct {
+	handlers []func(ctx StreamBeforeEventsDispatchHandlerContext, events datasource.StreamEvents) (datasource.StreamEvents, error)
+	timeout  time.Duration
+}
+
+type ResponseCache interface {
+	caching.Cache
+	responsecaching.Invalidator
+	io.Closer
+}
+
 type Config struct {
 	clusterName                     string
 	instanceID                      string
 	logger                          *zap.Logger
 	traceConfig                     *rtrace.Config
 	metricConfig                    *rmetric.Config
+	pyroscopeConfig                 *config.Pyroscope
 	tracerProvider                  *sdktrace.TracerProvider
 	otlpMeterProvider               *sdkmetric.MeterProvider
 	promMeterProvider               *sdkmetric.MeterProvider
 	gqlMetricsExporter              *graphqlmetrics.GraphQLMetricsExporter
+	pyroscopeProfiler               *pyroscope.Profiler
 	corsOptions                     *cors.Config
 	setConfigVersionHeader          bool
 	routerGracePeriod               time.Duration
@@ -85,19 +113,22 @@ type Config struct {
 	routerConfigPollerConfig        *RouterConfigPollerConfig
 	cdnConfig                       config.CDNConfiguration
 	persistedOperationClient        *persistedoperation.Client
-	pqlStore                        *pqlmanifest.Store
-	pqlPoller                       *pqlmanifest.Poller
+	pqlPoller                       *operationmanifest.Poller
+	mcpManifestPollers              []*operationmanifest.Poller
 	persistedOperationsConfig       config.PersistedOperationsConfig
 	automaticPersistedQueriesConfig config.AutomaticPersistedQueriesConfig
 	apolloCompatibilityFlags        config.ApolloCompatibilityFlags
 	apolloRouterCompatibilityFlags  config.ApolloRouterCompatibilityFlags
+	backwardsCompatibility          config.BackwardsCompatibilityConfiguration
+	graphqlOverHTTP                 config.GraphQLOverHTTPConfiguration
 	storageProviders                config.StorageProviders
 	providerRegistry                *ProviderRegistry
 	demoMode                        bool
 	eventsConfig                    config.EventsConfiguration
 	prometheusServer                *http.Server
-	modulesConfig                   map[string]interface{}
+	modulesConfig                   map[string]any
 	executionConfig                 *ExecutionConfig
+	manifestConfig                  *ManifestConfig
 	routerOnRequestHandlers         []func(http.Handler) http.Handler
 	routerMiddlewares               []func(http.Handler) http.Handler
 	preOriginHandlers               []TransportPreHandler
@@ -112,7 +143,11 @@ type Config struct {
 	accessController                *AccessController
 	retryOptions                    retrytransport.RetryOptions
 	redisClient                     rd.RDCloser
-	mcpServer                       *mcpserver.GraphQLSchemaServer
+	responseCacheConfig             *config.ResponseCacheConfiguration
+	responseCache                   ResponseCache
+	responseCacheMetrics            rmetric.ResponseCacheMetricStore
+	responseCacheInvalidationServer *http.Server
+	mcpHost                         *mcpserver.Host
 	connectRPCServer                *connectrpc.Server
 	processStartTime                time.Time
 	developmentMode                 bool
@@ -120,9 +155,7 @@ type Config struct {
 	accessLogsConfig                *AccessLogsConfig
 	// If connecting to localhost inside Docker fails, fallback to the docker internal address for the host
 	localhostFallbackInsideDocker bool
-	tlsServerConfig               *tls.Config
-	tlsConfig                     *TlsConfig
-	subgraphTLSConfiguration      config.ClientTLSConfiguration
+	tls                           TlsConfig
 	telemetryAttributes           []config.CustomAttribute
 	tracePropagators              []propagation.TextMapPropagator
 	compositePropagator           propagation.TextMapPropagator
@@ -130,6 +163,7 @@ type Config struct {
 	// Poller
 	configPoller                 configpoller.ConfigPoller
 	selfRegister                 selfregister.SelfRegister
+	promptToQueryClient          mcpserver.PromptToQueryClient
 	registrationInfo             *nodev1.RegistrationInfo
 	securityConfiguration        config.SecurityConfiguration
 	customModules                []Module
@@ -142,6 +176,7 @@ type Config struct {
 	rateLimit                     *config.RateLimitConfiguration
 	webSocketConfiguration        *config.WebSocketConfiguration
 	subgraphErrorPropagation      config.SubgraphErrorPropagationConfiguration
+	subgraphExtensionPropagation  config.SubgraphExtensionPropagationConfiguration
 	clientHeader                  config.ClientHeader
 	cacheWarmup                   *config.CacheWarmupConfiguration
 	planningDurationOverride      func(content string) time.Duration
@@ -150,6 +185,7 @@ type Config struct {
 	mcp                           config.MCPConfiguration
 	connectRPC                    config.ConnectRPCConfiguration
 	plugins                       config.PluginsConfiguration
+	grpcPluginDialOptions         []grpc.DialOption
 	tracingAttributes             []config.CustomAttribute
 	subscriptionHooks             subscriptionHooks
 }
@@ -188,7 +224,12 @@ func (c *Config) Usage() map[string]any {
 
 	usage["apollo_router_compatibility_flags_replace_invalid_var_errors_enabled"] = c.apolloRouterCompatibilityFlags.ReplaceInvalidVarErrors.Enabled
 	usage["apollo_router_compatibility_flags_subrequest_http_error_enabled"] = c.apolloRouterCompatibilityFlags.SubrequestHTTPError.Enabled
-	usage["apollo_router_compatibility_flags_replace_invalid_var_errors_enabled"] = c.apolloRouterCompatibilityFlags.ReplaceInvalidVarErrors.Enabled
+	usage["apollo_router_compatibility_flags_skip_null_variables_error_enabled"] = c.apolloRouterCompatibilityFlags.SkipNullVariablesError.Enabled
+	usage["apollo_router_compatibility_flags_cache_control_any_public_enabled"] = c.apolloRouterCompatibilityFlags.CacheControlAnyPublic.Enabled
+
+	usage["backwards_compatibility_persisted_operations_allow_mismatched_sha256_ids"] = c.backwardsCompatibility.PersistedOperations.AllowMismatchedSHA256IDs
+	usage["backwards_compatibility_variables_validation_allow_int64_values"] = c.backwardsCompatibility.VariablesValidation.AllowInt64Values
+	usage["graphql_over_http_status_codes"] = string(c.graphqlOverHTTP.StatusCodes)
 
 	usage["demo_mode"] = c.demoMode
 
@@ -220,6 +261,8 @@ func (c *Config) Usage() map[string]any {
 			usage["metrics_otel_graphql_cache"] = c.metricConfig.OpenTelemetry.GraphqlCache
 			usage["metrics_otel_router_runtime"] = c.metricConfig.OpenTelemetry.RouterRuntime
 			usage["metrics_otel_connection_stats"] = c.metricConfig.OpenTelemetry.ConnectionStats
+			usage["metrics_otel_network_stats"] = c.metricConfig.OpenTelemetry.NetworkStats
+			usage["metrics_otel_resolver_stats"] = c.metricConfig.OpenTelemetry.ResolverStats
 		}
 		usage["metrics_prometheus_enabled"] = c.metricConfig.Prometheus.Enabled
 		if c.metricConfig.Prometheus.Enabled {
@@ -231,6 +274,8 @@ func (c *Config) Usage() map[string]any {
 			usage["metrics_prometheus_exclude_scope_info"] = c.metricConfig.Prometheus.ExcludeScopeInfo
 			usage["metrics_prometheus_schema_field_usage_enabled"] = c.metricConfig.Prometheus.PromSchemaFieldUsage.Enabled
 			usage["metrics_prometheus_connection_stats"] = c.metricConfig.Prometheus.ConnectionStats
+			usage["metrics_prometheus_network_stats"] = c.metricConfig.Prometheus.NetworkStats
+			usage["metrics_prometheus_resolver_stats"] = c.metricConfig.Prometheus.ResolverStats
 		}
 	}
 
@@ -240,6 +285,7 @@ func (c *Config) Usage() map[string]any {
 	usage["prometheus"] = c.prometheusServer != nil
 	usage["custom_modules"] = len(c.customModules) > 0
 	usage["header_rules"] = c.headerRules != nil && (c.headerRules.All != nil || len(c.headerRules.Subgraphs) > 0)
+	usage["cache_control_policy_missing_no_store"] = c.cacheControlPolicy.MissingNoStore
 	usage["subgraph_transport_options"] = c.subgraphTransportOptions != nil
 	usage["subgraph_circuit_breaker_options"] = c.subgraphCircuitBreakerOptions.IsEnabled()
 	usage["graphql_metrics"] = c.graphqlMetricsConfig != nil && c.graphqlMetricsConfig.Enabled
@@ -259,8 +305,8 @@ func (c *Config) Usage() map[string]any {
 	usage["development_mode"] = c.developmentMode
 	usage["access_logs"] = c.accessLogsConfig != nil
 	usage["localhost_fallback_inside_docker"] = c.localhostFallbackInsideDocker
-	usage["tls_server"] = c.tlsServerConfig != nil
-	usage["tls_client"] = c.tlsConfig != nil
+	usage["tls_server"] = c.tls.settings.Server.Enabled
+	usage["tls_client"] = c.tls.settings.Client.Enabled()
 	usage["self_register"] = c.selfRegister != nil
 	usage["registration_info"] = c.registrationInfo != nil
 
@@ -273,7 +319,7 @@ func (c *Config) Usage() map[string]any {
 
 	usage["engine_execution_configuration_enable_single_flight"] = c.engineExecutionConfiguration.EnableSingleFlight
 	usage["engine_execution_configuration_enable_request_tracing"] = c.engineExecutionConfiguration.EnableRequestTracing
-	usage["engine_execution_configuration_enable_net_poll"] = c.engineExecutionConfiguration.EnableNetPoll
+	usage["engine_execution_configuration_force_unauthenticated_request_tracing"] = c.engineExecutionConfiguration.ForceUnauthenticatedRequestTracing
 	usage["engine_execution_configuration_execution_plan_cache_size"] = c.engineExecutionConfiguration.ExecutionPlanCacheSize
 	usage["engine_execution_configuration_minify_subgraph_operations"] = c.engineExecutionConfiguration.MinifySubgraphOperations
 	usage["engine_execution_configuration_enable_persisted_operations_cache"] = c.engineExecutionConfiguration.EnablePersistedOperationsCache
@@ -287,6 +333,7 @@ func (c *Config) Usage() map[string]any {
 	usage["engine_execution_configuration_resolver_max_recyclable_parser_size"] = c.engineExecutionConfiguration.ResolverMaxRecyclableParserSize
 	usage["engine_execution_configuration_enable_subgraph_fetch_operation_name"] = c.engineExecutionConfiguration.EnableSubgraphFetchOperationName
 	usage["engine_execution_configuration_disable_variables_remapping"] = c.engineExecutionConfiguration.DisableVariablesRemapping
+	usage["engine_execution_configuration_enable_grpc_wire_encoding"] = c.engineExecutionConfiguration.EnableGRPCWireEncoding
 
 	usage["overrides_subgraphs"] = len(c.overrides.Subgraphs) > 0
 	usage["authorization"] = c.authorization != nil
@@ -344,6 +391,7 @@ func (c *Config) Usage() map[string]any {
 	usage["cosmo_cdn"] = c.cdnConfig.URL == "https://cosmo-cdn.wundergraph.com"
 
 	usage["static_execution_config"] = c.staticExecutionConfig != nil
+	usage["manifest_config"] = c.manifestConfig != nil
 
 	if c.clusterName != "" {
 		usage["cluster_name"] = c.clusterName

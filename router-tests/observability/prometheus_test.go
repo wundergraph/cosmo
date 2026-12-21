@@ -61,111 +61,119 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestTotalMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestTotalMetrics[1].Label)
 
@@ -176,95 +184,103 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestsInFlightMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestsInFlightMetrics[1].Label)
 
@@ -275,111 +291,119 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestDurationMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestDurationMetrics[1].Label)
 
@@ -390,111 +414,119 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, responseContentLengthMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, responseContentLengthMetrics[1].Label)
 
@@ -505,52 +537,56 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_engine_plan_cache_hit"),
-					Value: testutils.ToPtr("false"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_engine_plan_cache_hit"),
+					Value: new("false"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, planningTimeMetrics[0].Label)
 
@@ -615,127 +651,135 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestTotalMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestTotalMetrics[1].Label)
 
@@ -746,107 +790,115 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestsInFlightMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestsInFlightMetrics[1].Label)
 
@@ -857,127 +909,135 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestDurationMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestDurationMetrics[1].Label)
 
@@ -988,127 +1048,135 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, responseContentLengthMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("custom2"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom2"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, responseContentLengthMetrics[1].Label)
 
@@ -1164,119 +1232,127 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestTotalMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestTotalMetrics[1].Label)
 
@@ -1287,103 +1363,111 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestsInFlightMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestsInFlightMetrics[1].Label)
 
@@ -1394,119 +1478,127 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestDurationMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestDurationMetrics[1].Label)
 
@@ -1517,119 +1609,127 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, responseContentLengthMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("custom"),
-					Value: testutils.ToPtr("value"),
+					Name:  new("custom"),
+					Value: new("value"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, responseContentLengthMetrics[1].Label)
 
@@ -1675,112 +1775,120 @@ func TestPrometheus(t *testing.T) {
 			// Error metric for the subgraph error
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, totalRequestErrorsMetric[0].Label)
 
 			// Error metric for the subgraph error
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("403"),
+					Name:  new("http_status_code"),
+					Value: new("403"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("3"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("products"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("3"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("products"),
 				},
 			}, totalRequestErrorsMetric[1].Label)
 		})
@@ -1837,11 +1945,11 @@ func TestPrometheus(t *testing.T) {
 			*/
 
 			require.Len(t, requestDurationMetric, 5)
-			require.Len(t, requestDurationMetric[0].Label, 14)
-			require.Len(t, requestDurationMetric[1].Label, 14)
-			require.Len(t, requestDurationMetric[2].Label, 14)
-			require.Len(t, requestDurationMetric[3].Label, 16)
-			require.Len(t, requestDurationMetric[4].Label, 16)
+			require.Len(t, requestDurationMetric[0].Label, 15)
+			require.Len(t, requestDurationMetric[1].Label, 15)
+			require.Len(t, requestDurationMetric[2].Label, 15)
+			require.Len(t, requestDurationMetric[3].Label, 17)
+			require.Len(t, requestDurationMetric[4].Label, 17)
 
 			totalRequestsErrors := findMetricFamilyByName(mf, "router_http_requests_error_total")
 			totalRequestErrorsMetric := totalRequestsErrors.GetMetric()
@@ -1857,239 +1965,255 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("error_codes"),
-					Value: testutils.ToPtr("UNAUTHORIZED"),
+					Name:  new("error_codes"),
+					Value: new("UNAUTHORIZED"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, totalRequestErrorsMetric[0].Label)
 
 			// Error metric for the subgraph error
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("error_codes"),
-					Value: testutils.ToPtr("YOUR_ERROR_CODE"),
+					Name:  new("error_codes"),
+					Value: new("YOUR_ERROR_CODE"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, totalRequestErrorsMetric[1].Label)
 
 			// Error metric for the subgraph error
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("error_codes"),
-					Value: testutils.ToPtr("UNAUTHORIZED"),
+					Name:  new("error_codes"),
+					Value: new("UNAUTHORIZED"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("403"),
+					Name:  new("http_status_code"),
+					Value: new("403"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("3"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("products"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("3"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("products"),
 				},
 			}, totalRequestErrorsMetric[2].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("error_codes"),
-					Value: testutils.ToPtr("YOUR_ERROR_CODE"),
+					Name:  new("error_codes"),
+					Value: new("YOUR_ERROR_CODE"),
 				},
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("403"),
+					Name:  new("http_status_code"),
+					Value: new("403"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("3"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("products"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("3"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("products"),
 				},
 			}, totalRequestErrorsMetric[3].Label)
 		})
@@ -2125,119 +2249,127 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestTotalMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestTotalMetrics[1].Label)
 
@@ -2248,103 +2380,111 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestsInFlightMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestsInFlightMetrics[1].Label)
 
@@ -2355,119 +2495,127 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestDurationMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestDurationMetrics[1].Label)
 
@@ -2478,119 +2626,127 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, responseContentLengthMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_feature_flag"),
-					Value: testutils.ToPtr("myff"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_feature_flag"),
+					Value: new("myff"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMyFF()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, responseContentLengthMetrics[1].Label)
 		})
@@ -2628,111 +2784,119 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestTotalMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("http_status_code"),
-					Value: testutils.ToPtr("200"),
+					Name:  new("http_status_code"),
+					Value: new("200"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestTotalMetrics[1].Label)
 
@@ -2743,95 +2907,103 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestsInFlightMetrics[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_name"),
-					Value: testutils.ToPtr("unknown"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("wg_client_name"),
+					Value: new("unknown"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestsInFlightMetrics[1].Label)
 		})
@@ -2877,79 +3049,87 @@ func TestPrometheus(t *testing.T) {
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}, requestsInFlightMetricsFiltered[0].Label)
 
 			require.Equal(t, []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.prometheus"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.prometheus"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_client_version"),
-					Value: testutils.ToPtr("missing"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("wg_client_version"),
+					Value: new("missing"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_name"),
-					Value: testutils.ToPtr("myQuery"),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_protocol"),
-					Value: testutils.ToPtr("http"),
+					Name:  new("wg_operation_name"),
+					Value: new("myQuery"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_operation_type"),
-					Value: testutils.ToPtr("query"),
+					Name:  new("wg_operation_protocol"),
+					Value: new("http"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_operation_type"),
+					Value: new("query"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_id"),
-					Value: testutils.ToPtr("0"),
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_subgraph_name"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("wg_subgraph_id"),
+					Value: new("0"),
+				},
+				{
+					Name:  new("wg_subgraph_name"),
+					Value: new("employees"),
 				},
 			}, requestsInFlightMetricsFiltered[1].Label)
 
@@ -2996,8 +3176,8 @@ func TestPrometheus(t *testing.T) {
 
 			for _, metric := range requestsInFlightMetricsFiltered {
 				for _, label := range metric.Label {
-					require.NotEqual(t, testutils.ToPtr("otel_scope_name"), label.Name, "otel_scope_name should not be present")
-					require.NotEqual(t, testutils.ToPtr("otel_scope_version"), label.Name, "otel_scope_version should not be present")
+					require.NotEqual(t, new("otel_scope_name"), label.Name, "otel_scope_name should not be present")
+					require.NotEqual(t, new("otel_scope_version"), label.Name, "otel_scope_version should not be present")
 				}
 			}
 		})
@@ -3026,28 +3206,32 @@ func TestPrometheus(t *testing.T) {
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			baseAttributes := []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.cache"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.cache"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}
 
@@ -3083,20 +3267,20 @@ func TestPrometheus(t *testing.T) {
 			cacheMaxCostValidation := findMetricsByLabel(cacheMaxCostMetricMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}), cacheMaxCostExecution[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostExecution[0].GetGauge().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}), cacheMaxCostNormalization[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostNormalization[0].GetGauge().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}), cacheMaxCostValidation[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostValidation[0].GetGauge().GetValue())
 
@@ -3108,57 +3292,57 @@ func TestPrometheus(t *testing.T) {
 			cacheRequestValidationStats := findMetricsByLabel(cacheRequestStatsMetricMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestExecutionStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestNormalizationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestValidationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestValidationStats[0].GetCounter().GetValue())
@@ -3171,68 +3355,68 @@ func TestPrometheus(t *testing.T) {
 			cacheCostValidationStats := findMetricsByLabel(cacheCostStatsMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostExecutionStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostNormalizationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostNormalizationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostValidationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostValidationStats[0].GetCounter().GetValue())
@@ -3245,27 +3429,27 @@ func TestPrometheus(t *testing.T) {
 			cacheKeyValidationStats := findMetricsByLabel(cacheKeyStatsMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyExecutionStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyExecutionStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyExecutionStats[0].GetCounter().GetValue())
@@ -3273,27 +3457,27 @@ func TestPrometheus(t *testing.T) {
 			require.Equal(t, float64(0), cacheKeyExecutionStats[2].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyNormalizationStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyNormalizationStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyNormalizationStats[0].GetCounter().GetValue())
@@ -3301,27 +3485,27 @@ func TestPrometheus(t *testing.T) {
 			require.Equal(t, float64(0), cacheKeyNormalizationStats[2].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyValidationStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyValidationStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyValidationStats[0].GetCounter().GetValue())
@@ -3353,28 +3537,32 @@ func TestPrometheus(t *testing.T) {
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			baseAttributes := []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.cache"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.cache"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}
 
@@ -3410,20 +3598,20 @@ func TestPrometheus(t *testing.T) {
 			cacheMaxCostValidation := findMetricsByLabel(cacheMaxCostMetricMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}), cacheMaxCostExecution[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostExecution[0].GetGauge().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}), cacheMaxCostNormalization[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostNormalization[0].GetGauge().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}), cacheMaxCostValidation[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostValidation[0].GetGauge().GetValue())
 
@@ -3435,57 +3623,57 @@ func TestPrometheus(t *testing.T) {
 			cacheRequestValidationStats := findMetricsByLabel(cacheRequestStatsMetricMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestExecutionStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestNormalizationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestValidationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestValidationStats[0].GetCounter().GetValue())
@@ -3498,68 +3686,68 @@ func TestPrometheus(t *testing.T) {
 			cacheCostValidationStats := findMetricsByLabel(cacheCostStatsMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostExecutionStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostNormalizationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostNormalizationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostValidationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostValidationStats[0].GetCounter().GetValue())
@@ -3572,27 +3760,27 @@ func TestPrometheus(t *testing.T) {
 			cacheKeyValidationStats := findMetricsByLabel(cacheKeyStatsMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyExecutionStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyExecutionStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyExecutionStats[0].GetCounter().GetValue())
@@ -3600,27 +3788,27 @@ func TestPrometheus(t *testing.T) {
 			require.Equal(t, float64(0), cacheKeyExecutionStats[2].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyNormalizationStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyNormalizationStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyNormalizationStats[0].GetCounter().GetValue())
@@ -3628,27 +3816,27 @@ func TestPrometheus(t *testing.T) {
 			require.Equal(t, float64(0), cacheKeyNormalizationStats[2].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyValidationStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyValidationStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyValidationStats[0].GetCounter().GetValue())
@@ -3683,28 +3871,32 @@ func TestPrometheus(t *testing.T) {
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			baseAttributes := []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.cache"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.cache"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}
 
@@ -3741,20 +3933,20 @@ func TestPrometheus(t *testing.T) {
 			cacheMaxCostValidation := findMetricsByLabel(cacheMaxCostMetricMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}), cacheMaxCostExecution[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostExecution[0].GetGauge().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}), cacheMaxCostNormalization[0].Label)
 			require.Equal(t, float64(1024), cacheMaxCostNormalization[0].GetGauge().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}), cacheMaxCostValidation[0].Label)
 			require.Equal(t, float64(baseCost), cacheMaxCostValidation[0].GetGauge().GetValue())
 
@@ -3766,57 +3958,57 @@ func TestPrometheus(t *testing.T) {
 			cacheRequestValidationStats := findMetricsByLabel(cacheRequestStatsMetricMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestExecutionStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestNormalizationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("hits"),
+				Name:  new("type"),
+				Value: new("hits"),
 			}), cacheRequestValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("type"),
-				Value: testutils.ToPtr("misses"),
+				Name:  new("type"),
+				Value: new("misses"),
 			}), cacheRequestValidationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestValidationStats[0].GetCounter().GetValue())
@@ -3829,68 +4021,68 @@ func TestPrometheus(t *testing.T) {
 			cacheCostValidationStats := findMetricsByLabel(cacheCostStatsMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostExecutionStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostNormalizationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostNormalizationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(0), cacheCostNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheCostValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheCostValidationStats[1].Label)
 
 			require.Equal(t, float64(baseCost*2), cacheCostValidationStats[0].GetCounter().GetValue())
@@ -3903,27 +4095,27 @@ func TestPrometheus(t *testing.T) {
 			cacheKeyValidationStats := findMetricsByLabel(cacheKeyStatsMf, "cache_type", "validation")
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyExecutionStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyExecutionStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("plan"),
+				Name:  new("cache_type"),
+				Value: new("plan"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyExecutionStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyExecutionStats[0].GetCounter().GetValue())
@@ -3931,27 +4123,27 @@ func TestPrometheus(t *testing.T) {
 			require.Equal(t, float64(0), cacheKeyExecutionStats[2].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyNormalizationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyNormalizationStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("query_normalization"),
+				Name:  new("cache_type"),
+				Value: new("query_normalization"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyNormalizationStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyNormalizationStats[0].GetCounter().GetValue())
@@ -3959,27 +4151,27 @@ func TestPrometheus(t *testing.T) {
 			require.Equal(t, float64(0), cacheKeyNormalizationStats[2].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("added"),
+				Name:  new("operation"),
+				Value: new("added"),
 			}), cacheKeyValidationStats[0].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("evicted"),
+				Name:  new("operation"),
+				Value: new("evicted"),
 			}), cacheKeyValidationStats[1].Label)
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("cache_type"),
-				Value: testutils.ToPtr("validation"),
+				Name:  new("cache_type"),
+				Value: new("validation"),
 			}, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr("operation"),
-				Value: testutils.ToPtr("updated"),
+				Name:  new("operation"),
+				Value: new("updated"),
 			}), cacheKeyValidationStats[2].Label)
 
 			require.Equal(t, float64(2), cacheKeyValidationStats[0].GetCounter().GetValue())
@@ -4002,32 +4194,37 @@ func TestPrometheus(t *testing.T) {
 				PrometheusEngineStatsOptions: testenv.EngineStatOptions{
 					EnableSubscription: true,
 				},
+				EnablePrometheusResolverMetrics: true,
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			baseAttributes := []*io_prometheus_client.LabelPair{
 				{
-					Name:  testutils.ToPtr("otel_scope_name"),
-					Value: testutils.ToPtr("cosmo.router.engine"),
+					Name:  new("otel_scope_name"),
+					Value: new("cosmo.router.engine"),
 				},
 				{
-					Name:  testutils.ToPtr("otel_scope_version"),
-					Value: testutils.ToPtr("0.0.1"),
+					Name:  new("otel_scope_schema_url"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_federated_graph_id"),
-					Value: testutils.ToPtr("graph"),
+					Name:  new("otel_scope_version"),
+					Value: new("0.0.1"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_cluster_name"),
-					Value: testutils.ToPtr(""),
+					Name:  new("wg_federated_graph_id"),
+					Value: new("graph"),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_config_version"),
-					Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+					Name:  new("wg_router_cluster_name"),
+					Value: new(""),
 				},
 				{
-					Name:  testutils.ToPtr("wg_router_version"),
-					Value: testutils.ToPtr("dev"),
+					Name:  new("wg_router_config_version"),
+					Value: new(xEnv.RouterConfigVersionMain()),
+				},
+				{
+					Name:  new("wg_router_version"),
+					Value: new("dev"),
 				},
 			}
 
@@ -4048,18 +4245,22 @@ func TestPrometheus(t *testing.T) {
 
 			require.NoError(t, err)
 			mf := findEngineMetrics(promMetrics)
-			require.Len(t, mf, 4)
+			require.Len(t, mf, 6)
 
 			// Connection stats
 			connectionMetrics := findMetricFamilyByName(mf, "router_engine_connections")
 			subscriptionMetrics := findMetricFamilyByName(mf, "router_engine_subscriptions")
 			triggerMetrics := findMetricFamilyByName(mf, "router_engine_triggers")
 			messagesSentCounter := findMetricFamilyByName(mf, "router_engine_messages_sent_total")
+			resolversMaxConcurrentMetrics := findMetricFamilyByName(mf, "router_engine_resolvers_max_concurrent")
+			resolversInflightMetrics := findMetricFamilyByName(mf, "router_engine_resolvers_inflight")
 
 			require.NotNil(t, connectionMetrics)
 			require.NotNil(t, subscriptionMetrics)
 			require.NotNil(t, triggerMetrics)
 			require.NotNil(t, messagesSentCounter)
+			require.NotNil(t, resolversMaxConcurrentMetrics)
+			require.NotNil(t, resolversInflightMetrics)
 
 			// We only provide base attributes here. In the testing scenario we don't have any additional attributes
 			// that can increase the cardinality.
@@ -4079,6 +4280,14 @@ func TestPrometheus(t *testing.T) {
 			require.GreaterOrEqual(t, messagesSentCounter.Metric[0].GetCounter().GetValue(), float64(1))
 			require.ElementsMatch(t, baseAttributes, messagesSentCounter.Metric[0].Label)
 
+			require.Len(t, resolversMaxConcurrentMetrics.Metric, 1)
+			require.Greater(t, resolversMaxConcurrentMetrics.Metric[0].GetGauge().GetValue(), float64(0))
+			require.ElementsMatch(t, baseAttributes, resolversMaxConcurrentMetrics.Metric[0].Label)
+
+			require.Len(t, resolversInflightMetrics.Metric, 1)
+			require.GreaterOrEqual(t, resolversInflightMetrics.Metric[0].GetGauge().GetValue(), float64(0))
+			require.ElementsMatch(t, baseAttributes, resolversInflightMetrics.Metric[0].Label)
+
 			// close the connection
 			require.NoError(t, conn.Close())
 
@@ -4087,7 +4296,7 @@ func TestPrometheus(t *testing.T) {
 			promMetrics, err = promRegistry.Gather()
 			require.NoError(t, err)
 			mf = findEngineMetrics(promMetrics)
-			require.Len(t, mf, 4)
+			require.Len(t, mf, 6)
 
 			connectionMetrics = findMetricFamilyByName(mf, "router_engine_connections")
 			subscriptionMetrics = findMetricFamilyByName(mf, "router_engine_subscriptions")
@@ -4172,69 +4381,69 @@ func TestPrometheus(t *testing.T) {
 			requestTotalMetrics := requestTotal.GetMetric()
 
 			require.Len(t, requestTotalMetrics, 2)
-			require.Len(t, requestTotalMetrics[0].Label, 13)
-			require.Len(t, requestTotalMetrics[1].Label, 15)
+			require.Len(t, requestTotalMetrics[0].Label, 14)
+			require.Len(t, requestTotalMetrics[1].Label, 16)
 
 			require.Contains(t, requestTotalMetrics[0].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			require.Contains(t, requestTotalMetrics[1].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			requestsInFlight := findMetricFamilyByName(mf, "router_http_requests_in_flight")
 			requestsInFlightMetrics := requestsInFlight.GetMetric()
 
 			require.Len(t, requestsInFlightMetrics, 2)
-			require.Len(t, requestsInFlightMetrics[0].Label, 9)
-			require.Len(t, requestsInFlightMetrics[1].Label, 14)
+			require.Len(t, requestsInFlightMetrics[0].Label, 10)
+			require.Len(t, requestsInFlightMetrics[1].Label, 15)
 
 			// the request toward the subgraph has no authorization header
 			require.NotContains(t, requestsInFlightMetrics[0].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			require.Contains(t, requestsInFlightMetrics[1].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			requestDuration := findMetricFamilyByName(mf, "router_http_request_duration_milliseconds")
 			requestDurationMetrics := requestDuration.GetMetric()
 
 			require.Len(t, requestDurationMetrics, 2)
-			require.Len(t, requestDurationMetrics[0].Label, 13)
-			require.Len(t, requestDurationMetrics[1].Label, 15)
+			require.Len(t, requestDurationMetrics[0].Label, 14)
+			require.Len(t, requestDurationMetrics[1].Label, 16)
 
 			require.Contains(t, requestDurationMetrics[0].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			require.Contains(t, requestDurationMetrics[1].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			responseContentLength := findMetricFamilyByName(mf, "router_http_response_content_length_total")
 			responseContentLengthMetrics := responseContentLength.GetMetric()
 
 			require.Len(t, responseContentLengthMetrics, 2)
-			require.Len(t, responseContentLengthMetrics[0].Label, 13)
-			require.Len(t, responseContentLengthMetrics[1].Label, 15)
+			require.Len(t, responseContentLengthMetrics[0].Label, 14)
+			require.Len(t, responseContentLengthMetrics[1].Label, 16)
 
 			require.Contains(t, responseContentLengthMetrics[0].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 			require.Contains(t, responseContentLengthMetrics[1].Label, &io_prometheus_client.LabelPair{
-				Name:  testutils.ToPtr(claimKey),
-				Value: testutils.ToPtr(claimVal),
+				Name:  new(claimKey),
+				Value: new(claimVal),
 			})
 
 		})
@@ -4310,7 +4519,7 @@ func TestPrometheusWithModule(t *testing.T) {
 
 	cfg := config.Config{
 		Graph: config.Graph{},
-		Modules: map[string]interface{}{
+		Modules: map[string]any{
 			"myModule": module.MyModule{
 				Value: 1,
 			},
@@ -4345,111 +4554,119 @@ func TestPrometheusWithModule(t *testing.T) {
 
 		require.Equal(t, []*io_prometheus_client.LabelPair{
 			{
-				Name:  testutils.ToPtr("http_status_code"),
-				Value: testutils.ToPtr("200"),
+				Name:  new("http_status_code"),
+				Value: new("200"),
 			},
 			{
-				Name:  testutils.ToPtr("otel_scope_name"),
-				Value: testutils.ToPtr("cosmo.router.prometheus"),
+				Name:  new("otel_scope_name"),
+				Value: new("cosmo.router.prometheus"),
 			},
 			{
-				Name:  testutils.ToPtr("otel_scope_version"),
-				Value: testutils.ToPtr("0.0.1"),
+				Name:  new("otel_scope_schema_url"),
+				Value: new(""),
 			},
 			{
-				Name:  testutils.ToPtr("wg_client_name"),
-				Value: testutils.ToPtr("unknown"),
+				Name:  new("otel_scope_version"),
+				Value: new("0.0.1"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_client_version"),
-				Value: testutils.ToPtr("missing"),
+				Name:  new("wg_client_name"),
+				Value: new("unknown"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_federated_graph_id"),
-				Value: testutils.ToPtr("graph"),
+				Name:  new("wg_client_version"),
+				Value: new("missing"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_operation_name"),
-				Value: testutils.ToPtr("MyQuery"),
+				Name:  new("wg_federated_graph_id"),
+				Value: new("graph"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_operation_protocol"),
-				Value: testutils.ToPtr("http"),
+				Name:  new("wg_operation_name"),
+				Value: new("MyQuery"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_operation_type"),
-				Value: testutils.ToPtr("query"),
+				Name:  new("wg_operation_protocol"),
+				Value: new("http"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_router_cluster_name"),
-				Value: testutils.ToPtr(""),
+				Name:  new("wg_operation_type"),
+				Value: new("query"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_router_config_version"),
-				Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+				Name:  new("wg_router_cluster_name"),
+				Value: new(""),
 			},
 			{
-				Name:  testutils.ToPtr("wg_router_version"),
-				Value: testutils.ToPtr("dev"),
+				Name:  new("wg_router_config_version"),
+				Value: new(xEnv.RouterConfigVersionMain()),
+			},
+			{
+				Name:  new("wg_router_version"),
+				Value: new("dev"),
 			},
 		}, requestDurationMetrics[0].Label)
 
 		require.Equal(t, []*io_prometheus_client.LabelPair{
 			{
-				Name:  testutils.ToPtr("http_status_code"),
-				Value: testutils.ToPtr("200"),
+				Name:  new("http_status_code"),
+				Value: new("200"),
 			},
 			{
-				Name:  testutils.ToPtr("otel_scope_name"),
-				Value: testutils.ToPtr("cosmo.router.prometheus"),
+				Name:  new("otel_scope_name"),
+				Value: new("cosmo.router.prometheus"),
 			},
 			{
-				Name:  testutils.ToPtr("otel_scope_version"),
-				Value: testutils.ToPtr("0.0.1"),
+				Name:  new("otel_scope_schema_url"),
+				Value: new(""),
 			},
 			{
-				Name:  testutils.ToPtr("wg_client_name"),
-				Value: testutils.ToPtr("unknown"),
+				Name:  new("otel_scope_version"),
+				Value: new("0.0.1"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_client_version"),
-				Value: testutils.ToPtr("missing"),
+				Name:  new("wg_client_name"),
+				Value: new("unknown"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_federated_graph_id"),
-				Value: testutils.ToPtr("graph"),
+				Name:  new("wg_client_version"),
+				Value: new("missing"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_operation_name"),
-				Value: testutils.ToPtr("MyQuery"),
+				Name:  new("wg_federated_graph_id"),
+				Value: new("graph"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_operation_protocol"),
-				Value: testutils.ToPtr("http"),
+				Name:  new("wg_operation_name"),
+				Value: new("MyQuery"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_operation_type"),
-				Value: testutils.ToPtr("query"),
+				Name:  new("wg_operation_protocol"),
+				Value: new("http"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_router_cluster_name"),
-				Value: testutils.ToPtr(""),
+				Name:  new("wg_operation_type"),
+				Value: new("query"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_router_config_version"),
-				Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+				Name:  new("wg_router_cluster_name"),
+				Value: new(""),
 			},
 			{
-				Name:  testutils.ToPtr("wg_router_version"),
-				Value: testutils.ToPtr("dev"),
+				Name:  new("wg_router_config_version"),
+				Value: new(xEnv.RouterConfigVersionMain()),
 			},
 			{
-				Name:  testutils.ToPtr("wg_subgraph_id"),
-				Value: testutils.ToPtr("0"),
+				Name:  new("wg_router_version"),
+				Value: new("dev"),
 			},
 			{
-				Name:  testutils.ToPtr("wg_subgraph_name"),
-				Value: testutils.ToPtr("employees"),
+				Name:  new("wg_subgraph_id"),
+				Value: new("0"),
+			},
+			{
+				Name:  new("wg_subgraph_name"),
+				Value: new("employees"),
 			},
 		}, requestDurationMetrics[1].Label)
 	})
@@ -4479,18 +4696,18 @@ func TestPrometheusWithModule(t *testing.T) {
 
 			expectedMainConfig := xEnv.RouterConfigVersionMain()
 			mainBase := routerConfigVersionMetrics[0]
-			require.Len(t, mainBase.Label, 4)
-			require.Equal(t, expectedMainConfig, *mainBase.Label[2].Value)
+			require.Len(t, mainBase.Label, 5)
+			require.Equal(t, expectedMainConfig, *mainBase.Label[3].Value)
 			require.Equal(t, 1.0, *mainBase.Gauge.Value)
-			require.Equal(t, "dev", *mainBase.Label[3].Value)
+			require.Equal(t, "dev", *mainBase.Label[4].Value)
 
 			expectedFeatureFlagConfig := xEnv.RouterConfigVersionMyFF()
 			featureFlag := routerConfigVersionMetrics[1]
-			require.Len(t, featureFlag.Label, 5)
-			require.Equal(t, "myff", *featureFlag.Label[2].Value)
-			require.Equal(t, expectedFeatureFlagConfig, *featureFlag.Label[3].Value)
+			require.Len(t, featureFlag.Label, 6)
+			require.Equal(t, "myff", *featureFlag.Label[3].Value)
+			require.Equal(t, expectedFeatureFlagConfig, *featureFlag.Label[4].Value)
 			require.Equal(t, 1.0, *featureFlag.Gauge.Value)
-			require.Equal(t, "dev", *featureFlag.Label[4].Value)
+			require.Equal(t, "dev", *featureFlag.Label[5].Value)
 		})
 	})
 
@@ -4559,12 +4776,16 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 
 				expected := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
+					},
+					{
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 				}
 				require.Equal(t, expected, connectionTotal.Label)
@@ -4580,20 +4801,24 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Gauge.Value, 0.0)
 				expected1 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint1)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
+					},
+					{
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint1)),
 					},
 				}
 				require.Equal(t, expected1, metricDataPoint1.Label)
@@ -4602,20 +4827,24 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Gauge.Value, 0.0)
 				expected2 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint2)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
+					},
+					{
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint2)),
 					},
 				}
 				require.Equal(t, expected2, metricDataPoint2.Label)
@@ -4636,28 +4865,32 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Histogram.SampleSum, 0.0)
 				expected1 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint1)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("wg_http_client_reused_connection"),
-						Value: testutils.ToPtr("false"),
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint1)),
 					},
 					{
-						Name:  testutils.ToPtr("wg_subgraph_name"),
-						Value: testutils.ToPtr("availability"),
+						Name:  new("wg_http_client_reused_connection"),
+						Value: new("false"),
+					},
+					{
+						Name:  new("wg_subgraph_name"),
+						Value: new("availability"),
 					},
 				}
 				require.Equal(t, expected1, metricDataPoint1.Label)
@@ -4666,28 +4899,32 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint2.Histogram.SampleSum, 0.0)
 				expected2 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint2)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("wg_http_client_reused_connection"),
-						Value: testutils.ToPtr("false"),
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint2)),
 					},
 					{
-						Name:  testutils.ToPtr("wg_subgraph_name"),
-						Value: testutils.ToPtr("employees"),
+						Name:  new("wg_http_client_reused_connection"),
+						Value: new("false"),
+					},
+					{
+						Name:  new("wg_subgraph_name"),
+						Value: new("employees"),
 					},
 				}
 				require.Equal(t, expected2, metricDataPoint2.Label)
@@ -4704,11 +4941,11 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 
 		trafficConfig := config.TrafficShapingRules{
 			All: config.GlobalSubgraphRequestRule{
-				RequestTimeout: testutils.ToPtr(200 * time.Millisecond),
+				RequestTimeout: new(200 * time.Millisecond),
 			},
 			Subgraphs: map[string]config.GlobalSubgraphRequestRule{
 				"availability": {
-					RequestTimeout: testutils.ToPtr(300 * time.Millisecond),
+					RequestTimeout: new(300 * time.Millisecond),
 				},
 			},
 		}
@@ -4744,12 +4981,16 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Equal(t, float64(1024), *metricDataPoint1.Gauge.Value)
 				expected1 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
+					},
+					{
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 				}
 				require.Equal(t, expected1, metricDataPoint1.Label)
@@ -4758,16 +4999,20 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Equal(t, float64(1024), *metricDataPoint2.Gauge.Value)
 				expected2 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("wg_subgraph_name"),
-						Value: testutils.ToPtr("availability"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
+					},
+					{
+						Name:  new("wg_subgraph_name"),
+						Value: new("availability"),
 					},
 				}
 				require.Equal(t, expected2, metricDataPoint2.Label)
@@ -4783,20 +5028,24 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Gauge.Value, 0.0)
 				expected1 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint1)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
+					},
+					{
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint1)),
 					},
 				}
 				require.Equal(t, expected1, metricDataPoint1.Label)
@@ -4805,24 +5054,28 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Gauge.Value, 0.0)
 				expected2 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint2)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("wg_subgraph_name"),
-						Value: testutils.ToPtr("availability"),
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint2)),
+					},
+					{
+						Name:  new("wg_subgraph_name"),
+						Value: new("availability"),
 					},
 				}
 				require.Equal(t, expected2, metricDataPoint2.Label)
@@ -4859,8 +5112,8 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.NoError(t, err)
 
 				expected := &io_prometheus_client.LabelPair{
-					Name:  testutils.ToPtr("custom_subgraph"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("custom_subgraph"),
+					Value: new("employees"),
 				}
 
 				requestsInFlight := findMetricFamilyByName(metricFamily, "router_http_requests_in_flight")
@@ -4905,8 +5158,8 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.NoError(t, err)
 
 				expected := &io_prometheus_client.LabelPair{
-					Name:  testutils.ToPtr("custom_subgraph"),
-					Value: testutils.ToPtr("employees"),
+					Name:  new("custom_subgraph"),
+					Value: new("employees"),
 				}
 
 				requestsInFlight := findMetricFamilyByName(metricFamily, "router_http_requests_in_flight")
@@ -4974,12 +5227,16 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 
 				expected := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
+					},
+					{
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 				}
 				require.Equal(t, expected, connectionTotal.Label)
@@ -4995,20 +5252,24 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Gauge.Value, 0.0)
 				expected1 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint1)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
+					},
+					{
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint1)),
 					},
 				}
 				require.Equal(t, expected1, metricDataPoint1.Label)
@@ -5023,32 +5284,82 @@ func TestFlakyPrometheusRouterConnectionMetrics(t *testing.T) {
 				require.Greater(t, *metricDataPoint1.Histogram.SampleSum, 0.0)
 				expected1 := []*io_prometheus_client.LabelPair{
 					{
-						Name:  testutils.ToPtr("otel_scope_name"),
-						Value: testutils.ToPtr("cosmo.router.connections.prometheus"),
+						Name:  new("otel_scope_name"),
+						Value: new("cosmo.router.connections.prometheus"),
 					},
 					{
-						Name:  testutils.ToPtr("otel_scope_version"),
-						Value: testutils.ToPtr("0.0.1"),
+						Name:  new("otel_scope_schema_url"),
+						Value: new(""),
 					},
 					{
-						Name:  testutils.ToPtr("server_address"),
-						Value: testutils.ToPtr("127.0.0.1"),
+						Name:  new("otel_scope_version"),
+						Value: new("0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("server_port"),
-						Value: testutils.ToPtr(getPort(metricDataPoint1)),
+						Name:  new("server_address"),
+						Value: new("127.0.0.1"),
 					},
 					{
-						Name:  testutils.ToPtr("wg_http_client_reused_connection"),
-						Value: testutils.ToPtr("false"),
+						Name:  new("server_port"),
+						Value: new(getPort(metricDataPoint1)),
 					},
 					{
-						Name:  testutils.ToPtr("wg_subgraph_name"),
-						Value: testutils.ToPtr("employees"),
+						Name:  new("wg_http_client_reused_connection"),
+						Value: new("false"),
+					},
+					{
+						Name:  new("wg_subgraph_name"),
+						Value: new("employees"),
 					},
 				}
 				require.Equal(t, expected1, metricDataPoint1.Label)
 			})
+		})
+	})
+
+	t.Run("validate http client network metrics are present when network metrics are enabled", func(t *testing.T) {
+		t.Parallel()
+
+		promRegistry := prometheus.NewRegistry()
+		metricReader := metric.NewManualReader()
+
+		testenv.Run(t, &testenv.Config{
+			MetricReader:       metricReader,
+			PrometheusRegistry: promRegistry,
+			MetricOptions: testenv.MetricOptions{
+				EnablePrometheusNetworkMetrics: true,
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query { employees { id isAvailable } }`,
+			})
+
+			mf, err := promRegistry.Gather()
+			require.NoError(t, err)
+
+			ttfb := findMetricFamilyByName(mf, "router_http_client_time_to_first_byte")
+			require.NotNil(t, ttfb)
+			require.NotEmpty(t, ttfb.GetMetric())
+
+			ttlb := findMetricFamilyByName(mf, "router_http_client_time_to_last_byte")
+			require.NotNil(t, ttlb)
+			require.NotEmpty(t, ttlb.GetMetric())
+
+			firstRequestByte := findMetricFamilyByName(mf, "router_http_client_time_to_first_request_byte")
+			require.NotNil(t, firstRequestByte)
+			require.NotEmpty(t, firstRequestByte.GetMetric())
+
+			lastRequestByte := findMetricFamilyByName(mf, "router_http_client_time_to_last_request_byte")
+			require.NotNil(t, lastRequestByte)
+			require.NotEmpty(t, lastRequestByte.GetMetric())
+
+			tcpConnect := findMetricFamilyByName(mf, "router_http_client_tcp_connect_duration")
+			require.NotNil(t, tcpConnect)
+			require.NotEmpty(t, tcpConnect.GetMetric())
+
+			// And the existing acquire_duration metric must still be there since
+			// enabling network metrics implies enabling the connection metric store.
+			require.NotNil(t, findMetricFamilyByName(mf, "router_http_client_connection_acquire_duration"))
 		})
 	})
 
@@ -5107,38 +5418,39 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					require.Len(t, requestTotalMetrics, 2)
 
 					metricsLabels := []*io_prometheus_client.LabelPair{
-						{Name: testutils.ToPtr("http_status_code"), Value: testutils.ToPtr("200")},
-						{Name: testutils.ToPtr("otel_scope_name"), Value: testutils.ToPtr("cosmo.router.prometheus")},
-						{Name: testutils.ToPtr("otel_scope_version"), Value: testutils.ToPtr("0.0.1")},
-						{Name: testutils.ToPtr("wg_client_name"), Value: testutils.ToPtr("unknown")},
-						{Name: testutils.ToPtr("wg_client_version"), Value: testutils.ToPtr("missing")},
-						{Name: testutils.ToPtr("wg_federated_graph_id"), Value: testutils.ToPtr("graph")},
+						{Name: new("http_status_code"), Value: new("200")},
+						{Name: new("otel_scope_name"), Value: new("cosmo.router.prometheus")},
+						{Name: new("otel_scope_schema_url"), Value: new("")},
+						{Name: new("otel_scope_version"), Value: new("0.0.1")},
+						{Name: new("wg_client_name"), Value: new("unknown")},
+						{Name: new("wg_client_version"), Value: new("missing")},
+						{Name: new("wg_federated_graph_id"), Value: new("graph")},
 					}
 
 					if usingCustomExporter == UseCloudExporter {
 						metricsLabels = append(metricsLabels, &io_prometheus_client.LabelPair{
-							Name:  testutils.ToPtr("wg_operation_name"),
-							Value: testutils.ToPtr("myQuery"),
+							Name:  new("wg_operation_name"),
+							Value: new("myQuery"),
 						})
 					}
 
 					metricsLabels = append(metricsLabels,
-						&io_prometheus_client.LabelPair{Name: testutils.ToPtr("wg_operation_protocol"), Value: testutils.ToPtr("http")},
-						&io_prometheus_client.LabelPair{Name: testutils.ToPtr("wg_operation_type"), Value: testutils.ToPtr("query")},
-						&io_prometheus_client.LabelPair{Name: testutils.ToPtr("wg_router_cluster_name"), Value: testutils.ToPtr("")},
+						&io_prometheus_client.LabelPair{Name: new("wg_operation_protocol"), Value: new("http")},
+						&io_prometheus_client.LabelPair{Name: new("wg_operation_type"), Value: new("query")},
+						&io_prometheus_client.LabelPair{Name: new("wg_router_cluster_name"), Value: new("")},
 					)
 
 					if usingCustomExporter != UseCustomExporterOnly {
 						metricsLabels = append(metricsLabels,
 							&io_prometheus_client.LabelPair{
-								Name:  testutils.ToPtr("wg_router_config_version"),
-								Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+								Name:  new("wg_router_config_version"),
+								Value: new(xEnv.RouterConfigVersionMain()),
 							},
 						)
 					}
 
 					metricsLabels = append(metricsLabels,
-						&io_prometheus_client.LabelPair{Name: testutils.ToPtr("wg_router_version"), Value: testutils.ToPtr("dev")},
+						&io_prometheus_client.LabelPair{Name: new("wg_router_version"), Value: new("dev")},
 					)
 
 					require.Equal(t, metricsLabels, requestTotalMetrics[0].Label)
@@ -5189,72 +5501,76 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 
 					attributes := []*io_prometheus_client.LabelPair{
 						{
-							Name:  testutils.ToPtr("http_status_code"),
-							Value: testutils.ToPtr("200"),
+							Name:  new("http_status_code"),
+							Value: new("200"),
 						},
 						{
-							Name:  testutils.ToPtr("otel_scope_name"),
-							Value: testutils.ToPtr("cosmo.router.prometheus"),
+							Name:  new("otel_scope_name"),
+							Value: new("cosmo.router.prometheus"),
 						},
 						{
-							Name:  testutils.ToPtr("otel_scope_version"),
-							Value: testutils.ToPtr("0.0.1"),
+							Name:  new("otel_scope_schema_url"),
+							Value: new(""),
 						},
 						{
-							Name:  testutils.ToPtr("wg_client_name"),
-							Value: testutils.ToPtr("unknown"),
+							Name:  new("otel_scope_version"),
+							Value: new("0.0.1"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_client_version"),
-							Value: testutils.ToPtr("missing"),
+							Name:  new("wg_client_name"),
+							Value: new("unknown"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_feature_flag"),
-							Value: testutils.ToPtr("myff"),
+							Name:  new("wg_client_version"),
+							Value: new("missing"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_federated_graph_id"),
-							Value: testutils.ToPtr("graph"),
+							Name:  new("wg_feature_flag"),
+							Value: new("myff"),
+						},
+						{
+							Name:  new("wg_federated_graph_id"),
+							Value: new("graph"),
 						},
 					}
 
 					if usingCustomExporter == UseCloudExporter {
 						attributes = append(attributes,
 							&io_prometheus_client.LabelPair{
-								Name:  testutils.ToPtr("wg_operation_name"),
-								Value: testutils.ToPtr("myQuery"),
+								Name:  new("wg_operation_name"),
+								Value: new("myQuery"),
 							},
 						)
 					}
 
 					attributes = append(attributes,
 						&io_prometheus_client.LabelPair{
-							Name:  testutils.ToPtr("wg_operation_protocol"),
-							Value: testutils.ToPtr("http"),
+							Name:  new("wg_operation_protocol"),
+							Value: new("http"),
 						},
 						&io_prometheus_client.LabelPair{
-							Name:  testutils.ToPtr("wg_operation_type"),
-							Value: testutils.ToPtr("query"),
+							Name:  new("wg_operation_type"),
+							Value: new("query"),
 						},
 						&io_prometheus_client.LabelPair{
-							Name:  testutils.ToPtr("wg_router_cluster_name"),
-							Value: testutils.ToPtr(""),
+							Name:  new("wg_router_cluster_name"),
+							Value: new(""),
 						},
 					)
 
 					if usingCustomExporter != UseCustomExporterOnly {
 						attributes = append(attributes,
 							&io_prometheus_client.LabelPair{
-								Name:  testutils.ToPtr("wg_router_config_version"),
-								Value: testutils.ToPtr(xEnv.RouterConfigVersionMyFF()),
+								Name:  new("wg_router_config_version"),
+								Value: new(xEnv.RouterConfigVersionMyFF()),
 							},
 						)
 					}
 
 					attributes = append(attributes,
 						&io_prometheus_client.LabelPair{
-							Name:  testutils.ToPtr("wg_router_version"),
-							Value: testutils.ToPtr("dev"),
+							Name:  new("wg_router_version"),
+							Value: new("dev"),
 						},
 					)
 
@@ -5276,6 +5592,7 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 						PrometheusEngineStatsOptions: testenv.EngineStatOptions{
 							EnableSubscription: true,
 						},
+						EnablePrometheusResolverMetrics: true,
 					},
 					DisableSimulateCloudExporter: usingCustomExporter != UseCloudExporter,
 				}
@@ -5294,36 +5611,40 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 				testenv.Run(t, cfg, func(t *testing.T, xEnv *testenv.Environment) {
 					baseAttributes := []*io_prometheus_client.LabelPair{
 						{
-							Name:  testutils.ToPtr("otel_scope_name"),
-							Value: testutils.ToPtr("cosmo.router.engine"),
+							Name:  new("otel_scope_name"),
+							Value: new("cosmo.router.engine"),
 						},
 						{
-							Name:  testutils.ToPtr("otel_scope_version"),
-							Value: testutils.ToPtr("0.0.1"),
+							Name:  new("otel_scope_schema_url"),
+							Value: new(""),
 						},
 						{
-							Name:  testutils.ToPtr("wg_federated_graph_id"),
-							Value: testutils.ToPtr("graph"),
+							Name:  new("otel_scope_version"),
+							Value: new("0.0.1"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_cluster_name"),
-							Value: testutils.ToPtr(""),
+							Name:  new("wg_federated_graph_id"),
+							Value: new("graph"),
+						},
+						{
+							Name:  new("wg_router_cluster_name"),
+							Value: new(""),
 						},
 					}
 
 					if usingCustomExporter != UseCustomExporterOnly {
 						baseAttributes = append(baseAttributes,
 							&io_prometheus_client.LabelPair{
-								Name:  testutils.ToPtr("wg_router_config_version"),
-								Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+								Name:  new("wg_router_config_version"),
+								Value: new(xEnv.RouterConfigVersionMain()),
 							},
 						)
 					}
 
 					baseAttributes = append(baseAttributes,
 						&io_prometheus_client.LabelPair{
-							Name:  testutils.ToPtr("wg_router_version"),
-							Value: testutils.ToPtr("dev"),
+							Name:  new("wg_router_version"),
+							Value: new("dev"),
 						},
 					)
 
@@ -5343,18 +5664,22 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 
 					require.NoError(t, err)
 					mf := findEngineMetrics(promMetrics)
-					require.Len(t, mf, 4)
+					require.Len(t, mf, 6)
 
 					// Connection stats
 					connectionMetrics := findMetricFamilyByName(mf, "router_engine_connections")
 					subscriptionMetrics := findMetricFamilyByName(mf, "router_engine_subscriptions")
 					triggerMetrics := findMetricFamilyByName(mf, "router_engine_triggers")
 					messagesSentCounter := findMetricFamilyByName(mf, "router_engine_messages_sent_total")
+					resolversMaxConcurrentMetrics := findMetricFamilyByName(mf, "router_engine_resolvers_max_concurrent")
+					resolversInflightMetrics := findMetricFamilyByName(mf, "router_engine_resolvers_inflight")
 
 					require.NotNil(t, connectionMetrics)
 					require.NotNil(t, subscriptionMetrics)
 					require.NotNil(t, triggerMetrics)
 					require.NotNil(t, messagesSentCounter)
+					require.NotNil(t, resolversMaxConcurrentMetrics)
+					require.NotNil(t, resolversInflightMetrics)
 
 					// We only provide base attributes here. In the testing scenario we don't have any additional attributes
 					// that can increase the cardinality.
@@ -5370,6 +5695,12 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					require.Len(t, messagesSentCounter.Metric, 1)
 					require.ElementsMatch(t, baseAttributes, messagesSentCounter.Metric[0].Label)
 
+					require.Len(t, resolversMaxConcurrentMetrics.Metric, 1)
+					require.ElementsMatch(t, baseAttributes, resolversMaxConcurrentMetrics.Metric[0].Label)
+
+					require.Len(t, resolversInflightMetrics.Metric, 1)
+					require.ElementsMatch(t, baseAttributes, resolversInflightMetrics.Metric[0].Label)
+
 					// close the connection
 					require.NoError(t, conn.Close())
 
@@ -5378,7 +5709,7 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					promMetrics, err = promRegistry.Gather()
 					require.NoError(t, err)
 					mf = findEngineMetrics(promMetrics)
-					require.Len(t, mf, 4)
+					require.Len(t, mf, 6)
 
 					connectionMetrics = findMetricFamilyByName(mf, "router_engine_connections")
 					subscriptionMetrics = findMetricFamilyByName(mf, "router_engine_subscriptions")
@@ -5432,36 +5763,40 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					baseAttributes := func() []*io_prometheus_client.LabelPair {
 						attributes := []*io_prometheus_client.LabelPair{
 							{
-								Name:  testutils.ToPtr("otel_scope_name"),
-								Value: testutils.ToPtr("cosmo.router.cache"),
+								Name:  new("otel_scope_name"),
+								Value: new("cosmo.router.cache"),
 							},
 							{
-								Name:  testutils.ToPtr("otel_scope_version"),
-								Value: testutils.ToPtr("0.0.1"),
+								Name:  new("otel_scope_schema_url"),
+								Value: new(""),
 							},
 							{
-								Name:  testutils.ToPtr("wg_federated_graph_id"),
-								Value: testutils.ToPtr("graph"),
+								Name:  new("otel_scope_version"),
+								Value: new("0.0.1"),
 							},
 							{
-								Name:  testutils.ToPtr("wg_router_cluster_name"),
-								Value: testutils.ToPtr(""),
+								Name:  new("wg_federated_graph_id"),
+								Value: new("graph"),
+							},
+							{
+								Name:  new("wg_router_cluster_name"),
+								Value: new(""),
 							},
 						}
 
 						if usingCustomExporter != UseCustomExporterOnly {
 							attributes = append(attributes,
 								&io_prometheus_client.LabelPair{
-									Name:  testutils.ToPtr("wg_router_config_version"),
-									Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+									Name:  new("wg_router_config_version"),
+									Value: new(xEnv.RouterConfigVersionMain()),
 								},
 							)
 						}
 
 						attributes = append(attributes,
 							&io_prometheus_client.LabelPair{
-								Name:  testutils.ToPtr("wg_router_version"),
-								Value: testutils.ToPtr("dev"),
+								Name:  new("wg_router_version"),
+								Value: new("dev"),
 							},
 						)
 
@@ -5494,18 +5829,18 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					cacheMaxCostValidation := findMetricsByLabel(cacheMaxCostMetricMf, "cache_type", "validation")
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}), cacheMaxCostExecution[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}), cacheMaxCostNormalization[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}), cacheMaxCostValidation[0].Label)
 
 					// Check the cache request stats
@@ -5516,51 +5851,51 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					cacheRequestValidationStats := findMetricsByLabel(cacheRequestStatsMetricMf, "cache_type", "validation")
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("type"),
-						Value: testutils.ToPtr("hits"),
+						Name:  new("type"),
+						Value: new("hits"),
 					}), cacheRequestExecutionStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("type"),
-						Value: testutils.ToPtr("misses"),
+						Name:  new("type"),
+						Value: new("misses"),
 					}), cacheRequestExecutionStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("type"),
-						Value: testutils.ToPtr("hits"),
+						Name:  new("type"),
+						Value: new("hits"),
 					}), cacheRequestNormalizationStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("type"),
-						Value: testutils.ToPtr("misses"),
+						Name:  new("type"),
+						Value: new("misses"),
 					}), cacheRequestNormalizationStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("type"),
-						Value: testutils.ToPtr("hits"),
+						Name:  new("type"),
+						Value: new("hits"),
 					}), cacheRequestValidationStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("type"),
-						Value: testutils.ToPtr("misses"),
+						Name:  new("type"),
+						Value: new("misses"),
 					}), cacheRequestValidationStats[1].Label)
 
 					// Cache cost stats
@@ -5570,59 +5905,59 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					cacheCostValidationStats := findMetricsByLabel(cacheCostStatsMf, "cache_type", "validation")
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("added"),
+						Name:  new("operation"),
+						Value: new("added"),
 					}), cacheCostExecutionStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheCostExecutionStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("added"),
+						Name:  new("operation"),
+						Value: new("added"),
 					}), cacheCostNormalizationStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheCostNormalizationStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheCostNormalizationStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("added"),
+						Name:  new("operation"),
+						Value: new("added"),
 					}), cacheCostValidationStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheCostValidationStats[1].Label)
 
 					// cache Key stats
@@ -5632,75 +5967,75 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					cacheKeyValidationStats := findMetricsByLabel(cacheKeyStatsMf, "cache_type", "validation")
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("added"),
+						Name:  new("operation"),
+						Value: new("added"),
 					}), cacheKeyExecutionStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheKeyExecutionStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("plan"),
+						Name:  new("cache_type"),
+						Value: new("plan"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("updated"),
+						Name:  new("operation"),
+						Value: new("updated"),
 					}), cacheKeyExecutionStats[2].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("added"),
+						Name:  new("operation"),
+						Value: new("added"),
 					}), cacheKeyNormalizationStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheKeyNormalizationStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("query_normalization"),
+						Name:  new("cache_type"),
+						Value: new("query_normalization"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("updated"),
+						Name:  new("operation"),
+						Value: new("updated"),
 					}), cacheKeyNormalizationStats[2].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("added"),
+						Name:  new("operation"),
+						Value: new("added"),
 					}), cacheKeyValidationStats[0].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("evicted"),
+						Name:  new("operation"),
+						Value: new("evicted"),
 					}), cacheKeyValidationStats[1].Label)
 
 					require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("cache_type"),
-						Value: testutils.ToPtr("validation"),
+						Name:  new("cache_type"),
+						Value: new("validation"),
 					}, &io_prometheus_client.LabelPair{
-						Name:  testutils.ToPtr("operation"),
-						Value: testutils.ToPtr("updated"),
+						Name:  new("operation"),
+						Value: new("updated"),
 					}), cacheKeyValidationStats[2].Label)
 
 				})

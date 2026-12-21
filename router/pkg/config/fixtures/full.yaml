@@ -25,8 +25,9 @@ introspection:
   secret: 'AN_EXAMPLE_PLACEHOLDER_SECRET_ONLY'
 json_log: true
 log_service_name: 'my-custom-router'
-shutdown_delay: 15s
+shutdown_delay: 30s
 grace_period: 20s
+drain_period: 5s
 poll_interval: 10s
 health_check_path: '/health'
 readiness_check_path: '/health/ready'
@@ -35,6 +36,8 @@ router_registration: true
 graphql_path: /graphql
 dev_mode: false
 tls:
+  watch: true
+  watch_interval: 5s
   server:
     enabled: false
   client:
@@ -49,10 +52,54 @@ tls:
         key_file: '/path/to/products-client.key'
         ca_file: '/path/to/products-ca.crt'
         insecure_skip_ca_verification: false
+  client_grpc:
+    all:
+      enabled: true
+      cert_file: '/path/to/grpc-client.crt'
+      key_file: '/path/to/grpc-client.key'
+      ca_file: '/path/to/grpc-ca.crt'
+      insecure_skip_ca_verification: false
+    subgraphs:
+      my-grpc-subgraph:
+        enabled: true
+        cert_file: '/path/to/my-grpc-subgraph-client.crt'
+        key_file: '/path/to/my-grpc-subgraph-client.key'
+        ca_file: '/path/to/my-grpc-subgraph-ca.crt'
+        insecure_skip_ca_verification: false
 instance_id: ''
 graphql_metrics:
   enabled: true
   collector_endpoint: 'https://cosmo-metrics.wundergraph.com'
+
+# Continuous profiling with Grafana Pyroscope
+# If no server_address is specified, the profiles are sent to Cosmo Cloud
+pyroscope:
+  enabled: true
+  server_address: 'https://profiles-prod-001.grafana.net'
+  application_name: 'cosmo-router'
+  basic_auth:
+    username: '123456'
+    password: 'my-access-token'
+  headers:
+    X-Custom-Header: 'value'
+  tags:
+    env: 'prod'
+  upload_rate: 15s
+  profile_types:
+    - cpu
+    - alloc_objects
+    - alloc_space
+    - inuse_objects
+    - inuse_space
+    - goroutines
+    - mutex_count
+    - mutex_duration
+    - block_count
+    - block_duration
+    - goroutine_leak
+  disable_gc_runs: false
+  mutex_profile_fraction: 5
+  block_profile_rate: 5
 localhost_fallback_inside_docker: true
 
 # MCP Server
@@ -62,13 +109,23 @@ mcp:
   enable_arbitrary_operations: false
   exclude_mutations: false
   omit_tool_name_prefix: false
+  omit_tool_title_prefix: false
   graph_name: cosmo
   router_url: https://cosmo-router.wundergraph.com
   server:
     listen_addr: localhost:5025
     base_url: 'http://localhost:5025'
+    version: '1.0.0'
+    title: 'Cosmo Graph'
+    description: 'Federated graph exposed via MCP.'
+    discover:
+      instructions: 'Use the operation tools to interact with the graph.'
   storage:
     provider_id: mcp
+    object_path: mcp/manifest.json
+    poll_interval: 30s
+  output_schema:
+    enabled: true
 
 watch_config:
   enabled: true
@@ -83,6 +140,7 @@ demo_mode: true
 # Cross-Origin Resource Sharing (CORS)
 cors:
   allow_origins: ['*']
+  match_origins: ['^https://([a-z0-9-]+\.)*example\.com$']
   allow_methods:
     - HEAD
     - GET
@@ -91,6 +149,8 @@ cors:
     - Origin
     - Content-Length
     - Content-Type
+  expose_headers:
+    - x-trace-id
   allow_credentials: true
   max_age: 5m
 
@@ -153,6 +213,8 @@ telemetry:
         export_timeout: 30s
         path: '/v1/traces'
         headers: {}
+        # Defaults to 1, every recorded trace.
+        sampling_rate: 0.5
     attributes:
       - key: 'wg.tracing.custom.conn.subgraph.hostport'
         value_from:
@@ -164,7 +226,12 @@ telemetry:
       enabled: true
       router_runtime: true
       graphql_cache: true
+      response_cache: true
       connection_stats: true
+      network:
+        enabled: true
+      resolver:
+        enabled: true
       engine_stats:
         subscriptions: true
       cost_stats:
@@ -185,6 +252,7 @@ telemetry:
         exclude_metrics:
           - "process\\."
           - "server\\.uptime"
+      exemplar_filter: trace_based
 
     # Expose OpenTelemetry metrics for scraping
     prometheus:
@@ -192,7 +260,12 @@ telemetry:
       path: '/metrics'
       listen_addr: '127.0.0.1:8088'
       graphql_cache: true
+      response_cache: true
       connection_stats: true
+      network:
+        enabled: true
+      resolver:
+        enabled: true
       engine_stats:
         subscriptions: true
       cost_stats:
@@ -205,10 +278,12 @@ telemetry:
       schema_usage:
         enabled: true
         include_operation_sha: true
+      exemplar_filter: trace_based
 
 cache_control_policy:
   enabled: true
   value: 'max-age=180, public'
+  missing_no_store: true
   subgraphs:
     - name: 'products'
       value: 'max-age=60, public'
@@ -233,6 +308,11 @@ traffic_shaping:
     max_header_bytes: 4MiB
     decompression_enabled: false
     response_compression_min_size: 4KiB
+    # Client-facing HTTP server timeouts
+    request_read_timeout: 30s
+    request_header_read_timeout: 5s
+    idle_timeout: 90s
+    write_timeout: 2m
   all: # Rules are applied to all subgraph requests.
     # Subgraphs transport options
     request_timeout: 60s
@@ -277,6 +357,14 @@ headers:
       - op: 'set'
         name: 'x-expression-header'
         expression: "request.header.Get('X-Operation-Name')"
+      - op: 'set'
+        name: 'x-from-file-header'
+        from_file:
+          path: '/etc/secrets/api-key'
+          refresh_interval: 1m
+          prefix: 'Bearer '
+      - op: 'remove' # Remove headers added by previous rules
+        matching: (?i)^X-Custom-Internal-.*
     response:
       - op: 'propagate'
         algorithm: 'append'
@@ -287,6 +375,8 @@ headers:
         - op: 'propagate'
           named: Subgraph-Secret
           default: 'some-secret'
+        - op: 'remove'
+          named: 'X-API-Key'
       response:
         - op: 'set'
           name: 'X-Subgraph-Key'
@@ -306,6 +396,7 @@ headers:
 authentication:
   ignore_introspection: false
   jwt:
+    on_error: continue
     jwks:
       - url: 'https://example.com/.well-known/jwks.json'
         refresh_interval: 1m
@@ -337,6 +428,7 @@ cdn:
   cache_size: 100MB
 
 events:
+  skip_unavailable_providers: false
   providers:
     nats:
       - id: default
@@ -368,17 +460,32 @@ events:
     on_receive_events:
       max_concurrent_handlers: 100
       handler_timeout: 5s
+    before_events_dispatch:
+      handler_timeout: 5s
+  delivery_guarantees:
+    cursor_resume:
+      identity_claim: sub
+      max_resume_window: 6h
+      keys:
+        - id: 1
+          secret: 'first-secret-at-least-32-bytes-long'
+          expires_at: 2026-12-31T00:00:00Z
+        - id: 2
+          secret: 'second-secret-at-least-32-bytes-long'
 
 engine:
   enable_single_flight: true
   enable_request_tracing: true
+  force_unauthenticated_request_tracing: false
   enable_execution_plan_cache_response_header: false
   max_concurrent_resolvers: 32
-  enable_net_poll: true
+  enable_net_poll: false
   enable_subgraph_fetch_operation_name: true
+  enable_defer: false
   websocket_client_write_timeout: 10s
   websocket_server_read_timeout: 5s
   websocket_server_write_timeout: 10s
+  sse_server_write_timeout: 10s
   websocket_server_poll_timeout: 1s
   websocket_server_conn_buffer_size: 128
   websocket_client_read_limit: 1MB
@@ -395,6 +502,7 @@ engine:
 rate_limit:
   enabled: true
   strategy: 'simple'
+  exclude_subscriptions: true
   storage:
     cluster_enabled: true
     urls:
@@ -429,6 +537,7 @@ websocket:
   absinthe_protocol:
     enabled: true
     handler_path: /absinthe/socket
+  default_subprotocol: graphql-transport-ws
   forward_initial_payload: true
   forward_upgrade_headers:
     enabled: true
@@ -465,6 +574,41 @@ storage_providers:
         - 'test@localhost:8000'
         - 'test2@localhost:8001'
 
+response_cache:
+  enabled: true
+  key_prefix: 'response_cache_test:'
+  storage:
+    provider: 'redis'
+    provider_id: 'my_redis'
+    max_entries: 2048
+  invalidation:
+    cache_tag: true
+    subgraph: false
+    type: true
+    endpoint:
+      enabled: true
+      listen_addr: 'localhost:5027'
+      path: '/invalidation'
+      shared_key: 'a-shared-key-that-is-long-enough-to-pass'
+  cache_tag_header:
+    enabled: true
+    name: 'Surrogate-Key'
+    delimiter: ' '
+    tiers: [cache_tag]
+    max_bytes: 1024
+    on_overflow: private
+  all:
+    enabled: true
+    fallback_ttl: 30s
+    private_id: "request.auth.claims.sub"
+  subgraphs:
+    inventory:
+      enabled: false
+    products:
+      enabled: true
+      fallback_ttl: 5m
+      private_id: "request.header.Get('X-User-Id')"
+
 security:
   complexity_calculation_cache:
     enabled: true
@@ -493,6 +637,8 @@ security:
     max_estimated_limit: 1000
     estimated_list_size: 10
     expose_headers: false
+  normalization_limits:
+    max_selections: 20000
   operation_name_length_limit: 2000
 persisted_operations:
   safelist:
@@ -531,6 +677,13 @@ subgraph_error_propagation:
     - 'field2'
   allow_all_extension_fields: true
 
+subgraph_extension_propagation:
+  enabled: true
+  allowed_extension_fields:
+    - rateLimit
+    - auth
+  algorithm: last_write
+
 execution_config:
   storage:
     provider_id: s3
@@ -541,16 +694,32 @@ split_config_poller:
   ignored_feature_flags:
     - 'experimental-checkout'
     - 'ab-test-foo'
+  fetch_retry:
+    max_attempts: 5
+    interval: 1s
+    max_duration: 30s
 
 router_config_path: 'latest.json'
 
+graphql_over_http:
+  status_codes: September2026
 client_header:
   name: 'Client-Name'
   version: 'Client_Version'
+
+backwards_compatibility:
+  persisted_operations:
+    allow_mismatched_sha256_ids: false
+  variables_validation:
+    allow_int64_values: false
 
 apollo_compatibility_flags:
   enable_all: false
   replace_undefined_op_field_errors:
     enabled: true
   use_graphql_validation_failed_status:
+    enabled: true
+
+apollo_router_compatibility_flags:
+  cache_control_any_public:
     enabled: true

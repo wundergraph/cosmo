@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   integer,
   bigint,
   pgEnum,
@@ -13,10 +14,17 @@ import {
   unique,
   index,
   json,
+  jsonb,
   real,
 } from 'drizzle-orm/pg-core';
-import type { JSONContent } from '@tiptap/core';
 import { AxiosHeaderValue } from 'axios';
+import type {
+  CompositionError,
+  CompositionWarning,
+  DeploymentError,
+} from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import type { AuditLogStreamDestination } from '../core/audit-log-stream/destination.js';
+import type { PlainMessage } from '../types/index.js';
 import { FeatureIds } from '../types/index.js';
 import { AuditableType, AuditActorType, AuditLogAction, AuditLogFullAction } from './models.js';
 
@@ -383,11 +391,9 @@ export const federatedGraphsToFeatureFlagSchemaVersions = pgTable(
       .references(() => federatedGraphs.id, {
         onDelete: 'cascade',
       }),
-    baseCompositionSchemaVersionId: uuid('base_composition_schema_version_id')
-      .notNull()
-      .references(() => schemaVersion.id, {
-        onDelete: 'cascade',
-      }),
+    baseCompositionSchemaVersionId: uuid('base_composition_schema_version_id').references(() => schemaVersion.id, {
+      onDelete: 'cascade',
+    }),
     composedSchemaVersionId: uuid('composed_schema_version_id')
       .notNull()
       .references(() => schemaVersion.id, {
@@ -399,7 +405,12 @@ export const federatedGraphsToFeatureFlagSchemaVersions = pgTable(
   },
   (t) => {
     return {
-      pk: primaryKey({ columns: [t.federatedGraphId, t.baseCompositionSchemaVersionId, t.composedSchemaVersionId] }),
+      pk: primaryKey({ columns: [t.federatedGraphId, t.composedSchemaVersionId] }),
+      compositeIdx: index('fgffsv_composite_idx').on(
+        t.federatedGraphId,
+        t.baseCompositionSchemaVersionId,
+        t.composedSchemaVersionId,
+      ),
       federatedGraphIdIndex: index('fgffsv_federated_graph_id_idx').on(t.federatedGraphId),
       baseCompositionSchemaVersionIdIndex: index('fgffsv_base_composition_schema_version_id_idx').on(
         t.baseCompositionSchemaVersionId,
@@ -827,6 +838,7 @@ export const schemaChecks = pgTable(
   (t) => {
     return {
       targetIdIndex: index('sc_target_id_idx').on(t.targetId),
+      sceWebhookDeliveryIdIndex: index('sce_webhook_delivery_id_idx').on(t.checkExtensionDeliveryId),
     };
   },
 );
@@ -878,11 +890,13 @@ export const schemaCheckSubgraphs = pgTable(
       onDelete: 'cascade',
     }),
     labels: text('labels').array(),
+    isFeatureSubgraph: boolean('is_feature_subgraph').notNull().default(false),
   },
   (t) => {
     return {
       schemaCheckIdIndex: index('scs_schema_check_id_idx').on(t.schemaCheckId),
       subgraphIdIndex: index('scs_subgraph_id_idx').on(t.subgraphId),
+      namespaceIdIndex: index('scs_namespace_id_idx').on(t.namespaceId),
     };
   },
 );
@@ -987,6 +1001,7 @@ export const schemaCheckFederatedGraphChanges = pgTable(
       .references(() => schemaCheckChangeAction.id, {
         onDelete: 'cascade',
       }),
+    featureFlagId: uuid('feature_flag_id').references(() => featureFlags.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => {
@@ -995,10 +1010,10 @@ export const schemaCheckFederatedGraphChanges = pgTable(
         t.schemaCheckFederatedGraphId,
       ),
       schemaCheckChangeActionIdIndex: index('scfgsc_schema_check_change_action_id_idx').on(t.schemaCheckChangeActionId),
-      uniqueFedGraphChange: uniqueIndex('scfgc_fed_graph_change_action_unique').on(
-        t.schemaCheckFederatedGraphId,
-        t.schemaCheckChangeActionId,
-      ),
+      featureFlagIdIndex: index('scfgc_feature_flag_id_idx').on(t.featureFlagId),
+      uniqueFedGraphChange: unique('scfgc_fed_graph_change_action_unique')
+        .on(t.schemaCheckFederatedGraphId, t.schemaCheckChangeActionId, t.featureFlagId)
+        .nullsNotDistinct(),
     };
   },
 );
@@ -1089,6 +1104,7 @@ export const schemaCheckChangeAction = pgTable(
   (t) => {
     return {
       schemaCheckIdIndex: index('scca_schema_check_id_idx').on(t.schemaCheckId),
+      schemaCheckSubgraphIdIndex: index('scca_schema_check_subgraph_id_idx').on(t.schemaCheckSubgraphId),
     };
   },
 );
@@ -1162,6 +1178,7 @@ export const schemaCheckComposition = pgTable(
       .references(() => targets.id, {
         onDelete: 'cascade',
       }),
+    featureFlagId: uuid('feature_flag_id').references(() => featureFlags.id, { onDelete: 'cascade' }),
     compositionErrors: text('composition_errors'),
     compositionWarnings: text('composition_warnings'),
     composedSchemaSDL: text('composed_schema_sdl'),
@@ -1172,6 +1189,10 @@ export const schemaCheckComposition = pgTable(
     return {
       schemaCheckIdIndex: index('scc_schema_check_id_idx').on(t.schemaCheckId),
       federatedTargetIdIndex: index('scc_target_id_idx').on(t.federatedTargetId),
+      featureFlagIdIndex: index('scc_feature_flag_id_idx').on(t.featureFlagId),
+      uniqueScc: unique('scc_check_target_flag_unique')
+        .on(t.schemaCheckId, t.federatedTargetId, t.featureFlagId)
+        .nullsNotDistinct(),
     };
   },
 );
@@ -1205,6 +1226,7 @@ export const sessions = pgTable(
     accessToken: text('access_token').notNull(),
     refreshToken: text('refresh_token').notNull(),
     idToken: text('id_token').notNull(),
+    idpAlias: text('idp_alias'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }),
@@ -1235,7 +1257,8 @@ export const apiKeys = pgTable(
         onDelete: 'cascade',
       }),
     name: text('name').notNull(),
-    key: text('key').unique().notNull(),
+    key: text('key').unique(),
+    keyHash: text('key_hash').unique(),
     groupId: uuid('group_id').references(() => organizationGroups.id, {
       onDelete: 'set null',
     }),
@@ -1348,6 +1371,7 @@ export const organizationBilling = pgTable(
       }),
     plan: text('plan'),
     stripeCustomerId: text('stripe_customer_id'),
+    isBillDue: boolean('is_bill_due').notNull().default(false),
   },
   (t) => {
     return {
@@ -1475,6 +1499,7 @@ export const organizationRoleEnum = pgEnum('organization_role', [
   'subgraph-publisher',
   'subgraph-checker',
   'subgraph-viewer',
+  'subgraph-check-approver',
 ] as const);
 
 export const organizationGroups = pgTable('organization_groups', {
@@ -1638,6 +1663,27 @@ export const organizationFeatures = pgTable(
     return {
       nameIndex: uniqueIndex('organization_feature_idx').on(t.organizationId, t.feature),
       organizationIdIndex: index('orgf_organization_id_idx').on(t.organizationId),
+    };
+  },
+);
+
+export const organizationFeatureTermsAcceptance = pgTable(
+  'organization_feature_terms_acceptance',
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, {
+        onDelete: 'cascade',
+      }),
+    feature: text('feature').notNull(),
+    lastAcceptedBy: uuid('last_accepted_by_id').references(() => users.id, { onDelete: 'set null' }),
+    lastAcceptedAt: timestamp('last_accepted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => {
+    return {
+      nameIndex: uniqueIndex('organization_fta_idx').on(t.organizationId, t.feature),
+      organizationIdIndex: index('org_fta_organization_id_idx').on(t.organizationId),
     };
   },
 );
@@ -1916,6 +1962,29 @@ export const slackSchemaUpdateEventConfigs = pgTable(
   },
 );
 
+export const slackProposalStateUpdate = pgTable(
+  'slack_proposal_state_update', // slackpsu
+  {
+    slackIntegrationConfigId: uuid('slack_integration_config_id')
+      .notNull()
+      .references(() => slackIntegrationConfigs.id, {
+        onDelete: 'cascade',
+      }),
+    federatedGraphId: uuid('federated_graph_id')
+      .notNull()
+      .references(() => federatedGraphs.id, {
+        onDelete: 'cascade',
+      }),
+  },
+  (t) => {
+    return {
+      pk: primaryKey({ columns: [t.slackIntegrationConfigId, t.federatedGraphId] }),
+      slackIntegrationConfigIdIndex: index('slackpsu_slack_integration_config_id_idx').on(t.slackIntegrationConfigId),
+      federatedGraphIdIndex: index('slackpsu_federated_graph_id_idx').on(t.federatedGraphId),
+    };
+  },
+);
+
 export const organizationIntegrationRelations = relations(organizationIntegrations, ({ one }) => ({
   organization: one(organizations),
   slackIntegrationConfigs: one(slackIntegrationConfigs),
@@ -1923,6 +1992,7 @@ export const organizationIntegrationRelations = relations(organizationIntegratio
 
 export const slackIntegrationConfigsRelations = relations(slackIntegrationConfigs, ({ many }) => ({
   slackSchemaUpdateEventConfigs: many(slackSchemaUpdateEventConfigs),
+  slackProposalStateUpdate: many(slackProposalStateUpdate),
 }));
 
 export const slackSchemaUpdateEventConfigRelations = relations(slackSchemaUpdateEventConfigs, ({ one }) => ({
@@ -1932,6 +2002,17 @@ export const slackSchemaUpdateEventConfigRelations = relations(slackSchemaUpdate
   }),
   federatedGraph: one(federatedGraphs, {
     fields: [slackSchemaUpdateEventConfigs.federatedGraphId],
+    references: [federatedGraphs.id],
+  }),
+}));
+
+export const slackProposalStateUpdateEventConfigRelations = relations(slackProposalStateUpdate, ({ one }) => ({
+  slackIntegrationEventConfig: one(slackIntegrationConfigs, {
+    fields: [slackProposalStateUpdate.slackIntegrationConfigId],
+    references: [slackIntegrationConfigs.id],
+  }),
+  federatedGraph: one(federatedGraphs, {
+    fields: [slackProposalStateUpdate.federatedGraphId],
     references: [federatedGraphs.id],
   }),
 }));
@@ -1974,10 +2055,79 @@ export const oidcProviders = pgTable(
     name: text('name').notNull(),
     alias: text('alias').notNull().unique(),
     endpoint: text('endpoint').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => {
     return {
       organizationIdIndex: index('oidcp_organization_id_idx').on(t.organizationId),
+    };
+  },
+);
+
+export const namespaceLoginMethods = pgTable(
+  'namespace_login_methods', // nlm
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    namespaceId: uuid('namespace_id')
+      .notNull()
+      .references(() => namespaces.id, { onDelete: 'cascade' }),
+    ssoProviderId: uuid('sso_provider_id').references(() => oidcProviders.id, { onDelete: 'cascade' }),
+    isPasswordLogin: boolean('is_password_login').notNull().default(false),
+    isGoogleLogin: boolean('is_google_login').notNull().default(false),
+    isGithubLogin: boolean('is_github_login').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => {
+    return {
+      namespaceIdIndex: index('nlm_namespace_id_idx').on(t.namespaceId),
+      ssoProviderIdIndex: index('nlm_sso_provider_id_idx').on(t.ssoProviderId),
+      uniqueSsoPerNamespace: uniqueIndex('nlm_unique_sso')
+        .on(t.namespaceId, t.ssoProviderId)
+        .where(sql`${t.ssoProviderId} IS NOT NULL`),
+      // At most one built-in-methods row (password/google/github) per namespace.
+      uniqueBuiltinPerNamespace: uniqueIndex('nlm_unique_builtin')
+        .on(t.namespaceId)
+        .where(sql`${t.ssoProviderId} IS NULL`),
+      // A row is either an SSO-provider row (provider id, no built-in flags) or a
+      // built-in-methods row (no provider id, at least one flag) — never both, never neither.
+      builtinXorSsoCheck: check(
+        'nlm_builtin_xor_sso_check',
+        sql`(${t.ssoProviderId} IS NOT NULL) <> (${t.isPasswordLogin} OR ${t.isGoogleLogin} OR ${t.isGithubLogin})`,
+      ),
+    };
+  },
+);
+
+export const organizationLoginMethods = pgTable(
+  'organization_login_methods', // olm
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    ssoProviderId: uuid('sso_provider_id').references(() => oidcProviders.id, { onDelete: 'cascade' }),
+    isPasswordLogin: boolean('is_password_login').notNull().default(false),
+    isGoogleLogin: boolean('is_google_login').notNull().default(false),
+    isGithubLogin: boolean('is_github_login').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => {
+    return {
+      organizationIdIndex: index('olm_organization_id_idx').on(t.organizationId),
+      ssoProviderIdIndex: index('olm_sso_provider_id_idx').on(t.ssoProviderId),
+      // At most one row per allowed SSO app per org.
+      uniqueSsoPerOrg: uniqueIndex('olm_unique_sso')
+        .on(t.organizationId, t.ssoProviderId)
+        .where(sql`${t.ssoProviderId} IS NOT NULL`),
+      // At most one built-in-methods row (password/google/github) per org.
+      uniqueBuiltinPerOrg: uniqueIndex('olm_unique_builtin')
+        .on(t.organizationId)
+        .where(sql`${t.ssoProviderId} IS NULL`),
+      // A row is either an SSO-provider row or a built-in-methods row, never both, never neither.
+      builtinXorSsoCheck: check(
+        'olm_builtin_xor_sso_check',
+        sql`(${t.ssoProviderId} IS NOT NULL) <> (${t.isPasswordLogin} OR ${t.isGoogleLogin} OR ${t.isGithubLogin})`,
+      ),
     };
   },
 );
@@ -2006,7 +2156,7 @@ export const auditLogs = pgTable(
 
     actorId: uuid('actor_id'), // e.g. id of the user. Can be null if the actor is a system or api_key
     actorDisplayName: text('actor_display_name'), // human-readable name of the actor e.g. user name, email
-    actorType: text('actor_type').$type<AuditActorType>(), // user, system, api_key
+    actorType: text('actor_type').$type<AuditActorType>(), // user, system, api_key, staff
 
     apiKeyName: text('api_key_name'), // the name of the api key used to perform the operation. Will only have a value when the actor type is api_key
 
@@ -2014,11 +2164,41 @@ export const auditLogs = pgTable(
   },
   (t) => {
     return {
-      organizationIdIndex: index('auditlogs_organization_idx').on(t.organizationId),
+      // Serves the Audit Log page, which filters by organization and date and sorts by date, from the index alone.
+      // Also covers lookups by organization only, so it replaces the single-column index.
+      organizationCreatedAtIdIndex: index('auditlogs_org_created_at_id_idx').on(t.organizationId, t.createdAt, t.id),
       createdAtIndex: index('auditlogs_created_at_idx').on(t.createdAt),
     };
   },
 );
+
+export const auditLogStreamKindEnum = pgEnum('audit_log_stream_kind', [
+  'splunk_hec',
+] as const satisfies readonly AuditLogStreamDestination['kind'][]);
+
+/**
+ * Where an organization's audit logs are streamed. One per organization.
+ */
+export const auditLogStreamConfigs = pgTable('audit_log_stream_configs', {
+  organizationId: uuid('organization_id')
+    .notNull()
+    .primaryKey()
+    .references(() => organizations.id, {
+      onDelete: 'cascade',
+    }),
+  kind: auditLogStreamKindEnum('kind').notNull(),
+  settings: jsonb('settings').$type<AuditLogStreamDestination['settings']>().notNull(),
+  secret: text('secret').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  // The (created_at, id) of the last audit log delivered. Delivery resumes after this point.
+  cursorCreatedAt: timestamp('cursor_created_at', { withTimezone: true }).notNull().defaultNow(),
+  cursorId: uuid('cursor_id'),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+});
 
 export const graphCompositions = pgTable(
   'graph_compositions', // graphcomp
@@ -2270,6 +2450,7 @@ export const schemaCheckLintAction = pgTable(
   (t) => {
     return {
       schemaCheckIdIndex: index('sclact_schema_check_id_idx').on(t.schemaCheckId),
+      schemaCheckSubgraphIdIndex: index('sclact_schema_check_subgraph_id_idx').on(t.schemaCheckSubgraphId),
     };
   },
 );
@@ -2315,6 +2496,7 @@ export const schemaCheckGraphPruningAction = pgTable(
     return {
       schemaCheckIdIndex: index('scgpa_schema_check_id_idx').on(t.schemaCheckId),
       federatedGraphIdIndex: index('scgpa_federated_graph_id_idx').on(t.federatedGraphId),
+      schemaCheckSubgraphIdIndex: index('scgpa_schema_check_subgraph_id_idx').on(t.schemaCheckSubgraphId),
     };
   },
 );
@@ -2415,6 +2597,129 @@ export const playgroundScripts = pgTable(
     return {
       organizationIdIndex: index('ps_organization_id_idx').on(t.organizationId),
       createdByIdIndex: index('ps_created_by_id_idx').on(t.createdById),
+    };
+  },
+);
+
+export interface PlaygroundHeaderEntry {
+  key: string;
+  value: string;
+}
+
+export const playgroundDefaultHeaders = pgTable(
+  'playground_default_headers', // pdh
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, {
+        onDelete: 'cascade',
+      }),
+    federatedGraphId: uuid('federated_graph_id')
+      .notNull()
+      .references(() => federatedGraphs.id, {
+        onDelete: 'cascade',
+      }),
+    // NULL = the graph-level (organization-shared) row. Set = that user's personal row.
+    userId: uuid('user_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    headers: json('headers').$type<PlaygroundHeaderEntry[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
+  },
+  (t) => {
+    return {
+      federatedGraphIdIndex: index('pdh_federated_graph_id_idx').on(t.federatedGraphId),
+      // Postgres treats NULLs as distinct in a unique constraint, so the two
+      // levels need two partial unique indexes rather than one composite unique.
+      uniqueGraphLevel: uniqueIndex('pdh_unique_graph_level')
+        .on(t.federatedGraphId)
+        .where(sql`${t.userId} IS NULL`),
+      uniquePersonalLevel: uniqueIndex('pdh_unique_personal_level')
+        .on(t.federatedGraphId, t.userId)
+        .where(sql`${t.userId} IS NOT NULL`),
+    };
+  },
+);
+
+export const graphCollections = pgTable(
+  'graph_collections', // gc
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, {
+        onDelete: 'cascade',
+      }),
+    federatedGraphId: uuid('federated_graph_id')
+      .notNull()
+      .references(() => federatedGraphs.id, {
+        onDelete: 'cascade',
+      }),
+    name: text('name').notNull(),
+    // NULL = team-scoped (visible to everyone with access to the graph).
+    // Set  = private to that user. Scope is derived from this column rather
+    // than stored separately, so the two can never disagree.
+    //
+    // Cascades on purpose: a deleted user's private collections go with them,
+    // while team collections (NULL here) are unaffected.
+    privateToUserId: uuid('private_to_user_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    // Attribution only. Never affects visibility, and survives promotion to
+    // team scope so the UI can still say who published a collection.
+    createdById: uuid('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
+  },
+  (t) => {
+    return {
+      federatedGraphIdIndex: index('gc_federated_graph_id_idx').on(t.federatedGraphId),
+      // Serves the list query, which filters by graph and then by
+      // "mine or team-scoped".
+      federatedGraphPrivateToIndex: index('gc_federated_graph_private_to_idx').on(
+        t.federatedGraphId,
+        t.privateToUserId,
+      ),
+      // Team-scoped names are unique per graph, ignoring case. Private
+      // collections are excluded, so users can name their own freely.
+      uniqueTeamName: uniqueIndex('gc_unique_team_name')
+        .on(t.federatedGraphId, sql`lower(${t.name})`)
+        .where(sql`${t.privateToUserId} IS NULL`),
+    };
+  },
+);
+
+export const graphCollectionOperations = pgTable(
+  'graph_collection_operations', // gco
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    collectionId: uuid('collection_id')
+      .notNull()
+      .references(() => graphCollections.id, {
+        onDelete: 'cascade',
+      }),
+    name: text('name').notNull(),
+    query: text('query').notNull(),
+    variables: text('variables'),
+    // Server-computed on every write, and used as the save precondition that
+    // detects concurrent edits. Never accepted from a client.
+    contentHash: text('content_hash').notNull(),
+    createdById: uuid('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedById: uuid('updated_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
+  },
+  (t) => {
+    return {
+      collectionIdIndex: index('gco_collection_id_idx').on(t.collectionId),
     };
   },
 );
@@ -2665,8 +2970,8 @@ export const onboarding = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     version: integer('version').notNull().default(1),
-    slack: boolean('slack').notNull().default(false),
-    email: boolean('email').notNull().default(false),
+    slack: boolean('slack').notNull().default(true),
+    email: boolean('email').notNull().default(true),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -2684,3 +2989,27 @@ export const onboarding = pgTable(
     };
   },
 );
+
+export const batchPublishJobStatusEnum = pgEnum('batch_publish_job_status', [
+  'pending',
+  'processing',
+  'failed',
+  'completed',
+] as const);
+
+export const batchPublishJobDetails = pgTable('batch_publish_job_details', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  status: batchPublishJobStatusEnum('status').notNull(),
+  organizationId: uuid('organization_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  failureReason: text('failure_reason'),
+  compositionResult: json('composition_result').$type<{
+    deploymentErrors: PlainMessage<DeploymentError>[];
+    compositionWarnings: PlainMessage<CompositionWarning>[];
+    compositionErrors: PlainMessage<CompositionError>[];
+    updatedSubgraphNames: string[];
+  }>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+});

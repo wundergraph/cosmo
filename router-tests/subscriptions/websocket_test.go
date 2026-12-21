@@ -39,7 +39,7 @@ import (
 
 // Define the wsJSONMessage type at the package level
 type wsJSONMessage struct {
-	data interface{}
+	data any
 	done chan error
 }
 
@@ -58,9 +58,9 @@ type GraphQLWSSubscriptionMessage struct {
 
 // GraphQLPayload represents the payload within a GraphQL subscription message
 type GraphQLPayload struct {
-	Query         string                 `json:"query,omitempty"`
-	Variables     map[string]interface{} `json:"variables,omitempty"`
-	OperationName string                 `json:"operationName,omitempty"`
+	Query         string         `json:"query,omitempty"`
+	Variables     map[string]any `json:"variables,omitempty"`
+	OperationName string         `json:"operationName,omitempty"`
 }
 
 // GraphQLWSSimpleResponse for simpler messages like connection_ack, pong, complete
@@ -70,9 +70,9 @@ type GraphQLWSSimpleResponse struct {
 
 // GraphQLWSDataResponse for sending subscription data
 type GraphQLWSDataResponse struct {
-	Type    string      `json:"type"`
-	ID      string      `json:"id"`
-	Payload interface{} `json:"payload"`
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Payload any    `json:"payload"`
 }
 
 // CountEmpData represents the structure of the countEmp field data
@@ -539,6 +539,77 @@ func TestWebSockets(t *testing.T) {
 			require.NoError(t, conn.Close())
 		})
 	})
+	t.Run("anonymous requests are allowed when authentication via initial payload is enabled and authentication is not required", func(t *testing.T) {
+		t.Parallel()
+
+		authServer, err := jwks.NewServer(t)
+		require.NoError(t, err)
+		t.Cleanup(authServer.Close)
+		tokenDecoder, err := authentication.NewJwksTokenDecoder(testutils.NewContextWithCancel(t), zap.NewNop(), []authentication.JWKSConfig{toJWKSConfig(authServer.JWKSURL(), time.Second*5)})
+		require.NoError(t, err)
+
+		// Build the same authenticators as setupAuthenticators does when
+		// websocket.authentication.from_initial_payload is enabled.
+		headerAuthenticator, err := authentication.NewHttpHeaderAuthenticator(authentication.HttpHeaderAuthenticatorOptions{
+			Name:         "jwks",
+			TokenDecoder: tokenDecoder,
+		})
+		require.NoError(t, err)
+		initialPayloadAuthenticator, err := authentication.NewWebsocketInitialPayloadAuthenticator(authentication.WebsocketInitialPayloadAuthenticatorOptions{
+			TokenDecoder: tokenDecoder,
+			Key:          "Authorization",
+		})
+		require.NoError(t, err)
+		accessController, err := core.NewAccessController(core.AccessControllerOptions{
+			Authenticators:         []authentication.Authenticator{headerAuthenticator, initialPayloadAuthenticator},
+			AuthenticationRequired: false,
+		})
+		require.NoError(t, err)
+
+		testenv.Run(t, &testenv.Config{
+			ModifyWebsocketConfiguration: func(cfg *config.WebSocketConfiguration) {
+				cfg.Authentication.FromInitialPayload.Enabled = true
+				cfg.Authentication.FromInitialPayload.Key = "Authorization"
+				// Token export is enabled by default.
+				cfg.Authentication.FromInitialPayload.ExportToken.Enabled = true
+				cfg.Authentication.FromInitialPayload.ExportToken.HeaderKey = "Authorization"
+			},
+			RouterOptions: []core.Option{core.WithAccessController(accessController)},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			t.Run("an HTTP request without credentials returns data", func(t *testing.T) {
+				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{Query: `{ __typename }`})
+				require.NoError(t, err)
+				require.Equal(t, http.StatusOK, res.Response.StatusCode)
+				require.JSONEq(t, `{"data":{"__typename":"Query"}}`, res.Body)
+			})
+
+			t.Run("an HTTP request with an invalid token is rejected", func(t *testing.T) {
+				res, err := xEnv.MakeGraphQLRequestWithHeaders(testenv.GraphQLRequest{Query: `{ __typename }`}, map[string]string{"Authorization": "Bearer opaque"})
+				require.NoError(t, err)
+				require.Equal(t, http.StatusUnauthorized, res.Response.StatusCode)
+			})
+
+			for name, initialPayload := range map[string]json.RawMessage{
+				"a WebSocket operation without an initial payload returns data":              nil,
+				"a WebSocket operation with an initial payload without a token returns data": json.RawMessage(`{}`),
+			} {
+				t.Run(name, func(t *testing.T) {
+					conn := xEnv.InitGraphQLWebSocketConnection(nil, nil, initialPayload)
+					require.NoError(t, testenv.WSWriteJSON(t, conn, testenv.WebSocketMessage{
+						ID:      "1",
+						Type:    "subscribe",
+						Payload: []byte(`{"query":"{ __typename }"}`),
+					}))
+
+					var res testenv.WebSocketMessage
+					require.NoError(t, testenv.WSReadJSON(t, conn, &res))
+					require.Equal(t, "next", res.Type)
+					require.JSONEq(t, `{"data":{"__typename":"Query"}}`, string(res.Payload))
+					require.NoError(t, conn.Close())
+				})
+			}
+		})
+	})
 	t.Run("subscription without authorization with initial payload token export to request header", func(t *testing.T) {
 		t.Parallel()
 
@@ -590,14 +661,6 @@ func TestWebSockets(t *testing.T) {
 				engineExecutionConfiguration.WebSocketServerReadTimeout = time.Millisecond * 500
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
-			expectConnectAndReadCurrentTime(t, xEnv)
-		})
-	})
-	t.Run("subscription with multiple reconnects and netPoll", func(t *testing.T) {
-		t.Parallel()
-
-		testenv.Run(t, &testenv.Config{}, func(t *testing.T, xEnv *testenv.Environment) {
-			expectConnectAndReadCurrentTime(t, xEnv)
 			expectConnectAndReadCurrentTime(t, xEnv)
 		})
 	})
@@ -739,6 +802,90 @@ func TestWebSockets(t *testing.T) {
 
 			require.NoError(t, conn.Close())
 			xEnv.WaitForSubscriptionCount(0, time.Second*5)
+		})
+	})
+	// Trigger IDs for regular (non-EDFS) subgraph subscriptions include the hash of the
+	// headers built by the SubgraphHeadersBuilder, so clients whose propagated headers
+	// differ must never share an upstream trigger. Upgrade header, query param and initial
+	// payload forwarding are disabled in both subtests so that the trigger input is identical
+	// for both clients and header propagation is the only discriminator.
+	t.Run("subscription trigger deduplication with header propagation", func(t *testing.T) {
+		t.Parallel()
+
+		headerRules := config.HeaderRules{
+			All: &config.GlobalHeaderRule{
+				Request: []*config.RequestHeaderRule{
+					{
+						Operation: config.HeaderRuleOperationPropagate,
+						Named:     "Authorization",
+					},
+				},
+			},
+		}
+
+		websocketConfig := func(cfg *config.WebSocketConfiguration) {
+			cfg.ForwardUpgradeHeaders.Enabled = false
+			cfg.ForwardUpgradeQueryParams.Enabled = false
+			cfg.ForwardInitialPayload = false
+		}
+
+		subscribeCurrentTime := func(t *testing.T, xEnv *testenv.Environment, authorization string) *websocket.Conn {
+			t.Helper()
+
+			conn := xEnv.InitGraphQLWebSocketConnection(http.Header{
+				"Authorization": []string{authorization},
+			}, nil, nil)
+
+			err := testenv.WSWriteJSON(t, conn, &testenv.WebSocketMessage{
+				ID:      "1",
+				Type:    "subscribe",
+				Payload: []byte(`{"query":"subscription { currentTime { unixTime timeStamp }}"}`),
+			})
+			require.NoError(t, err)
+
+			return conn
+		}
+
+		t.Run("different headers use separate triggers", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				ModifyWebsocketConfiguration: websocketConfig,
+				RouterOptions: []core.Option{
+					core.WithHeaderRules(headerRules),
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+				connA := subscribeCurrentTime(t, xEnv, "Bearer token-a")
+				defer connA.Close()
+
+				connB := subscribeCurrentTime(t, xEnv, "Bearer token-b")
+				defer connB.Close()
+
+				xEnv.WaitForSubscriptionCount(2, time.Second*15)
+				xEnv.WaitForTriggerCount(2, time.Second*15)
+				xEnv.RequireTriggerCount(2)
+			})
+		})
+
+		t.Run("same headers share one trigger", func(t *testing.T) {
+			t.Parallel()
+
+			testenv.Run(t, &testenv.Config{
+				ModifyWebsocketConfiguration: websocketConfig,
+				RouterOptions: []core.Option{
+					core.WithHeaderRules(headerRules),
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+				connA := subscribeCurrentTime(t, xEnv, "Bearer token-a")
+				defer connA.Close()
+
+				connB := subscribeCurrentTime(t, xEnv, "Bearer token-a")
+				defer connB.Close()
+
+				xEnv.WaitForSubscriptionCount(2, time.Second*15)
+				xEnv.WaitForTriggerCount(1, time.Second*15)
+				xEnv.RequireTriggerCount(1)
+			})
 		})
 	})
 	t.Run("empty allow lists should allow all headers and query args", func(t *testing.T) {
@@ -1267,7 +1414,7 @@ func TestWebSockets(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "1", msg.ID)
 			require.Equal(t, "error", msg.Type)
-			require.Equal(t, `[{"message":"Subscription Upgrade request failed for Subgraph 'employees'.","extensions":{"statusCode":418}}]`, string(msg.Payload))
+			require.Equal(t, `[{"message":"Subscription connection request failed for Subgraph 'employees'.","extensions":{"statusCode":418}}]`, string(msg.Payload))
 		})
 	})
 	t.Run("subscription with unexposed upgrade error", func(t *testing.T) {
@@ -1305,7 +1452,7 @@ func TestWebSockets(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "1", msg.ID)
 			require.Equal(t, "error", msg.Type)
-			require.Equal(t, `[{"message":"Subscription Upgrade request failed"}]`, string(msg.Payload))
+			require.Equal(t, `[{"message":"Subscription connection request failed"}]`, string(msg.Payload))
 		})
 	})
 	t.Run("subscription error in resolver", func(t *testing.T) {
@@ -1632,45 +1779,11 @@ func TestWebSockets(t *testing.T) {
 		})
 	})
 
-	// times out on GitHub Actions
-
-	t.Run("shutdown with netPoll", func(t *testing.T) {
+	t.Run("shutdown sends a going away close frame after an invalid subscription", func(t *testing.T) {
 		t.Parallel()
 
 		testenv.Run(t, &testenv.Config{
 			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-				cfg.EnableNetPoll = true
-				cfg.WebSocketServerReadTimeout = time.Millisecond * 500
-			},
-		}, func(t *testing.T, xEnv *testenv.Environment) {
-			conn := xEnv.InitGraphQLWebSocketConnection(nil, nil, nil)
-			err := testenv.WSWriteJSON(t, conn, &testenv.WebSocketMessage{
-				ID:      "1",
-				Type:    "subscribe",
-				Payload: []byte(`{"query":"subscription { does_not_exist }"}`),
-			})
-			require.NoError(t, err)
-			// Discard the first message
-			var msg testenv.WebSocketMessage
-			err = testenv.WSReadJSON(t, conn, &msg)
-			require.NoError(t, err)
-			xEnv.Shutdown()
-			_, _, err = conn.NextReader()
-			// The server sends a clean 1001 Going Away close frame on shutdown
-			var closeError *websocket.CloseError
-			if assert.ErrorAs(t, err, &closeError) {
-				assert.Equal(t, websocket.CloseGoingAway, closeError.Code)
-				assert.Equal(t, "Going away", closeError.Text)
-			}
-		})
-	})
-
-	t.Run("shutdown without netPoll", func(t *testing.T) {
-		t.Parallel()
-
-		testenv.Run(t, &testenv.Config{
-			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-				cfg.EnableNetPoll = false
 				cfg.WebSocketServerReadTimeout = time.Millisecond * 500
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
@@ -2270,7 +2383,14 @@ func TestWebSockets(t *testing.T) {
 	t.Run("operation with mismatched hash is rejected", func(t *testing.T) {
 		t.Parallel()
 
-		testenv.Run(t, &testenv.Config{}, func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, &testenv.Config{
+			ApqConfig: config.AutomaticPersistedQueriesConfig{
+				Enabled: true,
+				Cache: config.AutomaticPersistedQueriesCacheConfig{
+					Size: 1024 * 1024,
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
 			conn := xEnv.InitGraphQLWebSocketConnection(nil, nil, []byte(`{"graphql-client-name": "my-client"}`))
 
 			err := testenv.WSWriteJSON(t, conn, testenv.WebSocketMessage{
@@ -2299,12 +2419,15 @@ func TestWebSockets(t *testing.T) {
 		})
 	})
 
-	t.Run("cache poisoning is tried but prevented", func(t *testing.T) {
+	t.Run("rejects cache poisoning when query and hash differ", func(t *testing.T) {
 		t.Parallel()
 
 		testenv.Run(t, &testenv.Config{
 			ApqConfig: config.AutomaticPersistedQueriesConfig{
 				Enabled: true,
+				Cache: config.AutomaticPersistedQueriesCacheConfig{
+					Size: 1024 * 1024,
+				},
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			conn := xEnv.InitGraphQLWebSocketConnection(nil, nil, []byte(`{"graphql-client-name": "my-client"}`))
@@ -2600,14 +2723,10 @@ func TestWebSockets(t *testing.T) {
 }
 
 func TestFlakyWebSockets(t *testing.T) {
-	t.Run("subscription with multiple reconnects and netPoll disabled", func(t *testing.T) {
+	t.Run("a client receives current time updates after reconnecting", func(t *testing.T) {
 		t.Parallel()
 
-		testenv.Run(t, &testenv.Config{
-			ModifyEngineExecutionConfiguration: func(engineExecutionConfiguration *config.EngineExecutionConfiguration) {
-				engineExecutionConfiguration.EnableNetPoll = false
-			},
-		}, func(t *testing.T, xEnv *testenv.Environment) {
+		testenv.Run(t, &testenv.Config{}, func(t *testing.T, xEnv *testenv.Environment) {
 			expectConnectAndReadCurrentTime(t, xEnv)
 			expectConnectAndReadCurrentTime(t, xEnv)
 		})
@@ -2632,7 +2751,7 @@ func TestFlakyWebSockets(t *testing.T) {
 				firstCountEmpID, countEmpID, countEmp2ID, countHobID string
 				firstCountEmp, countEmp, countEmp2, countHob         int
 				err                                                  error
-				variables                                            = map[string]interface{}{
+				variables                                            = map[string]any{
 					"max":      10,
 					"interval": 200,
 				}
@@ -2640,7 +2759,7 @@ func TestFlakyWebSockets(t *testing.T) {
 
 			wg.Add(1)
 
-			firstCountEmpID, err = client.Subscribe(&subscriptionCountEmp, map[string]interface{}{
+			firstCountEmpID, err = client.Subscribe(&subscriptionCountEmp, map[string]any{
 				"max":      5,
 				"interval": 100,
 			}, func(dataValue []byte, errValue error) error {
@@ -2729,11 +2848,9 @@ func TestFlakyWebSockets(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEqual(t, "", countHobID)
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				require.NoError(t, client.Run())
-			}()
+			})
 
 			wg.Wait()
 
@@ -3030,7 +3147,7 @@ func TestWebsocketClose(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "error", res.Type)
 			require.Equal(t, "1", res.ID)
-			require.JSONEq(t, `[{"message":"Subscription Upgrade request failed for Subgraph 'employees'.","extensions":{"statusCode":401}}]`, string(res.Payload))
+			require.JSONEq(t, `[{"message":"Subscription connection request failed for Subgraph 'employees'.","extensions":{"statusCode":401}}]`, string(res.Payload))
 
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(500*time.Millisecond)))
 			_, _, nextErr := conn.ReadMessage()

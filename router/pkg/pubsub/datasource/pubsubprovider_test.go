@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	streamsv1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/streams/v1"
 	"go.uber.org/zap"
 )
 
@@ -28,6 +29,10 @@ func (e mutableTestEvent) SetData(data []byte) {
 	copy(e, data)
 }
 
+func (e mutableTestEvent) Cursor() *streamsv1.Cursor {
+	return nil
+}
+
 type testEvent struct {
 	evt mutableTestEvent
 }
@@ -38,6 +43,10 @@ func (e *testEvent) GetData() []byte {
 
 func (e *testEvent) Clone() MutableStreamEvent {
 	return e.evt.Clone()
+}
+
+func (e *testEvent) Cursor() *streamsv1.Cursor {
+	return nil
 }
 
 type testSubscriptionConfig struct {
@@ -56,6 +65,10 @@ func (c *testSubscriptionConfig) ProviderType() ProviderType {
 
 func (c *testSubscriptionConfig) RootFieldName() string {
 	return c.fieldName
+}
+
+func (c *testSubscriptionConfig) DeliveryGuaranteeMode() DeliveryGuaranteeMode {
+	return DeliveryGuaranteeModeOff
 }
 
 type testPublishConfig struct {
@@ -138,12 +151,12 @@ func TestProvider_Subscribe_Success(t *testing.T) {
 		fieldName:    "testField",
 	}
 
-	mockAdapter.On("Subscribe", mock.Anything, config, mockUpdater).Return(nil)
+	mockAdapter.On("Subscribe", mock.Anything, config, DeliveryGuaranteeAtMostOnce, mockUpdater).Return(nil)
 
 	provider := PubSubProvider{
 		Adapter: mockAdapter,
 	}
-	err := provider.Subscribe(context.Background(), config, mockUpdater)
+	err := provider.Subscribe(context.Background(), config, DeliveryGuaranteeAtMostOnce, mockUpdater)
 
 	assert.NoError(t, err)
 }
@@ -158,12 +171,12 @@ func TestProvider_Subscribe_Error(t *testing.T) {
 	}
 	expectedError := errors.New("subscription error")
 
-	mockAdapter.On("Subscribe", mock.Anything, config, mockUpdater).Return(expectedError)
+	mockAdapter.On("Subscribe", mock.Anything, config, DeliveryGuaranteeAtMostOnce, mockUpdater).Return(expectedError)
 
 	provider := PubSubProvider{
 		Adapter: mockAdapter,
 	}
-	err := provider.Subscribe(context.Background(), config, mockUpdater)
+	err := provider.Subscribe(context.Background(), config, DeliveryGuaranteeAtMostOnce, mockUpdater)
 
 	assert.Error(t, err)
 	assert.Equal(t, expectedError, err)

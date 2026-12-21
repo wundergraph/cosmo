@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -10,6 +9,7 @@ import { OperationsRepository } from '../../repositories/OperationsRepository.js
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getOperationOverrides(
   opts: RouterOptions,
@@ -28,6 +28,7 @@ export function getOperationOverrides(
 
     if (!graph) {
       return {
+        canManageOverrides: false,
         response: {
           code: EnumStatusCode.ERR_NOT_FOUND,
           details: 'Requested graph does not exist',
@@ -54,6 +55,7 @@ export function getOperationOverrides(
     });
 
     return {
+      canManageOverrides: authContext.rbac.canManageOverrides(graph),
       response: {
         code: EnumStatusCode.OK,
       },

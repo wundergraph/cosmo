@@ -1,10 +1,22 @@
 import crypto from 'node:crypto';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { joinLabel } from '@wundergraph/cosmo-shared';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  onTestFinished,
+  type Mock,
+} from 'vitest';
 import { ClickHouseClient } from '../src/core/clickhouse/index.js';
 import { FederatedGraphRepository } from '../src/core/repositories/FederatedGraphRepository.js';
-import { MAX_MANIFEST_OPERATIONS, OperationsRepository } from '../src/core/repositories/OperationsRepository.js';
+import { OperationsRepository } from '../src/core/repositories/OperationsRepository.js';
+import { OrganizationRepository } from '../src/core/repositories/OrganizationRepository.js';
 import {
   afterAllSetup,
   beforeAllSetup,
@@ -27,7 +39,11 @@ vi.mock('../src/core/clickhouse/index.js', () => {
   return { ClickHouseClient };
 });
 
-const setupFederatedGraph = async (fedGraphName: string, client: Client) => {
+const setupFederatedGraph = async (
+  fedGraphName: string,
+  client: Client,
+  subgraphSchema = 'type Query { hello: String! }',
+) => {
   const subgraph1Name = genID('subgraph1');
   const label = genUniqueLabel();
 
@@ -45,7 +61,7 @@ const setupFederatedGraph = async (fedGraphName: string, client: Client) => {
     namespace: 'default',
     labels: [label],
     routingUrl: 'http://localhost:8081',
-    schema: 'type Query { hello: String! }',
+    schema: subgraphSchema,
   });
 
   expect(publishResp.response?.code).toBe(EnumStatusCode.OK);
@@ -81,6 +97,52 @@ describe('Persisted operations', (ctx) => {
   });
 
   describe('publishing', () => {
+    test('Should validate persisted operation IDs before publishing', async (testContext) => {
+      const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+      const publish = (ids: string[]) =>
+        client.publishPersistedOperations({
+          fedGraphName,
+          namespace: 'default',
+          clientName: 'web',
+          operations: ids.map((id) => ({ id, contents: 'query { hello }' })),
+        });
+
+      const initialKeys = blobStorage.keys().sort();
+      for (const [id, formattedId] of [
+        ['', '""'],
+        ['a'.repeat(251), `"${'a'.repeat(251)}"`],
+        ['a'.repeat(1000), `"${'a'.repeat(251)}"… (1000 characters)`],
+        ['/', '"/"'],
+        ['\\', '"\\\\"'],
+        ['\n', '"\\n"'],
+        ['é', '"é"'],
+      ]) {
+        const result = await publish(['valid', id, 'also/invalid']);
+        expect(result.response?.code).toBe(EnumStatusCode.ERR);
+        expect(result.response?.details).toBe(
+          `Invalid operation ID ${formattedId} at index 1: must contain 1–250 printable ASCII characters, excluding forward slash and backslash`,
+        );
+        expect(result.operations).toEqual([]);
+      }
+      expect(blobStorage.keys().sort()).toEqual(initialKeys);
+      expect((await client.getClients({ fedGraphName, namespace: 'default' })).clients).toEqual([]);
+
+      const ids = ['a', ' Get.Hello-v1 ', 'a'.repeat(250), '__proto__'];
+      const result = await publish(ids);
+      expect(result.response?.code).toBe(EnumStatusCode.OK);
+      expect(result.operations.map((operation) => operation.id)).toEqual(ids);
+      const key = blobStorage.keys().find((key) => key.endsWith('/operations/manifest.json'))!;
+      const manifest = JSON.parse(await new Response((await blobStorage.getObject({ key })).stream).text());
+      const operations = Object.fromEntries(ids.toSorted().map((id) => [id, 'query { hello }']));
+      expect(manifest).toMatchObject({
+        operations,
+        revision: crypto.createHash('sha256').update(JSON.stringify(operations)).digest('hex'),
+      });
+    });
+
     test('Should be able to publish persisted operations', async (testContext) => {
       const { client, server } = await SetupTest({ dbname, chClient });
       testContext.onTestFinished(() => server.close());
@@ -181,6 +243,51 @@ describe('Persisted operations', (ctx) => {
       expect(publishOperationsResp.response?.code).not.toBe(EnumStatusCode.OK);
     });
 
+    test('that a valid persisted operation with @defer is published successfully', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      const publishOperationsResp = await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'test-client',
+        operations: [{ id: genID('hello'), contents: `query { ... @defer { hello } }` }],
+      });
+
+      expect(publishOperationsResp.response?.details).toBeUndefined();
+      expect(publishOperationsResp.response?.code).toBe(EnumStatusCode.OK);
+    });
+
+    test('that a persisted operation invalid against the client schema is rejected', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client, 'type Query { hello: String! secret: String! @inaccessible }');
+
+      const accessibleResp = await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'test-client',
+        operations: [{ id: genID('hello'), contents: `query { hello }` }],
+      });
+
+      expect(accessibleResp.response?.code).toBe(EnumStatusCode.OK);
+
+      const inaccessibleResp = await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'test-client',
+        operations: [{ id: genID('secret'), contents: `query { secret }` }],
+      });
+
+      expect(inaccessibleResp.response?.code).toBe(EnumStatusCode.ERR);
+      expect(inaccessibleResp.response?.details).toContain('Cannot query field "secret" on type "Query".');
+    });
+
     test('Should reject persisted operations when payload is too large', async (testContext) => {
       const { client, server } = await SetupTest({ dbname, chClient });
       testContext.onTestFinished(() => server.close());
@@ -244,8 +351,8 @@ describe('Persisted operations', (ctx) => {
       expect(publishOperationsResp.response?.code).toBe(EnumStatusCode.OK);
 
       const storageKeys = blobStorage.keys();
-      // 3 keys: routerconfig + operation + manifest
-      expect(storageKeys.length).toBe(3);
+      // 4 keys: routerconfig + routerconfig manifest + operation + operation manifest
+      expect(storageKeys.length).toBe(4);
       const operationKey = storageKeys.find((key) => key.includes(`/${id}.json`));
       expect(operationKey).toBeDefined();
       const keyComponents = operationKey!.split('/');
@@ -284,7 +391,7 @@ describe('Persisted operations', (ctx) => {
       expect(publishOperationsResp.response?.code).toBe(EnumStatusCode.OK);
 
       const storageKeys = blobStorage.keys();
-      expect(storageKeys.length).toBe(3);
+      expect(storageKeys.length).toBe(4);
 
       // The client name should be escaped in the storage key
       const operationKey = storageKeys.find((key) => key.includes(`/${id}.json`));
@@ -333,7 +440,7 @@ describe('Persisted operations', (ctx) => {
 
       expect(publishOperationsResp.response?.code).toBe(EnumStatusCode.OK);
 
-      expect(blobStorage.keys().length).toBe(3);
+      expect(blobStorage.keys().length).toBe(4);
 
       const deleteFederatedGraphResp = await client.deleteFederatedGraph({
         name: fedGraphName,
@@ -345,6 +452,128 @@ describe('Persisted operations', (ctx) => {
   });
 
   describe('deleting', () => {
+    test('Should preview deleting a client with affected persisted operations count', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [
+          { id: genID('hello'), contents: `query { hello }` },
+          { id: genID('typename'), contents: `query { __typename }` },
+        ],
+      });
+
+      const previewResp = await client.previewDeleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(previewResp.client).toMatchObject({
+        id: expect.any(String),
+        name: 'curl',
+        createdAt: expect.any(String),
+        lastUpdatedAt: expect.any(String),
+        createdBy: expect.any(String),
+        lastUpdatedBy: '',
+      });
+      expect(previewResp.response).toMatchObject({
+        code: EnumStatusCode.OK,
+      });
+      expect(previewResp.persistedOperationsCount).toEqual(2);
+      expect(previewResp.hasTraffic).toBe(false);
+    });
+
+    test('Should preview deleting a client with persisted operation traffic', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [{ id: genID('hello'), contents: `query { hello }` }],
+      });
+
+      (chClient.queryPromise as Mock).mockResolvedValueOnce([{ TotalRequests: 1 }]);
+
+      const previewResp = await client.previewDeleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(previewResp.response?.code).toBe(EnumStatusCode.OK);
+      expect(previewResp.persistedOperationsCount).toEqual(1);
+      expect(previewResp.hasTraffic).toBe(true);
+      expect(chClient.queryPromise).toHaveBeenCalledWith(
+        expect.stringContaining('AND ClientName = {clientName:String}'),
+        expect.objectContaining({ clientName: 'curl' }),
+      );
+    });
+
+    test('Should list clients with operation counts and traffic', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [
+          { id: genID('hello'), contents: `query { hello }` },
+          { id: genID('typename'), contents: `query { __typename }` },
+        ],
+      });
+
+      (chClient.queryPromise as Mock).mockResolvedValueOnce([{ ClientName: 'curl' }]);
+
+      const clientsResp = await client.getClients({
+        fedGraphName,
+        namespace: 'default',
+        includeTraffic: true,
+      });
+
+      expect(clientsResp.response?.code).toBe(EnumStatusCode.OK);
+      expect(clientsResp.clients).toEqual([
+        expect.objectContaining({
+          name: 'curl',
+          persistedOperationsCount: 2,
+          hasTraffic: true,
+        }),
+      ]);
+    });
+
+    test('Should not preview deleting a missing client', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      const previewResp = await client.previewDeleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'missing-client',
+      });
+
+      expect(previewResp.response).toMatchObject({
+        code: EnumStatusCode.ERR_NOT_FOUND,
+      });
+    });
+
     test('Should be able to delete a persisted operation', async (testContext) => {
       const { client, server } = await SetupTest({ dbname, chClient });
       testContext.onTestFinished(() => server.close());
@@ -403,12 +632,12 @@ describe('Persisted operations', (ctx) => {
       expect(deleteOperationsResp.response?.code).toBe(EnumStatusCode.OK);
     });
 
-    test('Should delete persisted operation from blob storage when deleted', async (testContext) => {
+    test.each(['curl', 'web/mobile %'])('Should delete the published blob for client %s', async (clientName) => {
       const { client, server, blobStorage } = await SetupTest({
         dbname,
         chClient,
       });
-      testContext.onTestFinished(() => server.close());
+      onTestFinished(() => server.close());
 
       const fedGraphName = genID('fedGraph');
       await setupFederatedGraph(fedGraphName, client);
@@ -419,24 +648,57 @@ describe('Persisted operations', (ctx) => {
       const publishOperationsResp = await client.publishPersistedOperations({
         fedGraphName,
         namespace: 'default',
-        clientName: 'curl',
+        clientName,
         operations: [{ id, contents: query }],
       });
 
-      const storageKeys = blobStorage.keys();
+      expect(publishOperationsResp.response?.code).toBe(EnumStatusCode.OK);
+      const key = blobStorage.keys().find((key) => key.endsWith(`/${encodeURIComponent(clientName)}/${id}.json`));
+      expect(key).toBeDefined();
 
-      await client.deletePersistedOperation({
+      const deleted = await client.deletePersistedOperation({
         fedGraphName,
         namespace: 'default',
         operationId: publishOperationsResp.operations[0].id,
-        clientName: 'curl',
+        clientName,
       });
 
+      expect(deleted.response?.code).toBe(EnumStatusCode.OK);
       await expect(
         blobStorage.getObject({
-          key: storageKeys[1],
+          key: key!,
         }),
       ).rejects.toThrow(/not found/);
+    });
+
+    test('Should preserve blobs and registrations of clients sharing a name prefix', async (testContext) => {
+      const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+      const base = { fedGraphName, namespace: 'default' };
+      for (const clientName of ['web/app', 'web/application']) {
+        const published = await client.publishPersistedOperations({
+          ...base,
+          clientName,
+          operations: [{ id: 'shared', contents: 'query { hello }' }],
+        });
+        expect(published.response?.code).toBe(EnumStatusCode.OK);
+      }
+      const deleted = await client.deleteClient({ ...base, clientName: 'web/app' });
+      expect(deleted.response?.code).toBe(EnumStatusCode.OK);
+      expect(deleted.deletedOperationsCount).toBe(1);
+      expect((await client.getClients(base)).clients.map((client) => client.name)).toEqual(['web/application']);
+      expect(blobStorage.keys().some((key) => key.endsWith('/web%2Fapp/shared.json'))).toBe(false);
+      const key = blobStorage.keys().find((key) => key.endsWith('/web%2Fapplication/shared.json'));
+      expect(key).toBeDefined();
+      const stored = JSON.parse(await new Response((await blobStorage.getObject({ key: key! })).stream).text());
+      expect(stored.body).toBe('query { hello }');
+      const manifestKey = blobStorage.keys().find((key) => key.endsWith('/operations/manifest.json'))!;
+      const manifest = JSON.parse(
+        await new Response((await blobStorage.getObject({ key: manifestKey })).stream).text(),
+      );
+      expect(manifest.operations).toEqual({ shared: 'query { hello }' });
     });
 
     test('Should fail when blob storage errs during deletement of a persisted operation', async (testContext) => {
@@ -544,6 +806,210 @@ describe('Persisted operations', (ctx) => {
         clientName: 'curl',
       });
       expect(deleteOperationsResp.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+    });
+
+    test('Should not preview deleting a client in viewer role', async (testContext) => {
+      const { client, server, users, authenticator } = await SetupTest({
+        dbname,
+        chClient,
+        enableMultiUsers: true,
+      });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [{ id: genID('hello'), contents: `query { hello }` }],
+      });
+
+      authenticator.changeUserWithSuppliedContext({
+        ...users[TestUser.viewerTimCompanyA]!,
+        rbac: createTestRBACEvaluator(createTestGroup({ role: 'namespace-viewer' })),
+      });
+
+      const previewResp = await client.previewDeleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(previewResp.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+    });
+
+    test('Should return deleted client and operations when deleting a client', async (testContext) => {
+      const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      const helloOperationId = genID('hello');
+      const typenameOperationId = genID('typename');
+
+      const publishResp = await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [
+          { id: helloOperationId, contents: `query { hello }` },
+          { id: typenameOperationId, contents: `query { __typename }` },
+        ],
+      });
+
+      expect(publishResp.response?.code).toBe(EnumStatusCode.OK);
+
+      const deleteResp = await client.deleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(deleteResp.response).toMatchObject({
+        code: EnumStatusCode.OK,
+      });
+      expect(deleteResp.client).toMatchObject({
+        id: expect.any(String),
+        name: 'curl',
+        createdAt: expect.any(String),
+        lastUpdatedAt: expect.any(String),
+        createdBy: expect.any(String),
+        lastUpdatedBy: '',
+      });
+      expect(deleteResp.deletedOperationsCount).toEqual(2);
+    });
+
+    test('Should delete client side effects from storage, manifest and client list', async (testContext) => {
+      const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [
+          { id: genID('hello'), contents: `query { hello }` },
+          { id: genID('typename'), contents: `query { __typename }` },
+        ],
+      });
+
+      const deleteResp = await client.deleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(deleteResp.response).toMatchObject({
+        code: EnumStatusCode.OK,
+      });
+
+      const clientsResp = await client.getClients({
+        fedGraphName,
+        namespace: 'default',
+      });
+
+      expect(clientsResp.response).toMatchObject({
+        code: EnumStatusCode.OK,
+      });
+      expect(clientsResp.clients).toStrictEqual([]);
+
+      const storageKeys = blobStorage.keys();
+      expect(storageKeys.find((key) => key.includes('/operations/curl/'))).toBeUndefined();
+
+      const manifestKey = storageKeys.find((key) => key.endsWith('/operations/manifest.json'));
+      expect(manifestKey).toBeDefined();
+      const manifestBlob = await blobStorage.getObject({ key: manifestKey! });
+      const manifestText = await new Response(manifestBlob.stream).text();
+      const manifest = JSON.parse(manifestText);
+      expect(Object.keys(manifest.operations)).toStrictEqual([]);
+    });
+
+    test('Should delete a client when blob storage removal fails', async (testContext) => {
+      const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [{ id: genID('hello'), contents: `query { hello }` }],
+      });
+
+      const removeDirectorySpy = vi
+        .spyOn(blobStorage, 'removeDirectory')
+        .mockRejectedValueOnce(new Error('delete failed'));
+
+      const deleteResp = await client.deleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(removeDirectorySpy).toHaveBeenCalledTimes(1);
+      expect(deleteResp.response).toMatchObject({
+        code: EnumStatusCode.OK,
+      });
+      expect(deleteResp.deletedOperationsCount).toEqual(1);
+
+      const clientsResp = await client.getClients({
+        fedGraphName,
+        namespace: 'default',
+      });
+      expect(clientsResp.clients).toStrictEqual([]);
+    });
+
+    test('Should skip blob storage removal when deleting a client without persisted operations', async (testContext) => {
+      const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+      const removeDirectorySpy = vi.spyOn(blobStorage, 'removeDirectory');
+
+      const fedGraphName = genID('fedGraph');
+      await setupFederatedGraph(fedGraphName, client);
+
+      const publishResp = await client.publishPersistedOperations({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operations: [{ id: genID('hello'), contents: `query { hello }` }],
+      });
+
+      expect(publishResp.response?.code).toBe(EnumStatusCode.OK);
+
+      const deleteOperationResp = await client.deletePersistedOperation({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+        operationId: publishResp.operations[0].id,
+      });
+
+      expect(deleteOperationResp.response?.code).toBe(EnumStatusCode.OK);
+
+      const deleteResp = await client.deleteClient({
+        fedGraphName,
+        namespace: 'default',
+        clientName: 'curl',
+      });
+
+      expect(deleteResp.response).toMatchObject({
+        code: EnumStatusCode.OK,
+      });
+      expect(deleteResp.deletedOperationsCount).toEqual(0);
+      expect(removeDirectorySpy).not.toHaveBeenCalled();
+
+      const clientsResp = await client.getClients({
+        fedGraphName,
+        namespace: 'default',
+      });
+      expect(clientsResp.clients).toStrictEqual([]);
     });
   });
 
@@ -728,7 +1194,7 @@ describe('Persisted operations', (ctx) => {
     });
 
     test('Should reject publish when operation limit would be exceeded', async (testContext) => {
-      const { client, server, blobStorage, users } = await SetupTest({
+      const { client, server, users } = await SetupTest({
         dbname,
         chClient,
       });
@@ -746,11 +1212,20 @@ describe('Persisted operations', (ctx) => {
       const fedGraph = await fedGraphRepo.byName(fedGraphName, 'default');
       expect(fedGraph).toBeDefined();
 
+      // Override the per-org persisted operations limit so we don't have to seed thousands of ops.
+      const maxManifestOperations = 5;
+      const orgRepo = new OrganizationRepository(logger, db);
+      await orgRepo.updateFeature({
+        organizationId: user.organizationId,
+        id: 'persisted-operations',
+        limit: maxManifestOperations,
+      });
+
       // Seed operations directly in the DB to fill up to the limit.
       const opsRepo = new OperationsRepository(db, fedGraph!.id);
       const clientId = await opsRepo.registerClient('test-client', user.userId);
 
-      const seedOps = Array.from({ length: MAX_MANIFEST_OPERATIONS }, (_, i) => ({
+      const seedOps = Array.from({ length: maxManifestOperations }, (_, i) => ({
         operationId: `seed-op-${i}`,
         hash: crypto.createHash('sha256').update(`seed-op-${i}`).digest('hex'),
         filePath: `seed-op-${i}.graphql`,

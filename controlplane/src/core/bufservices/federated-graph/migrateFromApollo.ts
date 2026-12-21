@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { OrganizationEventName, PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
@@ -6,9 +5,10 @@ import {
   MigrateFromApolloRequest,
   MigrateFromApolloResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { GraphApiKeyJwtPayload } from '../../../types/index.js';
-import { audiences, signJwtHS256 } from '../../crypto/jwt.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { PlainMessage } from '../../../types/index.js';
+import { signGraphApiToken } from '../../crypto/graph-api-token.js';
+import { UnauthorizedError } from '../../errors/errors.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -16,10 +16,10 @@ import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import { UserRepository } from '../../repositories/UserRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import ApolloMigrator from '../../services/ApolloMigrator.js';
+import { CompositionService } from '../../services/CompositionService.js';
+import { RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { OrganizationWebhookService } from '../../webhooks/OrganizationWebhookService.js';
-import { UnauthorizedError } from '../../errors/errors.js';
-import { CompositionService } from '../../services/CompositionService.js';
 
 export function migrateFromApollo(
   opts: RouterOptions,
@@ -66,6 +66,10 @@ export function migrateFromApollo(
       };
     }
 
+    if (!authContext.rbac.canCreateFederatedGraph(namespace)) {
+      throw new UnauthorizedError();
+    }
+
     const org = await orgRepo.byId(authContext.organizationId);
     if (!org) {
       return {
@@ -80,6 +84,7 @@ export function migrateFromApollo(
     const user = await userRepo.byId(authContext.userId || '');
     const apolloMigrator = new ApolloMigrator({
       apiKey: req.apiKey,
+      apiUrl: opts.apolloApiUrl,
       organizationSlug: org.slug,
       variantName: req.variantName,
       logger,
@@ -131,6 +136,14 @@ export function migrateFromApollo(
       }
     }
 
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
+
     await opts.db.transaction(async (tx) => {
       const federatedGraph = await apolloMigrator.migrateGraphFromApollo({
         fedGraph: {
@@ -154,10 +167,12 @@ export function migrateFromApollo(
         opts.chClient,
         opts.webhookProxyUrl,
         true,
+        mapperUpdater,
       );
 
       await compositionService.composeAndDeployFederatedGraph({ actorId: authContext.userId, federatedGraph });
     });
+    await mapperUpdater.flush();
 
     const migratedGraph = await fedGraphRepo.byName(graph.name, req.namespace);
     if (!migratedGraph) {
@@ -180,7 +195,7 @@ export function migrateFromApollo(
       auditableDisplayName: migratedGraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: migratedGraph.namespaceId,
       targetNamespaceDisplayName: migratedGraph.namespace,
     });
@@ -200,7 +215,7 @@ export function migrateFromApollo(
         auditableDisplayName: subgraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: subgraph.namespaceId,
         targetNamespaceDisplayName: subgraph.namespace,
       });
@@ -226,15 +241,10 @@ export function migrateFromApollo(
       authContext.userId,
     );
 
-    const tokenValue = await signJwtHS256<GraphApiKeyJwtPayload>({
-      secret: opts.jwtSecret,
-      token: {
-        iss: authContext.userId,
-        federated_graph_id: migratedGraph.id,
-        aud: audiences.cosmoGraphKey, // to distinguish from other tokens
-        organization_id: authContext.organizationId,
-      },
-    });
+    const tokenValue = await signGraphApiToken(
+      { orgRepo, jwtSecret: opts.jwtSecret },
+      { userId: authContext.userId, organizationId: authContext.organizationId, federatedGraphId: migratedGraph.id },
+    );
 
     const token = await fedGraphRepo.createToken({
       token: tokenValue,
@@ -255,7 +265,7 @@ export function migrateFromApollo(
       targetType: 'federated_graph',
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       auditableDisplayName: token.name,
       auditableType: 'graph_token',
       targetNamespaceId: migratedGraph.namespaceId,

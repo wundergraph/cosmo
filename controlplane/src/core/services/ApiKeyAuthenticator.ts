@@ -3,8 +3,10 @@ import { eq } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../db/schema.js';
 import { AuthenticationError } from '../errors/errors.js';
+import { byApiKey } from '../repositories/ApiKeyRepository.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
 import { traced } from '../tracing.js';
+import type { LoginMethod } from '../../types/index.js';
 import { RBACEvaluator } from './RBACEvaluator.js';
 
 export type ApiKeyAuthContext = {
@@ -16,6 +18,9 @@ export type ApiKeyAuthContext = {
   userDisplayName: string;
   apiKeyName: string;
   rbac: RBACEvaluator;
+  loginMethod: LoginMethod;
+  hasStaffAccess: false;
+  isActingAsStaff: false;
 };
 
 @traced
@@ -33,7 +38,7 @@ export default class ApiKeyAuthenticator {
    */
   public async authenticate(apiKey: string): Promise<ApiKeyAuthContext> {
     const apiKeyModel = await this.db.query.apiKeys.findFirst({
-      where: eq(schema.apiKeys.key, apiKey),
+      where: byApiKey(apiKey),
       with: {
         user: true,
       },
@@ -84,6 +89,9 @@ export default class ApiKeyAuthenticator {
       organizationSlug: organization.slug,
       organizationDeactivated,
       rbac,
+      loginMethod: { type: 'api-key' },
+      hasStaffAccess: false,
+      isActingAsStaff: false,
     };
   }
 }

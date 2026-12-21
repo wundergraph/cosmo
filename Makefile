@@ -1,27 +1,16 @@
 all: dev-setup
 
 setup-build-tools:
-	go install github.com/bufbuild/buf/cmd/buf@v1.32.2
-	go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
-	go install connectrpc.com/connect/cmd/protoc-gen-connect-go@v1.16.2
-	go install gotest.tools/gotestsum@v1.13.0
+	@if command -v mise >/dev/null; then mise install; else echo "mise not found. Install the tool versions from mise.toml by hand."; fi
 
-setup-dev-tools: setup-build-tools
-	go install github.com/amacneil/dbmate/v2@v2.6.0
-	go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
-	go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.3
-	go install github.com/norwoodj/helm-docs/cmd/helm-docs@v1.11.3
-	go install github.com/vektra/mockery/v3@v3.3.1
-	go install github.com/Antonboom/testifylint@v1.6.1
+setup-dev-tools:
+	mise install --monorepo
 
-prerequisites: setup-dev-tools
+prerequisites: setup-build-tools
 	go version
 	pnpm -v
 	node -v
 	docker -v
-	dbmate -v
-	mockery version
-	testifylint -V=full
 
 infra-up: dc-dev
 
@@ -70,6 +59,12 @@ $(FORMAT_ARGS):
 	@:
 endif
 
+.PHONY: tidy-all
+tidy-all:
+	find . -name 'go.mod' | while read -r mod; do \
+		(cd "$$(dirname "$$mod")" && go mod tidy) || exit 1; \
+	done
+
 seed:
 	pnpm -r run --filter './controlplane' seed
 
@@ -115,10 +110,13 @@ generate:
 	pnpm generate
 	make generate-go
 
+generate-ptq:
+	pnpm generate:ptq
+
 generate-go:
-	rm -rf router/gen && buf generate --path proto/wg/cosmo/node --path proto/wg/cosmo/common --path proto/wg/cosmo/graphqlmetrics --template buf.router.go.gen.yaml
+	rm -rf router/gen && buf generate --path proto/wg/cosmo/node --path proto/wg/cosmo/ai --path proto/wg/cosmo/common --path proto/wg/cosmo/graphqlmetrics --path proto/wg/cosmo/streams --template buf.router.go.gen.yaml
 	rm -rf graphqlmetrics/gen && buf generate --path proto/wg/cosmo/graphqlmetrics --path proto/wg/cosmo/common --template buf.graphqlmetrics.go.gen.yaml
-	rm -rf connect-go/wg && buf generate --path proto/wg/cosmo/platform --path proto/wg/cosmo/notifications --path proto/wg/cosmo/common --path proto/wg/cosmo/node --template buf.connect-go.go.gen.yaml
+	rm -rf connect-go/wg && buf generate --path proto/wg/cosmo/platform --path proto/wg/cosmo/notifications --path proto/wg/cosmo/common --path proto/wg/cosmo/node --path proto/wg/cosmo/ai --template buf.connect-go.go.gen.yaml
 
 start-cp:
 	pnpm -r run --filter './controlplane' dev
@@ -150,13 +148,16 @@ dc-federation-demo:
 
 DC_FLAGS=
 dc-subgraphs-demo:
-	OTEL_AUTH_TOKEN=$(OTEL_AUTH_TOKEN) docker compose -f docker-compose.full.yml --profile subgraphs up --remove-orphans --detach $(DC_FLAGS) && make dc-subgraphs-config
+	OTEL_AUTH_TOKEN=$(OTEL_AUTH_TOKEN) SUBGRAPH_CACHE_CONTROL="$(SUBGRAPH_CACHE_CONTROL)" docker compose -f docker-compose.full.yml --profile subgraphs up --remove-orphans --detach $(DC_FLAGS) && make dc-subgraphs-config
 
 dc-subgraphs-config:
 	pushd router && make compose-demo-config && popd
 
 dc-subgraphs-demo-down:
 	docker compose -f docker-compose.full.yml --profile subgraphs down --remove-orphans
+
+dc-subgraphs-demo-rebuild:
+	OTEL_AUTH_TOKEN=$(OTEL_AUTH_TOKEN) SUBGRAPH_CACHE_CONTROL="$(SUBGRAPH_CACHE_CONTROL)" docker compose -f docker-compose.full.yml --profile subgraphs up --build --remove-orphans --detach $(DC_FLAGS)
 
 docker-build-local:
 	docker compose --file docker-compose.cosmo.yml build --no-cache
@@ -213,3 +214,25 @@ new-gm-data-migration:
 		exit 1; \
 	fi
 	mkdir -p data_migrations/graphqlmetrics/$(shell date +%s)_$(name)
+
+GRAPHQL_GO_TOOLS := github.com/wundergraph/graphql-go-tools/v2
+
+# Usage: make pin-engine COMMIT=<commit-sha>
+.PHONY: pin-engine
+pin-engine:
+	@if [ -z "$(COMMIT)" ]; then \
+		echo "Usage: make pin-engine COMMIT=<commit-sha>"; \
+		exit 1; \
+	fi
+	cd router && go get $(GRAPHQL_GO_TOOLS)@$(COMMIT) && go mod tidy
+	cd router-tests && go get $(GRAPHQL_GO_TOOLS)@$(COMMIT) && go mod tidy
+
+
+# use = instead of := to only evaluate the command when the variable is used
+LATEST_VERSION=$(shell go list -m -f '{{.Version}}' $(GRAPHQL_GO_TOOLS)@latest)
+
+.PHONY: update-engine-to-latest
+update-engine-to-latest:
+	@echo "Updating engine to latest version: $(LATEST_VERSION)" && \
+	(cd router && go get $(GRAPHQL_GO_TOOLS)@$(LATEST_VERSION) && go mod tidy) && \
+	(cd router-tests && go get $(GRAPHQL_GO_TOOLS)@$(LATEST_VERSION) && go mod tidy)

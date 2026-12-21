@@ -4,10 +4,12 @@ import { config } from '../core/config.js';
 import { checkForUpdates } from '../utils.js';
 import { capture } from '../core/telemetry.js';
 import AuthCommands from './auth/index.js';
+import ClientsCommands from './clients/index.js';
 import DemoCommands from './demo/index.js';
 import MonographCommands from './graph/monograph/index.js';
 import FederatedGraphCommands from './graph/federated-graph/index.js';
 import NamespaceCommands from './namespace/index.js';
+import AuditLogCommands from './audit-log/index.js';
 import OperationCommands from './operations/index.js';
 import RouterCommands from './router/index.js';
 import SchemaCommands from './subgraph/index.js';
@@ -85,11 +87,20 @@ program.addCommand(
   }),
 );
 program.addCommand(
+  AuditLogCommands({
+    client,
+  }),
+);
+program.addCommand(
   ContractCommands({
     client,
   }),
 );
-
+program.addCommand(
+  ClientsCommands({
+    client,
+  }),
+);
 program.addCommand(
   FeatureGraphCommands({
     client,

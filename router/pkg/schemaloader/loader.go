@@ -4,14 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.uber.org/zap"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvalidation"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/operationreport"
 )
@@ -73,63 +76,31 @@ func (l *OperationLoader) LoadOperationsFromDirectory(dirPath string) ([]Operati
 			return fmt.Errorf("failed to read file %s: %w", path, err)
 		}
 
-		// Parse the operation
-		operationString := string(content)
-		opDoc, err := parseOperation(path, operationString)
+		op, err := l.loadOperation(validator, string(content))
 		if err != nil {
-			l.Logger.Error("Failed to parse MCP operation", zap.String("file", path), zap.Error(err))
+			l.Logger.Error("Failed to load MCP operation", zap.String("file", path), zap.Error(err))
 			return nil
 		}
-
-		// Extract the operation name and type
-		opName, opType, err := GetOperationNameAndType(&opDoc)
-		if err != nil {
-			l.Logger.Error("Failed to extract MCP operation name and type", zap.String("operation", opName), zap.String("file", path), zap.Error(err))
-			return nil
-		}
-
-		// Check if the operation type is supported
-		if opType == "subscription" {
-			l.Logger.Error("Subscriptions in MCP are not supported yet", zap.String("operation", opName), zap.String("file", path))
-			return nil
-		}
-
-		// Validate operation against schema
-		validationReport := operationreport.Report{}
-		validationState := validator.Validate(&opDoc, l.SchemaDocument, &validationReport)
-		if validationState == astvalidation.Invalid {
-			l.Logger.Error("Invalid MCP operation",
-				zap.String("operation", opName),
-				zap.String("file", path),
-				zap.String("errors", validationReport.Error()))
+		if op.OperationType == "subscription" {
+			l.Logger.Error("Subscriptions in MCP are not supported yet", zap.String("file", path))
 			return nil
 		}
 
 		// if not the operation name, use the file name without the extension
-		if opName == "" {
-			opName = strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
+		if op.Name == "" {
+			op.Name = strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 		}
 
 		// Check if the operation name is unique
-		for _, op := range operations {
-			if op.Name == opName {
-				l.Logger.Error("MCP operation already exists", zap.String("operation", opName), zap.String("file", path))
+		for _, existing := range operations {
+			if existing.Name == op.Name {
+				l.Logger.Error("MCP operation already exists", zap.String("operation", op.Name), zap.String("file", path))
 				return nil
 			}
 		}
 
-		// Extract description from operation definition
-		opDescription := extractOperationDescription(&opDoc)
-
-		// Add to our list of operations
-		operations = append(operations, Operation{
-			Name:            opName,
-			FilePath:        path,
-			Document:        opDoc,
-			OperationString: operationString,
-			OperationType:   opType,
-			Description:     opDescription,
-		})
+		op.FilePath = path
+		operations = append(operations, op)
 
 		return nil
 	})
@@ -141,6 +112,87 @@ func (l *OperationLoader) LoadOperationsFromDirectory(dirPath string) ([]Operati
 	return operations, nil
 }
 
+// LoadOperationsFromManifest loads named MCP operations from a manifest, sorted by key.
+// Names come from the documents; anonymous and duplicate operations are logged and skipped.
+// An operation that fails parsing or validation is logged and skipped, as in a directory.
+func (l *OperationLoader) LoadOperationsFromManifest(manifestOperations map[string]string) []Operation {
+	validator := astvalidation.DefaultOperationValidator()
+
+	operations := make([]Operation, 0, len(manifestOperations))
+	seen := make(map[string]bool, len(manifestOperations))
+	for _, key := range slices.Sorted(maps.Keys(manifestOperations)) {
+		op, err := l.loadOperation(validator, manifestOperations[key])
+		if err != nil {
+			l.Logger.Error("Failed to load MCP operation", zap.String("manifest_key", key), zap.Error(err))
+			continue
+		}
+		if op.OperationType == "subscription" {
+			l.Logger.Error("Subscriptions in MCP are not supported yet", zap.String("manifest_key", key))
+			continue
+		}
+		if op.Name == "" {
+			l.Logger.Error("Skipping anonymous MCP operation", zap.String("manifest_key", key))
+			continue
+		}
+		if seen[op.Name] {
+			l.Logger.Error("MCP operation already exists", zap.String("operation", op.Name), zap.String("manifest_key", key))
+			continue
+		}
+		seen[op.Name] = true
+		operations = append(operations, op)
+	}
+
+	return operations
+}
+
+// loadOperation parses an operation, strips executable descriptions, and validates it
+// against the schema. Unsupported subscriptions are left for callers to skip.
+// The returned name is empty for anonymous operations.
+func (l *OperationLoader) loadOperation(validator *astvalidation.OperationValidator, operationString string) (Operation, error) {
+	// Parse the operation
+	opDoc, err := parseOperation(operationString)
+	if err != nil {
+		return Operation{}, fmt.Errorf("failed to parse MCP operation: %w", err)
+	}
+
+	// If the operation carries September-2025-spec executable descriptions
+	// (operation/variable/fragment), re-print without them so the string
+	// forwarded to upstream GraphQL servers stays valid for servers that
+	// don't yet support the new spec. Otherwise reuse the raw content.
+	if HasExecutableDescriptions(&opDoc) {
+		operationString, err = PrintOperationWithoutDescriptions(&opDoc)
+		if err != nil {
+			return Operation{}, fmt.Errorf("failed to print MCP operation: %w", err)
+		}
+	}
+
+	// Extract the operation name and type
+	opName, opType, err := GetOperationNameAndType(&opDoc)
+	if err != nil {
+		return Operation{}, fmt.Errorf("failed to extract MCP operation name and type: %w", err)
+	}
+
+	// Check if the operation type is supported
+	if opType == "subscription" {
+		return Operation{Name: opName, OperationType: opType}, nil
+	}
+
+	// Validate operation against schema
+	validationReport := operationreport.Report{}
+	validationState := validator.Validate(&opDoc, l.SchemaDocument, &validationReport)
+	if validationState == astvalidation.Invalid {
+		return Operation{}, fmt.Errorf("invalid MCP operation %q: %s", opName, validationReport.Error())
+	}
+
+	return Operation{
+		Name:            opName,
+		Document:        opDoc,
+		OperationString: operationString,
+		OperationType:   opType,
+		Description:     extractOperationDescription(&opDoc),
+	}, nil
+}
+
 // isGraphQLFile checks if a file is a GraphQL file based on its extension
 func isGraphQLFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
@@ -148,7 +200,7 @@ func isGraphQLFile(path string) bool {
 }
 
 // parseOperation parses a GraphQL operation string into an AST document
-func parseOperation(path string, operation string) (ast.Document, error) {
+func parseOperation(operation string) (ast.Document, error) {
 	opDoc, report := astparser.ParseGraphqlDocumentString(operation)
 	if report.HasErrors() {
 		return ast.Document{}, fmt.Errorf("parsing errors: %s", report.Error())
@@ -156,7 +208,7 @@ func parseOperation(path string, operation string) (ast.Document, error) {
 
 	operationCount := len(opDoc.OperationDefinitions)
 	if operationCount != 1 {
-		return ast.Document{}, fmt.Errorf("expected exactly one operation definition in file %s, got %d", path, operationCount)
+		return ast.Document{}, fmt.Errorf("expected exactly one operation definition, got %d", operationCount)
 	}
 
 	return opDoc, nil
@@ -167,7 +219,7 @@ func GetOperationNameAndType(doc *ast.Document) (string, string, error) {
 	for _, ref := range doc.RootNodes {
 		if ref.Kind == ast.NodeKindOperationDefinition {
 			opDef := doc.OperationDefinitions[ref.Ref]
-			opType := ""
+			var opType string
 			switch opDef.OperationType {
 			case ast.OperationTypeQuery:
 				opType = "query"
@@ -201,4 +253,73 @@ func extractOperationDescription(doc *ast.Document) string {
 		}
 	}
 	return ""
+}
+
+// HasExecutableDescriptions reports whether the document contains any
+// description on an executable definition (operation, variable, fragment) —
+// the descriptions added by the September 2025 GraphQL spec that older upstream
+// servers will reject.
+func HasExecutableDescriptions(doc *ast.Document) bool {
+	for i := range doc.OperationDefinitions {
+		if doc.OperationDefinitions[i].Description.IsDefined {
+			return true
+		}
+	}
+	for i := range doc.VariableDefinitions {
+		if doc.VariableDefinitions[i].Description.IsDefined {
+			return true
+		}
+	}
+	for i := range doc.FragmentDefinitions {
+		if doc.FragmentDefinitions[i].Description.IsDefined {
+			return true
+		}
+	}
+	return false
+}
+
+// PrintOperationWithoutDescriptions re-prints an executable GraphQL document
+// with all executable-definition descriptions hidden, so the result is safe to
+// forward to upstream GraphQL servers that don't yet support the September 2025
+// spec. The document's description fields are restored before returning so
+// other consumers (e.g. MCP JSON schema generation) still see them.
+//
+// Callers should gate this on HasExecutableDescriptions and reuse the original
+// source string when no descriptions are present — re-printing reformats the
+// document.
+func PrintOperationWithoutDescriptions(doc *ast.Document) (string, error) {
+	hiddenOps := make([]int, 0, len(doc.OperationDefinitions))
+	for i := range doc.OperationDefinitions {
+		if doc.OperationDefinitions[i].Description.IsDefined {
+			doc.OperationDefinitions[i].Description.IsDefined = false
+			hiddenOps = append(hiddenOps, i)
+		}
+	}
+	hiddenVars := make([]int, 0, len(doc.VariableDefinitions))
+	for i := range doc.VariableDefinitions {
+		if doc.VariableDefinitions[i].Description.IsDefined {
+			doc.VariableDefinitions[i].Description.IsDefined = false
+			hiddenVars = append(hiddenVars, i)
+		}
+	}
+	hiddenFrags := make([]int, 0, len(doc.FragmentDefinitions))
+	for i := range doc.FragmentDefinitions {
+		if doc.FragmentDefinitions[i].Description.IsDefined {
+			doc.FragmentDefinitions[i].Description.IsDefined = false
+			hiddenFrags = append(hiddenFrags, i)
+		}
+	}
+	defer func() {
+		for _, ref := range hiddenOps {
+			doc.OperationDefinitions[ref].Description.IsDefined = true
+		}
+		for _, ref := range hiddenVars {
+			doc.VariableDefinitions[ref].Description.IsDefined = true
+		}
+		for _, ref := range hiddenFrags {
+			doc.FragmentDefinitions[ref].Description.IsDefined = true
+		}
+	}()
+
+	return astprinter.PrintString(doc)
 }

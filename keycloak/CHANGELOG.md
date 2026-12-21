@@ -4,6 +4,72 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.18.2](https://github.com/wundergraph/cosmo/compare/keycloak@0.18.1...keycloak@0.18.2) (2026-12-11)
+
+**Note:** Version bump only for package keycloak
+
+## [0.18.1](https://github.com/wundergraph/cosmo/compare/keycloak@0.18.0...keycloak@0.18.1) (2026-12-02)
+
+**Note:** Version bump only for package keycloak
+
+## [0.18.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.17.0...keycloak@0.18.0) (2026-12-01)
+
+### Features
+
+* add marketing opt-in feature to user signup process ([#3610](https://github.com/wundergraph/cosmo/issues/3610)) ([1d2bdd0](https://github.com/wundergraph/cosmo/commit/1d2bdd036497ea1504fb4ef5ed6481c3d603aebf)) (@JivusAyrus)
+
+### Bug Fixes
+
+* **info.ftl:** sanitize messageHeader output in login info template ([#3608](https://github.com/wundergraph/cosmo/issues/3608)) ([81f8897](https://github.com/wundergraph/cosmo/commit/81f8897e2922861b29e77460a8bbf04283fa9eff)) (@JivusAyrus)
+
+## [0.17.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.16.3...keycloak@0.17.0) (2026-10-27)
+
+### Features
+
+* implement user segmentation in signup flow with Keycloak integration ([#3408](https://github.com/wundergraph/cosmo/issues/3408)) ([85a0cd4](https://github.com/wundergraph/cosmo/commit/85a0cd49dba9e7dab9123fb39718373f02a08c48)) (@JivusAyrus)
+
+## [0.16.3](https://github.com/wundergraph/cosmo/compare/keycloak@0.16.2...keycloak@0.16.3) (2026-10-23)
+
+### Bug Fixes
+
+* patch October 2026 Node.js security advisories in Cosmo ([#3410](https://github.com/wundergraph/cosmo/issues/3410)) ([9e17bf9](https://github.com/wundergraph/cosmo/commit/9e17bf98e57f24883d10fbc47d2e33ebca35c772)) (@comatory)
+
+## [0.16.2](https://github.com/wundergraph/cosmo/compare/keycloak@0.16.1...keycloak@0.16.2) (2026-10-13)
+
+**Note:** Version bump only for package keycloak
+
+## [0.16.1](https://github.com/wundergraph/cosmo/compare/keycloak@0.16.0...keycloak@0.16.1) (2026-10-06)
+
+**Note:** Version bump only for package keycloak
+
+# [0.16.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.15.1...keycloak@0.16.0) (2026-08-30)
+
+### Features
+
+* upgrade keycloak to 26.7.2 ([#3181](https://github.com/wundergraph/cosmo/issues/3181)) ([23daace](https://github.com/wundergraph/cosmo/commit/23daaced53bda57c52673aef2dc38e0398dd6c42)) (@JivusAyrus)
+
+## [0.15.1](https://github.com/wundergraph/cosmo/compare/keycloak@0.15.0...keycloak@0.15.1) (2026-08-26)
+
+### Bug Fixes
+
+* update packages with high severity vulnerabilities ([#3190](https://github.com/wundergraph/cosmo/issues/3190)) ([5ac650f](https://github.com/wundergraph/cosmo/commit/5ac650ffa61b16b5e70aba197a9b8c2d4abdfbfc)) (@gausie)
+
+# [0.15.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.14.2...keycloak@0.15.0) (2026-07-27)
+
+### Features
+
+* update privacy consent screen ([#3109](https://github.com/wundergraph/cosmo/issues/3109)) ([92df9e1](https://github.com/wundergraph/cosmo/commit/92df9e165d6d459066d0f713bad97c1b3b125682)) (@wilsonrivera)
+
+## [0.14.2](https://github.com/wundergraph/cosmo/compare/keycloak@0.14.1...keycloak@0.14.2) (2026-07-14)
+
+**Note:** Version bump only for package keycloak
+
+## [0.14.1](https://github.com/wundergraph/cosmo/compare/keycloak@0.14.0...keycloak@0.14.1) (2026-06-25)
+
+### Bug Fixes
+
+* update dependencies ([#3003](https://github.com/wundergraph/cosmo/issues/3003)) ([341f51a](https://github.com/wundergraph/cosmo/commit/341f51a39feed1b4a5af08ab75bced269df2f5a8)) (@pepol)
+
 # [0.14.0](https://github.com/wundergraph/cosmo/compare/keycloak@0.13.0...keycloak@0.14.0) (2026-04-14)
 
 ### Features

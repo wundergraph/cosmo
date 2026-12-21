@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	goccyjson "github.com/goccy/go-json"
+	streamsv1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/streams/v1"
 	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -17,6 +18,14 @@ import (
 // Event implements datasource.StreamEvent
 type Event struct {
 	evt *MutableEvent
+}
+
+// Cursor returns the unissued cursor of the event, or nil if the event has no position in the broker.
+func (e *Event) Cursor() *streamsv1.Cursor {
+	if e.evt == nil {
+		return nil
+	}
+	return e.evt.Cursor()
 }
 
 func (e *Event) GetData() []byte {
@@ -60,6 +69,18 @@ type MutableEvent struct {
 	Key     []byte            `json:"key"`
 	Data    json.RawMessage   `json:"data"`
 	Headers map[string][]byte `json:"headers"`
+	// cursor carries the provider id and the position of the event in the broker.
+	// It is nil if positions aren't tracked or the event was created by a hook.
+	// It is never modified after creation, so clones share it.
+	cursor *streamsv1.Cursor
+}
+
+// Cursor returns the unissued cursor of the event, or nil if the event has no position in the broker.
+func (e *MutableEvent) Cursor() *streamsv1.Cursor {
+	if e == nil {
+		return nil
+	}
+	return e.cursor
 }
 
 func (e *MutableEvent) GetData() []byte {
@@ -86,9 +107,10 @@ func (e *MutableEvent) Clone() datasource.MutableStreamEvent {
 // SubscriptionEventConfiguration is a public type that is used to allow access to custom fields
 // of the provider
 type SubscriptionEventConfiguration struct {
-	Provider  string   `json:"providerId"`
-	Topics    []string `json:"topics"`
-	FieldName string   `json:"rootFieldName"`
+	Provider      string                           `json:"providerId"`
+	Topics        []string                         `json:"topics"`
+	FieldName     string                           `json:"rootFieldName"`
+	GuaranteeMode datasource.DeliveryGuaranteeMode `json:"deliveryGuaranteeMode"`
 }
 
 // ProviderID returns the provider ID
@@ -104,6 +126,16 @@ func (s *SubscriptionEventConfiguration) ProviderType() datasource.ProviderType 
 // RootFieldName returns the root field name
 func (s *SubscriptionEventConfiguration) RootFieldName() string {
 	return s.FieldName
+}
+
+// DeliveryGuaranteeMode returns the delivery guarantee mode declared in the schema
+func (s *SubscriptionEventConfiguration) DeliveryGuaranteeMode() datasource.DeliveryGuaranteeMode {
+	return s.GuaranteeMode
+}
+
+// CursorTopics returns the topics cursors of the subscription are bound to
+func (s *SubscriptionEventConfiguration) CursorTopics() []string {
+	return s.Topics
 }
 
 // publishData is a private type that is used to pass data from the engine to the provider
@@ -227,7 +259,12 @@ func (s *SubscriptionDataSource) Start(ctx *resolve.Context, header http.Header,
 		return fmt.Errorf("invalid subscription configuration")
 	}
 
-	return s.pubSub.Subscribe(ctx.Context(), conf, updater)
+	guarantee, err := datasource.NegotiateDeliveryGuarantee(conf.DeliveryGuaranteeMode(), input)
+	if err != nil {
+		return err
+	}
+
+	return s.pubSub.Subscribe(ctx.Context(), conf, guarantee, updater)
 }
 
 type PublishDataSource struct {
@@ -240,7 +277,7 @@ func (s *PublishDataSource) Load(ctx context.Context, headers http.Header, input
 		return nil, err
 	}
 
-	if err := s.pubSub.Publish(ctx, publishData.PublishEventConfiguration(), []datasource.StreamEvent{&Event{&publishData.Event}}); err != nil {
+	if err := s.pubSub.Publish(ctx, publishData.PublishEventConfiguration(), []datasource.StreamEvent{&Event{evt: &publishData.Event}}); err != nil {
 		// err will not be returned but only logged inside PubSubProvider.Publish to avoid a "unable to fetch from subgraph" error
 		return []byte(`{"__typename": "edfs__PublishResult", "success": false}`), nil
 	}
@@ -256,3 +293,5 @@ var _ datasource.SubscriptionEventConfiguration = (*SubscriptionEventConfigurati
 var _ datasource.PublishEventConfiguration = (*PublishEventConfiguration)(nil)
 var _ datasource.StreamEvent = (*Event)(nil)
 var _ datasource.MutableStreamEvent = (*MutableEvent)(nil)
+
+var _ datasource.CursorTopicsProvider = (*SubscriptionEventConfiguration)(nil)

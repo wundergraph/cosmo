@@ -1,40 +1,103 @@
 import { randomFill } from 'node:crypto';
 import { isIPv4, isIPv6 } from 'node:net';
 import { S3ClientConfig } from '@aws-sdk/client-s3';
-import { HandlerContext } from '@connectrpc/connect';
+import { Code, ConnectError, HandlerContext } from '@connectrpc/connect';
 import * as Sentry from '@sentry/node';
 import {
+  EnumStatusCode,
   GraphQLSubscriptionProtocol,
   GraphQLWebsocketSubprotocol,
 } from '@wundergraph/cosmo-connect/dist/common/common_pb';
-import { joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
+import { isValidUrl, joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
 import { AxiosError } from 'axios';
 import { isNetworkError, isRetryableError } from 'axios-retry';
 import { formatISO, subHours } from 'date-fns';
+import { inArray, SQL } from 'drizzle-orm';
+import { PgColumn } from 'drizzle-orm/pg-core';
 import { FastifyBaseLogger } from 'fastify';
 import { parse, visit } from 'graphql';
 import { uid } from 'uid/secure';
 import DOMPurify from 'isomorphic-dompurify';
 import { LATEST_ROUTER_COMPATIBILITY_VERSION } from '@wundergraph/composition';
-import { ProposalOrigin, SubgraphType } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import {
+  PlaygroundHeader,
+  ProposalOrigin,
+  Subgraph,
+  SubgraphType,
+} from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { MemberRole, ProposalOrigin as ProposalOriginEnum, WebsocketSubprotocol } from '../db/models.js';
-import { AuthContext, DateRange, FederatedGraphDTO, Label, ResponseMessage, S3StorageOptions } from '../types/index.js';
+import { PlaygroundHeaderEntry } from '../db/schema.js';
+import {
+  AuthContext,
+  DateRange,
+  FederatedGraphDTO,
+  Label,
+  LoginMethod,
+  NamespaceAccess,
+  PlainMessage,
+  ResponseMessage,
+  S3StorageOptions,
+  SOCIAL_LOGIN_PROVIDERS,
+  SocialLoginProvider,
+  SubgraphDTO,
+} from '../types/index.js';
 import { paginationDefaults } from './constants.js';
-import { isAuthenticationError, isAuthorizationError, isPublicError } from './errors/errors.js';
+import {
+  AuthenticationError,
+  isAuthenticationError,
+  isAuthorizationError,
+  isClickHouseUnavailableError,
+  isPublicError,
+  LoginMethodNotAllowedError,
+  NotOrganizationMemberError,
+  UnauthorizedError,
+} from './errors/errors.js';
 import { GraphKeyAuthContext } from './services/GraphApiTokenAuthenticator.js';
+import { RBACEvaluator } from './services/RBACEvaluator.js';
+import { staffGroup, type StaffAccess } from './services/StaffAccess.js';
+import type { OidcRepository } from './repositories/OidcRepository.js';
+import type { OrganizationRepository } from './repositories/OrganizationRepository.js';
+import type { NamespaceLoginMethodRepository } from './repositories/NamespaceLoginMethodRepository.js';
+import type { OrganizationLoginMethodRepository } from './repositories/OrganizationLoginMethodRepository.js';
 
 const labelRegex = /^[\dA-Za-z](?:[\w.-]{0,61}[\dA-Za-z])?$/;
 const namespaceRegex = /^[\da-z]+(?:[_-][\da-z]+)*$/;
 const schemaTagRegex = /^(?![/-])[\d/A-Za-z-]+(?<![/-])$/;
 const graphNameRegex = /^[\dA-Za-z]+(?:[./@_-][\dA-Za-z]+)*$/;
 const pluginVersionRegex = /^v\d+$/;
+// Matches studio/src/lib/playground-headers.ts:isValidHeaderName. Keep the two in sync.
+// The character class is kept verbatim (rather than reordered) so the two copies stay diffable.
+// eslint-disable-next-line unicorn/better-regex
+const headerNameRegex = /^[\^`\-\w!#$%&'*+.|~]+$/;
+/**
+ * RFC 7230 allows visible ASCII, space and HTAB in a header field value. Anything else
+ * in the C0 range - CR and LF above all - would let a stored value inject extra headers
+ * into the request the Playground builds, so it is rejected before being persisted.
+ * Written as a codepoint scan rather than a regex so no `no-control-regex` suppression
+ * is needed, and so the HTAB allowance is stated in code.
+ */
+const hasControlCharacter = (value: string): boolean => {
+  for (const character of value) {
+    const code = character.codePointAt(0);
+
+    if (code === undefined || code === 0x09) {
+      continue; // HTAB is legal in a field value.
+    }
+
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+
+  return false;
+};
 
 /**
  * Wraps a function with a try/catch block and logs any errors that occur.
  * If the error is a public error, it is returned as a response message.
  * Otherwise, the error is rethrown so that it can be handled by the connect framework.
  */
-export async function handleError<T extends ResponseMessage>(
+export async function handleError<T>(
   ctx: HandlerContext,
   defaultLogger: FastifyBaseLogger,
   fn: () => Promise<T> | T,
@@ -66,6 +129,9 @@ export async function handleError<T extends ResponseMessage>(
           details: error.message,
         },
       } as T;
+    } else if (isClickHouseUnavailableError(error)) {
+      logger.error(error);
+      throw new ConnectError(error.message, Code.Unavailable);
     }
 
     logger.error(error);
@@ -322,6 +388,55 @@ export const isValidPluginVersion = (version: string): boolean => {
   return pluginVersionRegex.test(version);
 };
 
+export const isValidHeaderName = (name: string): boolean => {
+  return headerNameRegex.test(name);
+};
+
+/**
+ * Strips a header list down to the plain rows the `headers` json column stores.
+ * This is NOT a no-op: protobuf-es messages carry a `$typeName` field, and TypeScript
+ * will happily assign `PlaygroundHeader[]` to `PlaygroundHeaderEntry[]` (excess
+ * properties are only rejected on object literals), so without this the type name
+ * would be serialised into the database and handed back on every read.
+ */
+export const toPlaygroundHeaderEntries = (headers: PlaygroundHeader[]): PlaygroundHeaderEntry[] =>
+  headers.map(({ key, value }) => ({ key, value }));
+
+export type PlaygroundHeaderValidation = { success: true } | { success: false; errors: string[] };
+
+/**
+ * Checks one playground header list. Reports every problem it finds rather than only the
+ * first, so a caller fixing a form is told about all of them at once. `scopeLabel` names
+ * the list in each message, e.g. 'graph' or 'personal'.
+ */
+export const validatePlaygroundHeaders = (
+  headers: PlaygroundHeader[],
+  scopeLabel: string,
+): PlaygroundHeaderValidation => {
+  const errors: string[] = [];
+  const seen = new Set<string>();
+
+  for (const header of headers) {
+    if (!isValidHeaderName(header.key)) {
+      errors.push(`Header name must be a valid HTTP token '${header.key}' in ${scopeLabel} headers`);
+      continue;
+    }
+
+    // The offending value is deliberately not echoed back - it holds control characters.
+    if (hasControlCharacter(header.value)) {
+      errors.push(`Header value must not contain control characters '${header.key}' in ${scopeLabel} headers`);
+    }
+
+    const lowered = header.key.toLowerCase();
+    if (seen.has(lowered)) {
+      errors.push(`Duplicate header name '${header.key}' in ${scopeLabel} headers`);
+    }
+    seen.add(lowered);
+  }
+
+  return errors.length === 0 ? { success: true } : { success: false, errors };
+};
+
 export const validateDateRanges = ({
   limit,
   range,
@@ -422,23 +537,24 @@ export function createS3ClientConfig(bucketName: string, opts: S3StorageOptions)
   const accessKeyId = url.username || username || '';
   const secretAccessKey = url.password || password || '';
 
-  if (!accessKeyId || !secretAccessKey) {
-    throw new Error('Missing S3 credentials. Please provide access key ID and secret access key.');
-  }
-
   if (!region) {
     throw new Error('Missing region in S3 configuration.');
   }
 
-  return {
+  const config: S3ClientConfig = {
     region,
     endpoint,
-    credentials: {
-      accessKeyId,
-      secretAccessKey,
-    },
     forcePathStyle,
   };
+
+  if (accessKeyId && secretAccessKey) {
+    config.credentials = {
+      accessKeyId,
+      secretAccessKey,
+    };
+  }
+
+  return config;
 }
 
 export function extractS3BucketName(opts: S3StorageOptions) {
@@ -563,6 +679,14 @@ export function getFederatedGraphRouterCompatibilityVersion(federatedGraphDTOs: 
   return federatedGraphDTOs[0].routerCompatibilityVersion;
 }
 
+/**
+ * Escapes the wildcards of a (I)LIKE pattern, so user input only matches itself. Postgres escapes with a backslash by
+ * default.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replaceAll(/[%\\_]/g, '\\$&');
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -672,6 +796,28 @@ export const convertToSubgraphType = (type: string) => {
     }
   }
 };
+
+/**
+ * Maps a subgraph (or feature subgraph) DTO to its proto representation.
+ */
+export function convertToSubgraphProto(subgraph: SubgraphDTO): PlainMessage<Subgraph> {
+  return {
+    id: subgraph.id,
+    name: subgraph.name,
+    routingURL: subgraph.routingUrl,
+    lastUpdatedAt: subgraph.lastUpdatedAt,
+    labels: subgraph.labels,
+    targetId: subgraph.targetId,
+    subscriptionUrl: subgraph.subscriptionUrl,
+    namespace: subgraph.namespace,
+    subscriptionProtocol: subgraph.subscriptionProtocol,
+    isEventDrivenGraph: subgraph.isEventDrivenGraph,
+    isV2Graph: subgraph.isV2Graph,
+    websocketSubprotocol: subgraph.websocketSubprotocol || '',
+    isFeatureSubgraph: subgraph.isFeatureSubgraph,
+    type: convertToSubgraphType(subgraph.type),
+  };
+}
 
 export function toProposalOriginEnum(value: ProposalOrigin): ProposalOriginEnum {
   switch (value) {
@@ -901,4 +1047,397 @@ export function isValidGrpcNamingScheme(url: string): boolean {
       return false;
     }
   }
+}
+
+/**
+ * How a handler treats the routing URL of a non-Event-Driven subgraph:
+ *
+ * - `required` → the subgraph is being created, so a valid URL must be present.
+ * - `optional` → the subgraph already exists, so an absent URL leaves it unchanged.
+ * - `skipped` → the subgraph carries no routing URL at all (a plugin).
+ */
+export type RoutingUrlRequirement = 'required' | 'optional' | 'skipped';
+
+/**
+ * Validates the routing and subscription configuration shared by every subgraph
+ * write (create, batch create, publish and update), returning the first
+ * violation as a message, or undefined when the input is valid.
+ */
+export function validateSubgraphRouting(input: {
+  isEventDrivenGraph: boolean;
+  routingUrl?: string;
+  subscriptionUrl?: string;
+  subscriptionProtocol?: GraphQLSubscriptionProtocol;
+  websocketSubprotocol?: GraphQLWebsocketSubprotocol;
+  routingUrlRequirement: RoutingUrlRequirement;
+  isGrpcService?: boolean;
+  isFeatureSubgraph?: boolean;
+}): string | undefined {
+  if (input.isEventDrivenGraph) {
+    if (input.routingUrl !== undefined) {
+      return `An Event-Driven Graph must not define a routing URL`;
+    }
+    if (input.subscriptionUrl !== undefined) {
+      return `An Event-Driven Graph must not define a subscription URL`;
+    }
+    if (input.subscriptionProtocol !== undefined) {
+      return `An Event-Driven Graph must not define a subscription protocol`;
+    }
+    if (input.websocketSubprotocol !== undefined) {
+      return `An Event-Driven Graph must not define a websocket subprotocol`;
+    }
+    return undefined;
+  }
+
+  if (input.routingUrlRequirement === 'skipped') {
+    return undefined;
+  }
+
+  const routingUrl = input.routingUrl ?? '';
+
+  if (routingUrl) {
+    if (!isValidUrl(routingUrl)) {
+      return `Routing URL "${routingUrl}" is not a valid URL`;
+    }
+    if (input.isGrpcService && !isValidGrpcNamingScheme(routingUrl)) {
+      return (
+        `Routing URL must follow gRPC naming scheme. ` +
+        `See https://grpc.io/docs/guides/custom-name-resolution/ for examples.`
+      );
+    }
+  } else if (input.routingUrlRequirement === 'required') {
+    return input.isFeatureSubgraph
+      ? `A valid, non-empty routing URL is required to create and publish a feature subgraph`
+      : `A non-Event-Driven Graph must define a routing URL`;
+  }
+
+  if (input.subscriptionUrl && !isValidUrl(input.subscriptionUrl)) {
+    return `Subscription URL "${input.subscriptionUrl}" is not a valid URL`;
+  }
+
+  return undefined;
+}
+
+/**
+ * Applies the IdP namespace gate to a list-query's WHERE conditions, based on
+ * the actor's {@link NamespaceAccess}:
+ *
+ * - `all`        → pushes nothing, returns `true`.
+ * - `none`       → returns `false`; the caller must short-circuit with its own
+ *                  "no rows" value (`[]`, `0`, `false`, …) instead of querying.
+ * - `restricted` → pushes `namespaceColumn IN (...)`, returns `true`.
+ *
+ * `namespaceColumn` is the namespace-id column of the query's FROM table, which
+ * differs per caller (e.g. `targets.namespaceId`, `namespaces.id`,
+ * `featureFlags.namespaceId`).
+ */
+export function applyIdpNamespaceGate(
+  rbac: RBACEvaluator | undefined,
+  namespaceColumn: PgColumn,
+  conditions: (SQL<unknown> | undefined)[],
+): boolean {
+  const access = rbac?.idpNamespaceAccess ?? { kind: 'all' };
+  switch (access.kind) {
+    case 'all': {
+      return true;
+    }
+    case 'none': {
+      return false;
+    }
+    case 'restricted': {
+      conditions.push(inArray(namespaceColumn, [...access.namespaceIds]));
+      return true;
+    }
+  }
+}
+
+/**
+ * Resolves the login method from a session's IdP alias, scoped to a specific
+ * organization. Returns an `sso` method when the alias matches an org OIDC
+ * provider, a `social` method for built-in social brokers, or `password` as
+ * the default.
+ */
+async function resolveLoginMethod(
+  deps: { oidcRepo: OidcRepository },
+  input: { organizationId: string; idpAlias: string | null | undefined },
+): Promise<LoginMethod> {
+  if (input.idpAlias) {
+    const provider = await deps.oidcRepo.getOidcProviderByAlias({
+      alias: input.idpAlias,
+      organizationId: input.organizationId,
+    });
+    if (provider) {
+      return { type: 'sso', ssoProviderId: provider.id, alias: input.idpAlias };
+    }
+    if (isSocialLoginProvider(input.idpAlias)) {
+      return { type: 'social', provider: input.idpAlias, alias: input.idpAlias };
+    }
+  }
+  return { type: 'password' };
+}
+
+/**
+ * How the actor signed in, as the organization sees it, and whether the organization's login rules allow it.
+ */
+export async function resolveLogin(
+  deps: { oidcRepo: OidcRepository; orgLoginMethodRepo: OrganizationLoginMethodRepository },
+  input: {
+    organizationId: string;
+    idpAlias: string | null | undefined;
+    // An alias the organization doesn't know otherwise reads as a password login, so that members of an organization
+    // whose provider was removed can still reach its default-open namespaces.
+    refusesOtherOrganizationsSso?: boolean;
+  },
+): Promise<{ loginMethod: LoginMethod; isAllowed: boolean }> {
+  const loginMethod = await resolveLoginMethod({ oidcRepo: deps.oidcRepo }, input);
+  const isSignedInThroughAnotherOrganization = Boolean(input.idpAlias) && loginMethod.type === 'password';
+  if (input.refusesOtherOrganizationsSso && isSignedInThroughAnotherOrganization) {
+    return { loginMethod, isAllowed: false };
+  }
+
+  const isAllowed = await deps.orgLoginMethodRepo.isLoginMethodAllowed({
+    organizationId: input.organizationId,
+    loginMethod,
+  });
+  return { loginMethod, isAllowed };
+}
+
+/**
+ * Throws unless the actor is an admin of the organization. A person's auth context already covers WunderGraph staff,
+ * who have no member record. An API key must be in an admin group, and the user it belongs to must still be an admin.
+ */
+export async function assertOrganizationAdmin(
+  orgRepo: OrganizationRepository,
+  authContext: Pick<AuthContext, 'auth' | 'organizationId' | 'rbac'>,
+  userId: string,
+): Promise<void> {
+  if (!authContext.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
+  if (authContext.auth !== 'api_key') {
+    return;
+  }
+
+  const orgMember = await orgRepo.getOrganizationMember({ organizationID: authContext.organizationId, userID: userId });
+  if (!orgMember) {
+    throw new NotOrganizationMemberError();
+  }
+  if (!orgMember.rbac.isOrganizationAdmin) {
+    throw new UnauthorizedError();
+  }
+}
+
+/**
+ * How a member signed in and their groups in the organization. Throws when the organization's login rules don't allow
+ * the login.
+ */
+async function resolveMemberLogin(
+  deps: {
+    oidcRepo: OidcRepository;
+    orgRepo: OrganizationRepository;
+    orgLoginMethodRepo: OrganizationLoginMethodRepository;
+    staffAccess: StaffAccess;
+  },
+  input: { organizationId: string; userId: string; idpAlias: string | null | undefined },
+) {
+  const refusesOtherOrganizationsSso = await deps.staffAccess.isWunderGraphOrganization(input.organizationId);
+  const [{ loginMethod, isAllowed }, groups] = await Promise.all([
+    resolveLogin(deps, { ...input, refusesOtherOrganizationsSso }),
+    deps.orgRepo.getOrganizationMemberGroups({ organizationID: input.organizationId, userID: input.userId }),
+  ]);
+  if (!isAllowed) {
+    throw new LoginMethodNotAllowedError();
+  }
+  return { loginMethod, groups };
+}
+
+/**
+ * Derives the full auth state for an interactive (web-session or access-token)
+ * login from the session's IdP alias:
+ *  1. Resolves the login method — a custom OIDC app when the alias matches an
+ *     org provider, otherwise password (no IdP, or an alias whose provider no
+ *     longer belongs to the org, so default-open namespaces stay reachable).
+ *  2. Applies the IdP namespace gate for that login method.
+ *  3. Builds the RBAC evaluator from the org's member groups plus the gate.
+ *
+ * Active members use the target organization's login rules and RBAC.
+ * Eligible staff without an active membership can use their support role
+ * outside the WunderGraph organization.
+ *
+ * Returns the login method, the evaluator, staff eligibility, and whether the
+ * request uses staff access. Both authenticators use the namespace gate stored
+ * in the evaluator (`rbac.idpNamespaceAccess`).
+ */
+export async function buildAuthState(
+  deps: {
+    oidcRepo: OidcRepository;
+    orgRepo: OrganizationRepository;
+    namespaceLoginMethodRepo: NamespaceLoginMethodRepository;
+    orgLoginMethodRepo: OrganizationLoginMethodRepository;
+    staffAccess: StaffAccess;
+  },
+  input: {
+    auth: 'access_token' | 'cookie';
+    organizationId: string;
+    userId: string;
+    idpAlias: string | null | undefined;
+    // Set when the organization came from the user's own active memberships, so there is no need to look it up.
+    isKnownActiveMember?: boolean;
+  },
+): Promise<{
+  loginMethod: LoginMethod;
+  rbac: RBACEvaluator;
+  hasStaffAccess: boolean;
+  isActingAsStaff: boolean;
+}> {
+  const [isActiveMember, staffMembership] = await Promise.all([
+    input.isKnownActiveMember
+      ? true
+      : deps.orgRepo.isMemberOf({ organizationId: input.organizationId, userId: input.userId }),
+    deps.staffAccess.staffMembership({ auth: input.auth, userId: input.userId, idpAlias: input.idpAlias }),
+  ]);
+
+  if (!isActiveMember) {
+    if (!staffMembership || staffMembership.wunderGraphOrganizationId === input.organizationId) {
+      throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'User is not a member of the organization');
+    }
+
+    return {
+      loginMethod: staffMembership.loginMethod,
+      // Without a user ID, the evaluator limits creators to the permissions of their staff role.
+      rbac: new RBACEvaluator([staffGroup(staffMembership.role)], undefined, /* isApiKey */ false, { kind: 'all' }),
+      hasStaffAccess: true,
+      isActingAsStaff: true,
+    };
+  }
+
+  // In the WunderGraph organization, staff access has already checked the login against its rules and read the groups.
+  const { loginMethod, groups } =
+    staffMembership?.wunderGraphOrganizationId === input.organizationId
+      ? { loginMethod: staffMembership.loginMethod, groups: staffMembership.wunderGraphOrganizationGroups }
+      : await resolveMemberLogin(deps, input);
+
+  const namespaceAccess = await deps.namespaceLoginMethodRepo.allowedNamespaces({
+    organizationId: input.organizationId,
+    loginMethod,
+  });
+
+  return {
+    loginMethod,
+    rbac: new RBACEvaluator(groups, input.userId, /* isApiKey */ false, namespaceAccess),
+    hasStaffAccess: staffMembership !== undefined,
+    isActingAsStaff: false,
+  };
+}
+
+/**
+ * Whether an organization allow-list permits the given login method. Used by the
+ * org login-method update to verify the acting admin's method stays allowed (the
+ * self-lockout guard). API keys cannot be the actor — they are rejected before
+ * this is reached — so they are excluded from the parameter type by design.
+ */
+export function isLoginMethodAllowedToUpdate(
+  allow: {
+    allowPasswordLogin: boolean;
+    allowGoogleLogin: boolean;
+    allowGithubLogin: boolean;
+    allowedSsoProviderIds: string[];
+  },
+  method: LoginMethod,
+): boolean {
+  switch (method.type) {
+    case 'sso': {
+      return allow.allowedSsoProviderIds.includes(method.ssoProviderId);
+    }
+    case 'social': {
+      return method.provider === 'google' ? allow.allowGoogleLogin : allow.allowGithubLogin;
+    }
+    case 'password': {
+      return allow.allowPasswordLogin;
+    }
+    case 'api-key': {
+      return false;
+    }
+    default: {
+      throw new Error(`Unhandled login method type: ${JSON.stringify(method)}`);
+    }
+  }
+}
+
+/**
+ * Whether a single login-method config row (from `organization_login_methods` or
+ * `namespace_login_methods`) matches the given login method. Shared by both gates
+ * so the matching rule lives in one place. API keys (and any unknown method) do
+ * not match a row; callers that exempt API keys must short-circuit before this.
+ */
+export function loginMethodMatchesRow(
+  method: LoginMethod,
+  row: {
+    ssoProviderId: string | null;
+    isPasswordLogin: boolean | null;
+    isGoogleLogin: boolean | null;
+    isGithubLogin: boolean | null;
+  },
+): boolean {
+  switch (method.type) {
+    case 'sso': {
+      return row.ssoProviderId === method.ssoProviderId;
+    }
+    case 'social': {
+      return method.provider === 'google' ? !!row.isGoogleLogin : !!row.isGithubLogin;
+    }
+    case 'password': {
+      return !!row.isPasswordLogin;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+/**
+ * Whether a namespace login-method mapping references any method that the given
+ * org allow-list no longer permits. Used to find the namespace mappings an org
+ * restriction would have to prune.
+ */
+export function doesNamespaceMappingExceedsOrgAllowList(
+  mapping: {
+    allowPasswordLogin: boolean;
+    allowGoogleLogin: boolean;
+    allowGithubLogin: boolean;
+    allowedSsoProviderIds: string[];
+  },
+  allow: {
+    allowPasswordLogin: boolean;
+    allowGoogleLogin: boolean;
+    allowGithubLogin: boolean;
+    allowedSsoProviderIds: string[];
+  },
+): boolean {
+  return (
+    (mapping.allowPasswordLogin && !allow.allowPasswordLogin) ||
+    (mapping.allowGoogleLogin && !allow.allowGoogleLogin) ||
+    (mapping.allowGithubLogin && !allow.allowGithubLogin) ||
+    mapping.allowedSsoProviderIds.some((id) => !allow.allowedSsoProviderIds.includes(id))
+  );
+}
+
+/** Whether a specific namespace is reachable under the given {@link NamespaceAccess}. */
+export function isNamespaceAllowed(access: NamespaceAccess, namespaceId: string): boolean {
+  switch (access.kind) {
+    case 'all': {
+      return true;
+    }
+    case 'none': {
+      return false;
+    }
+    case 'restricted': {
+      return access.namespaceIds.has(namespaceId);
+    }
+  }
+}
+
+/** Whether the given IdP alias is one of Keycloak's built-in social brokers. */
+export function isSocialLoginProvider(alias: string): alias is SocialLoginProvider {
+  return (SOCIAL_LOGIN_PROVIDERS as readonly string[]).includes(alias);
 }

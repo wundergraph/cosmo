@@ -6,11 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router-tests/testutils"
@@ -80,7 +83,7 @@ func TestPQLManifest(t *testing.T) {
 			header.Add("graphql-client-name", "my-client")
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -117,10 +120,10 @@ func TestPQLManifest(t *testing.T) {
 			header.Add("graphql-client-name", "my-client")
 
 			// Make multiple requests
-			for i := 0; i < 3; i++ {
+			for range 3 {
 				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 					OperationName: []byte(`"Employees"`),
-					Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+					Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 					Header:        header,
 				})
 				require.NoError(t, err)
@@ -147,7 +150,7 @@ func TestPQLManifest(t *testing.T) {
 
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -294,7 +297,7 @@ func TestPQLManifest(t *testing.T) {
 
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -439,10 +442,10 @@ func TestPQLManifest(t *testing.T) {
 	t.Run("manifest reload preserves cache hits", func(t *testing.T) {
 		t.Parallel()
 
-		employeesHash := "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"
+		employeesHash := "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"
 		employeesQuery := "query Employees {\n  employees {\n    id\n    }\n}"
 
-		manifestV1, _ := json.Marshal(map[string]interface{}{
+		manifestV1, _ := json.Marshal(map[string]any{
 			"version":     1,
 			"revision":    "rev-v1",
 			"generatedAt": "2024-01-01T00:00:00Z",
@@ -451,7 +454,7 @@ func TestPQLManifest(t *testing.T) {
 			},
 		})
 		// manifestV2 has the same operation but a new revision
-		manifestV2, _ := json.Marshal(map[string]interface{}{
+		manifestV2, _ := json.Marshal(map[string]any{
 			"version":     1,
 			"revision":    "rev-v2",
 			"generatedAt": "2024-01-02T00:00:00Z",
@@ -531,16 +534,16 @@ func TestPQLManifest(t *testing.T) {
 				return manifestFetchCount.Load() >= 2
 			}, 5*time.Second, 50*time.Millisecond)
 
-			// 4. After manifest reload, the operation should still be a cache HIT
-			// because the SHA is the same — no revision in the cache key.
-			res, err = xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
-				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + employeesHash + `"}}`),
-				Header:        header,
-			})
-			require.NoError(t, err)
-			require.Equal(t, expectedEmployeesBody, res.Body)
-			require.Equal(t, "HIT", res.Response.Header.Get(core.PersistedOperationCacheHeader))
+			// 4. The new revision has its own cache entry, populated asynchronously.
+			assert.Eventually(t, func() bool {
+				res, err = xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+					OperationName: []byte(`"Employees"`),
+					Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + employeesHash + `"}}`),
+					Header:        header,
+				})
+				return err == nil && res.Body == expectedEmployeesBody &&
+					res.Response.Header.Get(core.PersistedOperationCacheHeader) == "HIT"
+			}, 5*time.Second, 10*time.Millisecond)
 		})
 	})
 
@@ -561,7 +564,7 @@ func TestPQLManifest(t *testing.T) {
 			// pre-processed all operations through the full pipeline at startup.
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -589,7 +592,7 @@ func TestPQLManifest(t *testing.T) {
 
 				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 					OperationName: []byte(`"Employees"`),
-					Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+					Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 					Header:        header,
 				})
 				require.NoError(t, err)
@@ -658,29 +661,73 @@ func TestPQLManifest(t *testing.T) {
 		})
 	})
 
-	t.Run("filesystem provider rejected for manifest", func(t *testing.T) {
+	t.Run("filesystem provider serves the manifest and picks up a new revision", func(t *testing.T) {
 		t.Parallel()
-		testenv.FailsOnStartup(t, &testenv.Config{
+
+		employeesHash := "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"
+		addedHash := "da7b196c305087a40625b93073c796f9182e5693ac764fb72050c24f8c6a6071"
+
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "operations"), 0o755))
+		manifestPath := filepath.Join(dir, "operations", "manifest.json")
+		// Write to a temporary file and rename it, so the router never reads a partial file.
+		writeManifest := func(manifest string) {
+			require.NoError(t, os.WriteFile(manifestPath+".tmp", []byte(manifest), 0o644))
+			require.NoError(t, os.Rename(manifestPath+".tmp", manifestPath))
+		}
+		writeManifest(`{"version":1,"revision":"rev-v1","generatedAt":"2024-01-01T00:00:00Z","operations":{"` +
+			employeesHash + `":"query Employees {\n  employees {\n    id\n    }\n}"}}`)
+
+		testenv.Run(t, &testenv.Config{
 			RouterOptions: []core.Option{
 				core.WithPersistedOperationsConfig(config.PersistedOperationsConfig{
 					Manifest: config.PQLManifestConfig{
 						Enabled:      true,
-						PollInterval: 10 * time.Second,
-						PollJitter:   5 * time.Second,
+						FileName:     "manifest.json",
+						PollInterval: 100 * time.Millisecond,
+						PollJitter:   5 * time.Millisecond,
 					},
 					Storage: config.PersistedOperationsStorageConfig{
-						ProviderID: "local",
+						ProviderID:   "local",
+						ObjectPrefix: "operations",
 					},
 				}),
 				core.WithStorageProviders(config.StorageProviders{
 					FileSystem: []config.FileSystemStorageProvider{
-						{ID: "local", Path: "."},
+						{ID: "local", Path: dir},
 					},
 				}),
 			},
-		}, func(t *testing.T, err error) {
-			require.ErrorContains(t, err, "filesystem storage provider")
-			require.ErrorContains(t, err, "not supported for PQL manifest")
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			header := make(http.Header)
+			header.Add("graphql-client-name", "my-client")
+
+			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+				OperationName: []byte(`"Employees"`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + employeesHash + `"}}`),
+				Header:        header,
+			})
+			require.NoError(t, err)
+			require.Equal(t, expectedEmployeesBody, res.Body)
+
+			res, err = xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+				Extensions: []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + addedHash + `"}}`),
+				Header:     header,
+			})
+			require.NoError(t, err)
+			require.Equal(t, persistedNotFoundResp, res.Body)
+
+			writeManifest(`{"version":1,"revision":"rev-v2","generatedAt":"2024-01-02T00:00:00Z","operations":{"` +
+				addedHash + `":"query { employees { id } }"}}`)
+
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+					Extensions: []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + addedHash + `"}}`),
+					Header:     header,
+				})
+				require.NoError(c, err)
+				require.Equal(c, expectedEmployeesBody, res.Body)
+			}, 5*time.Second, 50*time.Millisecond)
 		})
 	})
 
@@ -717,7 +764,7 @@ func TestPQLManifest(t *testing.T) {
 			// from the manifest, but all processing caches should be cold.
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -764,7 +811,7 @@ func TestPQLManifest(t *testing.T) {
 			// With custom warmup config, all caches should still be warm on the first request.
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -823,7 +870,7 @@ func TestPQLManifest(t *testing.T) {
 
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 				OperationName: []byte(`"Employees"`),
-				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "dc67510fb4289672bea757e862d6b00e83db5d3cbbcfb15260601b6f29bb2b8f"}}`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
 				Header:        header,
 			})
 			require.NoError(t, err)
@@ -968,7 +1015,7 @@ func TestPQLManifest(t *testing.T) {
 				}),
 			},
 		}, func(t *testing.T, err error) {
-			require.ErrorContains(t, err, "PQL manifest not found on CDN")
+			require.ErrorContains(t, err, "manifest not found on CDN")
 		})
 	})
 }

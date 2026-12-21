@@ -10,19 +10,24 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cespare/xxhash/v2"
+	cachedirective "github.com/pquerna/cachecontrol/cacheobject"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 
 	"github.com/wundergraph/astjson"
+
 	graphqlmetrics "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
 	rcontext "github.com/wundergraph/cosmo/router/internal/context"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/pkg/authentication"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
+	pubsub "github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
+	"github.com/wundergraph/cosmo/router/pkg/routerconfig"
 	ctrace "github.com/wundergraph/cosmo/router/pkg/trace"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
@@ -139,7 +144,8 @@ type RequestContext interface {
 	SetWildcardScope(wildcard bool)
 
 	// SetCustomFieldValueRenderer overrides the default field value rendering behavior
-	// This can be used, e.g. to obfuscate sensitive data in the response
+	// This can be used, e.g. to obfuscate sensitive data in the response.
+	// A renderer set on a WebSocket upgrade is shared by concurrent operations on that connection.
 	SetCustomFieldValueRenderer(renderer resolve.FieldValueRenderer)
 
 	// SetForceSha256Compute forces the computation of the Sha256Hash of the operation
@@ -268,8 +274,11 @@ type requestContext struct {
 	request *http.Request
 	// operation is the GraphQL operation context
 	operation *operationContext
+	// cacheControl is the Cache-Control the client sent, nil when absent or malformed
+	cacheControl *cachedirective.RequestCacheDirectives
 	// subgraphResolver can be used to resolve Subgraph by ID or by request
 	subgraphResolver *SubgraphResolver
+	executionConfig  *routerconfig.ExecutionConfig
 	// dataSourceNames the list of datasource involved in resolving the operation
 	dataSourceNames []string
 	// graphQLErrorServices are the services that produced the GraphQL errors
@@ -280,10 +289,48 @@ type requestContext struct {
 	telemetry *requestTelemetryAttributes
 	// expressionContext is the context that will be provided to a compiled expression in order to retrieve data via dynamic expressions
 	expressionContext expr.Context
+	// accessLogExprContext is shared by the router access log fields and filter after request handling.
+	accessLogExprContext *expr.Context
 	// customFieldValueRenderer is used to override the default field value rendering behavior
 	customFieldValueRenderer resolve.FieldValueRenderer
 	// forceSha256Compute indicates whether the Sha256Hash of the operation should definitely be computed
 	forceSha256Compute bool
+	// responseCache counts what the response cache did for the fetches of the request
+	responseCache responseCacheStats
+}
+
+// responseCacheStats is written by concurrent fetches.
+type responseCacheStats struct {
+	fetches     atomic.Int32
+	hits        atomic.Int32
+	partialHits atomic.Int32
+}
+
+func (s *responseCacheStats) record(status resolve.ResponseCacheStatus) {
+	s.fetches.Add(1)
+	switch status {
+	case resolve.ResponseCacheStatusHit:
+		s.hits.Add(1)
+	case resolve.ResponseCacheStatusPartialHit:
+		s.partialHits.Add(1)
+	}
+}
+
+func (c *requestContext) responseCacheStatus() (resolve.ResponseCacheStatus, bool) {
+	if c.operation.opType == OperationTypeSubscription || c.operation.opType == OperationTypeMutation {
+		return resolve.ResponseCacheStatusNotCacheable, false
+	}
+	fetches, hits := c.responseCache.fetches.Load(), c.responseCache.hits.Load()
+	switch {
+	case fetches == 0:
+		return resolve.ResponseCacheStatusNotCacheable, false
+	case hits == fetches:
+		return resolve.ResponseCacheStatusHit, true
+	case hits > 0 || c.responseCache.partialHits.Load() > 0:
+		return resolve.ResponseCacheStatusPartialHit, true
+	default:
+		return resolve.ResponseCacheStatusMiss, true
+	}
 }
 
 type headerBuilder struct {
@@ -303,15 +350,12 @@ func (c *headerBuilder) HeadersForSubgraph(subgraphName string) (http.Header, ui
 }
 
 func SubgraphHeadersBuilder(ctx *requestContext, headerPropagation *HeaderPropagation, executionPlan plan.Plan) resolve.SubgraphHeadersBuilder {
-
 	keyGen := xxhash.New()
 
-	switch p := executionPlan.(type) {
-	case *plan.SynchronousResponsePlan:
-		headers := make(map[string]*HeaderWithHash, len(p.Response.DataSources))
-		for i := range p.Response.DataSources {
-			h, hh := headerPropagation.BuildRequestHeaderForSubgraph(p.Response.DataSources[i].Name, ctx)
-			headers[p.Response.DataSources[i].Name] = &HeaderWithHash{
+	makeHeaders := func(headers map[string]*HeaderWithHash, dataSources []resolve.DataSourceInfo) {
+		for i := range dataSources {
+			h, hh := headerPropagation.BuildRequestHeaderForSubgraph(dataSources[i].Name, ctx)
+			headers[dataSources[i].Name] = &HeaderWithHash{
 				Header: h,
 				Hash:   hh,
 			}
@@ -319,22 +363,38 @@ func SubgraphHeadersBuilder(ctx *requestContext, headerPropagation *HeaderPropag
 			binary.LittleEndian.PutUint64(b[:], hh)
 			_, _ = keyGen.Write(b[:])
 		}
+	}
+
+	switch p := executionPlan.(type) {
+	case *plan.SynchronousResponsePlan:
+		headers := make(map[string]*HeaderWithHash, len(p.Response.DataSources))
+		makeHeaders(headers, p.Response.DataSources)
+
+		return &headerBuilder{
+			headers: headers,
+			allHash: keyGen.Sum64(),
+		}
+	case *plan.DeferResponsePlan:
+		headers := make(map[string]*HeaderWithHash, len(p.Response.Response.DataSources))
+		makeHeaders(headers, p.Response.Response.DataSources)
+
 		return &headerBuilder{
 			headers: headers,
 			allHash: keyGen.Sum64(),
 		}
 	case *plan.SubscriptionResponsePlan:
 		headers := make(map[string]*HeaderWithHash, len(p.Response.Response.DataSources)+1)
-		for i := range p.Response.Response.DataSources {
-			h, hh := headerPropagation.BuildRequestHeaderForSubgraph(p.Response.Response.DataSources[i].Name, ctx)
-			headers[p.Response.Response.DataSources[i].Name] = &HeaderWithHash{
-				Header: h,
-				Hash:   hh,
+		makeHeaders(headers, p.Response.Response.DataSources)
+
+		// avoid adding header rules for pubsub triggers sources, as no headers are passed to them.
+		_, isPubSub := p.Response.Trigger.Source.(pubsub.SubscriptionDataSource)
+		if isPubSub {
+			return &headerBuilder{
+				headers: headers,
+				allHash: keyGen.Sum64(),
 			}
-			var b [8]byte
-			binary.LittleEndian.PutUint64(b[:], hh)
-			_, _ = keyGen.Write(b[:])
 		}
+
 		h, hh := headerPropagation.BuildRequestHeaderForSubgraph(p.Response.Trigger.SourceName, ctx)
 		headers[p.Response.Trigger.SourceName] = &HeaderWithHash{
 			Header: h,
@@ -603,6 +663,10 @@ type OperationContext interface {
 	// in Middleware is recommended
 	Timings() OperationTimings
 
+	// Complexity returns the measurements from query complexity validation.
+	// The second result is false until validation measures the operation.
+	Complexity() (OperationComplexity, bool)
+
 	// Cost returns cost results for the operation.
 	// This should be called after planning is complete; using in Middleware is recommended.
 	Cost() (OperationCost, error)
@@ -647,6 +711,7 @@ type operationContext struct {
 	planCacheHit     bool
 	initialPayload   []byte
 	extensions       []byte
+	inlineArguments  []string
 	persistedID      string
 	// Hash on the original operation
 	sha256Hash string
@@ -656,6 +721,8 @@ type operationContext struct {
 	normalizationCacheHit          bool
 	variablesNormalizationCacheHit bool
 	variablesRemappingCacheHit     bool
+
+	complexity complexityResult
 
 	// Costs related fields used as a cache through the lifetime of operation.
 	costEstimated    int  // populated after planning
@@ -676,6 +743,10 @@ type operationContext struct {
 
 func (o *operationContext) Variables() *astjson.Value {
 	return o.variables
+}
+
+func (o *operationContext) VariablesView() resolve.VariablesView {
+	return resolve.NewVariablesView(o.variables, o.remapVariables)
 }
 
 func (o *operationContext) Files() []*httpclient.FileUpload {
@@ -742,6 +813,30 @@ type OperationTimings struct {
 	ValidationTime    time.Duration
 	PlanningTime      time.Duration
 	NormalizationTime time.Duration
+}
+
+// OperationComplexity holds the measurements used by the router's complexity limits.
+type OperationComplexity struct {
+	Depth       int
+	TotalFields int
+	// RootFields counts root fields without an alias.
+	RootFields int
+	// RootFieldAliases counts aliased root fields.
+	RootFieldAliases int
+}
+
+// complexityResult is the outcome of query complexity validation for one operation.
+// The zero value means validation has not measured the operation.
+type complexityResult struct {
+	value    OperationComplexity
+	measured bool
+}
+
+func (o *operationContext) Complexity() (OperationComplexity, bool) {
+	if o == nil {
+		return OperationComplexity{}, false
+	}
+	return o.complexity.value, o.complexity.measured
 }
 
 type QueryPlanStats struct {
@@ -906,6 +1001,21 @@ func (s *SubgraphResolver) BySubgraphURL(u string) *Subgraph {
 	return s.subgraphsByURL[u]
 }
 
+// ExecutionConfigFromContext returns the execution config of the base or
+// feature-flag graph serving the request, or nil if no graph was selected.
+// Modules can pass RequestContext.Request().Context().
+//
+// The pointer is stable for the lifetime of that graph instance. All requests
+// served by it receive the same pointer, including after a reload that reuses
+// the graph. A rebuilt graph gets a distinct pointer even if its config is
+// identical. Modules can use the pointer as a process-local cache key.
+func ExecutionConfigFromContext(ctx context.Context) *routerconfig.ExecutionConfig {
+	if rc := getRequestContext(ctx); rc != nil {
+		return rc.executionConfig
+	}
+	return nil
+}
+
 func withSubgraphResolver(ctx context.Context, resolver *SubgraphResolver) context.Context {
 	return context.WithValue(ctx, rcontext.SubgraphResolverContextKey, resolver)
 }
@@ -916,6 +1026,8 @@ func subgraphResolverFromContext(ctx context.Context) *SubgraphResolver {
 }
 
 type requestContextOptions struct {
+	executionConfig               *routerconfig.ExecutionConfig
+	subgraphResolver              *SubgraphResolver
 	operationContext              *operationContext
 	requestLogger                 *zap.Logger
 	metricSetAttributes           map[string]string
@@ -930,7 +1042,6 @@ type requestContextOptions struct {
 }
 
 func buildRequestContext(opts requestContextOptions) *requestContext {
-
 	rootCtx := expr.Context{
 		Request: expr.LoadRequest(opts.r),
 	}
@@ -951,6 +1062,7 @@ func buildRequestContext(opts requestContextOptions) *requestContext {
 			tracingAttributeExpressions:   opts.tracingAttributeExpressions,
 		},
 		expressionContext: rootCtx,
-		subgraphResolver:  subgraphResolverFromContext(opts.r.Context()),
+		executionConfig:   opts.executionConfig,
+		subgraphResolver:  opts.subgraphResolver,
 	}
 }

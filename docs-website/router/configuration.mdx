@@ -5,6 +5,8 @@ icon: "circle-info"
 sidebarTitle: "Overview"
 ---
 
+import RouterConfigWatchWarning from '/snippets/router-config-watch-warning.mdx';
+
 The router provides three different ways of customization:
 
 1. **Configure the router runtime:** You can specify a for convenience or pass [environment variables](/router/configuration#environment-variables). In both ways, you can configure the global behavior of the router. For a full reference of all available options see below or use your [IDE of choice](/router/configuration#config-validation-and-auto-completion).
@@ -140,7 +142,8 @@ The following sections describe each configuration in detail with all available 
 | JSON_LOG                         | json_log                         | <Icon icon="square" />                        | Render the log output in JSON format (true) or human readable (false)                                                                                                                              | true                             |
 | LOG_SERVICE_NAME                 | log_service_name                 | <Icon icon="square" />                        | The service name used in the `service` field of log entries.                                                                                                                                       | @wundergraph/router              |
 | SHUTDOWN_DELAY                   | shutdown_delay                   | <Icon icon="square" />                        | Maximum time in seconds the server has to shutdown gracefully. Should be higher than `GRACE_PERIOD`                                                                                                | 60s                              |
-| GRACE_PERIOD                     | grace_period                     | <Icon icon="square" />                        | Maximum time in seconds the server has between schema updates to gracefully clean up all resources. Should be smaller than `SHUTDOWN_DELAY`                                                        | 30s                              |
+| GRACE_PERIOD                     | grace_period                     | <Icon icon="square" />                        | Maximum time the router waits for in-flight requests and resource cleanup when it shuts down, and when it replaces the old graph after a schema update. Should be smaller than `SHUTDOWN_DELAY`.   | 30s                              |
+| DRAIN_PERIOD                     | drain_period                     | <Icon icon="square" />                        | Maximum time the router drains keep-alive connections after a stop signal, before it shuts down. While draining, every response carries `Connection: close` and the readiness check returns `503`. The drain ends early once all client connections are closed. Set `0s` to disable it. An explicit value must satisfy `DRAIN_PERIOD + GRACE_PERIOD <= SHUTDOWN_DELAY`. See [Graceful shutdown](/router/deployment#graceful-shutdown).| `SHUTDOWN_DELAY - GRACE_PERIOD`  |
 | POLL_INTERVAL                    | poll_interval                    | <Icon icon="square" />                        | The interval of how often the router should check for new schema updates                                                                                                                           | 10s                              |
 | POLL_JITTER                      | poll_jitter                      | <Icon icon="square" />                        | The maximum delay added to the poll interval to mitigate thundering herd issues in router fleets scenarios.                                                                                        | 5s                               |
 | HEALTH_CHECK_PATH                | health_check_path                | <Icon icon="square" />                        | Health check path. Returns `200` when the router is alive                                                                                                                                          | /health                          |
@@ -181,6 +184,8 @@ The router is capable of reloading itself using an updated config without a full
 
 - Sending a `SIGHUP` signal to the router process.
 - Configuring the `watch_config` section to automatically check the configuration for changes at regular intervals.
+
+<RouterConfigWatchWarning />
 
 ```yaml config.yaml
 watch_config:
@@ -229,6 +234,7 @@ For a detailed example, please refer to the [Access Logs](/router/access-logs) s
 | ACCESS_LOGS_FILE_OUTPUT_PATH                 | access_logs.output.file.path                     | <Icon icon="square" /> | The path to the log file. The path is used to specify the path to the log file.                                                                                                                                                                                                                                                                                                                                                                                                                                 |               |
 | ACCESS_LOGS_FILE_OUTPUT_MODE                 | access_logs.output.file.mode                     | <Icon icon="square" /> | The file mode (permissions) for the log file as an octal string. Must be exactly 3 octal digits (0-7), optionally prefixed with '0' (e.g., '640', '0640', '755', '0755'). The default value is '0640'.                                                                                                                                                                                                                                                                                                          |               |
 |                                              | access_logs.router                               | <Icon icon="square" /> | The configuration for access logs for the router.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |               |
+| ACCESS_LOGS_ROUTER_FILTER | access_logs.router.filter | <Icon icon="square" /> | Boolean [expression](/router/access-logs#filter-access-logs) controlling router access log emission. True includes the entry. Empty includes all entries. Evaluation errors preserve the entry. Panic entries are always logged. | "" |
 | ACCESS_LOGS_ROUTER_FIELDS                    | access_logs.router.fields                        | <Icon icon="square" /> | The fields to add to the access logs for router. The fields are added to the logs as key-value pairs.                                                                                                                                                                                                                                                                                                                                                                                                           | []            |
 |                                              | access_logs.router.fields.key                    | <Icon icon="square" /> | The key of the field to add to the logs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |               |
 |                                              | access_logs.router.fields.default                | <Icon icon="square" /> | The default value of the field. If the value is not set, value_from is used. If both value and value_from are set, value_from has precedence and in case of a missing value_from, the default value is used.                                                                                                                                                                                                                                                                                                    |               |
@@ -237,6 +243,7 @@ For a detailed example, please refer to the [Access Logs](/router/access-logs) s
 |                                              | access_logs.router.value_from.context_field      | <Icon icon="square" /> | The field name of the context from which to extract the value. The value is only extracted when a context is available otherwise the default value is used. **One of:** [ "operation_name", "operation_type", "operation_service_names", "operation_hash", "persisted_operation_sha256", "operation_sha256", "response_error_message", "graphql_error_codes", "graphql_error_service_names", "operation_parsing_time", "operation_validation_time", "operation_planning_time", "operation_normalization_time" ] |               |
 | ACCESS_LOGS_ROUTER_IGNORE_QUERY_PARAMS_LIST  | access_logs.router.ignore_query_params_list      | <Icon icon="square" /> | A list of query parameter names to ignore/exclude from the query field in access logs. This is useful for filtering out sensitive information from query parameters, especially when GraphQL requests are made over GET.                                                                                                                                                                                                                                                                                        | ["variables"] |
 |                                              | access_logs.subgraphs                            | <Icon icon="square" /> | The subgraph access logs configuration                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |               |
+| ACCESS_LOGS_SUBGRAPH_FILTER | access_logs.subgraphs.filter | <Icon icon="square" /> | Boolean [expression](/router/access-logs#filter-subgraph-access-logs) controlling subgraph access log emission independently of router logs. True includes the entry. Empty includes all entries. Evaluation errors preserve the entry. | "" |
 | ACCESS_LOGS_SUBGRAPH_ENABLED                 | access_logs.subgraphs.enabled                    | <Icon icon="square" /> | Enable the subgraphs access logs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | false         |
 | ACCESS_LOGS_SUBGRAPH_FIELDS                  | access_logs.subgraphs.fields                     | <Icon icon="square" /> | The fields to add to the logs when printing subgraph access logs. The fields are added to the logs as key-value pairs.                                                                                                                                                                                                                                                                                                                                                                                          |               |
 |                                              | access_logs.subgraphs.fields.key                 | <Icon icon="square" /> | The key of the field to add to the logs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |               |
@@ -334,10 +341,13 @@ The Model Context Protocol (MCP) server allows AI models to discover and interac
 | MCP_ENABLED                     | mcp.enabled                     | <Icon icon="square" /> | Enable or disable the MCP server                                                                                                                             | false          |
 | MCP_SERVER_LISTEN_ADDR          | mcp.server.listen_addr          | <Icon icon="square" /> | The address and port where the MCP server will listen for requests                                                                                           | localhost:5025 |
 | MCP_ROUTER_URL                  | mcp.router_url                  | <Icon icon="square" /> | Custom URL to use for the router GraphQL endpoint in MCP. Use this when your router is behind a proxy; used in MCP responses to provide the real router URL. | -              |
-| MCP_STORAGE_PROVIDER_ID         | mcp.storage.provider_id         | <Icon icon="square" /> | The ID of a storage provider to use for loading GraphQL operations. Only file_system providers are supported.                                                | -              |
+| MCP_STORAGE_PROVIDER_ID         | mcp.storage.provider_id         | <Icon icon="square" /> | The ID of a storage provider to use for loading GraphQL operations. With mcp.storage.object_path, file_system and s3 providers are supported. Without it, only file_system providers are supported. | -              |
+| MCP_STORAGE_OBJECT_PATH         | mcp.storage.object_path         | <Icon icon="square" /> | The path of an operation manifest in the storage provider. When set, the router loads operations from the manifest and polls it for a new revision. | -              |
+| MCP_STORAGE_POLL_INTERVAL       | mcp.storage.poll_interval       | <Icon icon="square" /> | How often the router polls the operation manifest for a new revision. The minimum is 1s.                                                                     | 10s            |
 | MCP_SESSION_STATELESS           | mcp.session.stateless           | <Icon icon="square" /> | Whether the MCP server should operate in stateless mode. When true, no server-side session state is maintained between requests.                             | true           |
 | MCP_GRAPH_NAME                  | mcp.graph_name                  | <Icon icon="square" /> | The name of the graph this router exposes via MCP. Used to build the MCP server name (wundergraph-cosmo-$graph_name) and for logging; it does not select a different graph.  | mygraph        |
 | MCP_EXCLUDE_MUTATIONS           | mcp.exclude_mutations           | <Icon icon="square" /> | Whether to exclude mutation operations from being exposed                                                                                                    | false          |
+| MCP_SERVERS_ONLY                | mcp.servers_only                | <Icon icon="square" /> | Serve only the MCP servers in `mcp.servers`, and no MCP server on `/mcp`                                                                                     | false          |
 | MCP_ENABLE_ARBITRARY_OPERATIONS | mcp.enable_arbitrary_operations | <Icon icon="square" /> | Whether to allow arbitrary GraphQL operations to be executed. <Warning>   Security risk: Should only be enabled in secure, internal environments. </Warning> | false          |
 | MCP_EXPOSE_SCHEMA               | mcp.expose_schema               | <Icon icon="square" /> | Whether to expose the full GraphQL schema. <Warning>   Security risk: Should only be enabled in secure, internal environments. </Warning>                    | false          |
 | MCP_OMIT_TOOL_NAME_PREFIX       | mcp.omit_tool_name_prefix       | <Icon icon="square" /> | When enabled, MCP tool names generated from GraphQL operations omit the `execute_operation_` prefix.                                                         | false          |
@@ -354,6 +364,8 @@ mcp:
   router_url: "https://your-public-router-url.example.com/graphql" # Optional: Used in MCP responses when your router is behind a proxy.
   storage:
     provider_id: "mcp" # References a file_system provider defined below
+    object_path: "manifest.json" # Optional: Load operations from an operation manifest
+    poll_interval: 10s # Optional: How often to poll the manifest for a new revision
   session:
     stateless: true # Optional: When true, no server-side session state is kept
   graph_name: "my-graph"
@@ -373,6 +385,11 @@ For more details on how to use the MCP server, see the [MCP Integration document
 ## TLS
 
 The Router supports TLS and mTLS for secure communication with your clients and infrastructure components like load balancer.
+
+| Environment Variable | YAML           | Required               | Description                                                                                                                                 | Default Value |
+| -------------------- | -------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| TLS_WATCH            | watch          | <Icon icon="square" /> | Enables certificate/key reloading for router server and HTTP/gRPC subgraph TLS. Excludes CA bundles. | false         |
+| TLS_WATCH_INTERVAL   | watch_interval | <Icon icon="square" /> | How often certificate/key files are checked for changes. | 1s            |
 
 ### Server TLS
 
@@ -416,33 +433,77 @@ tls:
       cert_file: ../your/cert.pem
 ```
 
-### Outbound Client TLS (mTLS to Subgraphs)
+### Outbound TLS to Subgraphs
 
-Configure TLS client certificates for outbound connections from the router to subgraphs. See [Outbound mTLS to Subgraphs](/router/security/tls#router-mtls) for details.
+Configure TLS for outbound connections from router to subgraphs.
+See [TLS](/router/security/tls) for details.
 
-| Environment Variable                      | YAML                                          | Required               | Description                                                                                                                   | Default Value |
-| ----------------------------------------- | --------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| TLS_CLIENT_CERT_FILE                      | tls.client.all.cert_file                      | <Icon icon="square" /> | Path to the client certificate chain file for authenticating the router to subgraphs.                                         |               |
-| TLS_CLIENT_KEY_FILE                       | tls.client.all.key_file                       | <Icon icon="square" /> | Path to the client private key file.                                                                                          |               |
-| TLS_CLIENT_CA_FILE                        | tls.client.all.ca_file                        | <Icon icon="square" /> | Path to a custom CA certificate file for verifying subgraph server certificates.                                              |               |
-| TLS_CLIENT_INSECURE_SKIP_CA_VERIFICATION  | tls.client.all.insecure_skip_ca_verification  | <Icon icon="square" /> | Skip verification of the subgraph server certificate. Only use for development or testing.                                    | false         |
+#### HTTP Subgraphs
 
-### Example YAML config:
+Configuring a subgraph URL with a `https://` scheme activates TLS to subgraphs.
+Specifying `ca_file` additionally verifies a subgraphs certificate against that CA certificate.  
+Additionally specifying `cert_file` and `key_file` enables mTLS on subgraph connections.
+
+The following settings configure TLS for HTTP based subgraphs.
+
+| Environment Variable                          | YAML                                          | Required               | Description                                                                                         | Default Value |
+| --------------------------------------------- | --------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------- | ------------- |
+| TLS_CLIENT_ALL_CA_FILE                        | tls.client.all.ca_file                        | <Icon icon="square" /> | Path to a custom CA certificate file for verifying subgraph server certificates.                    |               |
+| TLS_CLIENT_ALL_CERT_FILE                      | tls.client.all.cert_file                      | <Icon icon="square" /> | Path to the client certificate chain file for authenticating the router to subgraphs. Enables mTLS. |               |
+| TLS_CLIENT_ALL_KEY_FILE                       | tls.client.all.key_file                       | <Icon icon="square" /> | Path to the client private key file. Enables mTLS.                                                  |               |
+| TLS_CLIENT_ALL_INSECURE_SKIP_CA_VERIFICATION  | tls.client.all.insecure_skip_ca_verification  | <Icon icon="square" /> | Skip verification of the subgraph server certificate. Only use for development or testing.          | false         |
+
+##### Example YAML config:
 
 ```yaml config.yaml
 version: "1"
 
 tls:
   client:
-    all:
+    all: # global tls configuration affecting all HTTP subgraphs
       cert_file: /path/to/client.crt
       key_file: /path/to/client.key
       ca_file: /path/to/ca.crt
-    subgraphs:
+    subgraphs: # additional overwrites for specific HTTP subgraphs
       products:
         cert_file: /path/to/products-client.crt
         key_file: /path/to/products-client.key
 ```
+
+#### gRPC Subgraphs
+
+The configuration settings above are not applied to gRPC subgraphs.
+For gRPC subgraphs, TLS must be explicitly enabled with `enabled: true`.
+
+| Environment Variable                               | YAML                                               | Required                | Description                                                                                              | Default Value |
+| -------------------------------------------------- | -------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------- |
+| TLS_CLIENT_GRPC_ALL_ENABLED                        | tls.client_grpc.all.enabled                        | <Icon icon="check-square" /> | Enable TLS for all gRPC subgraph connections.                                                       |               |
+| TLS_CLIENT_GRPC_ALL_CA_FILE                        | tls.client_grpc.all.ca_file                        | <Icon icon="square" /> | Path to a custom CA certificate file for verifying gRPC subgraph server certificates.                    |               |
+| TLS_CLIENT_GRPC_ALL_CERT_FILE                      | tls.client_grpc.all.cert_file                      | <Icon icon="square" /> | Path to the client certificate chain file for authenticating the router to gRPC subgraphs. Enables mTLS. |               |
+| TLS_CLIENT_GRPC_ALL_KEY_FILE                       | tls.client_grpc.all.key_file                       | <Icon icon="square" /> | Path to the client private key file. Enables mTLS.                                                       |               |
+| TLS_CLIENT_GRPC_ALL_INSECURE_SKIP_CA_VERIFICATION  | tls.client_grpc.all.insecure_skip_ca_verification  | <Icon icon="square" /> | Skip verification of the gRPC subgraph server certificate. Only use for development or testing.          | false         |
+
+##### Example YAML config:
+
+```yaml config.yaml
+version: "1"
+
+tls:
+  client_grpc:
+    all: # global TLS configuration for all gRPC subgraphs
+      enabled: true
+      cert_file: /path/to/client.crt
+      key_file: /path/to/client.key
+      ca_file: /path/to/ca.crt
+    subgraphs: # per-subgraph overrides
+      products:
+        enabled: true
+        cert_file: /path/to/products-client.crt
+        key_file: /path/to/products-client.key
+      projects:
+        enabled: false # specifically disable TLS for this subgraph
+```
+
 
 ## Compliance
 
@@ -525,7 +586,7 @@ telemetry:
 | Environment Variable                 | YAML                         | Required                                      | Description                                                                                                                                                                                                                                                                          | Default Value |
 | ------------------------------------ | ---------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
 | TRACING_ENABLED                      | enabled                      | <Icon icon="square" />                        |                                                                                                                                                                                                                                                                                      | true          |
-| TRACING_SAMPLING_RATE                | sampling_rate                | <Icon icon="square-check" iconType="solid" /> | The sampling rate for the traces. The value must be between 0 and 1. If the value is 0, no traces will be sampled. If the value is 1, all traces will be sampled. For managed plans, the trace sampling rate will not exceed the rate imposed by the organization limit of the plan. | 1             |
+| TRACING_SAMPLING_RATE                | sampling_rate                | <Icon icon="square-check" iconType="solid" /> | The sampling rate for the traces. The value must be between 0 and 1. If the value is 0, no traces will be sampled. If the value is 1, all traces will be sampled. For managed plans, the Cosmo Cloud exporter's sampling rate will not exceed your account's trace sampling limit.   | 1             |
 | TRACING_PARENT_BASED_SAMPLER         | parent_based_sampler         | <Icon icon="square-check" iconType="solid" /> | Enable the parent-based sampler. The parent-based sampler is used to sample the traces based on the parent trace.                                                                                                                                                                    | true          |
 | TRACING_BATCH_TIMEOUT                | batch_timeout                | <Icon icon="square" />                        | The maximum delay allowed before spans are exported.                                                                                                                                                                                                                                 | 10s           |
 | TRACING_EXPORT_GRAPHQL_VARIABLES     | export_graphql_variables     | <Icon icon="square" />                        | Export GraphQL variables as span attribute. Variables may contain sensitive data.                                                                                                                                                                                                    | false         |
@@ -560,13 +621,14 @@ telemetry:
 
 ### Exporters
 
-| Environment Variable | YAML     | Required               | Description       | Default Value |
-| -------------------- | -------- | ---------------------- | ----------------- | ------------- |
-|                      | diabled  | <Icon icon="square" /> | bool              |               |
-|                      | exporter | <Icon icon="square" /> | one of: http,grpc |               |
-|                      | endpoint | <Icon icon="square" /> |                   |               |
-|                      | path     | <Icon icon="square" /> |                   |               |
-|                      | headers  | <Icon icon="square" /> |                   |               |
+| Environment Variable | YAML          | Required               | Description                                                                                                                        | Default Value |
+| -------------------- | ------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+|                      | disabled      | <Icon icon="square" /> | bool                                                                                                                               |               |
+|                      | exporter      | <Icon icon="square" /> | one of: http,grpc                                                                                                                  |               |
+|                      | endpoint      | <Icon icon="square" /> |                                                                                                                                    |               |
+|                      | path          | <Icon icon="square" /> |                                                                                                                                    |               |
+|                      | headers       | <Icon icon="square" /> |                                                                                                                                    |               |
+|                      | sampling_rate | <Icon icon="square" /> | The share of the recorded traces sent to this exporter. See [Per-exporter sampling](/router/open-telemetry#per-exporter-sampling). | 1             |
 
 ### Example YAML config:
 
@@ -585,6 +647,8 @@ telemetry:
         # headers: {Authorization: Bearer <my-token>}
         batch_timeout: 10s
         export_timeout: 30s
+        # Defaults to 1, every recorded trace.
+        sampling_rate: 0.5
 ```
 
 ### Propagation
@@ -659,16 +723,20 @@ This option may change or be removed in future versions as the OpenTelemetry SDK
 
 ### OTLP
 
-| Environment Variable               | YAML                  | Required                                      | Description                                                                                                                                               | Default Value |
-| ---------------------------------- | --------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| METRICS_OTLP_ENABLED               | enabled               | <Icon icon="square-check" iconType="solid" /> | Enables OTEL metrics instrumentation                                                                                                                      | true          |
-| METRICS_OTLP_ROUTER_RUNTIME        | router_runtime        | <Icon icon="square" />                        | Enable the collection of metrics for the router runtime.                                                                                                  | true          |
-| METRICS_OTLP_GRAPHQL_CACHE         | graphql_cache         | <Icon icon="square" />                        | Enable the collection of metrics for the GraphQL operation router caches.                                                                                 | false         |
-| METRICS_OTLP_EXCLUDE_METRICS       | exclude_metrics       | <Icon icon="square" />                        | The metrics to exclude from the OTEL metrics. Accepts a list of Go regular expressions. Use https://regex101.com/ to test your regular expressions.       | []            |
-| METRICS_OTLP_EXCLUDE_METRIC_LABELS | exclude_metric_labels | <Icon icon="square" />                        | The metric labels to exclude from the OTEL metrics. Accepts a list of Go regular expressions. Use https://regex101.com/ to test your regular expressions. | []            |
-| METRICS_OTLP_CONNECTION_STATS      | connection_stats      | <Icon icon="square" />                        | Enable connection metrics.                                                                                                                                | false         |
-| METRICS_OTLP_CIRCUIT_BREAKER       | circuit_breaker       | <Icon icon="square" />                        | Ensure that circuit breaker metrics are enabled for OTEL.                                                                                                 | false         |
-| METRICS_OTLP_STREAM                | streams               | <Icon icon="square" />                        | Enable Cosmo Streams metrics.                                                                                                                             | false         |
+| Environment Variable               | YAML                  | Required                                      | Description                                                                                                                                                                | Default Value |
+| ---------------------------------- | --------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| METRICS_OTLP_ENABLED               | enabled               | <Icon icon="square-check" iconType="solid" /> | Enables OTEL metrics instrumentation                                                                                                                                       | true          |
+| METRICS_OTLP_ROUTER_RUNTIME        | router_runtime        | <Icon icon="square" />                        | Enable the collection of metrics for the router runtime.                                                                                                                   | true          |
+| METRICS_OTLP_GRAPHQL_CACHE         | graphql_cache         | <Icon icon="square" />                        | Enable the collection of metrics for the GraphQL operation router caches.                                                                                                  | false         |
+| METRICS_OTLP_RESPONSE_CACHE        | response_cache        | <Icon icon="square" />                        | Enable the collection of metrics for the [response cache](/router/response-cache/observability#cache-health). | false         |
+| METRICS_OTLP_EXCLUDE_METRICS       | exclude_metrics       | <Icon icon="square" />                        | The metrics to exclude from the OTEL metrics. Accepts a list of Go regular expressions. Use https://regex101.com/ to test your regular expressions.                        | []            |
+| METRICS_OTLP_EXCLUDE_METRIC_LABELS | exclude_metric_labels | <Icon icon="square" />                        | The metric labels to exclude from the OTEL metrics. Accepts a list of Go regular expressions. Use https://regex101.com/ to test your regular expressions.                  | []            |
+| METRICS_OTLP_CONNECTION_STATS      | connection_stats      | <Icon icon="square" />                        | Enable connection metrics.                                                                                                                                                 | false         |
+| METRICS_OTLP_NETWORK_ENABLED       | network.enabled       | <Icon icon="square" />                        | Enable per-request subgraph HTTP phase metrics: DNS lookup, TCP connect, TLS handshake, time-to-first-request-byte, time-to-last-request-byte (request transfer duration), time-to-first-byte, and time-to-last-byte (response transfer duration) histograms.                                                  | false         |
+| METRICS_OTLP_RESOLVER_ENABLED      | resolver.enabled      | <Icon icon="square" />                        | Enable resolver metrics: resolver concurrency gauges and the resolver acquire duration histogram.                                                                           | false         |
+| METRICS_OTLP_CIRCUIT_BREAKER       | circuit_breaker       | <Icon icon="square" />                        | Ensure that circuit breaker metrics are enabled for OTEL.                                                                                                                  | false         |
+| METRICS_OTLP_STREAM                | streams               | <Icon icon="square" />                        | Enable Cosmo Streams metrics.                                                                                                                                              | false         |
+| METRICS_OTLP_EXEMPLAR_FILTER       | exemplar_filter       | <Icon icon="square" />                        | Controls which measurements are eligible to record exemplars. One of: `always_off`, `trace_based`, `always_on`. See [Exemplars](/router/metrics-and-monitoring/exemplars). | always_off    |
 
 ### Metrics Log Exporter
 
@@ -689,7 +757,8 @@ Configured under `telemetry.metrics.otlp.log_exporter`. See [Metrics Log Exporte
 | attributes.default                   | <Icon icon="square" /> | The default value of the field. If the value is not set, value_from is used. If both value and value_from are set, value_from has precedence and in case of a missing value_from, the default value is used. |                                                                                                              |
 | attributes.value_from                | <Icon icon="square" /> | Defines a source for the field value e.g. from a request header or request context. If both default and value_from are set, value_from has precedence.                                                       |                                                                                                              |
 | attributes.value_from.request_header | <Icon icon="square" /> | The name of the request header from which to extract the value. The value is only extracted when a request context is available otherwise the default value is used.                                         |                                                                                                              |
-| attributes.value_from.context_field  | <Icon icon="square" /> | The field name of the context from which to extract the value. The value is only extracted when a context is available otherwise the default value is used.                                                  | One of:["operation_service_names", "graphql_error_codes", "graphql_error_service_names", "operation_sha256"] |
+| attributes.value_from.context_field  | <Icon icon="square" /> | The field name of the context from which to extract the value. The value is only extracted when a context is available otherwise the default value is used.                                                  | One of:["operation_service_names", "graphql_error_codes", "graphql_error_service_names", "operation_sha256", "operation_name", "operation_hash", "router_config_version"] |
+| attributes.value_from.expression     | <Icon icon="square" /> | The expression to evaluate for the value. If the evaluation fails, the default value is used. | |
 
 ### Example YAML config:
 
@@ -702,9 +771,20 @@ telemetry:
       enabled: true
       router_runtime: true
       graphql_cache: true
+      response_cache: false
+      connection_stats: false
+      # Per-request subgraph HTTP phase metrics (DNS, TCP connect, TLS handshake, time to first request byte, request transfer duration, time to first response byte, response transfer duration)
+      network:
+        enabled: false
+      # Resolver concurrency gauges and resolver acquire duration histogram
+      resolver:
+        enabled: false
       exclude_metrics: []
       exclude_metric_labels: []
       streams: true
+      # Record exemplars only for measurements taken within a sampled trace.
+      # One of: always_off (default), trace_based, always_on
+      exemplar_filter: always_off
       log_exporter:
         enabled: false
         # note that both exclude_metrics and include_metrics cannot be used together
@@ -723,18 +803,22 @@ telemetry:
 
 ### Prometheus
 
-| Environment Variable             | YAML                  | Required                                      | Description                                                               | Default Value    |
-| -------------------------------- | --------------------- | --------------------------------------------- | ------------------------------------------------------------------------- | ---------------- |
-| PROMETHEUS_ENABLED               | enabled               | <Icon icon="square-check" iconType="solid" /> | Enables prometheus metrics support                                        | true             |
-| PROMETHEUS_HTTP_PATH             | path                  | <Icon icon="square" />                        | The HTTP path where metrics are exposed.                                  | "/metrics"       |
-| PROMETHEUS_LISTEN_ADDR           | listen_addr           | <Icon icon="square" />                        | The address to listen on for the prometheus metrics endpoint.             | "127.0.0.1:8088" |
-| PROMETHEUS_GRAPHQL_CACHE         | graphql_cache         | <Icon icon="square" />                        | Enable the collection of metrics for the GraphQL operation router caches. | false            |
-| PROMETHEUS_CONNECTION_STATS      | connection_stats      | <Icon icon="square" />                        | Enable connection metrics.                                                | false            |
-| PROMETHEUS_EXCLUDE_METRICS       | exclude_metrics       | <Icon icon="square" />                        |                                                                           |                  |
-| PROMETHEUS_EXCLUDE_METRIC_LABELS | exclude_metric_labels | <Icon icon="square" />                        |                                                                           |                  |
-| PROMETHEUS_EXCLUDE_SCOPE_INFO    | exclude_scope_info    | <Icon icon="square" />                        | Exclude scope info from Prometheus metrics.                               | false            |
-| PROMETHEUS_CIRCUIT_BREAKER       | circuit_breaker       | <Icon icon="square" />                        | Enable the circuit breaker metrics for prometheus metric collection.      | false            |
-| PROMETHEUS_OTLP_STREAM           | streams               | <Icon icon="square" />                        | Enable Cosmo Streams metrics.                                             | false            |
+| Environment Variable             | YAML                  | Required                                      | Description                                                                                                                                                                | Default Value    |
+| -------------------------------- | --------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------| ---------------- |
+| PROMETHEUS_ENABLED               | enabled               | <Icon icon="square-check" iconType="solid" /> | Enables prometheus metrics support                                                                                                                                         | true             |
+| PROMETHEUS_HTTP_PATH             | path                  | <Icon icon="square" />                        | The HTTP path where metrics are exposed.                                                                                                                                   | "/metrics"       |
+| PROMETHEUS_LISTEN_ADDR           | listen_addr           | <Icon icon="square" />                        | The address to listen on for the prometheus metrics endpoint.                                                                                                              | "127.0.0.1:8088" |
+| PROMETHEUS_GRAPHQL_CACHE         | graphql_cache         | <Icon icon="square" />                        | Enable the collection of metrics for the GraphQL operation router caches.                                                                                                  | false            |
+| PROMETHEUS_RESPONSE_CACHE        | response_cache        | <Icon icon="square" />                        | Enable the collection of metrics for the [response cache](/router/response-cache/observability#cache-health). | false            |
+| PROMETHEUS_CONNECTION_STATS      | connection_stats      | <Icon icon="square" />                        | Enable connection metrics.                                                                                                                                                 | false            |
+| PROMETHEUS_NETWORK_ENABLED       | network.enabled       | <Icon icon="square" />                        | Enable per-request subgraph HTTP phase metrics: DNS lookup, TCP connect, TLS handshake, time-to-first-request-byte, time-to-last-request-byte (request transfer duration), time-to-first-byte, and time-to-last-byte (response transfer duration) histograms.                                                  | false            |
+| PROMETHEUS_RESOLVER_ENABLED      | resolver.enabled      | <Icon icon="square" />                        | Enable resolver metrics: resolver concurrency gauges and the resolver acquire duration histogram.                                                                           | false            |
+| PROMETHEUS_EXCLUDE_METRICS       | exclude_metrics       | <Icon icon="square" />                        |                                                                                                                                                                            |                  |
+| PROMETHEUS_EXCLUDE_METRIC_LABELS | exclude_metric_labels | <Icon icon="square" />                        |                                                                                                                                                                            |                  |
+| PROMETHEUS_EXCLUDE_SCOPE_INFO    | exclude_scope_info    | <Icon icon="square" />                        | Exclude scope info from Prometheus metrics.                                                                                                                                | false            |
+| PROMETHEUS_CIRCUIT_BREAKER       | circuit_breaker       | <Icon icon="square" />                        | Enable the circuit breaker metrics for prometheus metric collection.                                                                                                       | false            |
+| PROMETHEUS_OTLP_STREAM           | streams               | <Icon icon="square" />                        | Enable Cosmo Streams metrics.                                                                                                                                              | false            |
+| PROMETHEUS_EXEMPLAR_FILTER       | exemplar_filter       | <Icon icon="square" />                        | Controls which measurements are eligible to record exemplars. One of: `always_off`, `trace_based`, `always_on`. See [Exemplars](/router/metrics-and-monitoring/exemplars). | always_off       |
 
 ### Example YAML config:
 
@@ -750,10 +834,21 @@ telemetry:
       path: "/metrics"
       listen_addr: "127.0.0.1:8088"
       graphql_cache: true
+      response_cache: false
+      connection_stats: false
+      # Per-request subgraph HTTP phase metrics (DNS, TCP connect, TLS handshake, time to first request byte, request transfer duration, time to first response byte, response transfer duration)
+      network:
+        enabled: false
+      # Resolver concurrency gauges and resolver acquire duration histogram
+      resolver:
+        enabled: false
       exclude_metrics: []
       exclude_metric_labels: []
       streams: true
       exclude_scope_info: false
+      # Record exemplars only for measurements taken within a sampled trace.
+      # One of: always_off (default), trace_based, always_on
+      exemplar_filter: always_off
 ```
 
 ### Exporter
@@ -806,10 +901,12 @@ telemetry:
 
 ## GraphQL Metrics
 
-| Environment Variable               | YAML               | Required                                      | Description      | Default Value                         |
-| ---------------------------------- | ------------------ | --------------------------------------------- | ---------------- | ------------------------------------- |
-| GRAPHQL_METRICS_ENABLED            | enabled            | <Icon icon="square" />                        |                  | true                                  |
-| GRAPHQL_METRICS_COLLECTOR_ENDPOINT | collector_endpoint | <Icon icon="square-check" iconType="solid" /> | Default endpoint | https://cosmo-metrics.wundergraph.com |
+The router collects GraphQL schema usage metrics, which are the types, fields, and arguments each client operation uses, and sends them to the Cosmo GraphQL Metrics collector. This data powers [field-level analytics](/studio/analytics/schema-field-usage) and [breaking-change detection](/studio/schema-checks). Set `enabled` to `false` (or `GRAPHQL_METRICS_ENABLED=false`) to stop the router from collecting and sending this data.
+
+| Environment Variable               | YAML               | Required               | Description                                                                                                                           | Default Value                         |
+| ---------------------------------- | ------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| GRAPHQL_METRICS_ENABLED            | enabled            | <Icon icon="square" /> | Enable collection and export of GraphQL schema usage metrics (field-level usage) to the collector. Set to `false` to disable.         | true                                  |
+| GRAPHQL_METRICS_COLLECTOR_ENDPOINT | collector_endpoint | <Icon icon="square" /> | Endpoint of the GraphQL Metrics collector that receives schema usage data. Self-hosted deployments point this at their own collector. | https://cosmo-metrics.wundergraph.com |
 
 ### Example YAML config:
 
@@ -821,16 +918,100 @@ graphql_metrics:
   collector_endpoint: "https://cosmo-metrics.wundergraph.com"
 ```
 
+## Pyroscope (Continuous Profiling)
+
+Continuously profile the router with [Grafana Pyroscope](https://grafana.com/oss/pyroscope/). When enabled, the router periodically collects profiles (CPU, memory, and more) and uploads them to a Pyroscope server, so you can analyze the router's performance over time in Grafana. This works against a self-hosted Pyroscope instance or [Grafana Cloud Profiles](https://grafana.com/products/cloud/profiles/). See the [Profiling guide](/router/profiling#continuous-profiling-with-grafana-pyroscope) for a walkthrough.
+
+| Environment Variable             | YAML                    | Required                                    | Description                                                                                                                                                                                                                                    | Default Value                                              |
+| -------------------------------- | ----------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| PYROSCOPE_ENABLED                | enabled                 | <Icon icon="square" />                      | Enable continuous profiling. When enabled, `server_address` must be set.                                                                                                                                                                       | false                                                      |
+| PYROSCOPE_SERVER_ADDRESS         | server_address          | <Icon icon="square-check" iconType="solid" /> (when enabled) | Address of the Pyroscope server the profiles are sent to, e.g. your own Pyroscope or a Grafana Cloud instance.                                                                                                                                  |                                                            |
+| PYROSCOPE_APPLICATION_NAME       | application_name        | <Icon icon="square" />                      | Application name the profiles are stored under.                                                                                                                                                                                                | wundergraph.cosmo.router                                   |
+| PYROSCOPE_BASIC_AUTH_USERNAME    | basic_auth.username     | <Icon icon="square" />                      | Username for basic authentication. For Grafana Cloud, this is the stack user ID.                                                                                                                                                               |                                                            |
+| PYROSCOPE_BASIC_AUTH_PASSWORD    | basic_auth.password     | <Icon icon="square" />                      | Password for basic authentication. For Grafana Cloud, this is an access token with profile write permissions.                                                                                                                                  |                                                            |
+| PYROSCOPE_HEADERS                | headers                 | <Icon icon="square" />                      | Map of headers to send with each profile upload request, e.g. to authenticate with a bearer token instead of basic auth. As an environment variable, use the format `key1:value1,key2:value2`.                                                  |                                                            |
+| PYROSCOPE_TAGS                   | tags                    | <Icon icon="square" />                      | Map of static tags attached to all profiles. The router always attaches the hostname and router version as tags. As an environment variable, use the format `key1:value1,key2:value2`.                                                          |                                                            |
+| PYROSCOPE_UPLOAD_RATE            | upload_rate             | <Icon icon="square" />                      | Interval at which profiles are uploaded to the Pyroscope server (e.g. `15s`, `1m`).                                                                                                                                                            | 15s                                                        |
+| PYROSCOPE_PROFILE_TYPES          | profile_types           | <Icon icon="square" />                      | Profile types to collect. Valid values: `cpu`, `alloc_objects`, `alloc_space`, `inuse_objects`, `inuse_space`, `goroutines`, `mutex_count`, `mutex_duration`, `block_count`, `block_duration`, `goroutine_leak`. Unrecognized values are ignored. | cpu, alloc_objects, alloc_space, inuse_objects, inuse_space |
+| PYROSCOPE_DISABLE_GC_RUNS        | disable_gc_runs         | <Icon icon="square" />                      | Disable the automatic `runtime.GC` run before each heap profile upload. Enabling this avoids extra GC pauses on large-heap or latency-sensitive routers, at the cost of less accurate memory profiles.                                          | false                                                      |
+| PYROSCOPE_MUTEX_PROFILE_FRACTION | mutex_profile_fraction  | <Icon icon="square" />                      | Fraction of mutex contention events reported in the mutex profile; on average 1/n events are reported. Set to `0` to disable mutex profiling.                                                                                                   | 5                                                          |
+| PYROSCOPE_BLOCK_PROFILE_RATE     | block_profile_rate      | <Icon icon="square" />                      | Fraction of goroutine blocking events reported in the block profile; on average 1/n events are reported. Set to `0` to disable block profiling.                                                                                                 | 5                                                          |
+
+### Example YAML config:
+
+```yaml config.yaml
+version: "1"
+
+pyroscope:
+  enabled: true
+  server_address: "http://localhost:4040"
+  application_name: "wundergraph.cosmo.router"
+  # Optional: authenticate against Grafana Cloud
+  basic_auth:
+    username: "<stack-user-id>"
+    password: "<access-token>"
+  tags:
+    env: "production"
+  upload_rate: 15s
+  profile_types:
+    - cpu
+    - alloc_objects
+    - alloc_space
+    - inuse_objects
+    - inuse_space
+```
+
 ## CORS
 
 | Environment Variable   | YAML              | Required               | Description                                                                                                                                  | Default Value                        |
 | ---------------------- | ----------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | CORS_ENABLED           | enabled           | <Icon icon="square" /> | Set this to enable/disable the CORS middleware. It is enabled by default. When disabled, the rest of the properties for CORS have no effect. | true                                 |
 | CORS_ALLOW_ORIGINS     | allow_origins     | <Icon icon="square" /> | This is a list of origins which are allowed. You can provide origins with wildcards                                                          | \*                                   |
+| CORS_MATCH_ORIGINS     | match_origins     | <Icon icon="square" /> | Go regular expressions matched against the lowercased origin in addition to `allow_origins`. Patterns are compiled as written and matching is unanchored. Separate patterns with semicolons in the environment variable. | []                            |
 | CORS_ALLOW_METHODS     | allow_methods     | <Icon icon="square" /> |                                                                                                                                              | HEAD,GET,POST                        |
 | CORS_ALLOW_HEADERS     | allow_headers     | <Icon icon="square" /> |                                                                                                                                              | Origin, Content-Length, Content-Type |
+| CORS_EXPOSE_HEADERS    | expose_headers    | <Icon icon="square" /> | Set this to control the list of response headers browser clients can access. When empty, no `Access-Control-Expose-Headers` header is sent.  | []                                   |
 | CORS_ALLOW_CREDENTIALS | allow_credentials | <Icon icon="square" /> |                                                                                                                                              | true                                 |
 | CORS_MAX_AGE           | max_age           | <Icon icon="square" /> |                                                                                                                                              | 5m                                   |
+
+Origins in `allow_origins` can use any URL scheme. Wildcard patterns are supported. The default `["*"]` allows all origins, regardless of scheme.
+
+Setting `expose_headers` to `["*"]` exposes all response headers, but browsers only treat `*` as a wildcard for requests without credentials. Because `allow_credentials` defaults to `true`, list the headers explicitly (for example `["X-custom-header"]`) if browser clients send cookies or authorization headers.
+
+### Regular expression origins
+
+Use `match_origins` to allow origins using [Go regular expressions](https://pkg.go.dev/regexp/syntax). When CORS is enabled, invalid patterns prevent router startup and the error identifies the pattern. Lookarounds and backreferences are not supported.
+
+The `allow_origins` and `match_origins` lists are additive. Set `allow_origins: []` for regex-only matching. Its default `["*"]` allows every origin, even when `match_origins` is set.
+
+Patterns match any substring of the origin unless you add anchors. Use `^` and `$` to match the entire origin. For example, `^https://([a-z0-9-]+\.)*example\.com$` allows `https://example.com` and `https://app.example.com`, but rejects `https://app.example.com.evil.com`. Without the anchors, that pattern also matches `https://app.example.com.evil.com`. Include any allowed port explicitly in the pattern.
+
+The router lowercases the `Origin` header value before literal, wildcard, and regex matching. This normalizes scheme and host casing, as in serialized browser origins. Ports are preserved. Regex patterns are compiled exactly as configured, with Go's default case-sensitive matching. Write scheme and host literals in lowercase, or add `(?i)` explicitly. For example, `^https://app\.example\.com$` matches `HTTPS://APP.EXAMPLE.COM`, but `^HTTPS://APP\.EXAMPLE\.COM$` does not. Regex escapes such as `\D` retain their original meaning.
+
+```yaml
+cors:
+  allow_origins: []
+  match_origins:
+    - '^https://([a-z0-9-]+\.)*example\.com$'
+    - '^https://(.+\.)?aol\.(de|ca|co\.uk|com)$'
+```
+
+Use single-quoted YAML strings to preserve regex backslashes. Separate patterns in `CORS_MATCH_ORIGINS` with semicolons (`;`) so commas in repetition counts such as `{1,3}` are preserved. For regex-only matching with this environment variable, set `allow_origins: []` in YAML. Leaving `CORS_ALLOW_ORIGINS` empty does not clear its default.
+
+Requests and preflights allowed by a regex echo the original `Origin` header in `Access-Control-Allow-Origin`, preserving its casing. Cross-origin requests that match neither list receive `403 Forbidden`.
+
+### Custom URL schemes
+
+List the full origin in `allow_origins`, such as `custom://localhost`, to allow that origin.
+
+```yaml
+cors:
+  allow_origins:
+    - "https://app.example.com"
+    - "custom://localhost"
+```
+
+Patterns in `match_origins` can also match custom URL schemes, for example `^custom://localhost$`.
 
 ### Example YAML config:
 
@@ -855,10 +1036,15 @@ cors:
 
 Configure your cache control policy. More information on this feature can be found here: [#cache-control-policy](/router/proxy-capabilities#cache-control-policy)
 
-| Environment Variable         | YAML    | Required               | Description                                                                                                                 | Default Value |
-| ---------------------------- | ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| CACHE_CONTROL_POLICY_ENABLED | enabled | <Icon icon="square" /> | Set this to enable/disable the strict cache control policy. It is false by default                                          | false         |
-| CACHE_CONTROL_POLICY_VALUE   | value   | <Icon icon="square" /> | The default value for the cache control policy. It will be applied to all requests, unless a subgraph has a more strict one |               |
+| Environment Variable                  | YAML             | Required               | Description                                                                                                                 | Default Value |
+| ------------------------------------- | ---------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| CACHE_CONTROL_POLICY_ENABLED          | enabled          | <Icon icon="square" /> | Set this to enable/disable the strict cache control policy. It is false by default                                          | false         |
+| CACHE_CONTROL_POLICY_VALUE            | value            | <Icon icon="square" /> | The default value for the cache control policy. It will be applied to all requests, unless a subgraph has a more strict one |               |
+| CACHE_CONTROL_POLICY_MISSING_NO_STORE | missing_no_store | <Icon icon="square" /> | Treats a subgraph response without caching information as `no-store`. See [Missing caching information](#missing-caching-information). | false         |
+
+### Missing Caching Information
+
+How `missing_no_store` treats subgraph responses without caching information is described under [Subgraphs without caching information](/router/proxy-capabilities/adjusting-cache-control#subgraphs-without-caching-information).
 
 ### Example YAML Config:
 
@@ -868,11 +1054,84 @@ version: "1"
 cache_control_policy:
   enabled: true
   value: "max-age=180, public"
+  missing_no_store: false
   subgraphs:
     - name: "products"
       value: "max-age=60, public"
     - name: "pricing"
       value: "no-cache"
+```
+
+## Response Cache
+
+Configure the response cache. More information on this feature can be found here: [Response Cache](/router/response-cache). For how each setting behaves, see [Configure the Response Cache](/router/response-cache/configuration).
+
+| Environment Variable | YAML | Required | Description | Default Value |
+| --- | --- | --- | --- | --- |
+| RESPONSE_CACHE_ENABLED | enabled | <Icon icon="square" /> | Enable the response cache. | `false` |
+| RESPONSE_CACHE_KEY_PREFIX | key_prefix | <Icon icon="square" /> | Prepended to every Redis key. | `cosmo_response_cache:` |
+| RESPONSE_CACHE_ALL_ENABLED | all.enabled | <Icon icon="square" /> | Cache every subgraph without an entry under `subgraphs`. Set to `false` to cache only the subgraphs listed there. | `true` |
+| RESPONSE_CACHE_ALL_FALLBACK_TTL | all.fallback_ttl | <Icon icon="square" /> | Lifetime of a response with a directive that allows a default but no lifetime of its own. Set to `0s` to disable the fallback. | `30s` |
+| RESPONSE_CACHE_ALL_PRIVATE_ID | all.private_id | <Icon icon="square" /> | [Expression](/router/configuration/template-expressions) naming the private context of a request, so `private` responses can be cached per context. |  |
+|  | subgraphs | <Icon icon="square" /> | Per-subgraph settings keyed by subgraph name: `enabled`, `fallback_ttl`, `private_id`. An entry replaces `all` for that subgraph. Config file only. |  |
+| RESPONSE_CACHE_STORAGE_PROVIDER | storage.provider | <Icon icon="square" /> | `redis`, or `memory`. The memory provider is not suitable for production. | `redis` |
+| RESPONSE_CACHE_STORAGE_PROVIDER_ID | storage.provider_id | <Icon icon="square-check" /> | Id of an entry under `storage_providers.redis`. Required for `redis`. |  |
+| RESPONSE_CACHE_STORAGE_MAX_ENTRIES | storage.max_entries | <Icon icon="square" /> | Memory provider only. 1 to 100000. | `10000` |
+| RESPONSE_CACHE_INVALIDATION_CACHE_TAG | invalidation.cache_tag | <Icon icon="square" /> | Index entries by the cache tags subgraphs declare. | `true` |
+| RESPONSE_CACHE_INVALIDATION_SUBGRAPH | invalidation.subgraph | <Icon icon="square" /> | Index entries by subgraph. | `true` |
+| RESPONSE_CACHE_INVALIDATION_TYPE | invalidation.type | <Icon icon="square" /> | Index entries by type. | `true` |
+| RESPONSE_CACHE_INVALIDATION_ENDPOINT_ENABLED | invalidation.endpoint.enabled | <Icon icon="square" /> | Serve the invalidation endpoint on its own listener. | `false` |
+| RESPONSE_CACHE_INVALIDATION_ENDPOINT_LISTEN_ADDR | invalidation.endpoint.listen_addr | <Icon icon="square" /> | Address of the invalidation listener. | `localhost:5027` |
+| RESPONSE_CACHE_INVALIDATION_ENDPOINT_PATH | invalidation.endpoint.path | <Icon icon="square" /> | Path of the invalidation endpoint. Must start with `/`. | `/invalidation` |
+| RESPONSE_CACHE_INVALIDATION_ENDPOINT_SHARED_KEY | invalidation.endpoint.shared_key | <Icon icon="square" /> | Expected `Authorization` header value. At least 32 characters. Required when the endpoint is enabled. |  |
+| RESPONSE_CACHE_CACHE_TAG_HEADER_ENABLED | cache_tag_header.enabled | <Icon icon="square" /> | Send the tags of a response in a header a CDN can purge by. | `false` |
+| RESPONSE_CACHE_CACHE_TAG_HEADER_NAME | cache_tag_header.name | <Icon icon="square" /> | Header name. | `Cache-Tag` |
+| RESPONSE_CACHE_CACHE_TAG_HEADER_DELIMITER | cache_tag_header.delimiter | <Icon icon="square" /> | Separator between tags. | `,` |
+| RESPONSE_CACHE_CACHE_TAG_HEADER_TIERS | cache_tag_header.tiers | <Icon icon="square" /> | Which tags to send: `subgraph`, `type`, `cache_tag`. | `subgraph, type, cache_tag` |
+| RESPONSE_CACHE_CACHE_TAG_HEADER_MAX_BYTES | cache_tag_header.max_bytes | <Icon icon="square" /> | Largest header value in bytes. | `16384` |
+| RESPONSE_CACHE_CACHE_TAG_HEADER_ON_OVERFLOW | cache_tag_header.on_overflow | <Icon icon="square" /> | What to do when the tags do not fit: `truncate` or `private`. | `truncate` |
+
+### Example YAML config:
+
+```yaml config.yaml
+version: "1"
+
+storage_providers:
+  redis:
+    - id: "response_cache"
+      urls:
+        - "redis://localhost:6379?read_timeout=250ms&write_timeout=250ms&dial_timeout=500ms&pool_timeout=250ms&max_retries=-1"
+
+response_cache:
+  enabled: true
+  key_prefix: "cosmo_response_cache:"
+  all:
+    enabled: true
+    fallback_ttl: 30s
+    private_id: "request.auth.claims.sub"
+  subgraphs:
+    products:
+      enabled: true
+      fallback_ttl: 5m
+  storage:
+    provider: "redis"
+    provider_id: "response_cache"
+  invalidation:
+    cache_tag: true
+    subgraph: true
+    type: true
+    endpoint:
+      enabled: true
+      listen_addr: "localhost:5027"
+      path: "/invalidation"
+      shared_key: "${INVALIDATION_SHARED_KEY}"
+  cache_tag_header:
+    enabled: false
+    name: "Cache-Tag"
+    delimiter: ","
+    tiers: ["subgraph", "type", "cache_tag"]
+    max_bytes: 16384
+    on_overflow: "truncate"
 ```
 
 ## Custom Modules
@@ -994,16 +1253,21 @@ headers:
 
 Apply to requests to specific Subgraphs.
 
-| Environment Variable | YAML       | Required                                      | Description                                                                                                                                              | Default Value |
-| -------------------- | ---------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-|                      | op         | <Icon icon="square-check" iconType="solid" /> | oneof=propagate, set                                                                                                                                     |               |
-|                      | matching   | <Icon icon="square" />                        | matching is the regex to match the header name against                                                                                                   |               |
-|                      | named      | <Icon icon="square" />                        | named is the exact header name to match                                                                                                                  |               |
-|                      | rename     | <Icon icon="square" />                        | renames the header's key to the provided value                                                                                                           |               |
-|                      | default    | <Icon icon="square" />                        | default is the default value to set if the header is not present                                                                                         |               |
-|                      | name       | <Icon icon="square" />                        | If `op` is `set`, `name` is the name of the desired header to set                                                                                        |               |
-|                      | value      | <Icon icon="square" />                        | If `op` is `set`, `value` is the value of the desired header to set                                                                                      |               |
-|                      | expression | <Icon icon="square" />                        | If `op` is `set`, `expression` is the [expression](/router/configuration/template-expressions) to evaluate to get the value of the desired header to set |               |
+| Environment Variable | YAML                       | Required                                      | Description                                                                                                                                                                       | Default Value |
+| -------------------- | -------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+|                      | op                         | <Icon icon="square-check" iconType="solid" /> | oneof=propagate, set, remove                                                                                                                                                      |               |
+|                      | matching                   | <Icon icon="square" />                        | matching is the regex to match the header name against. If `op` is `remove`, set exactly one of `matching` or `named`                                                             |               |
+|                      | negate_match               | <Icon icon="square" />                        | If set to true, the result of the `matching` regex will be inverted. Requires `matching`                                                                                          |               |
+|                      | named                      | <Icon icon="square" />                        | named is the exact header name to match. If `op` is `remove`, set exactly one of `named` or `matching`                                                                            |               |
+|                      | rename                     | <Icon icon="square" />                        | renames the header's key to the provided value                                                                                                                                    |               |
+|                      | default                    | <Icon icon="square" />                        | default is the default value to set if the header is not present                                                                                                                  |               |
+|                      | name                       | <Icon icon="square" />                        | If `op` is `set`, `name` is the name of the desired header to set                                                                                                                 |               |
+|                      | value                      | <Icon icon="square" />                        | If `op` is `set`, `value` is the value of the desired header to set                                                                                                               |               |
+|                      | expression                 | <Icon icon="square" />                        | If `op` is `set`, `expression` is the [expression](/router/configuration/template-expressions) to evaluate to get the value of the desired header to set                          |               |
+|                      | from_file                  | <Icon icon="square" />                        | If `op` is `set`, sources the header value from a file's contents. The file is loaded into memory and refreshed on a polling interval, so request-time reads do not touch disk. Request rules only. |               |
+|                      | from_file.path             | <Icon icon="square-check" iconType="solid" /> | Absolute path to the file whose contents become the header value.                                                                                                                 |               |
+|                      | from_file.refresh_interval | <Icon icon="square-check" iconType="solid" /> | Determines how often the file is checked for changes and re-read into memory. The minimum value is `100ms`.                                                                       | `1m`          |
+|                      | from_file.prefix           | <Icon icon="square" />                        | A static value prepended to the file's contents, e.g. `"Bearer "` when the file holds a raw token. Include any separator, such as a trailing space, in the prefix.                |               |
 
 ### Example YAML config:
 
@@ -1021,7 +1285,23 @@ headers:
         - op: "set"
           name: "X-API-Key"
           value: "my-secret-value"
+        # Read the value from a file. The file is loaded once at startup and
+        # re-read every refresh_interval. Useful for mounted secrets that
+        # rotate (e.g. Kubernetes Secrets, Vault Agent sidecars).
+        - op: "set"
+          name: "X-Service-Token"
+          from_file:
+            path: "/etc/secrets/service-token"
+            refresh_interval: "1m"
 ```
+
+<Note>
+  `from_file` is request-only. It cannot be used in response header rules.
+</Note>
+
+<Note>
+  `remove` is request-only. It cannot be used in response header rules.
+</Note>
 
 ### Response Header Rule
 
@@ -1123,7 +1403,7 @@ Used for distributed caching like automatic persisted queries.
 | Environment Variable                    | YAML            | Required                                      | Description                                                                                               | Default Value |
 | --------------------------------------- | --------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------- |
 | STORAGE_PROVIDER_REDIS_\{n\}_ID              | id              | <Icon icon="square-check" iconType="solid" /> | The ID of the provider to reference in other configurations                                               |               |
-| STORAGE_PROVIDER_REDIS_\{n\}_URLS            | urls            | <Icon icon="square-check" iconType="solid" /> | List of Redis URLs to connect to. If cluster_enabled is true, these are the seeds to discover the cluster |               |
+| STORAGE_PROVIDER_REDIS_\{n\}_URLS            | urls            | <Icon icon="square-check" iconType="solid" /> | List of Redis URLs to connect to. If cluster_enabled is true, these are the seeds to discover the cluster. Connection and pool settings go in the URL query string, see [Redis Connection URLs](/router/configuration#redis-connection-urls) |               |
 | STORAGE_PROVIDER_REDIS_\{n\}_CLUSTER_ENABLED | cluster_enabled | <Icon icon="square" />                        | Whether to use the Redis Cluster client                                                                   | false         |
 
 #### File System Storage Provider
@@ -1134,6 +1414,124 @@ This provider allows you to load files from the local file system.
 | --------------------------- | ---- | --------------------------------------------- | ------------------------------------------------------------- | ------------- |
 | STORAGE_PROVIDER_FS_\{n\}_ID   | id   | <Icon icon="square-check" iconType="solid" /> | The ID of the provider to reference in other configurations   |               |
 | STORAGE_PROVIDER_FS_\{n\}_PATH | path | <Icon icon="square-check" iconType="solid" /> | The path on the file system where files should be loaded from |               |
+
+## Redis Connection URLs
+
+Everywhere the router connects to Redis it takes a connection URL: `rate_limit.storage`, each entry under `storage_providers.redis`, and each entry under `events.providers.redis`. There is no separate block for connection or pool settings. The Redis client parses them from the URL query string, so you tune them there.
+
+```yaml config.yaml
+rate_limit:
+  storage:
+    urls:
+      - "redis://user:password@localhost:6379/0?pool_size=20&min_idle_conns=2&pool_timeout=3s"
+```
+
+Use the `rediss://` scheme instead of `redis://` to connect over TLS. There is no query parameter for this.
+
+<Note>
+  A parameter the client does not recognise makes the router fail at startup with `redis: unexpected option: <name>`, so a typo in a pool setting cannot be silently ignored. This also means options from other Redis clients (for example `ssl=true` or `connectTimeout`) are not accepted.
+</Note>
+
+### Valkey
+
+[Valkey](https://valkey.io) works as a drop-in replacement for Redis in every place the router accepts a Redis URL: rate limiting, automatic persisted queries, the response cache, and the Redis event provider, in both standalone and cluster mode. Keep the `redis://` and `rediss://` schemes; there is no `valkey://` scheme.
+
+### Connection pool options
+
+| Parameter          | Description                                                                                                                                          | Default Value       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| pool_size          | Maximum number of socket connections the pool keeps open. Commands arriving while every connection is busy wait up to `pool_timeout` for one to free up. | 10 * number of CPUs |
+| min_idle_conns     | Number of idle connections kept ready, so a burst of traffic does not pay the cost of establishing connections on the request path.                    | 0                   |
+| max_idle_conns     | Upper bound on idle connections held by the pool.                                                                                                     | no limit            |
+| max_active_conns   | Hard cap on connections, including those handed out to in-flight commands. Unlike `pool_size` this cap fails fast. See the warning below.             | no limit            |
+| pool_timeout       | How long a command waits for a free connection before failing, e.g. `3s`.                                                                            | read timeout + 1s   |
+| conn_max_idle_time | Retire a connection idle for longer than this, e.g. `5m`. A negative value disables the check.                                                        | 30m                 |
+| conn_max_lifetime  | Retire a connection at this age, measured from when it was created, e.g. `30m`. Useful when a proxy in front of Redis needs connections recycled to rebalance. | disabled            |
+| pool_fifo          | Use FIFO instead of LIFO when handing out pooled connections. LIFO keeps the pool warm; FIFO recycles connections more evenly.                        | false               |
+
+### Connection and retry options
+
+| Parameter          | Description                                                                       | Default Value |
+| ------------------ | --------------------------------------------------------------------------------- | ------------- |
+| dial_timeout       | Timeout for establishing a new connection, e.g. `5s`.                             | 5s            |
+| read_timeout       | Socket read timeout, e.g. `3s`. Also the basis for the default `pool_timeout`.     | 3s            |
+| write_timeout      | Socket write timeout, e.g. `3s`.                                                  | read timeout  |
+| max_retries        | Number of retries before giving up on a command. `-1` disables retries. `0` uses the default. | 3             |
+| min_retry_backoff  | Minimum backoff between retries, e.g. `8ms`. `-1` disables backoff.               | 8ms           |
+| max_retry_backoff  | Maximum backoff between retries, e.g. `512ms`. `-1` disables backoff.             | 512ms         |
+| client_name        | Name sent to Redis with `CLIENT SETNAME`, which makes the router's connections identifiable in `CLIENT LIST`. |               |
+| protocol           | RESP protocol version, `2` or `3`.                                                | 3             |
+
+### Single node only
+
+| Parameter | Description                                                                        | Default Value |
+| --------- | ---------------------------------------------------------------------------------- | ------------- |
+| db        | Database index to select. Also settable as the URL path, e.g. `redis://host:6379/2`. | 0             |
+
+### Cluster only
+
+These apply when `cluster_enabled: true`.
+
+| Parameter        | Description                                                                                | Default Value |
+| ---------------- | ------------------------------------------------------------------------------------------ | ------------- |
+| max_redirects    | Number of times a command is retried after a MOVED/ASK redirect or a retryable error such as a timeout, independent of `max_retries`. `-1` disables them. `0` uses the default. | 3             |
+| read_only        | Route read-only commands to a replica of the shard that owns the key, instead of its master. Requires a cluster that has replicas, see [Reading from replicas](/router/configuration#reading-from-replicas). | false         |
+| route_by_latency | Route read-only commands to whichever node of the shard has the lowest measured latency, the master included. Implies `read_only`. | false         |
+| route_randomly   | Route read-only commands to a random node of the shard, the master included. Implies `read_only`. | false         |
+
+<Warning>
+  With `cluster_enabled: true`, query parameters are only read from the **first** URL in the list. The router uses the remaining URLs as additional cluster seed addresses and takes only their host and port, so parameters placed on them are silently dropped. Put all connection options on the first URL.
+
+  ```yaml config.yaml
+  urls:
+    - "redis://localhost:7001?pool_size=20&max_redirects=5" # options read from here
+    - "redis://localhost:7002"                              # host only
+    - "redis://localhost:7003"                              # host only
+  ```
+</Warning>
+
+<Warning>
+  `pool_size` and `max_active_conns` are enforced differently. `pool_size` makes commands **wait** for a free connection, up to `pool_timeout`. `max_active_conns` **fails immediately** with `connection pool exhausted` once the cap is reached.
+
+  Setting `max_active_conns` lower than `pool_size` therefore admits more concurrent commands than there are connections available for, and the excess fails instead of queueing. Keep `max_active_conns` at or above `pool_size`, or leave it unset.
+</Warning>
+
+### Reading from replicas
+
+`read_only=true` sends read-only commands to a replica of the shard that owns the key instead of to its master, which spreads read traffic over more nodes. It is a Redis Cluster feature, so it needs `cluster_enabled: true`.
+
+```yaml config.yaml
+storage_providers:
+  redis:
+    - id: "redis-provider"
+      urls:
+        - "redis://localhost:7001?read_only=true" # options read from the first URL only
+        - "redis://localhost:7002"
+        - "redis://localhost:7003"
+      cluster_enabled: true
+```
+
+Only commands that Redis itself flags as read-only are routed this way. Writes always go to the master, and so do Lua scripts, because `EVALSHA` carries no read-only flag. The rate limiter's counter script therefore keeps running on the master and is unaffected by this setting, while features that read with a plain `GET`, such as automatic persisted queries, start reading from replicas.
+
+The cluster has to actually have replicas for the setting to do anything. Against a cluster of masters only it changes nothing, and a shard whose replica is unreachable falls back to its master. Reads keep working in both cases, they just are not distributed, and neither case is reported as an error.
+
+<Warning>
+  Replication is asynchronous, so a replica can answer with an older value than the master holds, or miss a key entirely for a moment after it is written. A `GET` that immediately follows its `SET` may return the previous value or nothing at all. For automatic persisted queries that means an operation can look unregistered on the request right after it was registered. Only enable `read_only` where a stale read is acceptable.
+</Warning>
+
+`route_by_latency` and `route_randomly` both imply `read_only`, but they choose among all nodes of the shard, the master included. They distribute reads without guaranteeing that a replica serves them, and `route_by_latency` in particular often settles on the master when it is the closest node. Plain `read_only` always prefers a replica.
+
+<Note>
+  These three parameters are only recognised on a cluster URL. Without `cluster_enabled: true` the router fails at startup with `redis: unexpected option: read_only`.
+</Note>
+
+### Sizing the pool
+
+For a Redis Cluster these limits apply **per node**, not to the cluster as a whole: `pool_size=20` against a six-node cluster permits up to 20 connections to each node.
+
+The default of 10 connections per CPU is generous. A pooled connection is reused rather than reconnected, so even a small pool sustains a high command rate. Benchmarking GET throughput against a local Redis with far more concurrent callers than connections showed steeply diminishing returns: 1 connection took ~83µs per command, 4 took ~35µs, and 16 took ~19µs, after which the curve flattens. The default of 140 connections on a 14-core machine was only about 15% faster than 16 connections, for nearly nine times as many open connections, and 128 connections were no faster than the default.
+
+So if you run many router replicas against one Redis, setting `pool_size` explicitly is usually worth it: it cuts the connection count on the Redis side, which matters against its `maxclients` limit, for a modest throughput trade-off. Watch for `pool_timeout` errors after lowering it. Those mean commands are queueing longer than the timeout allows and the pool is now too small.
 
 ## Persisted Operations
 
@@ -1171,9 +1569,9 @@ These rules apply to requests being made from the Router to all Subgraphs.
 | PERSISTED_OPERATIONS_STORAGE_OBJECT_PREFIX | persisted_operations.storage.object_prefix | <Icon icon="square" />                        | The prefix of the object in the storage provider location. The prefix is put in front of the operation SHA256 hash. \$prefix/SHA256.json                                                               |               |
 | PERSISTED_OPERATIONS_LOG_UNKNOWN           | persisted_operations.log_unknown           | <Icon icon="square" />                        | Log operations (sent with the operation body) which haven't yet been persisted. If the value is true, all operations not yet persisted are logged to the router logs.                                  | false         |
 | PERSISTED_OPERATIONS_SAFELIST_ENABLED      | persisted_operations.safelist.enabled      | <Icon icon="square" />                        | Only allows persisted operations (sent with operation body). If the value is true, all operations not explicitly added to the safelist are blocked.                                                    | false         |
-| PERSISTED_OPERATIONS_MANIFEST_ENABLED      | persisted_operations.manifest.enabled      | <Icon icon="square" />                        | Enable the PQL manifest. When enabled, the router loads all persisted operations from a single manifest file and serves them from memory. Uses the `storage` config above when a provider is set, otherwise fetches from the Cosmo CDN. Only S3 and CDN storage providers are supported. | false         |
-| PERSISTED_OPERATIONS_MANIFEST_FILE_NAME    | persisted_operations.manifest.file_name    | <Icon icon="square" />                        | The manifest file name. Only used when a custom storage provider is configured. The router resolves the full object path as `<object_prefix>/<file_name>`. Use a `.gz` or `.zst` extension (e.g. `manifest.json.gz`) to enable transparent decompression. Ignored in CDN mode. | manifest.json |
-| PERSISTED_OPERATIONS_MANIFEST_POLL_INTERVAL| persisted_operations.manifest.poll_interval| <Icon icon="square" />                        | The interval at which the router polls the Cosmo CDN for manifest updates (only when no storage provider is configured). Minimum 10s.                                                                 | 10s           |
+| PERSISTED_OPERATIONS_MANIFEST_ENABLED      | persisted_operations.manifest.enabled      | <Icon icon="square" />                        | Enable the PQL manifest. When enabled, the router loads all persisted operations from a single manifest file and serves them from memory. Uses the `storage` config above when a provider is set, otherwise fetches from the Cosmo CDN. S3, CDN, and file system storage providers are supported. | false         |
+| PERSISTED_OPERATIONS_MANIFEST_FILE_NAME    | persisted_operations.manifest.file_name    | <Icon icon="square" />                        | The manifest file name. Only used when a custom storage provider is configured. The router resolves the full object path as `<object_prefix>/<file_name>`. With S3, use a `.gz` or `.zst` extension (e.g. `manifest.json.gz`) to enable transparent decompression. Ignored in CDN mode. | manifest.json |
+| PERSISTED_OPERATIONS_MANIFEST_POLL_INTERVAL| persisted_operations.manifest.poll_interval| <Icon icon="square" />                        | The interval at which the router polls the Cosmo CDN or the configured storage provider for manifest updates. Minimum 10s.                                                                 | 10s           |
 | PERSISTED_OPERATIONS_MANIFEST_POLL_JITTER  | persisted_operations.manifest.poll_jitter  | <Icon icon="square" />                        | Random jitter added to each poll interval to avoid thundering herd. Minimum 1s.                                                                                                                        | 5s            |
 
 ## Automatic Persisted Queries
@@ -1218,7 +1616,7 @@ The configuration for the execution setup contains instructions for the router t
 
 ### Example YAML config:
 
-You can load the execution config from a [storage provider](/router/storage-providers) or from a local file:
+The execution config source is exclusive. Configure exactly one of `storage`, `file`, or `manifest`. `fallback_storage` is the only field that may be combined with `storage` and is used to retry from a secondary location when the primary storage provider fails.
 
 <CodeGroup>
   ```yaml Storage provider
@@ -1238,6 +1636,18 @@ You can load the execution config from a [storage provider](/router/storage-prov
       watch_interval: "1s"
   ```
 
+  ```yaml Local manifest
+  version: "1"
+  execution_config:
+    manifest:
+      path: "./__schemas/manifest"
+      skip_missing_feature_flags: false
+      ignored_feature_flags:
+        - "experimental-checkout"
+      watch: true
+      watch_interval: "1s"
+  ```
+
   ```yaml Fallback storage
   version: "1"
   execution_config:
@@ -1250,6 +1660,8 @@ You can load the execution config from a [storage provider](/router/storage-prov
       object_path: "router.json"
   ```
 </CodeGroup>
+
+A manifest directory contains a `mapper.json` indexing the base graph and every feature flag by version, a `latest.json` with the base graph's execution config, and one `feature-flags/<name>.json` per feature flag. When `watch` is enabled, the router watches `mapper.json`. Whenever the file's mtime changes, the router reloads the assembled config without downtime.
 
 When using a storage provider, the `object_path` field points to the file in your bucket that is updated after each schema deployment in your CI/CD pipeline:
 
@@ -1268,19 +1680,25 @@ You can configure a fallback storage for fetching the execution config in the ev
 
 ### Execution config options
 
-| Environment Variable                          | YAML                                          | Required                                      | Description                                                                                                                                                                                         | Default Value |
-| --------------------------------------------- | --------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-|                                               | execution_config                              | <Icon icon="square" />                        | The configuration for the execution config.                                                                                                                                                         |               |
-|                                               | file                                          | <Icon icon="square" />                        | The configuration for the execution config file. The config file is used to load the execution config from the local file system. The file has precedence over the storage provider.                |               |
-| EXECUTION_CONFIG_FILE_PATH                    | file.path                                     | <Icon icon="square" />                        | The path to the execution config file. The path is used to load the execution config from the local file system.                                                                                    |               |
-| EXECUTION_CONFIG_FILE_WATCH                   | file.watch                                    | <Icon icon="square" />                        | Enable the watch mode. The watch mode is used to watch the execution config file for changes. If the file changes, the router will reload the execution config without downtime.                    | true          |
-| EXECUTION_CONFIG_FILE_WATCH_INTERVAL          | file.watch_interval                           | <Icon icon="square" />                        | The interval at which the file is checked for changes.                                                                                                                                              | 1s            |
-|                                               | execution_config.storage                      | <Icon icon="square" />                        | The storage provider for the execution config. Only one provider can be active. When no provider is specified, the router will fallback to the Cosmo CDN provider to download the execution config. |               |
-| EXECUTION_CONFIG_STORAGE_PROVIDER_ID          | execution_config.storage.provider_id          | <Icon icon="square-check" iconType="solid" /> | The ID of the storage provider. The ID must match the ID of the storage provider in the `storage_providers` section.                                                                                |               |
-| EXECUTION_CONFIG_STORAGE_OBJECT_PATH          | execution_config.storage.object_path          | <Icon icon="square-check" iconType="solid" /> | The path to the execution config in the storage provider. The path is used to download the execution config from the S3 bucket.                                                                     |               |
-| EXECUTION_CONFIG_FALLBACK_STORAGE_ENABLED     | execution_config.fallback_storage.enabled     | <Icon icon="square" />                        | Enable a fallback storage to fetch the execution config in case the above primary source fails.                                                                                                     | false         |
-| EXECUTION_CONFIG_FALLBACK_STORAGE_PROVIDER_ID | execution_config.fallback_storage.provider_id | <Icon icon="square" />                        | The ID of the storage provider. The ID must match the ID of the storage provider in the `storage_providers` section.                                                                                |               |
-| EXECUTION_CONFIG_FALLBACK_STORAGE_OBJECT_PATH | execution_config.fallback_storage.object_path | <Icon icon="square" />                        | The path to the execution config in the storage provider. The path is used to download the execution config from the S3 bucket.                                                                     |               |
+| Environment Variable                                 | YAML                                          | Required                                      | Description                                                                                                                                                                                                                                  | Default Value |
+| ---------------------------------------------------- | --------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+|                                                      | execution_config                              | <Icon icon="square" />                        | The configuration for the execution config.                                                                                                                                                                                                  |               |
+|                                                      | file                                          | <Icon icon="square" />                        | The configuration for the execution config file. The config file is used to load the execution config from the local file system. The file has precedence over the storage provider.                                                         |               |
+| EXECUTION_CONFIG_FILE_PATH                           | file.path                                     | <Icon icon="square" />                        | The path to the execution config file. The path is used to load the execution config from the local file system.                                                                                                                             |               |
+| EXECUTION_CONFIG_FILE_WATCH                          | file.watch                                    | <Icon icon="square" />                        | Enable the watch mode. The watch mode is used to watch the execution config file for changes. If the file changes, the router will reload the execution config without downtime.                                                             | true          |
+| EXECUTION_CONFIG_FILE_WATCH_INTERVAL                 | file.watch_interval                           | <Icon icon="square" />                        | The interval at which the file is checked for changes.                                                                                                                                                                                       | 1s            |
+|                                                      | manifest                                      | <Icon icon="square" />                        | The configuration for loading the execution config from a local manifest directory. The directory contains `mapper.json`, `latest.json`, and one `feature-flags/<name>.json` per feature flag. Mutually exclusive with `file` and `storage`. |               |
+| EXECUTION_CONFIG_MANIFEST_PATH                       | manifest.path                                 | <Icon icon="square-check" iconType="solid" /> | The path to the manifest directory.                                                                                                                                                                                                          |               |
+| EXECUTION_CONFIG_MANIFEST_SKIP_MISSING_FEATURE_FLAGS | manifest.skip_missing_feature_flags           | <Icon icon="square" />                        | Skip feature flags listed in `mapper.json` whose execution config file cannot be loaded, instead of aborting the load.                                                                                                                       | false         |
+| EXECUTION_CONFIG_MANIFEST_IGNORED_FEATURE_FLAGS      | manifest.ignored_feature_flags                | <Icon icon="square" />                        | Feature flag names to skip entirely when loading the manifest. Listed flags are not loaded even when referenced by `mapper.json`.                                                                                                            |               |
+| EXECUTION_CONFIG_MANIFEST_WATCH                      | manifest.watch                                | <Icon icon="square" />                        | Enable the watch mode. When enabled, the router stats `mapper.json` for changes and reloads the assembled execution config without downtime.                                                                                                 | false         |
+| EXECUTION_CONFIG_MANIFEST_WATCH_INTERVAL             | manifest.watch_interval                       | <Icon icon="square" />                        | The interval at which `mapper.json` is checked for changes. Only applied when `manifest.watch` is enabled.                                                                                                                                   | 1s            |
+|                                                      | execution_config.storage                      | <Icon icon="square" />                        | The storage provider for the execution config. Only one provider can be active. When no provider is specified, the router will fallback to the Cosmo CDN provider to download the execution config.                                          |               |
+| EXECUTION_CONFIG_STORAGE_PROVIDER_ID                 | execution_config.storage.provider_id          | <Icon icon="square-check" iconType="solid" /> | The ID of the storage provider. The ID must match the ID of the storage provider in the `storage_providers` section.                                                                                                                         |               |
+| EXECUTION_CONFIG_STORAGE_OBJECT_PATH                 | execution_config.storage.object_path          | <Icon icon="square" />                        | The path to the execution config in the storage provider. The path is used to download the execution config from the S3 bucket. Required for S3 providers. Not used by CDN providers.                                                        |               |
+| EXECUTION_CONFIG_FALLBACK_STORAGE_ENABLED            | execution_config.fallback_storage.enabled     | <Icon icon="square" />                        | Enable a fallback storage to fetch the execution config in case the above primary source fails.                                                                                                                                              | false         |
+| EXECUTION_CONFIG_FALLBACK_STORAGE_PROVIDER_ID        | execution_config.fallback_storage.provider_id | <Icon icon="square" />                        | The ID of the storage provider. The ID must match the ID of the storage provider in the `storage_providers` section.                                                                                                                         |               |
+| EXECUTION_CONFIG_FALLBACK_STORAGE_OBJECT_PATH        | execution_config.fallback_storage.object_path | <Icon icon="square" />                        | The path to the execution config in the storage provider. The path is used to download the execution config from the S3 bucket.                                                                                                              |               |
 
 ## Split Config Poller
 
@@ -1298,6 +1716,10 @@ split_config_poller:
   ignored_feature_flags:
     - "experimental-checkout"
     - "ab-test-foo"
+  fetch_retry:
+    max_attempts: 3
+    interval: 100ms
+    max_duration: 2s
 ```
 
 ### Split config poller options
@@ -1306,6 +1728,9 @@ split_config_poller:
 | ------------------------------------------------- | --------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | SPLIT_CONFIG_POLLER_SKIP_MISSING_FEATURE_FLAGS    | split_config_poller.skip_missing_feature_flags      | <Icon icon="square" /> | Keep polling alive when a feature flag listed in the mapper cannot be fetched (responds with `file not found`). When false, a single missing feature flag aborts the poll cycle.                     | false         |
 | SPLIT_CONFIG_POLLER_IGNORED_FEATURE_FLAGS         | split_config_poller.ignored_feature_flags           | <Icon icon="square" /> | Feature flag names to skip entirely during polling. Listed flags are not fetched even when present in the mapper, and are absent from the assembled execution config.                                | []            |
+| SPLIT_CONFIG_POLLER_FETCH_RETRY_MAX_ATTEMPTS      | split_config_poller.fetch_retry.max_attempts        | <Icon icon="square" /> | Total number of fetches for a single file when the CDN response body is truncated (unexpected EOF), including the first one. Set to `1` to disable retries.                                          | 3             |
+| SPLIT_CONFIG_POLLER_FETCH_RETRY_INTERVAL          | split_config_poller.fetch_retry.interval            | <Icon icon="square" /> | Base interval of the exponential backoff with jitter. The wait before the nth retry is a random value between 0 and `interval * 2^(n-1)`, capped by `max_duration`.                                  | 100ms         |
+| SPLIT_CONFIG_POLLER_FETCH_RETRY_MAX_DURATION      | split_config_poller.fetch_retry.max_duration        | <Icon icon="square" /> | Maximum wait between two attempts.                                                                                                                                                                   | 2s            |
 
 ## Traffic Shaping
 
@@ -1326,6 +1751,11 @@ traffic_shaping:
     max_header_bytes: 1MiB
     decompression_enabled: true
     response_compression_min_size: 4KiB
+    # Client-facing HTTP server timeouts
+    request_read_timeout: 60s
+    request_header_read_timeout: 0s # 0 falls back to request_read_timeout
+    idle_timeout: 0s # 0 falls back to request_read_timeout
+    write_timeout: 0s # disabled by default, setting it disrupts SSE and multipart subscriptions
   all: # Rules are applied to all subgraph requests.
     # Subgraphs transport options
     request_timeout: 60s
@@ -1345,7 +1775,7 @@ traffic_shaping:
       max_attempts: 5
       interval: 3s
       max_duration: 10s
-      condition: "IsRetryableStatusCode() || IsConnectionError() || IsTimeout()"
+      expression: "IsRetryableStatusCode() || IsConnectionError() || IsTimeout()"
     # Circuit Breaker
     circuit_breaker:
       enabled: true
@@ -1449,6 +1879,10 @@ These rules apply to requests being made from clients to the Router.
 | MAX_HEADER_BYTES     | max_header_bytes              | <Icon icon="square" /> | Minimum Router version: [0.156.0](https://github.com/wundergraph/cosmo/compare/router@0.155.0...router@0.156.0) The maximum size of the request headers. Setting this to 0 uses the default value from the http standard lib, which is 1MiB. | 1mib          |
 |                      | decompression_enabled         | <Icon icon="square" /> | When enabled, the router will check incoming requests for a 'Content-Encoding' header and decompress the body accordingly Note: Currently only "gzip" is supported                                                                           | true          |
 |                      | response_compression_min_size | <Icon icon="square" /> | The minimum size of the response body in bytes to enable response compression. The size is specified as a string with a number and a unit, e.g. 10KB, 1MB, 1GB                                                                               | 4KiB          |
+| TRAFFIC_SHAPING_ROUTER_REQUEST_READ_TIMEOUT | request_read_timeout | <Icon icon="square" /> | The maximum duration for reading the entire client request, including headers and body. Clients that do not finish sending the request in time have their connection closed; if the headers were already read, the router responds with `408 Request Timeout`. Minimum is 1s. See [Client timeouts](/router/traffic-shaping/timeout#client-timeouts). | 60s |
+| TRAFFIC_SHAPING_ROUTER_REQUEST_HEADER_READ_TIMEOUT | request_header_read_timeout | <Icon icon="square" /> | The maximum duration for reading the client request headers. Setting this to 0 falls back to `request_read_timeout`. Applies to HTTP/1 only; for HTTP/2 over TLS, `idle_timeout` limits slow headers, except while another stream on the same connection is open. | 0s |
+| TRAFFIC_SHAPING_ROUTER_IDLE_TIMEOUT | idle_timeout | <Icon icon="square" /> | The maximum duration to wait for the next request on an idle keep-alive client connection. Setting this to 0 falls back to `request_read_timeout`. | 0s |
+| TRAFFIC_SHAPING_ROUTER_WRITE_TIMEOUT | write_timeout | <Icon icon="square" /> | The maximum duration for writing the response to the client, measured from the end of reading the request headers. Disabled by default. **Setting it disrupts subscriptions over SSE and multipart**: they are terminated once the timeout elapses. See [Client timeouts](/router/traffic-shaping/timeout#client-timeouts). | 0s (disabled) |
 | 5mb                  |                               |                        |                                                                                                                                                                                                                                              |               |
 
 ## WebSocket
@@ -1461,6 +1895,7 @@ Configure WebSocket handlers, protocols, and more.
 | -------------------- | -------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | WEBSOCKETS_ENABLED   | enabled                          | <Icon icon="square-check" iconType="solid" /> |                                                                                                                                              | true          |
 |                      | absinthe_protocol                | <Icon icon="square" />                        | [Absinthe Protocol Configuration](/router/configuration#absinthe-protocol-configuration)                                                     |               |
+|                      | default_subprotocol              | <Icon icon="square" />                        | The subprotocol to use when a client sends no `Sec-WebSocket-Protocol` header. One of `graphql-transport-ws` or `graphql-ws`. When empty, the router closes such connections. |               |
 |                      | forward_upgrade_headers          | <Icon icon="square" />                        | Forward all useful Headers from the Upgrade Request, like User-Agent or Authorization in the extensions field when subscribing on a Subgraph |               |
 |                      | forward_upgrade_query_params     | <Icon icon="square" />                        | Forward all query parameters from the Upgrade Request in the extensions field when subscribing on a Subgraph                                 |               |
 |                      | forward_initial_payload          | <Icon icon="square" />                        | Forward the initial payload from a client subscription in the extensions field when subscribing on a Subgraph                                | true          |
@@ -1504,6 +1939,8 @@ websocket:
   absinthe_protocol:
     enabled: true
     handler_path: /absinthe/socket
+  # used when a client sends no Sec-WebSocket-Protocol header
+  default_subprotocol: graphql-transport-ws
   forward_initial_payload: true
   forward_upgrade_headers:
     enabled: true
@@ -1576,12 +2013,15 @@ This is useful when you have a symmetric key that you cannot expose through a JW
 | symmetric_algorithm                                                         |  <Icon icon="square-check" iconType="solid" /> | Specify which symmetric algorithm is used for signing, supported algorithms are "HS256", "HS384", "HS512"                                    |                     |
 
 
-#### Audience Validation
-In addition to the above JWKS configuration flavours, you can define a list of audiences of which one is required (if specified) with either options.
+#### Audience and Issuer Validation
+Both JWKS configuration flavours accept a list of audiences and a list of issuers. Each check runs only when its list is set.
 
 | YAML                                                                        | Required                                       | Description                                                                                                        | Default Value    |
 | --------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -----------------|
 | audiences                                                                   | <Icon icon="square" />                         | The allowed list of audiences, of which at least one audience is required in the token                             | []               |
+| issuers                                                                     | <Icon icon="square" />                         | The allowed list of issuers. The token's `iss` claim must exactly match one of them. Tokens without `iss` are rejected. | []               |
+
+When several JWKS entries are configured, a token is only checked against the entries that list its issuer and the entries without `issuers`. Set `issuers` on each entry so that a `refresh_unknown_kid` refresh never runs for a token from another provider.
 
 
 ### JWT
@@ -1589,6 +2029,7 @@ In addition to the above JWKS configuration flavours, you can define a list of a
 | YAML                | Required               | Description                                                                                                                   | Default Value |
 | ------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | scope_claim         | <Icon icon="square" /> | The JWT claim used to read scopes for authorization. Use this when your identity provider stores scopes in a claim other than `scope`. Only top level claims are supported. | scope         |
+| on_error | <Icon icon="square" /> | Handle invalid JWT credentials with `reject` (HTTP 401, or an error message and connection closure for WebSocket initial-payload authentication) or `continue` (ignore the credential). Required authentication and field authorization still apply. See [JWT validation error handling](/router/authentication-and-authorization#configuring-jwt-validation-error-handling). | reject |
 | header_name         | <Icon icon="square" /> | The name of the header. The header is used to extract the token from the request. The default value is 'Authorization'.       | Authorization |
 | header_value_prefix | <Icon icon="square" /> | The prefix of the header value. The prefix is used to extract the token from the header value. The default value is 'Bearer'. | Bearer        |
 
@@ -1685,10 +2126,11 @@ authentication:
 
 ## Authorization
 
-| Environment Variable             | YAML                             | Required               | Description                                                                                                                                                                                                                          | Default Value |
-| -------------------------------- | -------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
-| REQUIRE_AUTHENTICATION           | require_authentication           | <Icon icon="square" /> | Set to true to disallow unauthenticated requests                                                                                                                                                                                     | false         |
-| REJECT_OPERATION_IF_UNAUTHORIZED | reject_operation_if_unauthorized | <Icon icon="square" /> | If enabled, the Router will return 401 with no response data when the evaluation of field-based permissions ([@authenticated](/federation/directives/authenticated)or [@requiresScopes](/federation/directives/requiresscopes)fails) | false         |
+| Environment Variable                 | YAML                                 | Required               | Description                                                                                                                                                                                                                          | Default Value |
+| ------------------------------------ | ------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| REQUIRE_AUTHENTICATION               | require_authentication               | <Icon icon="square" /> | Set to true to disallow unauthenticated requests                                                                                                                                                                                     | false         |
+| REJECT_OPERATION_IF_UNAUTHORIZED     | reject_operation_if_unauthorized     | <Icon icon="square" /> | If enabled, the Router will return 401 with no response data when the evaluation of field-based permissions ([@authenticated](/federation/directives/authenticated)or [@requiresScopes](/federation/directives/requiresscopes)fails) | false         |
+| ENABLE_PRE_FETCH_FIELD_AUTHORIZATION | enable_pre_fetch_field_authorization | <Icon icon="square" /> | If enabled, fields protected by [@authenticated](/federation/directives/authenticated) or [@requiresScopes](/federation/directives/requiresscopes) are authorized in a single batch before any subgraph fetch runs, instead of filtering them from the response after the fetch. This avoids fetching data the client is not authorized to see. | false         |
 
 ### Example YAML config:
 
@@ -1698,6 +2140,7 @@ version: "1"
 authorization:
   require_authentication: false
   reject_operation_if_unauthorized: false
+  enable_pre_fetch_field_authorization: false
 ```
 
 ## CDN
@@ -1727,6 +2170,7 @@ We support NATS, Kafka and Redis as event bus provider.
 version: "1"
 
 events:
+  skip_unavailable_providers: false
   providers:
     nats:
       - id: default
@@ -1753,8 +2197,14 @@ events:
     redis:
       - id: my-redis
         urls:
-          - "localhost:9092"
+          - "redis://localhost:6379"
 ```
+
+### Options
+
+| Environment Variable              | YAML                       | Required               | Description                                                                                                                                                                                                                                                                                                                       | Default Value |
+| --------------------------------- | -------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| EVENTS_SKIP_UNAVAILABLE_PROVIDERS | skip_unavailable_providers | <Icon icon="square" /> | Start the router even when an event provider referenced by the execution config is unavailable: either not defined under `providers`, or defined but unreachable at startup (e.g. the broker is down). The router logs a warn and disables only the affected fields instead of failing to start. A provider that is unreachable reconnects in the background and its fields recover without a restart once the broker is back. Enabled by default. | true         |
 
 ### Provider
 
@@ -1850,7 +2300,8 @@ The NATS provider supports four TLS modes:
 | Environment Variable | YAML | Required | Description                                                                              | Default Value |
 | :------------------- | :--- | :------- | :--------------------------------------------------------------------------------------- | :------------ |
 |                      | id   |          | The ID of the provider. This have to match with the ID specified in the subgraph schema. | []            |
-|                      | urls |          | A list of redis instances URLS, e.g: `redis://localhost:6379/2`                          |               |
+|                      | urls |          | A list of redis instances URLS, e.g: `redis://localhost:6379/2`. Connection and pool settings go in the URL query string, see [Redis Connection URLs](/router/configuration#redis-connection-urls) |               |
+|                      | cluster_enabled |          | If enabled, the Redis Cluster client is used and the URLs are treated as cluster seeds.   | false         |
 
 ### Cosmo Streams handlers
 
@@ -1860,6 +2311,7 @@ Configuration for Cosmo Streams handlers. Learn more about [Custom Modules for C
 | :------------------- | :------------------------------------------------- | :--------------------- | :------------------------------------------------------------------------------------- | :-            |
 |                      | handlers.on_receive_events.handler_timeout         | <Icon icon="square" /> | The maximum time to wait for all OnReceiveEvents handlers to complete per event-batch. | 5s            |
 |                      | handlers.on_receive_events.max_concurrent_handlers | <Icon icon="square" /> | The maximum number of concurrent OnReceiveEvents handlers per trigger.                 | 100           |
+|                      | handlers.before_events_dispatch.handler_timeout       | <Icon icon="square" /> | The maximum time to wait for all BeforeEventsDispatch handlers to complete per event-batch. | 5s          |
 
 ## Router Engine Configuration
 
@@ -1871,11 +2323,12 @@ Configure the GraphQL Execution Engine of the Router.
 | ENGINE_ENABLE_REQUEST_TRACING                                 | enable_request_tracing                                 | <Icon icon="square" /> | Enable [Advanced Request Tracing (ART)](/router/advanced-request-tracing-art)This config is not correlated to OTEL tracing.                                                                                                                                                                                                                 | true          |
 | ENGINE_ENABLE_EXECUTION_PLAN_CACHE_RESPONSE_HEADER            | enable_execution_plan_cache_response_header            | <Icon icon="square" /> | **Deprecated**, use ["enable_cache_response_headers"](/router/configuration#debug-configuration) instead. When enabled, the Router sets the response Header "X-WG-Execution-Plan-Cache" to "HIT" or "MISS"                                                                                                                                  | false         |
 | ENGINE_MAX_CONCURRENT_RESOLVERS                               | max_concurrent_resolvers                               | <Icon icon="square" /> | Use this to limit the concurrency in the GraphQL Engine. A high number will lead to more memory usage. A number too low will slow down your Router.                                                                                                                                                                                         | 32            |
-| ENGINE_ENABLE_NET_POLL                                        | enable_net_poll                                        | <Icon icon="square" /> | Enables the more efficient poll implementation for the server-side WebSocket handler of the router. This is only available on Linux and MacOS. On Windows or when the host system is limited, the default synchronous implementation is used. Has no effect on the router's upstream connections to subgraphs.                              | true          |
+| ENGINE_ENABLE_NET_POLL                                        | enable_net_poll                                        | <Icon icon="square" /> | **Deprecated.** The router ignores this option and logs a warning if you set it. |               |
 | ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT                          | websocket_server_read_timeout                          | <Icon icon="square" /> | Read timeout on the server-side WebSocket handler (router accepting clients). Specified as a Go duration string, e.g. `10ms`, `1s`, `1m`.                                                                                                                                                                                                   | 5s            |
 | ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT                         | websocket_server_write_timeout                         | <Icon icon="square" /> | Write timeout on the server-side WebSocket handler (router accepting clients).                                                                                                                                                                                                                                                               | 10s           |
-| ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT                          | websocket_server_poll_timeout                          | <Icon icon="square" /> | The timeout for the poll loop of the server-side WebSocket handler. The period is specified as a string with a number and a unit.                                                                                                                                                                                                            | 1s            |
-| ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE                      | websocket_server_conn_buffer_size                      | <Icon icon="square" /> | The buffer size for the poll buffer of the server-side WebSocket handler. The buffer size determines how many connections can be handled in one loop.                                                                                                                                                                                        | 128           |
+| ENGINE_SSE_SERVER_WRITE_TIMEOUT                               | sse_server_write_timeout                               | <Icon icon="square" /> | Write timeout for SSE responses from the router to clients. If a write takes longer, the router closes the subscription. Set `0s` to disable.                                                                                                                                                                                  | 10s           |
+| ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT                          | websocket_server_poll_timeout                          | <Icon icon="square" /> | **Deprecated.** The router ignores this option and logs a warning if you set it. |               |
+| ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE                      | websocket_server_conn_buffer_size                      | <Icon icon="square" /> | **Deprecated.** The router ignores this option and logs a warning if you set it. |               |
 | ENGINE_WEBSOCKET_CLIENT_WRITE_TIMEOUT                         | websocket_client_write_timeout                         | <Icon icon="square" /> | The timeout for the websocket write of the WebSocket client implementation.                                                                                                                                                                                                                                                                 | 10s           |
 | ENGINE_WEBSOCKET_CLIENT_PING_INTERVAL                         | websocket_client_ping_interval                         | <Icon icon="square" /> | The Websocket client ping interval to the subgraph. Defines how often the router will ping the subgraph to signal that the connection is still alive. Timeout needs to be coordinated with the subgraph. The timeout is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'. | 15s           |
 | ENGINE_WEBSOCKET_CLIENT_PING_TIMEOUT                          | websocket_client_ping_timeout                          | <Icon icon="square" /> | The Websocket client ping timeout to the subgraph. Defines how long the router will wait for a ping response from the subgraph. The timeout is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.                                                                          | 30s           |
@@ -1897,11 +2350,12 @@ Configure the GraphQL Execution Engine of the Router.
 | ENGINE_ENABLE_REQUIRE_FETCH_REASONS                           | enable_require_fetch_reasons                           | <Icon icon="square" /> | Enable the openfed__requireFetchReasons directive, and forces the adding of the "fetch_reasons" extension to upstream subgraph requests. This extension explains why each field was requested.                                                                                                                                              | false         |
 | ENGINE_VALIDATE_REQUIRED_EXTERNAL_FIELDS                      | validate_required_external_fields                      | <Icon icon="square" /> | Validate nullable external "@requires" dependencies. When a subgraph entity fetch returns a null value with an error for a field set specified in the "@requires" directive, any following fetch that depends on it should not receive such an entity.                                                                                      | false         |
 | ENGINE_SUBSCRIPTION_FETCH_TIMEOUT                             | subscription_fetch_timeout                             | <Icon icon="square" /> | The maximum time a subscription fetch can take before it is considered timed out.                                                                                                                                                                                                                                                           | 30s           |
-| ENGINE_RELAX_SUBGRAPH_OPERATION_FIELD_SELECTION_MERGING_NULLABILITY | relax_subgraph_operation_field_selection_merging_nullability | <Icon icon="square" /> | Relaxes nullability validation for [field selection merging](/router/relaxed-field-selection-merging-nullability) across union member types.                                                                                                                                                                                            | false         |
-
-<Warning>
-  **Subject to change.** `enable_net_poll`, `websocket_server_poll_timeout`, and `websocket_server_conn_buffer_size` may be removed or changed in a future release without a standard deprecation cycle. Avoid depending on them.
-</Warning>
+| ENGINE_ENABLE_DEFER                                           | enable_defer                                           | <Icon icon="square" /> | Enables support for the [`@defer`](/router/defer) directive, allowing clients to defer parts of a query so that the initial response is returned faster and deferred fields are streamed incrementally.                                                                                                                                      | false         |
+| ENGINE_ENABLE_MULTI_FETCH                                     | enable_multi_fetch                                     | <Icon icon="square" /> | Merges entity fetches that target the same subgraph and execute at the same point in the query plan into a single request with aliased `_entities` fields. This reduces the number of requests sent to subgraphs.                                                                                                                           | true          |
+| ENGINE_ENABLE_SCHEDULE_FETCHES                                | enable_schedule_fetches                                | <Icon icon="square" /> | Replaces the wave-based fetch execution with a dependency-aware fetch scheduler. Independent fetch chains progress as soon as their own dependencies complete, instead of waiting for the slowest fetch in each wave.                                                                                                                       | true          |
+| ENGINE_ENABLE_GRPC_WIRE_ENCODING                              | enable_grpc_wire_encoding                              | <Icon icon="square" /> | Encodes request messages for [gRPC services and router plugins](/router/gRPC/concepts) directly to the protobuf wire format. This is faster and uses less memory, because the router does not build a dynamic protobuf message for each request. Set to `false` to build request messages with protoreflect instead. Use this only as a fallback if a gRPC subgraph receives an incorrect request with wire encoding. | true          |
+| ENGINE_RELAX_SUBGRAPH_OPERATION_FIELD_SELECTION_MERGING_NULLABILITY | relax_subgraph_operation_field_selection_merging_nullability | <Icon icon="square" /> | Relaxes nullability validation for [field selection merging](/router/relaxed-field-selection-merging-nullability) across union member types.                                                                                                                                                                                    | false         |
+| ENGINE_ALLOW_STRING_LITERALS_FOR_ENUMS                        | allow_string_literals_for_enums                        | <Icon icon="square" /> | Accepts a [string literal where an enum value is expected](/router/string-literals-for-enums) if the string content matches one of the enum's values. This is a deviation from the GraphQL specification.                                                                                                                                   | false         |
 
 <Note>
   If you're upgrading from a previous release and set `websocket_client_read_timeout`, `websocket_client_poll_timeout`, `websocket_client_conn_buffer_size`, `websocket_client_frame_timeout`, or `websocket_client_write_timeout`, see the [subscriptions overhaul migration guide](/router/subscriptions-migration). Several of these were removed and one (`websocket_client_write_timeout`) kept its name but changed scope.
@@ -1917,14 +2371,9 @@ engine:
   enable_single_flight: true
   enable_request_tracing: true
   max_concurrent_resolvers: 32
-  enable_websocket_epoll_kqueue: true
-  epoll_kqueue_poll_timeout: "1s"
-  epoll_kqueue_conn_buffer_size: 128
   # Server-side WebSocket handler (router accepting clients)
   websocket_server_read_timeout: "5s"
   websocket_server_write_timeout: "10s"
-  websocket_server_poll_timeout: "1s"
-  websocket_server_conn_buffer_size: 128
   # Upstream subscription client (router connecting to subgraphs)
   websocket_client_write_timeout: "10s"
   websocket_client_ping_interval: "15s"
@@ -1944,7 +2393,11 @@ engine:
   disable_exposing_variables_content_on_validation_error: false
   enable_subgraph_fetch_operation_name: true
   subscription_fetch_timeout: 30s
+  enable_multi_fetch: true
+  enable_schedule_fetches: true
+  enable_grpc_wire_encoding: true
   relax_subgraph_operation_field_selection_merging_nullability: false
+  allow_string_literals_for_enums: false
 ```
 
 ### Debug Configuration
@@ -1962,7 +2415,7 @@ engine:
 | ENGINE_DEBUG_REPORT_WEBSOCKET_CONNECTIONS                      | report_websocket_connections                      | <Icon icon="square" /> | Print the websocket connections.                                                                                                                                                                                                                                                                   | false         |
 | ENGINE_DEBUG_REPORT_MEMORY_USAGE                               | report_memory_usage                               | <Icon icon="square" /> | Print the memory usage.                                                                                                                                                                                                                                                                            | false         |
 | ENGINE_DEBUG_ENABLE_RESOLVER_DEBUGGING                         | enable_resolver_debugging                         | <Icon icon="square" /> | Enable verbose debug logging for the Resolver.                                                                                                                                                                                                                                                     | false         |
-| ENGINE_DEBUG_ENABLE_CACHE_RESPONSE_HEADERS                     | enable_cache_response_headers                     | <Icon icon="square" /> | Enable hit/miss response headers for the normalization caches ("X-WG-Normalization-Cache", "X-WG-Variables-Normalization-Cache", "X-WG-Variables-Remapping-Cache"), the persisted operations cache ("X-WG-Persisted-Operation-Cache"), and the execution plan cache ("X-WG-Execution-Plan-Cache"). | false         |
+| ENGINE_DEBUG_ENABLE_CACHE_RESPONSE_HEADERS                     | enable_cache_response_headers                     | <Icon icon="square" /> | Enable hit/miss response headers for the normalization caches ("X-WG-Normalization-Cache", "X-WG-Variables-Normalization-Cache", "X-WG-Variables-Remapping-Cache"), the persisted operations cache ("X-WG-Persisted-Operation-Cache"), the execution plan cache ("X-WG-Execution-Plan-Cache"), and the response cache ("X-WG-Response-Cache"). | false         |
 | ENGINE_DEBUG_ENABLE_PERSISTED_OPERATIONS_CACHE_RESPONSE_HEADER | enable_persisted_operations_cache_response_header | <Icon icon="square" /> | **Deprecated**, use "enable_cache_response_headers" instead. Enable the persisted operations cache response header. The persisted operations cache response header is used to cache the persisted operations in the client.                                                                        | false         |
 | ENGINE_DEBUG_ENABLE_NORMALIZATION_CACHE_RESPONSE_HEADER        | enable_normalization_cache_response_header        | <Icon icon="square" /> | **Deprecated**, use "enable_cache_response_headers" instead. Enable the normalization cache response header. The normalization cache response header is used to cache the normalized operations in the client.                                                                                     | false         |
 | ENGINE_DEBUG_ALWAYS_INCLUDE_QUERY_PLAN                         | always_include_query_plan                         | <Icon icon="square" /> | Always include the query plan in the response.                                                                                                                                                                                                                                                     | false         |
@@ -1990,6 +2443,35 @@ engine:
     enable_normalization_cache_response_header: false
     always_include_query_plan: false
     always_skip_loader: false
+```
+
+### Validate Inline Arguments
+
+The configuration for [Validate Inline Arguments](/router/security/validate-inline-arguments). Detects, and
+optionally rejects, operations that pass argument values inline instead of through variables.
+
+| Environment Variable                                            | YAML                            | Required               | Description                                                                                                                                     | Default Value                                              |
+|-----------------------------------------------------------------|---------------------------------|------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------|
+| ENGINE_VALIDATE_INLINE_ARGUMENTS_MODE                          | mode                            | <Icon icon="square" /> | `off` disables the feature; `permissive` detects and records inline arguments while still executing; `strict` rejects operations that use inline argument values. | off                                                       |
+| ENGINE_VALIDATE_INLINE_ARGUMENTS_ENFORCE_HTTP_STATUS_CODE       | enforce_http_status_code        | <Icon icon="square" /> | HTTP status code returned when an operation is rejected in enforcing mode.                                                                      | 400                                                       |
+| ENGINE_VALIDATE_INLINE_ARGUMENTS_ERROR_CODE                     | error_code                      | <Icon icon="square" /> | The `extensions.code` set on the rejection error.                                                                                              | INLINE_ARGUMENT_VALUES_NOT_ALLOWED                        |
+| ENGINE_VALIDATE_INLINE_ARGUMENTS_ERROR_MESSAGE                  | error_message                   | <Icon icon="square" /> | The error message returned to the client on rejection.                                                                                         | Inline argument values are not allowed. Use variables instead. |
+| ENGINE_VALIDATE_INLINE_ARGUMENTS_INCLUDE_PERSISTED_OPERATIONS   | include_persisted_operations    | <Icon icon="square" /> | When true, the policy also applies to persisted operations. Persisted operations are exempt by default.                                        | false                                                     |
+| ENGINE_VALIDATE_INLINE_ARGUMENTS_RETURN_IN_RESPONSE_EXTENSIONS  | return_in_response_extensions   | <Icon icon="square" /> | When true, detected inline arguments are returned to the client under `extensions.inlineArguments`. Applies only in non-enforcing mode.        | false                                                     |
+
+#### Example YAML config:
+
+```yaml config.yaml
+version: "1"
+
+engine:
+  validate_inline_arguments:
+    mode: permissive
+    enforce_http_status_code: 400
+    error_code: INLINE_ARGUMENT_VALUES_NOT_ALLOWED
+    error_message: "Inline argument values are not allowed. Use variables instead."
+    include_persisted_operations: false
+    return_in_response_extensions: false
 ```
 
 ## Rate Limiting
@@ -2025,6 +2507,7 @@ For mor information on how to use the expression language, please refer to the [
 | Rate Limiting Simple Strategy](/router/configuration#rate-limiting-simple-strategy)      | simple                |                                               |                                                                                                                                                                                                                                                                                        |               |
 |                                                                                          | storage               | <Icon icon="square" />                        | [Rate Limiting Redis Storage](/router/configuration#rate-limiting-redis-storage)                                                                                                                                                                                                       |               |
 | RATE_LIMIT_KEY_SUFFIX_EXPRESSION                                                         | key_suffix_expression | <Icon icon="square" />                        | The expression to define a key suffix for the rate limit, e.g. by using request headers, claims, or a combination of both with a fallback strategy. The expression is specified as a string and needs to evaluate to a string. Please see https://expr-lang.org/ for more information. |               |
+| RATE_LIMIT_EXCLUDE_SUBSCRIPTIONS                                                         | exclude_subscriptions | <Icon icon="square" />                        | Exclude subscription operations from rate limiting. Queries and mutations remain rate limited, including those sent over subscription transports like WebSockets.                                                                                                                     | false         |
 |                                                                                          | error_extension_code  | <Icon icon="square" />                        |                                                                                                                                                                                                                                                                                        |               |
 | [Rate Limit Error Extension Code](/router/configuration#rate-limit-error-extension-code) |                       |                                               |                                                                                                                                                                                                                                                                                        |               |
 
@@ -2032,7 +2515,7 @@ For mor information on how to use the expression language, please refer to the [
 
 | Environment Variable             | YAML            | Required                                      | Description                                         | Default Value            |
 | -------------------------------- | --------------- | --------------------------------------------- | --------------------------------------------------- | ------------------------ |
-| RATE_LIMIT_REDIS_URLS            | urls            | <Icon icon="square-check" iconType="solid" /> | List of the connection URL(s).                      | [redis://localhost:6379] |
+| RATE_LIMIT_REDIS_URLS            | urls            | <Icon icon="square-check" iconType="solid" /> | List of the connection URL(s). Connection and pool settings go in the URL query string, see [Redis Connection URLs](/router/configuration#redis-connection-urls) | [redis://localhost:6379] |
 | RATE_LIMIT_REDIS_CLUSTER_ENABLED | cluster_enabled | <Icon icon="square" />                        | If the Redis instance is a Redis cluster            | false                    |
 | RATE_LIMIT_REDIS_KEY_PREFIX      | key_prefix      | <Icon icon="square" />                        | This prefix is used to namespace the ratelimit keys | cosmo_rate_limit         |
 
@@ -2083,12 +2566,22 @@ rate_limit:
         key_prefix: "cosmo_rate_limit"
     debug: false
     key_suffix_expression: "request.header.Get('X-Api-Key')"
+    exclude_subscriptions: false
     error_extension_code:
         enabled: true
         code: "RATE_LIMIT_EXCEEDED"
 ```
 
-## Subgraph Error Propagation
+<Warning>
+  Excluding subscriptions from rate limiting can expose the router and your subgraphs to a denial-of-service risk, as an unrestricted client can open subscriptions that trigger unbounded subgraph fetches. Prefer a `key_suffix_expression` based on request headers where possible.
+  If subscriptions are not excluded, every subgraph request done while the subscription is active will be subject to the rate limiting.
+</Warning>
+
+## Subgraph Data Propagation
+
+Controls what subgraphs can propagate back to the client. Errors and the response `extensions` object are governed by separate but related policies.
+
+### Subgraph Error Propagation
 
 The configuration for the subgraph error propagation. Errors can be exposed to the client in a "wrapped" form to hide Subgraph internals, or it's possible to "pass-through" Subgraph errors directly to the client.
 
@@ -2106,7 +2599,7 @@ The configuration for the subgraph error propagation. Errors can be exposed to t
 | SUBGRAPH_ERROR_PROPAGATION_ALLOWED_EXTENSION_FIELDS   | allowed_extension_fields   | <Icon icon="square" /> | The allowed extension fields. The allowed extension fields are used to specify which fields of the Subgraph errors are allowed to be propagated to the client.                                                                                   | ["code"]                 |
 | SUBGRAPH_ERROR_PROPAGATION_ALLOW_ALL_EXTENSION_FIELDS | allow_all_extension_fields | <Icon icon="square" /> | Allow all extension fields from Subgraph errors to be propagated to the client. If the value is true (default: false), all extension fields from Subgraph errors will be propagated, overriding the allowed_extension_fields configuration.      | false                    |
 
-### Example YAML configuration:
+#### Example YAML configuration:
 
 ```yaml
 version: "1"
@@ -2125,7 +2618,32 @@ subgraph_error_propagation:
     - "code"
 ```
 
-See [Subgraph Error Propagation](/router/subgraph-error-propagation) for more detailed information.
+See [Subgraph Error Propagation](/router/subgraph-data-propagation/subgraph-error-propagation) for more detailed information.
+
+### Subgraph Extension Propagation
+
+The router forwards subgraph response `extensions` to the client. An allow list restricts which extension fields are propagated, and an algorithm selects a winner when multiple subgraphs return the same field.
+
+| Environment Variable                                     | YAML                          | Required               | Description                                                                                                                                                                | Default Value |
+|----------------------------------------------------------|-------------------------------|------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
+| SUBGRAPH_EXTENSION_PROPAGATION_ENABLED                   | enabled                       | <Icon icon="square" /> | Enable forwarding of subgraph response extensions to the client.                                                                                                           | false         |
+| SUBGRAPH_EXTENSION_PROPAGATION_ALLOWED_EXTENSION_FIELDS  | allowed_extension_fields      | <Icon icon="square" /> | Extension fields that are allowed to be propagated from subgraphs to the client. Any field not in this list is dropped. If empty, all extension fields are forwarded.      | []            |
+| SUBGRAPH_EXTENSION_PROPAGATION_ALGORITHM                 | algorithm                     | <Icon icon="square" /> | Conflict resolution when multiple subgraphs return the same extension field. `first_write` keeps the value from the first subgraph that wrote it; `last_write` keeps the last. | first_write   |
+
+#### Example YAML configuration:
+
+```yaml
+version: "1"
+
+subgraph_extension_propagation:
+  enabled: true
+  allowed_extension_fields:
+    - rateLimit
+    - auth
+  algorithm: last_write
+```
+
+See [Subgraph Extension Propagation](/router/subgraph-data-propagation/subgraph-extension-propagation) for more detailed information.
 
 ## Security
 
@@ -2148,8 +2666,10 @@ The configuration for the security. The security is used to configure the securi
 |                                                   | complexity_calculation_cache             | <Icon icon="square" /> | Complexity Cache configuration                                                                                                     |               |
 |                                                   | complexity_limits                        | <Icon icon="square" /> | Complexity limits configuration                                                                                                    |               |
 |                                                   | complexity_limits.mode                   | <Icon icon="square" /> | `measure` calculates complexity without rejecting; `enforce` rejects operations exceeding limits.                                  | enforce       |
+| SECURITY_COMPLEXITY_IGNORE_INTROSPECTION          | complexity_limits.ignore_introspection   | <Icon icon="square" /> | When true, complexity validation is skipped for all introspection queries.                                                        | false         |
 |                                                   | parser_limits.approximate_depth_limit    | <Icon icon="square" /> | The approximate cumulative depth limit of a query, including fragments. Set to 0 to disable.                                       | 200           |
 |                                                   | parser_limits.total_fields_limit         | <Icon icon="square" /> | The total number of fields the parser will allow. Set to 0 to disable.                                                             | 3500          |
+| SECURITY_NORMALIZATION_LIMITS_MAX_SELECTIONS      | normalization_limits.max_selections      | <Icon icon="square" /> | The maximum number of selections a GraphQL document may hold while its fragment spreads are expanded. The count covers the whole document: the selections as sent, fragment definitions included, plus the copies and inline fragment wrappers added for every fragment spread. It applies to every operation, whether or not it uses fragments. Set to 0 to disable. | 10000         |
 | SECURITY_OPERATION_NAME_LENGTH_LIMIT              | operation_name_length_limit              | <Icon icon="square" /> | The maximum allowed length for the operation name. Set to 0 to disable.                                                            | 512           |
 
 
@@ -2173,6 +2693,7 @@ security:
     size: 1024
   complexity_limits:
     mode: enforce # 'measure' calculates complexity without rejecting; 'enforce' rejects operations exceeding limits
+    ignore_introspection: false # when true, complexity validation is skipped for all introspection queries
     depth: # the equivalent of `security.depth_limit` previously
       enabled: true
       limit: 7
@@ -2192,8 +2713,12 @@ security:
   parser_limits:
     approximate_depth_limit: 300
     total_fields_limit: 700
+  normalization_limits:
+    max_selections: 20000
   operation_name_length_limit: 1024
 ```
+
+Both complexity modes calculate and expose operation complexity. `measure` reports the values without rejecting requests. `enforce` reports the same values and rejects requests that exceed enabled limits. The calculated values and cache status can be seen on the traces or added to router access logs with [operation complexity expressions](/router/access-logs#logging-operation-complexity).
 
 <Warning>
   Query Depth is now deprecated. We recommend using the
@@ -2244,7 +2769,18 @@ The configuration for adding a complexity limits for queries. We currently expos
 - **Root Fields in Query**
 - **Root Field Aliases in Query**
 
-A limit is not applied when its value is 0 or `enabled` is not true.
+All four limits enforce their configured value, including 0, when `enabled: true` in `enforce` mode. Set `enabled: false` to disable a limit.
+
+For `root_field_aliases`, a limit of 0 disallows root field aliases when enabled in `enforce` mode. Queries without root field aliases remain allowed. Nested field aliases are unaffected.
+
+```yaml
+security:
+  complexity_limits:
+    mode: enforce
+    root_field_aliases:
+      enabled: true
+      limit: 0
+```
 
 The `mode` field controls enforcement versus measurement:
 
@@ -2255,8 +2791,42 @@ The `mode` field controls enforcement versus measurement:
 | ------------------------ | --------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 |                          | mode                        | <Icon icon="square" /> | `measure` calculates complexity without rejecting; `enforce` rejects operations exceeding limits.                                                                                      | enforce       |
 |                          | enabled                     | <Icon icon="square" /> | Enable the specific limit. If the value is true (default: false), and a valid limit value is set, the limit will be applied.                                                           | false         |
-|                          | limit                       | <Icon icon="square" /> | The limit amount for query. If the limit is 0, this limit is not applied.                                                                                                              | 0             |
+|                          | limit                       | <Icon icon="square" /> | The maximum allowed value, including 0. Set `enabled: false` to disable the limit.                                                                                                     | 0             |
 |                          | ignore_persisted_operations | <Icon icon="square" /> | Disable the limit for persisted operations. Since persisted operations are stored intentionally, users may want to disable the limit to consciously allow nested persisted operations. | false         |
+
+#### Migrating from zero as a disabled limit
+
+Previously, a limit of 0 disabled enforcement even with `enabled: true`. Enabled zero limits now reject operations whose measured value exceeds 0. Omitting `limit` has the same effect because its default is 0.
+
+This affects `security.complexity_limits.depth`, `total_fields`, `root_fields`, and `root_field_aliases` in `enforce` mode. Omitting `mode` also enforces limits. The deprecated `security.depth_limit` is affected when it supplies the depth limit. An explicit `security.complexity_limits.depth` takes precedence over that deprecated setting.
+
+Before upgrading the Router, set `enabled: false` on each limit that used zero to disable enforcement. This configuration works with both the previous and new behavior. For example:
+
+```yaml
+# Before: zero implicitly disabled this limit.
+security:
+  complexity_limits:
+    depth:
+      enabled: true
+      limit: 0
+```
+
+```yaml
+# After: explicitly disable this limit before upgrading.
+security:
+  complexity_limits:
+    depth:
+      enabled: false
+      limit: 0
+```
+
+Apply the same change to the other affected limits, including `security.depth_limit` if it is still used. To enforce a limit instead, set an appropriate positive value. Keep `root_field_aliases.enabled: true` with `limit: 0` only when root aliases should be rejected.
+
+Existing positive limits, disabled limits, and `measure` mode retain their behavior. Persisted operations remain exempt from a limit when its `ignore_persisted_operations` setting is true. No Control Plane, composition, or execution-configuration version change is required for this migration.
+
+### Parser Limits
+
+Parser limits are checked on the operation document as received, before normalization. Fragments are counted once, where they are defined, no matter how often they are spread. To limit the normalized operation, with fragments inlined, use `complexity_limits`.
 
 ## File Upload
 
@@ -2393,6 +2963,28 @@ Extension code: "VALIDATION_INVALID_TYPE_VARIABLE"
 | -------------------------------------------------------------- | -------------------------- | ---------------------- | --------------------------------- | ------------- |
 | APOLLO_ROUTER_COMPATIBILITY_REPLACE_INVALID_VAR_ERRORS_ENABLED | replace_invalid_var_errors | <Icon icon="square" /> | Replaces invalid variable errors. | false         |
 
+### Apollo Router Compatibility Skip Null Variables Error
+
+Skips the validation error raised when `null` is supplied for a variable of a non-nullable type, matching Apollo Router behavior. Variables that are missing entirely still produce an error.
+
+| Environment Variable                                          | YAML                      | Required               | Description                                                       | Default Value |
+| ------------------------------------------------------------- | ------------------------- | ---------------------- | ----------------------------------------------------------------- | ------------- |
+| APOLLO_ROUTER_COMPATIBILITY_SKIP_NULL_VARIABLES_ERROR_ENABLED | skip_null_variables_error | <Icon icon="square" /> | Skips the error when a null variable is supplied for a non-nullable type. | false         |
+
+### Apollo Router Compatibility Cache Control Any Public
+
+Changes how the [restrictive cache control policy](/router/proxy-capabilities/adjusting-cache-control) merges `public` across subgraph fetches, matching Apollo Router behavior. By default, the response is `public` only when every fetch that sets `Cache-Control` is `public`. With this flag, one `public` fetch is enough. Within a single fetch, the global and subgraph values still both have to grant `public`. So when a subgraph sends no `Cache-Control` of its own, a subgraph value without `public` withholds it from that fetch. When the subgraph sends its own header, configured values only cap its lifetime. `private` and `no-store` still win.
+
+For example, subgraph A sends `max-age=300, public` and subgraph B sends `max-age=60`. By default the router sends `max-age=60`. With this flag it sends `max-age=60, public`.
+
+<Warning>
+  Shared caches store responses to requests with `Authorization` only when they are `public`. With this flag, data from a subgraph that did not send `public` can end up in a shared cache. Enable it only when no subgraph returns per-user data without `private`.
+</Warning>
+
+| Environment Variable                                         | YAML                     | Required               | Description                                          | Default Value |
+| ------------------------------------------------------------ | ------------------------ | ---------------------- | ---------------------------------------------------- | ------------- |
+| APOLLO_ROUTER_COMPATIBILITY_CACHE_CONTROL_ANY_PUBLIC_ENABLED | cache_control_any_public | <Icon icon="square" /> | Sends `public` when any subgraph fetch is `public`. | false         |
+
 ### Example YAML Configuration
 
 ```yaml
@@ -2401,6 +2993,83 @@ version: "1"
 apollo_router_compatibility_flags:
   replace_invalid_var_errors:
     enabled: true
+  skip_null_variables_error:
+    enabled: true
+  cache_control_any_public:
+    enabled: true
+```
+
+## GraphQL over HTTP
+
+Configures how the router follows the [GraphQL over HTTP spec](https://http-spec.graphql.org/September2026/).
+
+| Environment Variable           | YAML         | Required               | Description                                                                                                                                                                | Default Value |
+| ------------------------------ | ------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| GRAPHQL_OVER_HTTP_STATUS_CODES | status_codes | <Icon icon="square" /> | The status codes for request errors. `legacy` returns 200 for most request errors. `September2026` returns the 4xx status codes of the September 2026 edition of the spec. | legacy        |
+
+With `status_codes: September2026`, the router returns these status codes for request errors:
+
+| Error                                                                                                                                  | Status code |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Blocked mutation, subscription, persisted or non-persisted operation                                                                   | 403         |
+| Operation not on the safelist                                                                                                          | 403         |
+| Introspection query while introspection is disabled                                                                                    | 403         |
+| Operation name not found                                                                                                               | 422         |
+| Variables missing or not matching their type                                                                                           | 422         |
+| Persisted query sent while persisted operations are disabled                                                                           | 422         |
+| `@defer` with an `Accept` header that allows none of the [accepted forms](/router/defer#send-a-request), or with an unsupported format | 406         |
+| `multipart/form-data` request while file upload is disabled                                                                            | 415         |
+
+Other request errors keep their status code.
+The response body is the same in both modes.
+
+`status_codes` only applies to responses with `Content-Type: application/json`.
+Responses with `application/graphql-response+json` always use the status codes of the spec. See [Response media type](#response-media-type).
+
+A request with only the hash of an unknown persisted operation returns 200 with `PersistedQueryNotFound` in both modes.
+Clients using automatic persisted queries rely on this response to send the full query.
+
+<Warning>
+  Some clients treat non-2xx responses as network errors.
+  For example, Apollo Client 3 reports them as `networkError` instead of `graphQLErrors`.
+  Check how your clients handle 4xx responses before you use `September2026`.
+</Warning>
+
+<Info>
+  Mutations sent over `GET` return 405 with the `Allow: POST` header in both modes.
+</Info>
+
+### Response media type
+
+The router picks the media type of a response from the `Accept` header of the request:
+
+- `application/graphql-response+json` when the client prefers it over `application/json`. The response uses `Content-Type: application/graphql-response+json; charset=utf-8` and the status codes of the spec, whatever `status_codes` is set to.
+- `application/json` in every other case, including requests without an `Accept` header or with `*/*`.
+
+When both media types have the same q-value, the router picks `application/graphql-response+json`.
+A wildcard (`*/*` or `application/*`) counts as `application/json`, unless the client also lists `application/json`.
+When the client gives `application/json` a lower q-value than the wildcard, the wildcard also counts as `application/graphql-response+json`.
+
+The spec recommends that clients send this header:
+
+```
+Accept: application/graphql-response+json, application/json;q=0.9
+```
+
+`text/event-stream` and `multipart/mixed` still take precedence for subscriptions and `@defer` when the client asks for them.
+Each part of a `multipart/mixed` response always uses `Content-Type: application/json`.
+
+<Warning>
+  When the router selects `application/graphql-response+json`, the request errors in the [table above](#graphql-over-http) get their 4xx status codes, even with `status_codes: legacy`. An unknown persisted operation still returns 200 with `PersistedQueryNotFound`. A client that sends it in its `Accept` header but prefers `application/json` keeps the configured status codes.
+</Warning>
+
+### Example YAML Configuration
+
+```yaml
+version: "1"
+
+graphql_over_http:
+  status_codes: September2026
 ```
 
 ## Cache warmer
@@ -2409,6 +3078,7 @@ apollo_router_compatibility_flags:
 | --------------------------------------------------- | ------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | CACHE_WARMUP_ENABLED                                | enabled                        | <Icon icon="square" /> | Enable the cache warmer.                                                                                                                                                                                                                                                                     | false         |
 | CACHE_WARMUP_ITEMS_PER_SECOND                       | items_per_second               | <Icon icon="square" /> | Maximum number of cache warmup items processed per second across all workers. Acts as an upper bound: actual throughput can be lower if processing is slow or there are too few items. Set to `0` for unlimited. Higher numbers decrease warmup time but increase system load.               | 50            |
+| CACHE_WARMUP_ITEM_DELAY                             | item_delay                     | <Icon icon="square" /> | A fixed delay applied after each cache warmup item is processed, per worker. Use to further smooth load during warmup. It applies in addition to `items_per_second`. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'. | 0s            |
 | CACHE_WARMUP_TIMEOUT                                | timeout                        | <Icon icon="square" /> | The timeout for warming up the cache. This can be used to limit the amount of time cache warming will block deploying a new config. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.                        | 30s           |
 | CACHE_WARMUP_WORKERS                                | workers                        | <Icon icon="square" /> | The number of workers for the cache warmup to run in parallel. Higher numbers decrease the time to warm up the cache but increase the load on the system.                                                                                                                                    | 8             |
 |                                                     | source                         | <Icon icon="square" /> | The source of the cache warmup items. Only one can be specified. If empty, the cache warmup source is the Cosmo CDN and it requires a graph to be set.                                                                                                                                       |               |
@@ -2423,6 +3093,7 @@ cache_warmup:
   enabled: true
   workers: 8
   items_per_second: 50
+  item_delay: 0s
   timeout: 30s
   in_memory_fallback: true
 ```
@@ -2445,6 +3116,7 @@ cache_warmup:
   enabled: true
   workers: 8
   items_per_second: 50
+  item_delay: 0s
   timeout: 30s
   in_memory_fallback: true
   source:

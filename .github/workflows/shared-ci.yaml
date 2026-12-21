@@ -3,10 +3,17 @@ on:
   pull_request:
     paths:
       - 'pnpm-lock.yaml'
-      - ".github/workflows/shared-ci.yaml"
-      - "composition/**/*"
-      - "connect/**/*"
-      - "shared/**/*"
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/shared-ci.yaml'
+      - 'composition/**/*'
+      - 'connect/**/*'
+      - 'shared/**/*'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/mise/**'
+      - '.github/actions/node/**'
+      - '.mise/locks/**'
+      - 'package.json'
 
 concurrency:
   group: ${{github.workflow}}-${{github.head_ref}}

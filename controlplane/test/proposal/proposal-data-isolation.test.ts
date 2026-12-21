@@ -673,6 +673,7 @@ describe('Proposal Data Isolation Tests', () => {
     });
     expect(getProposals1.response?.code).toBe(EnumStatusCode.OK);
     expect(getProposals1.proposals.length).toBe(1);
+    expect(getProposals1.totalCount).toBe(1);
     expect(getProposals1.proposals[0].name).toBe(proposalName1);
 
     // Get proposals for second federated graph - should only return its proposals
@@ -684,11 +685,36 @@ describe('Proposal Data Isolation Tests', () => {
     });
     expect(getProposals2.response?.code).toBe(EnumStatusCode.OK);
     expect(getProposals2.proposals.length).toBe(2);
+    expect(getProposals2.totalCount).toBe(2);
     // Should contain both proposals for fedGraphName2, but not proposals from fedGraphName1
     const proposalNames2 = getProposals2.proposals.map((p) => p.name);
     expect(proposalNames2).toContain(proposalName2);
     expect(proposalNames2).toContain(proposalName2b);
     expect(proposalNames2).not.toContain(proposalName1);
+
+    // Filter proposals for the second federated graph by exact proposal name
+    const filteredProposals = await client.getProposalsByFederatedGraph({
+      federatedGraphName: fedGraphName2,
+      namespace: DEFAULT_NAMESPACE,
+      proposalName: proposalName2b,
+      limit: 10,
+      offset: 0,
+    });
+    expect(filteredProposals.response?.code).toBe(EnumStatusCode.OK);
+    expect(filteredProposals.proposals).toHaveLength(1);
+    expect(filteredProposals.proposals[0].name).toBe(proposalName2b);
+    expect(filteredProposals.totalCount).toBe(1);
+
+    const missingProposal = await client.getProposalsByFederatedGraph({
+      federatedGraphName: fedGraphName2,
+      namespace: DEFAULT_NAMESPACE,
+      proposalName: 'missing-proposal',
+      limit: 10,
+      offset: 0,
+    });
+    expect(missingProposal.response?.code).toBe(EnumStatusCode.OK);
+    expect(missingProposal.proposals).toHaveLength(0);
+    expect(missingProposal.totalCount).toBe(0);
 
     // Test getProposal - should only return proposal from the correct federated graph
     const proposalId1 = createProposalResponse1.proposalId;

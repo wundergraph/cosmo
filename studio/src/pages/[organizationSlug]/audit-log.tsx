@@ -1,5 +1,6 @@
 import { useApplyParams } from '@/components/analytics/use-apply-params';
 import { useDateRangeQueryState } from '@/components/analytics/useAnalyticsQueryState';
+import { AuditLogStreamDialog } from '@/components/audit-log-stream-dialog';
 import { AuditLogTable, Empty } from '@/components/audit-log-table';
 import { DatePickerWithRange, DateRangePickerChangeHandler } from '@/components/date-picker-with-range';
 import { EmptyState } from '@/components/empty-state';
@@ -10,6 +11,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { Toolbar } from '@/components/ui/toolbar';
 import { useFeatureLimit } from '@/hooks/use-feature-limit';
 import { useUser } from '@/hooks/use-user';
+import { useCheckUserAccess } from '@/hooks/use-check-user-access';
 import { createDateRange } from '@/lib/insights-helpers';
 import { NextPageWithLayout } from '@/lib/page';
 import { useQuery } from '@connectrpc/connect-query';
@@ -17,13 +19,10 @@ import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { getAuditLogs } from '@wundergraph/cosmo-connect/dist/platform/v1/platform-PlatformService_connectquery';
 import { formatISO } from 'date-fns';
-import { useRouter } from 'next/router';
+import { usePaginationParams } from '@/hooks/use-pagination-params';
 
 const AuditLogPage: NextPageWithLayout = () => {
-  const router = useRouter();
-  const pageNumber = router.query.page ? parseInt(router.query.page as string) : 1;
-
-  const limit = Number.parseInt((router.query.pageSize as string) || '10');
+  const { pageNumber, pageSize: limit, offset } = usePaginationParams();
 
   const {
     dateRange: { start, end },
@@ -34,8 +33,8 @@ const AuditLogPage: NextPageWithLayout = () => {
   const endDate = range ? createDateRange(range).end : end;
 
   const { data, isLoading, error, refetch } = useQuery(getAuditLogs, {
-    limit: limit > 50 ? 50 : limit,
-    offset: (pageNumber - 1) * limit,
+    limit,
+    offset,
     startDate: formatISO(startDate),
     endDate: formatISO(endDate),
   });
@@ -97,6 +96,8 @@ const AuditLogToolbar = () => {
   };
 
   const auditLogRetention = useFeatureLimit('analytics-retention', 7);
+  const checkUserAccess = useCheckUserAccess();
+  const isAdmin = checkUserAccess({ rolesToBe: ['organization-admin'] });
 
   return (
     <Toolbar>
@@ -106,6 +107,11 @@ const AuditLogToolbar = () => {
         onChange={onDateRangeChange}
         calendarDaysLimit={auditLogRetention}
       />
+      {isAdmin && (
+        <div className="ml-auto">
+          <AuditLogStreamDialog />
+        </div>
+      )}
     </Toolbar>
   );
 };

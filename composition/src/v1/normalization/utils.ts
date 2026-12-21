@@ -5,9 +5,11 @@ import {
   type ConstObjectValueNode,
   type ConstValueNode,
   type DocumentNode,
+  type FieldNode,
   Kind,
   OperationTypeNode,
   print,
+  type SelectionSetNode,
   visit,
 } from 'graphql';
 import { isKindAbstract, lexicographicallySortDocumentNode } from '../../ast/utils';
@@ -17,6 +19,8 @@ import {
   argumentsInKeyFieldSetErrorMessage,
   duplicateFieldInFieldSetErrorMessage,
   inlineFragmentInFieldSetErrorMessage,
+  invalidCacheTagBraceErrorMessage,
+  invalidCacheTagPlaceholderErrorMessage,
   invalidDirectiveError,
   invalidEventSubjectsArgumentErrorMessage,
   invalidFieldLinkDirectiveImportObjectError,
@@ -39,18 +43,26 @@ import {
   unknownTypeInFieldSetErrorMessage,
   unparsableFieldSetSelectionErrorMessage,
 } from '../../errors/errors';
-import { BASE_SCALARS, EDFS_ARGS_REGEXP } from '../constants/constants';
+import {
+  BASE_SCALARS,
+  CACHE_TAG_BRACE_REGEXP,
+  CACHE_TAG_PLACEHOLDER_REGEXP,
+  CACHE_TAG_SEGMENT_REGEXP,
+  EDFS_ARGS_REGEXP,
+} from '../constants/constants';
 import { type RequiredFieldConfiguration } from '../../router-configuration/types';
 import { type CompositeOutputData, type InputValueData } from '../../schema-building/types/types';
 import { getTypeNodeNamedTypeName } from '../../schema-building/ast';
 import {
   AUTHENTICATED_DEFINITION_DATA,
+  CACHE_INVALIDATE_DEFINITION_DATA,
   COMPOSE_DIRECTIVE_DEFINITION_DATA,
   CONFIGURE_CHILD_DESCRIPTIONS_DEFINITION_DATA,
   CONFIGURE_DESCRIPTION_DEFINITION_DATA,
   CONNECT_FIELD_RESOLVER_DEFINITION_DATA,
   COST_DEFINITION_DATA,
   DEPRECATED_DEFINITION_DATA,
+  ENTITY_CACHE_DEFINITION_DATA,
   EXTENDS_DEFINITION_DATA,
   EXTERNAL_DEFINITION_DATA,
   INACCESSIBLE_DEFINITION_DATA,
@@ -76,6 +88,11 @@ import {
   SPECIFIED_BY_DEFINITION_DATA,
   SUBSCRIPTION_FILTER_DEFINITION_DATA,
   TAG_DEFINITION_DATA,
+  CACHE_POPULATE_DEFINITION_DATA,
+  POLICY_DEFINITION_DATA,
+  CONTEXT_DEFINITION_DATA,
+  FROM_CONTEXT_DEFINITION_DATA,
+  CACHE_TAG_DEFINITION_DATA,
 } from '../../directive-definition-data/directive-definition-data';
 import {
   AS,
@@ -84,6 +101,7 @@ import {
   CONFIGURE_CHILD_DESCRIPTIONS,
   CONFIGURE_DESCRIPTION,
   CONNECT_FIELD_RESOLVER,
+  OPENFED_CACHE_POPULATE,
   COST,
   DEPRECATED,
   EDFS_KAFKA_PUBLISH,
@@ -106,6 +124,8 @@ import {
   LITERAL_PERIOD,
   NAME,
   ONE_OF,
+  OPENFED_CACHE_INVALIDATE,
+  OPENFED_ENTITY_CACHE,
   OVERRIDE,
   PROVIDES,
   QUERY,
@@ -120,9 +140,19 @@ import {
   TAG,
   TYPENAME,
   URL_LOWER,
+  CONTEXT,
+  FROM_CONTEXT,
+  POLICY,
+  CACHE_TAG,
 } from '../../utils/string-constants';
 import { getValueOrDefault, kindToNodeType, numberToOrdinal } from '../../utils/utils';
-import { type FieldSetData, type KeyFieldSetData, type LinkImportData } from './types/types';
+import {
+  type CacheTagPlaceholder,
+  type FieldSetData,
+  type KeyFieldSetData,
+  type LinkImportData,
+  type ParsedCacheTagFormat,
+} from './types/types';
 import { type DirectiveName } from '../../types/types';
 import {
   type ExtractImportUrlSegmentsResult,
@@ -169,6 +199,29 @@ export function getNormalizedFieldSet(documentNode: DocumentNode): string {
     4. Remove the leading and trailing "{ " and " }", respectively
   */
   return print(lexicographicallySortDocumentNode(documentNode)).replaceAll(/\s+/g, ' ').slice(2, -2);
+}
+
+/**
+ * Returns whether the field set selects the path, and the path ends at a field without a selection set.
+ * In a valid field set, such a field is a scalar or an Enum.
+ * A field is matched by its name; an alias is ignored.
+ */
+export function doesFieldSetSelectLeafPath(documentNode: DocumentNode, path: Array<string>): boolean {
+  const definition = documentNode.definitions[0];
+  if (definition?.kind !== Kind.OPERATION_DEFINITION) {
+    return false;
+  }
+  let selectionSet: SelectionSetNode | undefined = definition.selectionSet;
+  for (const fieldName of path) {
+    const fieldNode: FieldNode | undefined = selectionSet?.selections.find(
+      (selection): selection is FieldNode => selection.kind === Kind.FIELD && selection.name.value === fieldName,
+    );
+    if (!fieldNode) {
+      return false;
+    }
+    selectionSet = fieldNode.selectionSet;
+  }
+  return !selectionSet;
 }
 
 export function getInitialFieldCoordsPath(isProvides: boolean, directiveCoords: string): Array<string> {
@@ -465,14 +518,45 @@ export function validateArgumentTemplateReferences(
   }
 }
 
+/* Returns the placeholders of a @cacheTag format and its normalized form,
+ * and pushes an error message for each malformed placeholder.
+ * The normalized form removes the whitespace within each placeholder,
+ * so formats that produce the same tags are equal.
+ * Whether a placeholder's namespace and reference are valid for the field is checked by the caller.
+ */
+export function parseCacheTagFormat(format: string, errorMessages: Array<string>): ParsedCacheTagFormat {
+  const placeholders: Array<CacheTagPlaceholder> = [];
+  const normalizedFormat = format.replace(CACHE_TAG_SEGMENT_REGEXP, (segment, body: string) => {
+    const match = CACHE_TAG_PLACEHOLDER_REGEXP.exec(body);
+    if (!match) {
+      errorMessages.push(invalidCacheTagPlaceholderErrorMessage(body));
+      return segment;
+    }
+    // The only whitespace a reference can contain surrounds its periods.
+    const placeholder: CacheTagPlaceholder = { namespace: match[1], reference: match[2].replace(/\s/g, '') };
+    placeholders.push(placeholder);
+    return `{$${placeholder.namespace}.${placeholder.reference}}`;
+  });
+  // A brace that remains once every placeholder is removed is unpaired.
+  if (CACHE_TAG_BRACE_REGEXP.test(format.replace(CACHE_TAG_SEGMENT_REGEXP, ''))) {
+    errorMessages.push(invalidCacheTagBraceErrorMessage(format));
+  }
+  return { normalizedFormat, placeholders };
+}
+
 export function initializeDirectiveDefinitionDatas(): Map<string, DirectiveDefinitionData> {
   return new Map<string, DirectiveDefinitionData>([
     [AUTHENTICATED, AUTHENTICATED_DEFINITION_DATA],
+    [CACHE_TAG, CACHE_TAG_DEFINITION_DATA],
     [COMPOSE_DIRECTIVE, COMPOSE_DIRECTIVE_DEFINITION_DATA],
     [CONFIGURE_DESCRIPTION, CONFIGURE_DESCRIPTION_DEFINITION_DATA],
     [CONFIGURE_CHILD_DESCRIPTIONS, CONFIGURE_CHILD_DESCRIPTIONS_DEFINITION_DATA],
     [CONNECT_FIELD_RESOLVER, CONNECT_FIELD_RESOLVER_DEFINITION_DATA],
+    [CONTEXT, CONTEXT_DEFINITION_DATA],
     [COST, COST_DEFINITION_DATA],
+    [OPENFED_ENTITY_CACHE, ENTITY_CACHE_DEFINITION_DATA],
+    [OPENFED_CACHE_INVALIDATE, CACHE_INVALIDATE_DEFINITION_DATA],
+    [OPENFED_CACHE_POPULATE, CACHE_POPULATE_DEFINITION_DATA],
     [DEPRECATED, DEPRECATED_DEFINITION_DATA],
     [EDFS_KAFKA_PUBLISH, KAFKA_PUBLISH_DEFINITION_DATA],
     [EDFS_KAFKA_SUBSCRIBE, KAFKA_SUBSCRIBE_DEFINITION_DATA],
@@ -483,6 +567,7 @@ export function initializeDirectiveDefinitionDatas(): Map<string, DirectiveDefin
     [EDFS_REDIS_SUBSCRIBE, REDIS_SUBSCRIBE_DEFINITION_DATA],
     [EXTENDS, EXTENDS_DEFINITION_DATA],
     [EXTERNAL, EXTERNAL_DEFINITION_DATA],
+    [FROM_CONTEXT, FROM_CONTEXT_DEFINITION_DATA],
     [INACCESSIBLE, INACCESSIBLE_DEFINITION_DATA],
     [INTERFACE_OBJECT, INTERFACE_OBJECT_DEFINITION_DATA],
     [KEY, KEY_DEFINITION_DATA],
@@ -490,6 +575,7 @@ export function initializeDirectiveDefinitionDatas(): Map<string, DirectiveDefin
     [LIST_SIZE, LIST_SIZE_DEFINITION_DATA],
     [ONE_OF, ONE_OF_DEFINITION_DATA],
     [OVERRIDE, OVERRIDE_DEFINITION_DATA],
+    [POLICY, POLICY_DEFINITION_DATA],
     [PROVIDES, PROVIDES_DEFINITION_DATA],
     [REQUIRE_FETCH_REASONS, REQUIRE_FETCH_REASONS_DEFINITION_DATA],
     [REQUIRES, REQUIRES_DEFINITION_DATA],
@@ -544,7 +630,11 @@ export function upsertFederatedDirectiveData({
      *  could be set in one one subgraph and removed in another subgraph with a imported higher version.
      */
     if (existingData.minorVersion < directiveData.minorVersion) {
-      existingDataByName.set(directiveName, copyDirectiveDefinitionData(directiveData));
+      const copiedData = copyDirectiveDefinitionData(directiveData);
+      copiedData.isReferenced ||= existingData.isReferenced;
+      existingDataByName.set(directiveName, copiedData);
+    } else {
+      existingData.isReferenced ||= directiveData.isReferenced;
     }
   }
 }

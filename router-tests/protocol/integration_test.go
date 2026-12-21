@@ -27,7 +27,6 @@ import (
 	"github.com/buger/jsonparser"
 	"github.com/sebdah/goldie/v2"
 	"github.com/stretchr/testify/require"
-
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router/core"
 	"github.com/wundergraph/cosmo/router/pkg/config"
@@ -662,7 +661,9 @@ func TestPropagateOperationName(t *testing.T) {
 		employeePrefix := "query Requires__employees__"
 		var mut sync.Mutex
 		// Middleware for Employee Subgraph should remove queries it sees.
-		expectEmployeeOps := []string{employeePrefix + "0", employeePrefix + "3", employeePrefix + "4"}
+		// The two same-wave entity fetches (ids 3 and 4) are merged into one request
+		// by default, whose operation name carries both ids.
+		expectEmployeeOps := []string{employeePrefix + "0", employeePrefix + "multi_3_4"}
 
 		testenv.Run(t, &testenv.Config{
 			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
@@ -677,7 +678,7 @@ func TestPropagateOperationName(t *testing.T) {
 							var req core.GraphQLRequest
 							require.NoError(t, json.Unmarshal(body, &req))
 
-							got := req.Query[:len(employeePrefix)+1]
+							got := strings.TrimSpace(req.Query[:strings.IndexAny(req.Query, "({")])
 							mut.Lock()
 							idx := slices.Index(expectEmployeeOps, got)
 							require.True(t, idx != -1, "expected one of %v, got %v", expectEmployeeOps, got)
@@ -1052,7 +1053,7 @@ func TestAnonymousQuery(t *testing.T) {
 			require.JSONEq(t, `{"data":{"floatField":1}}`, res.Body)
 
 			// we need to obtain more parse kits to reuse them
-			for i := 0; i < 10; i++ {
+			for range 10 {
 				res = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
 					Query: `query ($a: String = "A", $b: Int = 1) { delay(response: $a, ms: $b ) }`,
 				})
@@ -1105,7 +1106,7 @@ func TestConcurrentBodyRead(t *testing.T) {
 		goRoutines := 10
 		wg := &sync.WaitGroup{}
 		wg.Add(goRoutines)
-		for i := 0; i < goRoutines; i++ {
+		for range goRoutines {
 			go func() {
 				defer wg.Done()
 				res, err := xEnv.MakeGraphQLRequestWithContext(context.Background(), testenv.GraphQLRequest{
@@ -1431,7 +1432,7 @@ func TestParallel(t *testing.T) {
 		trigger := make(chan struct{})
 		wg := sync.WaitGroup{}
 		wg.Add(10)
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			go func() {
 				defer wg.Done()
 				<-trigger
@@ -1580,6 +1581,7 @@ func BenchmarkSequentialBig(b *testing.B) {
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
 				Query: bigEmployeesQuery,
 			})
+			// Not worth stopping the timer.
 			if len(res.Body) < 3000 {
 				b.Errorf("unexpected result %q, expecting \n\n%q", res.Body, bigEmployeesResponse)
 			}
@@ -1593,7 +1595,8 @@ func BenchmarkSequentialBigCostControl(b *testing.B) {
 			cfg.CostControl = &config.CostControl{
 				Enabled:           true,
 				Mode:              config.CostControlModeMeasure,
-				EstimatedListSize: 15,
+				EstimatedListSize: 5,
+				ExposeHeaders:     true,
 			}
 		},
 	}, func(b *testing.B, xEnv *testenv.Environment) {
@@ -1603,9 +1606,76 @@ func BenchmarkSequentialBigCostControl(b *testing.B) {
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
 				Query: bigEmployeesQuery,
 			})
+			b.StopTimer()
 			if len(res.Body) < 3000 {
 				b.Errorf("unexpected result %q, expecting \n\n%q", res.Body, bigEmployeesResponse)
 			}
+			estimated := res.Response.Header.Get(core.CostEstimatedHeader)
+			require.Equal(b, "4650", estimated)
+			actual := res.Response.Header.Get(core.CostActualHeader)
+			require.Equal(b, "189", actual)
+			b.StartTimer()
+		}
+	})
+}
+
+func BenchmarkSequentialBigNotCached(b *testing.B) {
+	testenv.Bench(b, &testenv.Config{
+		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
+			cfg.EnableNormalizationCache = false
+			cfg.EnableValidationCache = false
+			cfg.EnablePersistedOperationsCache = false
+			cfg.ExecutionPlanCacheSize = 0
+			cfg.OperationHashCacheSize = 0
+		},
+	}, func(b *testing.B, xEnv *testenv.Environment) {
+		b.SetBytes(int64(len(bigEmployeesResponse)))
+		b.ReportAllocs()
+		for b.Loop() {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: bigEmployeesQuery,
+			})
+			// Not worth stopping the timer.
+			if len(res.Body) < 3000 {
+				b.Errorf("unexpected result %q, expecting \n\n%q", res.Body, bigEmployeesResponse)
+			}
+		}
+	})
+}
+
+func BenchmarkSequentialBigNotCachedCostControl(b *testing.B) {
+	testenv.Bench(b, &testenv.Config{
+		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
+			cfg.EnableNormalizationCache = false
+			cfg.EnableValidationCache = false
+			cfg.EnablePersistedOperationsCache = false
+			cfg.ExecutionPlanCacheSize = 0
+			cfg.OperationHashCacheSize = 0
+		},
+		ModifySecurityConfiguration: func(cfg *config.SecurityConfiguration) {
+			cfg.CostControl = &config.CostControl{
+				Enabled:           true,
+				Mode:              config.CostControlModeMeasure,
+				EstimatedListSize: 5,
+				ExposeHeaders:     true,
+			}
+		},
+	}, func(b *testing.B, xEnv *testenv.Environment) {
+		b.SetBytes(int64(len(bigEmployeesResponse)))
+		b.ReportAllocs()
+		for b.Loop() {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: bigEmployeesQuery,
+			})
+			b.StopTimer()
+			if len(res.Body) < 3000 {
+				b.Errorf("unexpected result %q, expecting \n\n%q", res.Body, bigEmployeesResponse)
+			}
+			estimated := res.Response.Header.Get(core.CostEstimatedHeader)
+			require.Equal(b, "4650", estimated)
+			actual := res.Response.Header.Get(core.CostActualHeader)
+			require.Equal(b, "189", actual)
+			b.StartTimer()
 		}
 	})
 }
@@ -1716,7 +1786,7 @@ func TestSubgraphOperationMinifier(t *testing.T) {
 			wg := &sync.WaitGroup{}
 			wg.Add(100)
 			start := make(chan struct{})
-			for i := 0; i < 100; i++ {
+			for range 100 {
 				go func() {
 					defer wg.Done()
 					<-start
@@ -1808,7 +1878,7 @@ func TestConcurrentQueriesWithDelay(t *testing.T) {
 	}, func(t *testing.T, xEnv *testenv.Environment) {
 		var wg sync.WaitGroup
 		wg.Add(numQueries)
-		for ii := 0; ii < numQueries; ii++ {
+		for ii := range numQueries {
 			go func(ii int) {
 				defer wg.Done()
 				resp := strconv.FormatInt(rand.Int63(), 10)

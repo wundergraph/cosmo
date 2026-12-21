@@ -27,23 +27,43 @@ type subscriptionEventUpdater struct {
 	eventUpdater                   resolve.SubscriptionUpdater
 	subscriptionEventConfiguration SubscriptionEventConfiguration
 	hooks                          Hooks
+	onReiveEventsTimeout           time.Duration
+	beforeEventsDispatchTimeout    time.Duration
 	logger                         *zap.Logger
 	eventBuilder                   EventBuilderFn
 	semaphore                      *semaphore.Weighted
-	timeout                        time.Duration
+
+	// cursors is set when the subscriptions of the trigger negotiated the cursor guarantee.
+	cursors Cursors
+	// cursorBindings caches the binding of every subscriber, as identity and request
+	// are fixed for the lifetime of a subscription.
+	cursorBindings   map[resolve.SubscriptionIdentifier]cursorBinding
+	cursorBindingsMu sync.Mutex
 }
 
 func (s *subscriptionEventUpdater) Update(events []StreamEvent) {
-	if len(s.hooks.OnReceiveEvents.Handlers) == 0 {
+	events, ok := s.runBeforeEventsDispatchHooks(events)
+	if !ok {
+		return
+	}
+
+	// If no OnReceiveEvents handlers are registered and no cursors are enabled the message
+	// we want to send to subscription clients is identical for everyone on the trigger.
+	// In this case we use the engines broadcast ability.
+	if len(s.hooks.OnReceiveEvents.Handlers) == 0 && !s.cursors.Enabled() {
 		for _, event := range events {
-			s.eventUpdater.Update(event.GetData())
+			if event == nil {
+				continue
+			}
+			s.eventUpdater.Update(event.GetData(), nil) // broadcast to all
 		}
 		return
 	}
 
 	subscriptions := s.eventUpdater.Subscriptions()
+	s.pruneCursorBindings(subscriptions)
 	wg := sync.WaitGroup{}
-	updaterCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(s.timeout))
+	updaterCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(s.onReiveEventsTimeout))
 	defer cancel()
 
 	done := make(chan struct{})
@@ -74,9 +94,68 @@ func (s *subscriptionEventUpdater) Update(events []StreamEvent) {
 		// Also since we will process the next batch of events while having abandoned updaters,
 		// those updaters might eventually push their events to the subscription late,
 		// which means events might arrive out of order.
-		s.logger.Warn("Subscription update timeout exceeded because handler execution took too long. " +
-			"Consider increasing events.handler.on_receive_events.handler_timeout and/or max_concurrent_handlers or reduce handler execution time." +
-			"Events may arrive out of order.")
+		s.logger.
+			With(zap.String("handler_name", "OnReceiveEvents")).
+			Warn("Subscription update timeout exceeded because handler execution took too long. " +
+				"Consider increasing events.handler.on_receive_events.handler_timeout and/or " +
+				"max_concurrent_handlers or reduce handler execution time." +
+				"Events may arrive out of order.")
+	}
+}
+
+// runBeforeEventsDispatchHooks runs the BeforeEventsDispatch hooks once per received batch,
+// before any per-subscriber fan-out. It returns the (possibly transformed) events and
+// false if a hook failed and the batch should be dropped.
+func (s *subscriptionEventUpdater) runBeforeEventsDispatchHooks(events []StreamEvent) ([]StreamEvent, bool) {
+	if len(s.hooks.BeforeEventsDispatch.Handlers) == 0 {
+		return events, true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), s.beforeEventsDispatchTimeout)
+	defer cancel()
+
+	type hookResult struct {
+		events []StreamEvent
+		ok     bool
+	}
+	done := make(chan hookResult, 1)
+
+	go func() {
+		res := hookResult{nil, false}
+		defer func() {
+			if r := recover(); r != nil {
+				s.logger.
+					WithOptions(zap.AddStacktrace(zapcore.ErrorLevel)).
+					Error("[Recovery from handler panic]",
+						zap.String("handler_name", "BeforeEventsDispatch"),
+						zap.Any("error", r),
+					)
+				res = hookResult{nil, false}
+			}
+			done <- res
+		}()
+
+		evts := events
+		for i := range s.hooks.BeforeEventsDispatch.Handlers {
+			var err error
+			evts, err = s.hooks.BeforeEventsDispatch.Handlers[i](ctx, s.subscriptionEventConfiguration, s.eventBuilder, evts)
+			if err != nil {
+				s.logger.
+					With(zap.Int("handler_index", i)).
+					Warn("BeforeEventsDispatch handler failed, dropping event batch", zap.Error(err))
+				return
+			}
+		}
+		res = hookResult{evts, true}
+	}()
+
+	select {
+	case res := <-done:
+		return res.events, res.ok
+	case <-ctx.Done():
+		s.logger.Warn("BeforeEventsDispatch handler timeout exceeded, dropping event batch. " +
+			"Consider increasing events.handler.before_events_dispatch.handler_timeout or reduce handler execution time.")
+		return nil, false
 	}
 }
 
@@ -119,7 +198,17 @@ func (s *subscriptionEventUpdater) updateSubscription(subscriptionCtx context.Co
 		if event == nil {
 			continue
 		}
-		s.eventUpdater.UpdateSubscription(subID, event.GetData())
+		md, cursorErr := s.cursorMetadata(subscriptionCtx, subID, event)
+		if cursorErr != nil {
+			// Sending the event without a cursor would silently downgrade the guarantee.
+			s.logger.Error("Issuing cursor failed, closing subscription",
+				zap.Int64("subscription_id", subID.SubscriptionID),
+				zap.Error(cursorErr),
+			)
+			err = cursorErr
+			break
+		}
+		s.eventUpdater.UpdateSubscription(subID, event.GetData(), md)
 	}
 
 	// In case there was an error we close the affected subscription.
@@ -128,10 +217,73 @@ func (s *subscriptionEventUpdater) updateSubscription(subscriptionCtx context.Co
 	}
 }
 
+// cursorMetadata issues the cursor of an event for a single subscriber.
+// It returns nil metadata if cursors are disabled or the event has no position, e.g. events created by hooks;
+// such events are sent without a cursor.
+func (s *subscriptionEventUpdater) cursorMetadata(subscriptionCtx context.Context, subID resolve.SubscriptionIdentifier, event StreamEvent) (*resolve.SubscriptionUpdateMetadata, error) {
+	if !s.cursors.Enabled() {
+		return nil, nil
+	}
+	position := event.Cursor()
+	if position == nil {
+		return nil, nil
+	}
+
+	binding, err := s.cursorBinding(subscriptionCtx, subID)
+	if err != nil {
+		return nil, err
+	}
+	cursor, err := s.cursors.Codec.Issue(position, binding.requestData, binding.identity)
+	if err != nil {
+		return nil, err
+	}
+	return &resolve.SubscriptionUpdateMetadata{Cursor: cursor}, nil
+}
+
+func (s *subscriptionEventUpdater) cursorBinding(subscriptionCtx context.Context, subID resolve.SubscriptionIdentifier) (cursorBinding, error) {
+	s.cursorBindingsMu.Lock()
+	binding, ok := s.cursorBindings[subID]
+	s.cursorBindingsMu.Unlock()
+	if ok {
+		return binding, nil
+	}
+
+	binding, err := newCursorBinding(subscriptionCtx, s.cursors.SubscriberBinding, s.subscriptionEventConfiguration)
+	if err != nil {
+		return cursorBinding{}, err
+	}
+
+	s.cursorBindingsMu.Lock()
+	s.cursorBindings[subID] = binding
+	s.cursorBindingsMu.Unlock()
+	return binding, nil
+}
+
+// pruneCursorBindings drops the cached bindings of subscribers that left the trigger.
+func (s *subscriptionEventUpdater) pruneCursorBindings(subscriptions map[context.Context]resolve.SubscriptionIdentifier) {
+	if !s.cursors.Enabled() {
+		return
+	}
+
+	active := make(map[resolve.SubscriptionIdentifier]struct{}, len(subscriptions))
+	for _, subID := range subscriptions {
+		active[subID] = struct{}{}
+	}
+
+	s.cursorBindingsMu.Lock()
+	defer s.cursorBindingsMu.Unlock()
+	for subID := range s.cursorBindings {
+		if _, ok := active[subID]; !ok {
+			delete(s.cursorBindings, subID)
+		}
+	}
+}
+
 func (s *subscriptionEventUpdater) recoverPanic(subID resolve.SubscriptionIdentifier, err any) {
 	s.logger.
 		WithOptions(zap.AddStacktrace(zapcore.ErrorLevel)).
 		Error("[Recovery from handler panic]",
+			zap.String("handler_name", "OnReceiveEvents"),
 			zap.Int64("subscription_id", subID.SubscriptionID),
 			zap.Any("error", err),
 		)
@@ -146,10 +298,24 @@ func NewSubscriptionEventUpdater(
 	logger *zap.Logger,
 	eventBuilder EventBuilderFn,
 ) SubscriptionEventUpdater {
+	return newSubscriptionEventUpdater(cfg, hooks, eventUpdater, logger, eventBuilder)
+}
+
+func newSubscriptionEventUpdater(
+	cfg SubscriptionEventConfiguration,
+	hooks Hooks,
+	eventUpdater resolve.SubscriptionUpdater,
+	logger *zap.Logger,
+	eventBuilder EventBuilderFn,
+) *subscriptionEventUpdater {
 	limit := max(hooks.OnReceiveEvents.MaxConcurrentHandlers, 1)
-	timeout := hooks.OnReceiveEvents.Timeout
-	if timeout == 0 {
-		timeout = defaultTimeout
+	onReceiveEventsTimeout := hooks.OnReceiveEvents.Timeout
+	if onReceiveEventsTimeout == 0 {
+		onReceiveEventsTimeout = defaultTimeout
+	}
+	beforeEventsDispatchTimeout := hooks.BeforeEventsDispatch.Timeout
+	if beforeEventsDispatchTimeout == 0 {
+		beforeEventsDispatchTimeout = defaultTimeout
 	}
 
 	return &subscriptionEventUpdater{
@@ -159,6 +325,13 @@ func NewSubscriptionEventUpdater(
 		logger:                         logger,
 		eventBuilder:                   eventBuilder,
 		semaphore:                      semaphore.NewWeighted(int64(limit)),
-		timeout:                        timeout,
+		onReiveEventsTimeout:           onReceiveEventsTimeout,
+		beforeEventsDispatchTimeout:    beforeEventsDispatchTimeout,
 	}
+}
+
+// enableCursors makes the updater issue a cursor per subscriber for every event that has a position.
+func (s *subscriptionEventUpdater) enableCursors(cursors Cursors) {
+	s.cursors = cursors
+	s.cursorBindings = make(map[resolve.SubscriptionIdentifier]cursorBinding)
 }

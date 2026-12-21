@@ -1,17 +1,19 @@
 package core
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/buger/jsonparser"
@@ -32,14 +34,14 @@ import (
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
-	"github.com/wundergraph/graphql-go-tools/v2/pkg/netpoll"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/atomic"
 	"go.uber.org/zap"
 )
 
 // errClientTerminatedConnection is returned by HandleMessage when the client
 // sends a terminate message. It surfaces as *wsproto.CloseError so the read
-// loops handle it via the same errors.As path as any other close-kind error.
+// loop handles it via the same errors.As path as any other close-kind error.
 var errClientTerminatedConnection = &wsproto.CloseError{
 	Err:  errors.New("client terminated connection"),
 	Kind: wsproto.CloseKindNormal,
@@ -57,10 +59,6 @@ type WebsocketMiddlewareOptions struct {
 	Stats              statistics.EngineStatistics
 	ReadTimeout        time.Duration
 	WriteTimeout       time.Duration
-
-	EnableNetPoll         bool
-	NetPollTimeout        time.Duration
-	NetPollConnBufferSize int
 
 	WebSocketConfiguration *config.WebSocketConfiguration
 	ClientHeader           config.ClientHeader
@@ -128,17 +126,6 @@ func NewWebsocketMiddleware(ctx context.Context, opts WebsocketMiddlewareOptions
 		handler.forwardQueryParamsConfig.withStaticAllowList = len(handler.forwardQueryParamsConfig.staticAllowList) > 0
 		handler.forwardQueryParamsConfig.withRegexAllowList = len(handler.forwardQueryParamsConfig.regexAllowList) > 0
 	}
-	if opts.EnableNetPoll {
-		poller, err := netpoll.NewPoller(opts.NetPollConnBufferSize, opts.NetPollTimeout)
-		if err == nil {
-			opts.Logger.Debug("Net poller is available")
-
-			handler.netPoll = poller
-			handler.connections = make(map[int]*WebSocketConnectionHandler)
-			go handler.runPoller()
-		}
-
-	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,32 +143,138 @@ func NewWebsocketMiddleware(ctx context.Context, opts WebsocketMiddlewareOptions
 type wsConnectionWrapper struct {
 	conn         net.Conn
 	mu           sync.Mutex
-	readTimeout  time.Duration
 	writeTimeout time.Duration
+	reader       *wsReader
 }
 
-func newWSConnectionWrapper(conn net.Conn, readTimeout, writeTimeout time.Duration) *wsConnectionWrapper {
-	return &wsConnectionWrapper{
+// wsReader owns read-ahead, deadlines and cancellation for blocking reads.
+type wsReader struct {
+	conn                       net.Conn
+	readTimeout                time.Duration
+	handleControlFrame         func(ws.Header, io.Reader) error
+	reader                     *bufio.Reader
+	ctx                        context.Context
+	unregisterReadCancellation func() bool
+	initialized                bool
+}
+
+func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, writeTimeout time.Duration) *wsConnectionWrapper {
+	c := &wsConnectionWrapper{
 		conn:         conn,
-		readTimeout:  readTimeout,
 		writeTimeout: writeTimeout,
 	}
+	c.reader = &wsReader{
+		conn:               conn,
+		readTimeout:        readTimeout,
+		handleControlFrame: c.handleControlFrame,
+		reader:             bufio.NewReaderSize(conn, ws.MaxHeaderSize),
+		ctx:                ctx,
+		unregisterReadCancellation: context.AfterFunc(ctx, func() {
+			_ = conn.SetReadDeadline(time.Now())
+		}),
+	}
+	return c
 }
 
 func (c *wsConnectionWrapper) ReadJSON(v any) error {
-	if c.readTimeout > 0 {
-		err := c.conn.SetReadDeadline(time.Now().Add(c.readTimeout))
+	return c.reader.ReadJSON(v)
+}
+
+func (c *wsReader) MarkInitialized() {
+	c.initialized = true
+}
+
+func (c *wsReader) Close() error {
+	c.unregisterReadCancellation()
+	return c.conn.Close()
+}
+
+func (c *wsReader) ReadJSON(v any) error {
+	// Initialization has one deadline for receiving connection_init, including
+	// any preceding control or binary frames and the entire initial message.
+	var initDeadline time.Time
+	if !c.initialized && c.readTimeout > 0 {
+		initDeadline = time.Now().Add(c.readTimeout)
+	}
+	controlHandler := c.handleControlFrame
+	reader := wsutil.Reader{
+		Source:         c.reader,
+		State:          ws.StateServerSide,
+		CheckUTF8:      true,
+		OnIntermediate: controlHandler,
+	}
+	for {
+		if err := c.setReadDeadline(true, initDeadline); err != nil {
+			return err
+		}
+		if _, err := c.reader.Peek(1); err != nil {
+			return err
+		}
+		// After initialization, time the message from its first byte.
+		if err := c.setReadDeadline(false, initDeadline); err != nil {
+			return err
+		}
+		header, err := reader.NextFrame()
 		if err != nil {
 			return err
 		}
+		if header.OpCode.IsControl() {
+			if err := controlHandler(header, &reader); err != nil {
+				return err
+			}
+			continue
+		}
+		if header.OpCode != ws.OpText {
+			if err := reader.Discard(); err != nil {
+				return err
+			}
+			continue
+		}
+		text, err := io.ReadAll(&reader)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(text, v)
 	}
+}
 
-	text, err := wsutil.ReadClientText(c.conn)
-	if err != nil {
+// Before initialization, all reads share the initial message's deadline.
+func (c *wsReader) setReadDeadline(idle bool, initDeadline time.Time) error {
+	if c.readTimeout > 0 {
+		var deadline time.Time
+		if !c.initialized {
+			deadline = initDeadline
+		} else if !idle {
+			deadline = time.Now().Add(c.readTimeout)
+		}
+		if err := c.conn.SetReadDeadline(deadline); err != nil {
+			return err
+		}
+	}
+	// Check after setting the deadline so cancellation cannot be overwritten.
+	return c.ctx.Err()
+}
+
+// Read the bounded control payload before taking the write lock. Holding that
+// lock during a read would stall subscription delivery, including other clients
+// sharing a trigger. The write timeout starts only when the response is ready.
+func (c *wsConnectionWrapper) handleControlFrame(header ws.Header, reader io.Reader) error {
+	var payload [ws.MaxControlFramePayloadSize]byte
+	data := payload[:header.Length] // wsutil.Reader already validated the header.
+	if _, err := io.ReadFull(reader, data); err != nil {
 		return err
 	}
-
-	return json.Unmarshal(text, v)
+	if header.OpCode == ws.OpPong {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.writeTimeout > 0 {
+		if err := c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout)); err != nil {
+			return err
+		}
+	}
+	return wsutil.ControlFrameHandler(c.conn, ws.StateServerSide)(header, bytes.NewReader(data))
 }
 
 func (c *wsConnectionWrapper) WriteText(text string) error {
@@ -231,9 +324,9 @@ func (c *wsConnectionWrapper) WriteCloseFrame(code ws.StatusCode, reason string)
 }
 
 func (c *wsConnectionWrapper) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.conn.Close()
+	// Do not wait for the write lock: closing the transport must interrupt
+	// blocked writes even when write timeouts are disabled.
+	return c.reader.Close()
 }
 
 type WebsocketHandler struct {
@@ -247,10 +340,6 @@ type WebsocketHandler struct {
 	metrics            RouterMetrics
 	accessController   *AccessController
 	logger             *zap.Logger
-
-	netPoll       netpoll.Poller
-	connections   map[int]*WebSocketConnectionHandler
-	connectionsMu sync.RWMutex
 
 	stats statistics.EngineStatistics
 
@@ -320,14 +409,19 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 		subProtocol = wsproto.AbsintheWSSubProtocol
 	}
 
+	// if no subprotocol was set, use the default subprotocol from the config
+	if subProtocol == "" {
+		subProtocol = h.config.DefaultSubprotocol
+	}
+
 	// After successful upgrade, we can't write to the response writer anymore
 	// because it's hijacked by the websocket connection
 
-	conn := newWSConnectionWrapper(c, h.readTimeout, h.writeTimeout)
+	conn := newWSConnectionWrapper(h.ctx, c, h.readTimeout, h.writeTimeout)
 	protocol, err := wsproto.NewProtocol(subProtocol, conn)
 	if err != nil {
 		requestLogger.Error("Create websocket protocol", zap.Error(err))
-		_ = c.Close()
+		_ = conn.Close()
 		return
 	}
 
@@ -337,7 +431,7 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 	executionOptions, traceOptions, err := h.preHandler.parseExecutionAndTraceOptions(r, clientInfo, requestLogger)
 	if err != nil {
 		requestLogger.Error("Parse request options", zap.Error(err))
-		_ = c.Close()
+		_ = conn.Close()
 		return
 	}
 
@@ -381,7 +475,7 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 
 		requestLogger.Debug("Initializing websocket connection", zap.Error(err))
 
-		handler.Close(false, wsproto.CloseKindOf(err))
+		handler.Close(false, h.closeKind(err))
 		return
 	}
 
@@ -408,8 +502,9 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 			}
 		}
 
-		// Export the token from the initial payload to the request header
-		if fromInitialPayloadConfig.ExportToken.Enabled {
+		// Export the token from the initial payload to the request header.
+		// A connection without an initial payload or without a token has nothing to export.
+		if fromInitialPayloadConfig.ExportToken.Enabled && len(handler.initialPayload) > 0 {
 			var initialPayloadMap map[string]any
 			err := json.Unmarshal(handler.initialPayload, &initialPayloadMap)
 			if err != nil {
@@ -418,195 +513,56 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 				handler.Close(false, wsproto.CloseKindNormal)
 				return
 			}
-			jwtToken, ok := initialPayloadMap[fromInitialPayloadConfig.Key].(string)
-			if !ok {
-				err := fmt.Errorf("invalid JWT token in initial payload: JWT token is not a string")
-				requestLogger.Error(err.Error())
-				_ = handler.writeErrorMessage(requestID, err)
-				handler.Close(false, wsproto.CloseKindNormal)
-				return
+			if token, found := initialPayloadMap[fromInitialPayloadConfig.Key]; found {
+				jwtToken, ok := token.(string)
+				if !ok {
+					err := fmt.Errorf("invalid JWT token in initial payload: JWT token is not a string")
+					requestLogger.Error(err.Error())
+					_ = handler.writeErrorMessage(requestID, err)
+					handler.Close(false, wsproto.CloseKindNormal)
+					return
+				}
+				handler.request.Header.Set(fromInitialPayloadConfig.ExportToken.HeaderKey, jwtToken)
 			}
-			handler.request.Header.Set(fromInitialPayloadConfig.ExportToken.HeaderKey, jwtToken)
 		}
 
 		requestContext.expressionContext.Request.Auth = expr.LoadAuth(handler.request.Context())
 	}
 
-	// Only when epoll/kqueue is available. On Windows, epoll is not available
-	if h.netPoll != nil {
-		err = h.addConnection(c, handler)
-		if err != nil {
-			requestLogger.Error("Adding connection to net poller", zap.Error(err))
-			handler.Close(true, wsproto.CloseKindNormal)
-		}
-		return
-	}
-
-	// Handle messages sync when net poller implementation is not available
-
+	conn.reader.MarkInitialized()
 	go h.handleConnectionSync(handler)
 }
 
-func (h *WebsocketHandler) handleConnectionSync(handler *WebSocketConnectionHandler) {
+func (h *WebsocketHandler) closeKind(err error) wsproto.CloseKind {
+	if h.ctx.Err() != nil {
+		return wsproto.CloseKindGoingAway
+	}
+	return wsproto.CloseKindOf(err)
+}
+
+func (h *WebsocketHandler) handleConnectionSync(handler *WebSocketConnectionHandler) (terminalErr error) {
 	h.stats.ConnectionsInc()
-	defer h.stats.ConnectionsDec()
-	serverDone := h.ctx.Done()
-
-	for {
-		select {
-		case <-serverDone:
-			handler.Close(true, wsproto.CloseKindGoingAway)
-			return
-		default:
-			msg, err := handler.protocol.ReadMessage()
-			if err != nil {
-				if isReadTimeout(err) {
-					continue
-				}
-				h.logger.Debug("Client closed connection", zap.Error(err))
-				handler.Close(true, wsproto.CloseKindOf(err))
-				return
-			}
-			err = h.HandleMessage(handler, msg)
-			if err != nil {
-				h.logger.Debug("Handling websocket message", zap.Error(err))
-				var closeErr *wsproto.CloseError
-				if errors.As(err, &closeErr) {
-					handler.Close(true, closeErr.Kind)
-					return
-				}
-			}
-		}
-	}
-}
-
-func (h *WebsocketHandler) addConnection(conn net.Conn, handler *WebSocketConnectionHandler) error {
-	h.stats.ConnectionsInc()
-	h.connectionsMu.Lock()
-	defer h.connectionsMu.Unlock()
-	fd := socketFd(conn)
-	if fd == 0 {
-		return fmt.Errorf("unable to get socket fd for conn: %d", handler.connectionID)
-	}
-	h.connections[fd] = handler
-	return h.netPoll.Add(conn)
-}
-
-func (h *WebsocketHandler) removeConnection(conn net.Conn, handler *WebSocketConnectionHandler, fd int, closeKind wsproto.CloseKind) {
-	h.stats.ConnectionsDec()
-	h.connectionsMu.Lock()
-	delete(h.connections, fd)
-	h.connectionsMu.Unlock()
-	err := h.netPoll.Remove(conn)
-	if err != nil {
-		h.logger.Warn("Removing connection from net poller", zap.Error(err))
-	}
-	handler.Close(true, closeKind)
-}
-
-func socketFd(conn net.Conn) int {
-	if con, ok := conn.(syscall.Conn); ok {
-		raw, err := con.SyscallConn()
-		if err != nil {
-			return 0
-		}
-		sfd := 0
-		_ = raw.Control(func(fd uintptr) {
-			sfd = int(fd)
-		})
-		return sfd
-	}
-	if con, ok := conn.(netpoll.ConnImpl); ok {
-		return con.GetFD()
-	}
-	return 0
-}
-
-func isReadTimeout(err error) bool {
-	if err == nil {
-		return false
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
-		return netErr.Timeout()
-	}
-	return false
-}
-
-func (h *WebsocketHandler) runPoller() {
-	done := h.ctx.Done()
 	defer func() {
-		_ = h.netPoll.Close(false)
+		// Close unsubscribes; count the connection as gone first, so it never
+		// outlives its subscriptions in the engine statistics.
+		h.stats.ConnectionsDec()
+		handler.Close(true, h.closeKind(terminalErr))
 	}()
-	for {
-		select {
-		case <-done:
-			h.closeAllConnections()
-			return
-		default:
-			connections, err := h.netPoll.Wait(128)
-			if err != nil {
-				h.logger.Warn("Net Poller wait", zap.Error(err))
-				continue
-			}
-			for i := range len(connections) {
-				if connections[i] == nil {
-					continue
-				}
-				conn := connections[i].(netpoll.ConnImpl)
-				// check if the connection is still valid
-				fd := socketFd(conn)
-				h.connectionsMu.RLock()
-				handler, exists := h.connections[fd]
-				h.connectionsMu.RUnlock()
 
-				if !exists {
-					h.logger.Debug("Connection not found", zap.Int("fd", fd))
-					continue
-				}
-
-				if fd == 0 {
-					h.logger.Debug("Invalid socket fd", zap.Int("fd", fd))
-					h.removeConnection(conn, handler, fd, wsproto.CloseKindNormal)
-					continue
-				}
-
-				msg, err := handler.protocol.ReadMessage()
-				if err != nil {
-					h.logger.Debug("Client closed connection", zap.Error(err))
-					h.removeConnection(conn, handler, fd, wsproto.CloseKindOf(err))
-					continue
-				}
-				err = h.HandleMessage(handler, msg)
-				if err != nil {
-					h.logger.Debug("Handling websocket message", zap.Error(err))
-
-					// Only closeErr closes, which is why we're not using wsproto.CloseKindOf,
-					// which defaults to CloseKindNormal
-					var closeErr *wsproto.CloseError
-					if errors.As(err, &closeErr) {
-						h.removeConnection(conn, handler, fd, closeErr.Kind)
-						continue
-					}
-				}
+	for h.ctx.Err() == nil {
+		msg, err := handler.protocol.ReadMessage()
+		if err != nil {
+			h.logger.Debug("Client closed connection", zap.Error(err))
+			return err
+		}
+		if err := h.HandleMessage(handler, msg); err != nil {
+			h.logger.Debug("Handling websocket message", zap.Error(err))
+			if _, ok := errors.AsType[*wsproto.CloseError](err); ok {
+				return err
 			}
 		}
 	}
-}
-
-func (h *WebsocketHandler) closeAllConnections() {
-	h.connectionsMu.Lock()
-	handlers := make([]*WebSocketConnectionHandler, 0, len(h.connections))
-	for fd, handler := range h.connections {
-		handlers = append(handlers, handler)
-		delete(h.connections, fd)
-	}
-	h.connectionsMu.Unlock()
-
-	for _, handler := range handlers {
-		h.stats.ConnectionsDec()
-		handler.Close(true, wsproto.CloseKindGoingAway)
-	}
+	return nil
 }
 
 type websocketResponseWriter struct {
@@ -619,6 +575,9 @@ type websocketResponseWriter struct {
 	stats           statistics.EngineStatistics
 	propagateErrors bool
 	subscriptions   *sync.Map
+	// terminated is set by Complete and Error. Panic recovery checks it, so it does
+	// not send frames for an operation that has already ended.
+	terminated atomic.Bool
 }
 
 var (
@@ -647,6 +606,7 @@ func (rw *websocketResponseWriter) WriteHeader(statusCode int) {
 }
 
 func (rw *websocketResponseWriter) Complete() {
+	rw.terminated.Store(true)
 	if rw.subscriptions != nil {
 		rw.subscriptions.Delete(rw.id)
 	}
@@ -668,6 +628,7 @@ func (rw *websocketResponseWriter) Heartbeat() error {
 // use Flush with errors buffered via Write, which keeps the subscription
 // alive.
 func (rw *websocketResponseWriter) Error(data []byte) {
+	rw.terminated.Store(true)
 	if rw.subscriptions != nil {
 		rw.subscriptions.Delete(rw.id)
 	}
@@ -694,6 +655,11 @@ func (rw *websocketResponseWriter) Error(data []byte) {
 			rw.logger.Debug("Sending complete after error", zap.Error(err))
 		}
 	}
+}
+
+// Reset clears the pending frame without sending a message.
+func (rw *websocketResponseWriter) Reset() {
+	rw.buf.Reset()
 }
 
 func (rw *websocketResponseWriter) Write(data []byte) (int, error) {
@@ -727,7 +693,7 @@ func (rw *websocketResponseWriter) Flush() error {
 		}
 
 		err = rw.protocol.WriteGraphQLData(rw.id, payload, extensions)
-		rw.buf.Reset()
+		rw.Reset()
 		if err != nil {
 			return err
 		}
@@ -882,6 +848,9 @@ func (h *WebSocketConnectionHandler) writeErrorMessage(operationID string, err e
 }
 
 func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegistration) (*ParsedOperation, *operationContext, error) {
+	release := h.operationProcessor.caches.Acquire()
+	defer release()
+
 	operationKit, err := h.operationProcessor.NewKit()
 	if err != nil {
 		return nil, nil, err
@@ -909,8 +878,8 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 			return nil, nil, err
 		}
 
-		// Ensure if operation has both hash and query, that the hash matches the query
-		if operationKit.parsedOperation.GraphQLRequestExtensions.PersistedQuery.HasHash() && operationKit.parsedOperation.Request.Query != "" {
+		// APQ IDs must match the supplied query body.
+		if operationKit.persistedQueryHashMustMatchQuery() {
 			if operationKit.parsedOperation.Sha256Hash != operationKit.parsedOperation.GraphQLRequestExtensions.PersistedQuery.Sha256Hash {
 				return nil, nil, errors.New("persistedQuery sha256 hash does not match query body")
 			}
@@ -930,7 +899,7 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 			var poNotFoundErr *persistedoperation.PersistentOperationNotFoundError
 			if h.operationBlocker.logUnknownOperationsEnabled && errors.As(err, &poNotFoundErr) {
 				h.logger.Warn("Unknown persisted operation found", zap.String("query", operationKit.parsedOperation.Request.Query), zap.String("sha256Hash", poNotFoundErr.Sha256Hash))
-				if h.operationBlocker.safelistEnabled {
+				if h.operationBlocker.safelistEnabled || operationKit.parsedOperation.Request.Query == "" || operationKit.hasCustomPersistedOperationID() {
 					return nil, nil, err
 				}
 			} else {
@@ -941,7 +910,8 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 
 	// If the persistent operation is already in the cache, we skip the parse step
 	// because the operation was already parsed. This is a performance optimization, and we
-	// can do it because we know that the persisted operation is immutable (identified by the hash)
+	// can do it because manifest cache entries are scoped to the captured revision.
+	// Operations outside a manifest must remain immutable within their storage scope.
 	if !skipParse {
 		startParsing := time.Now()
 		if err := operationKit.Parse(); err != nil {
@@ -971,12 +941,22 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 	}
 	opContext.normalizationCacheHit = operationKit.parsedOperation.NormalizationCacheHit
 
+	// Validate the operation against the schema BEFORE variable extraction, which would
+	// serialize inline literals into JSON variables and let invalid-type literals through.
+	// The error is surfaced later, during validation, so normalization timing stays accurate.
+	_, operationValidationErr := operationKit.ValidateOperation()
+
 	cached, _, err := operationKit.NormalizeVariables()
 	if err != nil {
 		opContext.normalizationTime = time.Since(startNormalization)
 		return nil, nil, err
 	}
 	opContext.variablesNormalizationCacheHit = cached
+
+	logInlineArguments(h.logger, operationKit.parsedOperation)
+	if h.operationProcessor.parseKitOptions.validateInlineArguments.ReturnInResponseExtensions {
+		opContext.inlineArguments = inlineArgumentQualifiedNames(operationKit.parsedOperation)
+	}
 
 	cached, err = operationKit.RemapVariables(h.disableVariablesRemapping)
 	if err != nil {
@@ -999,13 +979,25 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 
 	startValidation := time.Now()
 
-	_, _, err = operationKit.ValidateQueryComplexity()
+	// Surface schema-validation errors (computed before extraction) ahead of variable
+	// validation, matching the GraphQL spec order.
+	if operationValidationErr != nil {
+		opContext.validationTime = time.Since(startValidation)
+		return nil, nil, operationValidationErr
+	}
+
+	var complexity OperationComplexity
+	_, complexity, err = operationKit.ValidateQueryComplexity()
+	opContext.complexity = complexityResult{
+		value:    complexity,
+		measured: h.operationProcessor.complexityLimits != nil,
+	}
 	if err != nil {
 		opContext.validationTime = time.Since(startValidation)
 		return nil, nil, err
 	}
 
-	if _, err := operationKit.Validate(h.plannerOptions.ExecutionOptions.SkipLoader, opContext.remapVariables, &h.apolloCompatibilityFlags); err != nil {
+	if err := operationKit.ValidateOperationVariables(h.plannerOptions.ExecutionOptions.SkipLoader, opContext.remapVariables, &h.apolloCompatibilityFlags); err != nil {
 		opContext.validationTime = time.Since(startValidation)
 		return nil, nil, err
 	}
@@ -1033,6 +1025,25 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 
 func (h *WebSocketConnectionHandler) executeSubscription(registration *SubscriptionRegistration) {
 	rw := newWebsocketResponseWriter(registration.msg.ID, h.protocol, h.graphqlHandler.subgraphErrorPropagation.Enabled, h.logger, h.stats, &h.subscriptions)
+
+	// A panic fails only this operation. The engine may have registered the
+	// subscription already, so remove it there. rw.Error sends the terminal frames
+	// for the protocol. If the operation has already ended, send nothing.
+	defer func() {
+		if r := recover(); r != nil {
+			h.logger.Error("[Recovery from panic]",
+				zap.Any("error", r),
+				zap.String("subscription_id", registration.msg.ID),
+				zap.ByteString("stack", debug.Stack()),
+			)
+			if uErr := h.graphqlHandler.executor.Resolver.UnsubscribeSubscription(registration.id); uErr != nil {
+				h.logger.Warn("Unsubscribing after panic", zap.Error(uErr))
+			}
+			if !rw.terminated.Load() {
+				rw.Error([]byte(`{"errors":[{"message":"internal server error"}]}`))
+			}
+		}
+	}()
 
 	_, operationCtx, err := h.parseAndPlan(registration)
 	if err != nil {
@@ -1078,6 +1089,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		}
 	}
 	reqContext := buildRequestContext(requestContextOptions{
+		executionConfig:     ExecutionConfigFromContext(registration.clientRequest.Context()),
+		subgraphResolver:    subgraphResolverFromContext(registration.clientRequest.Context()),
 		operationContext:    operationCtx,
 		requestLogger:       h.logger,
 		metricSetAttributes: nil,
@@ -1101,6 +1114,7 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 	resolveCtx.RenameTypeNames = h.graphqlHandler.executor.RenameTypeNames
 	resolveCtx.TracingOptions = operationCtx.traceOptions
 	resolveCtx.Extensions = operationCtx.extensions
+	resolveCtx.InlineArguments = operationCtx.inlineArguments
 	resolveCtx.ExecutionOptions = operationCtx.executionOptions
 
 	if operationCtx.initialPayload != nil {
@@ -1108,6 +1122,9 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 	}
 
 	if origCtx := getRequestContext(h.request.Context()); origCtx != nil {
+		if renderer := origCtx.customFieldValueRenderer; renderer != nil {
+			resolveCtx.SetFieldValueRenderer(renderer)
+		}
 		reqContext.expressionContext = *origCtx.expressionContext.Clone()
 		if h.graphqlHandler.headerPropagation != nil {
 			resolveCtx.SubgraphHeadersBuilder = SubgraphHeadersBuilder(
@@ -1120,8 +1137,11 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 	if h.graphqlHandler.authorizer != nil {
 		resolveCtx = WithAuthorizationExtension(resolveCtx)
 		resolveCtx.SetAuthorizer(h.graphqlHandler.authorizer)
+		if h.graphqlHandler.authorizer.IsPreFetchFieldAuthorizationEnabled() {
+			resolveCtx.SetPreFetchFieldAuthorizer(h.graphqlHandler.authorizer)
+		}
 	}
-	resolveCtx = h.graphqlHandler.configureRateLimiting(resolveCtx)
+	resolveCtx = h.graphqlHandler.configureRateLimiting(resolveCtx, operationCtx.opType)
 
 	// Put in a closure to evaluate err after defer
 	defer func() {
@@ -1131,15 +1151,28 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 
 	switch p := operationCtx.preparedPlan.preparedPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		_, err = h.graphqlHandler.executor.Resolver.ResolveGraphQLResponse(resolveCtx, p.Response, nil, rw)
+		var info *resolve.GraphQLResolveInfo
+		info, err = h.graphqlHandler.executor.Resolver.ResolveGraphQLResponse(resolveCtx, p.Response, nil, rw)
 		if err != nil {
 			h.logger.Warn("Resolving GraphQL response", zap.Error(err))
 			h.graphqlHandler.WriteError(resolveCtx, err, p.Response, rw)
 		}
+		if info != nil {
+			reqContext.expressionContext.Request.Operation.ResolverAcquireDuration = info.ResolveAcquireWaitTime
+			if h.graphqlHandler.metricStore != nil {
+				h.graphqlHandler.metricStore.MeasureResolverAcquireDuration(
+					resolveCtx.Context(),
+					info.ResolveAcquireWaitTime,
+					reqContext.telemetry.metricSliceAttrs,
+					otelmetric.WithAttributes(reqContext.telemetry.metricAttrs...),
+				)
+			}
+		}
 		_ = rw.Flush()
 		rw.Complete()
 	case *plan.SubscriptionResponsePlan:
-		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.graphqlHandler.subscriptionOnEndHandlers, reqContext)
+		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id, onSubscriptionEnd)
 		if err != nil {
 			h.logger.Warn("Resolving GraphQL subscription", zap.Error(err))
 			// Subscription setup failed so no updates will follow. Send a terminal
@@ -1203,6 +1236,20 @@ func (h *WebSocketConnectionHandler) handleComplete(msg *wsproto.Message) error 
 }
 
 func (h *WebsocketHandler) HandleMessage(handler *WebSocketConnectionHandler, msg *wsproto.Message) (err error) {
+	// Safety net for panics outside an operation, such as in registration. Operation
+	// panics are recovered in executeSubscription. Neither loop that calls this
+	// function recovers, so an escaping panic would terminate the process.
+	defer func() {
+		if r := recover(); r != nil {
+			h.logger.Error("[Recovery from panic]",
+				zap.Any("error", r),
+				zap.String("message_id", msg.ID),
+				zap.ByteString("stack", debug.Stack()),
+			)
+			err = nil
+		}
+	}()
+
 	switch msg.Type {
 	case wsproto.MessageTypeTerminate:
 		return errClientTerminatedConnection
@@ -1334,7 +1381,7 @@ func (h *WebSocketConnectionHandler) ignoreHeader(k string) bool {
 func (h *WebSocketConnectionHandler) shouldComputeOperationSha256(operationKit *OperationKit) bool {
 	hasPersistedHash := operationKit.parsedOperation.GraphQLRequestExtensions.PersistedQuery.HasHash()
 
-	if hasPersistedHash && operationKit.parsedOperation.Request.Query != "" {
+	if operationKit.persistedQueryHashMustMatchQuery() {
 		return true
 	}
 

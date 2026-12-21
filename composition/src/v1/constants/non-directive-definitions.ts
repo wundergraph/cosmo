@@ -9,15 +9,22 @@ import {
   AND_UPPER,
   CONSUMER_INACTIVE_THRESHOLD,
   CONSUMER_NAME,
+  CONTEXT_FIELD_VALUE,
+  CURSOR_UPPER,
+  COSMO_STREAMS_DELIVERY_GUARANTEE_MODE,
+  COSMO_STREAMS_DELIVERY_GUARANTEES,
   EDFS_NATS_STREAM_CONFIGURATION,
   EXECUTION,
+  FEDERATION_POLICY,
   FIELD_PATH,
   FIELD_SET_SCALAR,
   IN_UPPER,
   INT_SCALAR,
   LINK_IMPORT,
   LINK_PURPOSE,
+  MODE,
   NOT_UPPER,
+  OFF_UPPER,
   OR_UPPER,
   SCOPE_SCALAR,
   SECURITY,
@@ -29,6 +36,59 @@ import {
   VALUES,
 } from '../../utils/string-constants';
 import { DEFAULT_CONSUMER_INACTIVE_THRESHOLD } from './integers';
+
+// scalar ContextFieldValue
+export const CONTEXT_FIELD_VALUE_DEFINITION: ScalarTypeDefinitionNode = {
+  kind: Kind.SCALAR_TYPE_DEFINITION,
+  name: stringToNameNode(CONTEXT_FIELD_VALUE),
+};
+
+/*
+ * enum cosmoStreams__DeliveryGuaranteeMode {
+ *   OFF
+ *   CURSOR
+ * }
+ */
+export const COSMO_STREAMS_DELIVERY_GUARANTEE_MODE_DEFINITION: EnumTypeDefinitionNode = {
+  kind: Kind.ENUM_TYPE_DEFINITION,
+  name: stringToNameNode(COSMO_STREAMS_DELIVERY_GUARANTEE_MODE),
+  values: [
+    {
+      directives: [],
+      kind: Kind.ENUM_VALUE_DEFINITION,
+      name: stringToNameNode(OFF_UPPER),
+    },
+    {
+      directives: [],
+      kind: Kind.ENUM_VALUE_DEFINITION,
+      name: stringToNameNode(CURSOR_UPPER),
+    },
+  ],
+};
+
+/*
+ * input cosmoStreams__DeliveryGuarantees {
+ *   mode: cosmoStreams__DeliveryGuaranteeMode! = OFF
+ * }
+ * */
+export const COSMO_STREAMS_DELIVERY_GUARANTEES_DEFINITION: InputObjectTypeDefinitionNode = {
+  kind: Kind.INPUT_OBJECT_TYPE_DEFINITION,
+  name: stringToNameNode(COSMO_STREAMS_DELIVERY_GUARANTEES),
+  fields: [
+    {
+      kind: Kind.INPUT_VALUE_DEFINITION,
+      name: stringToNameNode(MODE),
+      type: {
+        kind: Kind.NON_NULL_TYPE,
+        type: stringToNamedTypeNode(COSMO_STREAMS_DELIVERY_GUARANTEE_MODE),
+      },
+      defaultValue: {
+        kind: Kind.ENUM,
+        value: OFF_UPPER,
+      },
+    },
+  ],
+};
 
 /*
  * input edfs__NatsStreamConfiguration {
@@ -70,6 +130,12 @@ export const EDFS_NATS_STREAM_CONFIGURATION_DEFINITION: InputObjectTypeDefinitio
       },
     },
   ],
+};
+
+// scalar federation__Policy
+export const FEDERATION_POLICY_DEFINITION: ScalarTypeDefinitionNode = {
+  kind: Kind.SCALAR_TYPE_DEFINITION,
+  name: stringToNameNode(FEDERATION_POLICY),
 };
 
 // scalar openfed__FieldSet

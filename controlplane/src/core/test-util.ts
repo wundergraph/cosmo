@@ -64,6 +64,7 @@ export async function seedTest(
   createScimKey?: boolean,
   kcRootGroupId?: string,
   kcGroups?: { id: string; name: string }[],
+  enableSplitConfigLoading?: boolean,
 ) {
   const db = drizzle(queryConnection, { schema: { ...schema } });
 
@@ -87,6 +88,7 @@ export async function seedTest(
       organizationSlug: userTestData.organizationSlug,
       ownerID: userTestData.userId,
       kcGroupId: kcRootGroupId,
+      enableSplitConfigLoading,
     });
 
     for (const groupName of ['admin', 'developer', 'viewer']) {
@@ -205,18 +207,23 @@ export function createTestContext(
   organizationDeactivated = false,
 ): UserTestData & AuthContext {
   const userId = randomUUID();
+  const email = userId + '@wg.com';
 
   return {
     auth: 'api_key',
     userId,
     organizationId,
     organizationName,
-    email: userId + '@wg.com',
+    email,
     apiKey: nuid.next(),
-    organizationSlug: `slug-${organizationId}`,
+    // Use only the first UUID segment so the slug stays within the 32-char
+    // limit enforced by organizationSlugSchema while remaining unique per test.
+    organizationSlug: `slug-${organizationId.split('-')[0]}`,
     organizationDeactivated,
-    userDisplayName: userId,
+    userDisplayName: email,
     roles: groups,
+    hasStaffAccess: false,
+    isActingAsStaff: false,
     rbac: createTestRBACEvaluator(...groups.map((g) => createTestGroup({ role: g }))),
   };
 }

@@ -8,19 +8,28 @@ import {
 import {
   type IncompatibleMergedTypesErrorParams,
   type IncompatibleParentTypeMergeErrorParams,
+  type IncompatibleSharedEnumErrorParams,
   type IncompatibleTypeWithProvidesErrorMessageParams,
   type InvalidArgumentValueErrorParams,
+  type InvalidCacheTagArgumentTypeErrorParams,
+  type InvalidCacheTagReferenceErrorMessageParams,
   type InvalidCustomDirectiveErrorParams,
   type InvalidDirectiveLocationErrorParams,
+  type InvalidEntityReturnTypeErrorParams,
   type InvalidLinkDirectiveImportObjectErrorParams,
   type InvalidNamedTypeErrorParams,
   type InvalidRepeatedDirectiveErrorParams,
   type InvalidSubValueFieldLinkDirectiveImportErrorParams,
   type invalidVersionLinkDirectiveUrlErrorParams,
+  type ListCacheTagKeyFieldErrorMessageParams,
   type NonExternalConditionalFieldErrorParams,
   type OneOfRequiredFieldsErrorParams,
   type SemanticNonNullLevelsIndexOutOfBoundsErrorParams,
   type SemanticNonNullLevelsNonNullErrorParams,
+  type UnavailableCacheTagReferenceErrorMessageParams,
+  type UndefinedCacheTagInputFieldErrorMessageParams,
+  type UndefinedCacheTagKeyFieldErrorMessageParams,
+  type DirectlyProvidedInterfaceFieldErrorParams,
 } from './types/params';
 import { type UnresolvableFieldData } from '../resolvability-graph/utils/utils';
 import {
@@ -28,6 +37,7 @@ import {
   ARGUMENT,
   FIELD,
   FIELD_PATH,
+  FROM_CONTEXT,
   IN_UPPER,
   INPUT_FIELD,
   INTERFACE,
@@ -35,6 +45,7 @@ import {
   LITERAL_NEW_LINE,
   LITERAL_PERIOD,
   NOT_UPPER,
+  OBJECT,
   OR_UPPER,
   QUOTATION_JOIN,
   SUBSCRIPTION_FIELD_CONDITION,
@@ -121,9 +132,46 @@ export function incompatibleInputValueDefaultValuesError(
   );
 }
 
-export function incompatibleSharedEnumError(parentName: string): Error {
+function enumValuesBySubgraphMessage(valuesBySubgraphName: Map<SubgraphName, Array<string>>): string {
+  let message = '';
+  for (const [subgraphName, values] of valuesBySubgraphName) {
+    message += `  Subgraph "${subgraphName}": "` + values.join(QUOTATION_JOIN) + `"\n`;
+  }
+  return message;
+}
+
+export function incompatibleSharedEnumError({
+  inputCoordsBySubgraphName,
+  missingValueNamesBySubgraphName,
+  outputCoordsBySubgraphName,
+  typeName,
+}: IncompatibleSharedEnumErrorParams): Error {
+  let message =
+    `Enum "${typeName}" is used as both an input and output but is inconsistently defined across inclusive subgraphs.\n` +
+    ` The following subgraph` +
+    (missingValueNamesBySubgraphName.size > 1 ? `s do` : ` does`) +
+    ` not define every Enum Value:\n` +
+    enumValuesBySubgraphMessage(missingValueNamesBySubgraphName);
+  if (inputCoordsBySubgraphName.size > 0) {
+    message +=
+      ` The Enum is used as an input in the following subgraph` +
+      (inputCoordsBySubgraphName.size > 1 ? 's' : '') +
+      `:\n` +
+      enumValuesBySubgraphMessage(inputCoordsBySubgraphName);
+  }
+  if (outputCoordsBySubgraphName.size > 0) {
+    message +=
+      ` The Enum is used as an output in the following subgraph` +
+      (outputCoordsBySubgraphName.size > 1 ? 's' : '') +
+      `:\n` +
+      enumValuesBySubgraphMessage(outputCoordsBySubgraphName);
+  }
   return new Error(
-    `Enum "${parentName}" was used as both an input and output but was inconsistently defined across inclusive subgraphs. To update an Enum used as both an input and output, add any new Enum values with the @inaccessible directive in the origin subgraph. Next, add those new Enum values to all other subgraphs that define the Enum—this time without the @inaccessible directive. Finally, once all subgraphs have been updated, remove @inaccessible from the Enum values in the origin subgraph.`,
+    message +
+      `To update an Enum used as both an input and output, add any new Enum values with the @inaccessible directive` +
+      ` in the origin subgraph. Next, add those new Enum values to all other subgraphs that define the Enum—this time` +
+      ` without the @inaccessible directive. Finally, once all subgraphs have been updated, remove @inaccessible from` +
+      ` the Enum values in the origin subgraph.`,
   );
 }
 
@@ -544,20 +592,55 @@ export function invalidInterfaceImplementationError(
         implementationErrors.unimplementedFields.join('", "') +
         '"\n';
     }
-    for (const [fieldName, invalidFieldImplementation] of implementationErrors.invalidFieldImplementations) {
-      const unimplementedArgumentsSize = invalidFieldImplementation.unimplementedArguments.size;
-      const invalidArgumentsLength = invalidFieldImplementation.invalidImplementedArguments.length;
-      const invalidAdditionalArgumentsSize = invalidFieldImplementation.invalidAdditionalArguments.size;
+    for (const [
+      fieldName,
+      {
+        implementationContextCoords,
+        implementedResponseType,
+        invalidAdditionalArguments,
+        interfaceContextCoords,
+        invalidImplementedArguments,
+        isInaccessible,
+        originalResponseType,
+        unfederatedOptionalArguments,
+        unfederatedRequiredArguments,
+        unimplementedArguments,
+      },
+    ] of implementationErrors.invalidFieldImplementations) {
+      const unimplementedArgumentsSize = unimplementedArguments.size;
+      const invalidArgumentsLength = invalidImplementedArguments.length;
+      const invalidAdditionalArgumentsSize = invalidAdditionalArguments.size;
+      const unfederatedOptionalArgsSize = unfederatedOptionalArguments?.size;
+      const unfederatedRequiredArgsSize = unfederatedRequiredArguments?.size;
       message += `  The field "${fieldName}" is invalid because:\n`;
       if (unimplementedArgumentsSize) {
         message +=
           `   The following argument${unimplementedArgumentsSize > 1 ? 's are' : ' is'} not implemented: "` +
-          [...invalidFieldImplementation.unimplementedArguments].join('", "') +
+          [...unimplementedArguments].join('", "') +
           '"\n';
       }
+
+      if (unfederatedOptionalArgsSize) {
+        message +=
+          `   Optional arguments that are not defined in all subgraphs that define its parent field must be` +
+          ` removed from the federated schema to prevent run-time errors.\n` +
+          `    However, this caused the following argument implementation${unfederatedOptionalArgsSize > 1 ? 's' : ''}` +
+          ` to be removed and the federated definition of "${interfaceName}.${fieldName}" is no longer satisfied: "` +
+          [...unfederatedOptionalArguments].join(QUOTATION_JOIN) +
+          `"\n`;
+      }
+
+      if (unfederatedRequiredArgsSize) {
+        message +=
+          `    The following argument implementation${unfederatedRequiredArgsSize > 1 ? 's are' : ' is'}` +
+          ` required and must be defined on all implementations of the field: "` +
+          [...unfederatedRequiredArguments].join(QUOTATION_JOIN) +
+          `"\n`;
+      }
+
       if (invalidArgumentsLength) {
         message += `   The following implemented argument${invalidArgumentsLength > 1 ? 's are' : ' is'} invalid:\n`;
-        for (const invalidArgument of invalidFieldImplementation.invalidImplementedArguments) {
+        for (const invalidArgument of invalidImplementedArguments) {
           message +=
             `    The argument "${invalidArgument.argumentName}" must define type "` +
             invalidArgument.expectedType +
@@ -570,19 +653,38 @@ export function invalidInterfaceImplementationError(
           ` on the original Interface field must be optional (nullable).\n`;
         message +=
           `    The following additional argument` +
-          (invalidFieldImplementation.invalidAdditionalArguments.size > 1 ? `s are` : ` is`) +
+          (invalidAdditionalArguments.size > 1 ? `s are` : ` is`) +
           ` not defined as optional: "` +
-          [...invalidFieldImplementation.invalidAdditionalArguments].join(`", "`) +
+          [...invalidAdditionalArguments].join(`", "`) +
           `"\n`;
       }
-      if (invalidFieldImplementation.implementedResponseType) {
+      if (implementedResponseType) {
         message +=
-          `   The implemented response type "${invalidFieldImplementation.implementedResponseType}" is not` +
+          `   The implemented response type "${implementedResponseType}" is not` +
           ` a valid subtype (equally or more restrictive) of the response type "` +
-          invalidFieldImplementation.originalResponseType +
+          originalResponseType +
           `" for "${interfaceName}.${fieldName}".\n`;
       }
-      if (invalidFieldImplementation.isInaccessible) {
+      if (interfaceContextCoords.size > 0) {
+        message +=
+          `   "@${FROM_CONTEXT}" cannot be defined on an Interface field.\n` +
+          `    The following argument` +
+          (interfaceContextCoords.size > 1 ? `s define` : ` defines`) +
+          ` "@${FROM_CONTEXT}": "` +
+          [...interfaceContextCoords].join(QUOTATION_JOIN) +
+          `"\n`;
+      }
+      if (implementationContextCoords.size > 0) {
+        message +=
+          `   "@${FROM_CONTEXT}" cannot be defined on the implementation of the Interface field` +
+          ` "${interfaceName}.${fieldName}".\n` +
+          `    The following argument` +
+          (implementationContextCoords.size > 1 ? `s define` : ` defines`) +
+          ` "@${FROM_CONTEXT}": "` +
+          [...implementationContextCoords].join(QUOTATION_JOIN) +
+          `"\n`;
+      }
+      if (isInaccessible) {
         message +=
           `   The field has been declared "@inaccessible"; however, the same field has not been declared "@inaccessible"` +
           ` on the Interface definition.\n   Consequently, the Interface implementation cannot be satisfied.\n`;
@@ -592,7 +694,7 @@ export function invalidInterfaceImplementationError(
   }
   return new Error(
     `The ${parentNodeType} "${parentTypeName}" has the following Interface implementation errors:\n` +
-      messages.join('\n'),
+      messages.join(LITERAL_NEW_LINE),
   );
 }
 
@@ -620,6 +722,27 @@ export function invalidRequiredInputValueError(
       ` as optional on all other definitions of that ${typeString} in all other subgraphs.\n`;
   }
   return new Error(message);
+}
+
+export function requiredContextArgumentError(
+  coords: string,
+  fromContextSubgraphNames: Array<string>,
+  requiredSubgraphNames: Array<string>,
+): Error {
+  return new Error(
+    `The ${ARGUMENT} "${coords}" is invalid because:\n` +
+      ` It defines "@${FROM_CONTEXT}" in the following subgraph` +
+      (fromContextSubgraphNames.length > 1 ? 's' : '') +
+      ': "' +
+      fromContextSubgraphNames.join(QUOTATION_JOIN) +
+      `"\n` +
+      ` However, this argument is required in the following subgraph` +
+      (requiredSubgraphNames.length > 1 ? 's' : '') +
+      ': "' +
+      requiredSubgraphNames.join(QUOTATION_JOIN) +
+      `"\n` +
+      ` An ${ARGUMENT} that defines "@${FROM_CONTEXT}" must be optional in any subgraph that references it.\n`,
+  );
 }
 
 export function duplicateArgumentsError(fieldPath: string, duplicatedArguments: string[]): Error {
@@ -770,14 +893,32 @@ export function duplicateFieldInFieldSetErrorMessage(fieldSet: string, fieldPath
   );
 }
 
-export function incompatibleTypeWithProvidesErrorMessage({
+export function incompatibleTypeWithProvidesError({
   fieldCoords,
   responseType,
   subgraphName,
-}: IncompatibleTypeWithProvidesErrorMessageParams): string {
-  return (
+}: IncompatibleTypeWithProvidesErrorMessageParams): Error {
+  return new Error(
     ` A "@provides" directive is declared on field "${fieldCoords}" in subgraph "${subgraphName}".\n` +
-    ` However, the response type "${responseType}" is not an Object nor Interface.`
+      ` However, the response type "${responseType}" is not an Object, Interface, nor Union.`,
+  );
+}
+
+export function directlyProvidedInterfaceFieldError({
+  directiveCoords,
+  directiveName,
+  fieldSet,
+  selection,
+  subgraphName,
+  targetCoords,
+}: DirectlyProvidedInterfaceFieldErrorParams): Error {
+  return new Error(
+    `The field "${directiveCoords}" in subgraph "${subgraphName}" defines a "@${directiveName}"` +
+      ` directive with the following field set:\n "${fieldSet}".` +
+      `\n"${selection}" is a direct Interface selection, corresponding to field "${targetCoords}".` +
+      `\nHowever, no selection ancestors are declared "@external", and Interface fields themselves cannot be` +
+      ` declared "@external".\nConsequently, without a type fragment specifying the underlying type, it is` +
+      ` uncertain which fields are actually provided on this path.`,
   );
 }
 
@@ -827,8 +968,7 @@ export function invalidInlineFragmentTypeErrorMessage(
     ` This is because an inline fragment with the type condition "${typeConditionName}" is defined on the` +
     ` selection set corresponding to the ` +
     getSelectionSetLocation(fieldCoordinatesPath, selectionSetTypeName, true) +
-    ` However, "${selectionSetTypeName}" is not an abstract (Interface or Union) type.\n` +
-    ` Consequently, the only valid type condition at this selection set would be "${selectionSetTypeName}".`
+    ` However, "${selectionSetTypeName}" is not an abstract (Interface or Union) type and is therefore incompatible.`
   );
 }
 
@@ -876,16 +1016,72 @@ export function invalidInlineFragmentTypeConditionErrorMessage(
   typeConditionName: string,
   parentTypeString: string,
   selectionSetTypeName: string,
+  typeConditionTypeString: string,
 ): string {
   const message =
     ` The following field set is invalid:\n  "${fieldSet}"\n` +
     ` This is because an inline fragment with the type condition "${typeConditionName}" is defined on the` +
     ` selection set corresponding to the ` +
     getSelectionSetLocationWithTypeString(fieldCoordinatesPath, selectionSetTypeName, parentTypeString);
-  if (parentTypeString === INTERFACE) {
-    return message + ` However, "${typeConditionName}" does not implement "${selectionSetTypeName}"`;
+  switch (parentTypeString) {
+    case INTERFACE: {
+      switch (typeConditionTypeString) {
+        case INTERFACE: {
+          return (
+            message +
+            ` However, Interfaces "${typeConditionName}" and "${selectionSetTypeName}" are neither an` +
+            ` implementation of the other.`
+          );
+        }
+        case OBJECT: {
+          return (
+            message + ` However, Object "${typeConditionName}" does not implement Interface "${selectionSetTypeName}".`
+          );
+        }
+        case UNION: {
+          return (
+            message +
+            ` However, no members of Union "${typeConditionName}" implement Interface "${selectionSetTypeName}".`
+          );
+        }
+      }
+      break;
+    }
+    case OBJECT: {
+      switch (typeConditionTypeString) {
+        case INTERFACE: {
+          return (
+            message + ` However, Object "${selectionSetTypeName}" does not implement Interface "${typeConditionName}".`
+          );
+        }
+        case UNION: {
+          return (
+            message + ` However, Object "${selectionSetTypeName}" is not a member of Union "${typeConditionName}".`
+          );
+        }
+      }
+      break;
+    }
+    case UNION: {
+      switch (typeConditionTypeString) {
+        case INTERFACE: {
+          return message + ` However, no members of Union "${selectionSetTypeName}" implement "${typeConditionName}".`;
+        }
+        case OBJECT: {
+          return (
+            message + ` However, Object "${typeConditionName}" is not a member of Union "${selectionSetTypeName}".`
+          );
+        }
+        case UNION: {
+          return (
+            message + ` However, Unions "${typeConditionName}" and "${selectionSetTypeName}" share no mutual members.`
+          );
+        }
+      }
+      break;
+    }
   }
-  return message + ` However, "${typeConditionName}" is not a member of "${selectionSetTypeName}".`;
+  return message;
 }
 
 export function invalidSelectionOnUnionErrorMessage(
@@ -1175,6 +1371,61 @@ export const invalidEdfsPublishResultObjectErrorMessage =
   ` The object "edfs__PublishResult" that was defined in the Event Driven graph is invalid and must instead have` +
   ` the following definition:\n  type edfs__PublishResult {\n   success: Boolean!\n  }`;
 
+const invalidDeliveryGuaranteesInputErrorMessage =
+  `The "deliveryGuarantees" argument must be a valid input object with the following form:\n` +
+  `  input cosmoStreams__DeliveryGuarantees {\n    mode: cosmoStreams__DeliveryGuaranteeMode! = OFF\n  }\n` +
+  `  enum cosmoStreams__DeliveryGuaranteeMode {\n    OFF\n    CURSOR\n  }`;
+
+export function invalidDeliveryGuaranteesInputFieldsErrorMessage({
+  duplicateFieldNames,
+  invalidFieldNames,
+  invalidModeValue,
+}: {
+  duplicateFieldNames: Array<string>;
+  invalidFieldNames: Array<string>;
+  invalidModeValue?: string;
+}): string {
+  let message = invalidDeliveryGuaranteesInputErrorMessage;
+  const errorMessages: Array<string> = [];
+  if (duplicateFieldNames.length > 0) {
+    errorMessages.push(
+      `The following field` +
+        (duplicateFieldNames.length > 1 ? `s were` : ` was`) +
+        ` defined more than once: "` +
+        duplicateFieldNames.join(QUOTATION_JOIN) +
+        `".`,
+    );
+  }
+  if (invalidFieldNames.length > 0) {
+    errorMessages.push(
+      `The following field` +
+        (invalidFieldNames.length > 1 ? `s are` : ` is`) +
+        ` not part of a valid "cosmoStreams__DeliveryGuarantees" input definition: "` +
+        invalidFieldNames.join(QUOTATION_JOIN) +
+        `".`,
+    );
+  }
+  if (invalidModeValue !== undefined) {
+    errorMessages.push(
+      `The value "${invalidModeValue}" provided to field "mode" is not a valid "cosmoStreams__DeliveryGuaranteeMode" enum value.`,
+    );
+  }
+  message +=
+    `\n However, the provided input was invalid for the following reason` +
+    (errorMessages.length > 1 ? `s` : ``) +
+    `:\n  ` +
+    errorMessages.join(`\n  `);
+  return message;
+}
+
+export const invalidDeliveryGuaranteesDefinitionErrorMessage =
+  ` The input object "cosmoStreams__DeliveryGuarantees" that was defined in the Event Driven graph is invalid and must` +
+  ` instead have the following definition:\n  input cosmoStreams__DeliveryGuarantees {\n   mode: cosmoStreams__DeliveryGuaranteeMode! = OFF\n  }`;
+
+export const invalidDeliveryGuaranteeModeDefinitionErrorMessage =
+  ` The enum "cosmoStreams__DeliveryGuaranteeMode" that was defined in the Event Driven graph is invalid and must` +
+  ` instead have the following definition:\n  enum cosmoStreams__DeliveryGuaranteeMode {\n   OFF\n   CURSOR\n  }`;
+
 export const invalidNatsStreamConfigurationDefinitionErrorMessage =
   ` The input object "edfs__NatsStreamConfiguration" that was defined in the Event Driven graph is invalid and must` +
   ` instead have the following definition:\n  input edfs__NatsStreamConfiguration {\n   consumerInactiveThreshold: Int! = 30\n` +
@@ -1277,25 +1528,63 @@ export function invalidSubscriptionFilterLocationError(path: string): Error {
   );
 }
 
-export function invalidSubscriptionFilterDirectiveError(fieldPath: string, errorMessages: string[]): Error {
+export function invalidSubscriptionFilterDirectiveError(fieldPath: string, errors: Error[]): Error {
   return new Error(
     `The "@${SUBSCRIPTION_FILTER}" directive defined on path "${fieldPath}" is invalid for the` +
       ` following reason` +
-      (errorMessages.length > 1 ? 's' : '') +
+      (errors.length > 1 ? 's' : '') +
       `:\n` +
-      errorMessages.join(`\n`),
+      errors.join(`\n`),
   );
 }
 
-export function subscriptionFilterNamedTypeErrorMessage(namedTypeName: string): string {
-  return ` Unknown type "${namedTypeName}".`;
+export function subscriptionFilterNamedTypeError(namedTypeName: string): Error {
+  return new Error(`Unknown type "${namedTypeName}".`);
 }
 
-export function subscriptionFilterConditionDepthExceededErrorMessage(inputPath: string): string {
-  return (
-    ` The input path "${inputPath}" exceeds the maximum depth of ${MAX_SUBSCRIPTION_FILTER_DEPTH}` +
-    ` for any one filter condition.\n` +
-    ` If you require a larger maximum depth, please contact support.`
+export function subscriptionFilterUnionMemberInvalidError(
+  unionTypeName: string,
+  memberTypeName: string,
+  detail: string,
+): Error {
+  return new Error(
+    `The "@openfed__subscriptionFilter" condition is invalid for union member "${memberTypeName}" of union "${unionTypeName}":\n` +
+      detail,
+  );
+}
+
+export function subscriptionFilterInterfaceImplementationInvalidError(
+  interfaceTypeName: string,
+  implementerTypeName: string,
+  detail: string,
+): Error {
+  return new Error(
+    `The "@openfed__subscriptionFilter" condition is invalid for concrete type "${implementerTypeName}" implementing interface "${interfaceTypeName}":\n` +
+      detail,
+  );
+}
+
+export function subscriptionFilterNoAccessibleConcreteTypesError(
+  abstractTypeName: string,
+  abstractKind: string,
+): Error {
+  return new Error(
+    `The ${abstractKind} "${abstractTypeName}" has no accessible concrete types against which the "@openfed__subscriptionFilter" condition can be validated.`,
+  );
+}
+
+export function subscriptionFilterUnsupportedNamedTypeKindError(namedTypeName: string, kind: string): Error {
+  return new Error(
+    `The named type "${namedTypeName}" of kind "${kind}" is not supported by the "@${SUBSCRIPTION_FILTER}" directive.` +
+      `Only object, union, and interface return types are supported.`,
+  );
+}
+
+export function subscriptionFilterConditionDepthExceededError(inputPath: string): Error {
+  return new Error(
+    `The input path "${inputPath}" exceeds the maximum depth of ${MAX_SUBSCRIPTION_FILTER_DEPTH}` +
+      ` for any one filter condition.\n` +
+      ` If you require a larger maximum depth, please contact support.`,
   );
 }
 
@@ -1303,31 +1592,27 @@ const subscriptionFilterConditionFieldsString =
   ` Each "${SUBSCRIPTION_FILTER_CONDITION}" input object must define exactly one of the following` +
   ` input value fields: "${AND_UPPER}", "${IN_UPPER}", "${NOT_UPPER}", or "${OR_UPPER}".\n`;
 
-export function subscriptionFilterConditionInvalidInputFieldNumberErrorMessage(
-  inputPath: string,
-  fieldNumber: number,
-): string {
-  return subscriptionFilterConditionFieldsString + ` However, input path "${inputPath}" defines ${fieldNumber} fields.`;
-}
-
-export function subscriptionFilterConditionInvalidInputFieldErrorMessage(
-  inputPath: string,
-  invalidFieldName: string,
-): string {
-  return (
-    subscriptionFilterConditionFieldsString +
-    ` However, input path "${inputPath}" defines the invalid input value field "${invalidFieldName}".`
+export function subscriptionFilterConditionInvalidInputFieldNumberError(inputPath: string, fieldNumber: number): Error {
+  return new Error(
+    subscriptionFilterConditionFieldsString + ` However, input path "${inputPath}" defines ${fieldNumber} fields.`,
   );
 }
 
-export function subscriptionFilterConditionInvalidInputFieldTypeErrorMessage(
+export function subscriptionFilterConditionInvalidInputFieldError(inputPath: string, invalidFieldName: string): Error {
+  return new Error(
+    subscriptionFilterConditionFieldsString +
+      ` However, input path "${inputPath}" defines the invalid input value field "${invalidFieldName}".`,
+  );
+}
+
+export function subscriptionFilterConditionInvalidInputFieldTypeError(
   inputPath: string,
   expectedTypeString: string,
   actualTypeString: string,
-): string {
-  return (
+): Error {
+  return new Error(
     ` Expected the value of input path "${inputPath}" to be type "${expectedTypeString}"` +
-    ` but received type "${actualTypeString}"`
+      ` but received type "${actualTypeString}"`,
   );
 }
 
@@ -1338,26 +1623,23 @@ const subscriptionFilterConditionArrayString =
 export function subscriptionFilterArrayConditionInvalidItemTypeErrorMessage(
   inputPath: string,
   invalidIndices: number[],
-): string {
+): Error {
   const isPlural = invalidIndices.length > 1;
-  return (
+  return new Error(
     subscriptionFilterConditionArrayString +
-    ` However, the following ` +
-    (isPlural ? `indices` : 'index') +
-    ` defined on input path "${inputPath}" ` +
-    (isPlural ? `are` : `is`) +
-    ` not type "object": ` +
-    invalidIndices.join(`, `)
+      ` However, the following ` +
+      (isPlural ? `indices` : 'index') +
+      ` defined on input path "${inputPath}" ` +
+      (isPlural ? `are` : `is`) +
+      ` not type "object": ` +
+      invalidIndices.join(`, `),
   );
 }
 
-export function subscriptionFilterArrayConditionInvalidLengthErrorMessage(
-  inputPath: string,
-  actualLength: number,
-): string {
-  return (
+export function subscriptionFilterArrayConditionInvalidLengthError(inputPath: string, actualLength: number): Error {
+  return new Error(
     subscriptionFilterConditionArrayString +
-    ` However, the list defined on input path "${inputPath}" has a length of ${actualLength}.`
+      ` However, the list defined on input path "${inputPath}" has a length of ${actualLength}.`,
   );
 }
 
@@ -1372,13 +1654,13 @@ export function invalidInputFieldTypeErrorMessage(
   );
 }
 
-export function subscriptionFieldConditionInvalidInputFieldErrorMessage(
+export function subscriptionFieldConditionInvalidInputFieldError(
   inputPath: string,
   missingFieldNames: string[],
   duplicatedFieldNames: string[],
   invalidFieldNames: string[],
   fieldErrorMessages: string[],
-): string {
+): Error {
   let message =
     ` Each "${SUBSCRIPTION_FIELD_CONDITION}" input object must only define the following two` +
     ` input value fields: "${FIELD_PATH}" and "${VALUES}".\n However, input path "${inputPath}" is invalid because:`;
@@ -1409,7 +1691,7 @@ export function subscriptionFieldConditionInvalidInputFieldErrorMessage(
   if (fieldErrorMessages.length > 0) {
     message += `\n ` + fieldErrorMessages.join(`\n `);
   }
-  return message;
+  return new Error(message);
 }
 
 const subscriptionFieldConditionValuesString =
@@ -1781,19 +2063,54 @@ export function oneOfRequiredFieldsError({ requiredFieldNames, typeName }: OneOf
 
 export function listSizeInvalidSlicingArgumentErrorMessage(
   directiveCoords: DirectiveArgumentCoords,
-  argumentName: ArgumentName,
+  path: ArgumentName,
 ): string {
-  return ` The "slicingArguments" value "${argumentName}" on "${directiveCoords}" does not reference a defined argument on this field.`;
+  return ` The "slicingArguments" value "${path}" on "${directiveCoords}" does not reference a defined argument on this field.`;
 }
 
 export function listSizeSlicingArgumentNotIntErrorMessage(
   directiveCoords: DirectiveArgumentCoords,
-  argumentName: ArgumentName,
+  path: ArgumentName,
   actualType: TypeName,
 ): string {
   return (
-    ` The "slicingArguments" value "${argumentName}" on "${directiveCoords}" references an argument of type` +
+    ` The "slicingArguments" value "${path}" on "${directiveCoords}" references an argument of type` +
     ` "${actualType}", but slicing arguments must be of type "Int" or "Int!".`
+  );
+}
+
+export function listSizeSlicingArgumentMalformedPathErrorMessage(
+  directiveCoords: DirectiveArgumentCoords,
+  path: string,
+): string {
+  return (
+    ` The "slicingArguments" value "${path}" on "${directiveCoords}" is not a valid path.` +
+    ` A path must be a non-empty argument name, optionally followed by ".<inputField>" segments,` +
+    ` with no empty segments and no leading or trailing dots.`
+  );
+}
+
+export function listSizeSlicingArgumentSegmentNotFoundErrorMessage(
+  directiveCoords: DirectiveArgumentCoords,
+  path: string,
+  segment: string,
+  parentTypeName: TypeName,
+): string {
+  return (
+    ` The "slicingArguments" path "${path}" on "${directiveCoords}" references "${segment}",` +
+    ` which is not a defined field on Input Object type "${parentTypeName}".`
+  );
+}
+
+export function listSizeSlicingArgumentSegmentNotInputObjectErrorMessage(
+  directiveCoords: DirectiveArgumentCoords,
+  path: string,
+  segment: string,
+  typeName: TypeName,
+): string {
+  return (
+    ` The "slicingArguments" path "${path}" on "${directiveCoords}" references "${segment}",` +
+    ` whose type "${typeName}" is not an Input Object.`
   );
 }
 
@@ -1983,4 +2300,169 @@ export function nonEqualComposeDirectiveMajorVersionError(directiveName: Directi
 
 export function unknownSubgraphNameError(subgraphName: SubgraphName): Error {
   return new Error(`Internal Error: Expected subgraph "${subgraphName}" to be a valid record.`);
+}
+
+export function entityCacheWithoutKeyErrorMessage(typeName: TypeName): string {
+  return `Object "${typeName}" does not define a "@key" directive.`;
+}
+
+export function maxAgeNotPositiveIntegerErrorMessage(value: number | string | null): string {
+  return `The argument "maxAge" must be provided a positive integer; received "${value}".`;
+}
+
+export function negativeCacheTTLNotNonNegativeIntegerErrorMessage(value: number): string {
+  return `The argument "negativeCacheTTL" must be provided zero or a positive integer; received "${value}".`;
+}
+
+export function invalidMutationOrSubscriptionFieldCoordsErrorMessage(fieldCoords: string): string {
+  return `Field coordinates "${fieldCoords}" are not a Mutation or Subscription root field.`;
+}
+
+export function invalidEntityReturnTypeErrorMessage({
+  fieldCoords,
+  returnTypeName,
+}: InvalidEntityReturnTypeErrorParams): string {
+  return `Field coordinates "${fieldCoords}" return non-entity type "${returnTypeName}".`;
+}
+
+export function invalidMutuallyExclusiveCacheDirectivesError(fieldCoords: string): Error {
+  return new Error(
+    `Field coordinates "${fieldCoords}" define both mutually exclusive directives "@openfed__cacheInvalidate"` +
+      ` and "@openfed__cachePopulate".`,
+  );
+}
+
+export function intersectingExcludeAndIncludeContractTagsError(tagNames: Array<string>): Error {
+  return new Error(
+    `Cannot create contract because the following tag${tagNames.length > 1 ? 's are' : ' is'}` +
+      ` provided to both the include and exclude tag sets (which must be mutually exclusive): "` +
+      tagNames.join(QUOTATION_JOIN) +
+      `".`,
+  );
+}
+
+export function blankCacheTagFormatErrorMessage(): string {
+  return `The argument "format" must be provided a string that is neither empty nor only whitespace.`;
+}
+
+export function invalidCacheTagPlaceholderErrorMessage(placeholder: string): string {
+  return (
+    `The "format" argument defines invalid placeholder "{${placeholder}}":` +
+    ` placeholders must be of the form "{$args.<path>}" upon a Query root field or "{$key.<path>}" upon an entity,` +
+    ` where <path> is period-delimited, e.g. "{$args.filter.category}" or "{$key.id}".`
+  );
+}
+
+export function invalidCacheTagBraceErrorMessage(format: string): string {
+  return (
+    `The "format" argument defines a curly brace outside of a placeholder;` +
+    ` a curly brace is valid only as the delimiter of a placeholder, e.g. "{$args.id}".` +
+    ` Received "${format}".`
+  );
+}
+
+export function nonRootFieldCacheTagErrorMessage(): string {
+  return `The directive is valid only upon a Query root field or an Object.`;
+}
+
+export function unsupportedFieldCacheTagNamespaceErrorMessage(namespace: string): string {
+  return `The "format" argument defines placeholder namespace "$${namespace}", but only "$args" is supported.`;
+}
+
+export function nonResolvableEntityCacheTagErrorMessage(): string {
+  return `OBJECT is only a valid location if the Object also defines a resolvable "@key" directive.`;
+}
+
+export function unsupportedEntityCacheTagNamespaceErrorMessage(namespace: string): string {
+  return `The "format" argument defines placeholder namespace "$${namespace}", but only "$key" is supported upon an entity.`;
+}
+
+export function undefinedCacheTagKeyFieldErrorMessage({
+  fieldSets,
+  reference,
+}: UndefinedCacheTagKeyFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$key.${reference}",` +
+    ` but the following resolvable "@key" field set${fieldSets.length > 1 ? 's do' : ' does'}` +
+    ` not select it as a leaf field: "` +
+    fieldSets.join(QUOTATION_JOIN) +
+    `". A "$key" reference must be a leaf field that every resolvable "@key" field set selects.`
+  );
+}
+
+export function listCacheTagKeyFieldErrorMessage({
+  listReference,
+  reference,
+  typeReference,
+}: ListCacheTagKeyFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$key.${reference}",` +
+    ` but "$key.${listReference}" is of type "${typeReference}", which is a list.`
+  );
+}
+
+export function undefinedCacheTagArgumentErrorMessage(reference: string): string {
+  return `The "format" argument references "$args.${reference}", which is not an argument of the field.`;
+}
+
+export function undefinedCacheTagInputFieldErrorMessage({
+  fieldName,
+  inputObjectName,
+  reference,
+}: UndefinedCacheTagInputFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$args.${reference}",` +
+    ` but Input Object "${inputObjectName}" does not define the field "${fieldName}".`
+  );
+}
+
+export function invalidCacheTagReferenceErrorMessage({
+  isList,
+  namedTypeNodeType,
+  reference,
+  typeReference,
+  untraversableReference,
+}: InvalidCacheTagReferenceErrorMessageParams): string {
+  // "an Enum", but "a Scalar" and "a Union".
+  const article = /^[AEIO]/.test(namedTypeNodeType) ? 'an' : 'a';
+  return (
+    `The "format" argument references "$args.${reference}",` +
+    ` but "$args.${untraversableReference}" is of type "${typeReference}",` +
+    ` which is ${isList ? 'a list' : `${article} ${namedTypeNodeType}`}.` +
+    ` The period-delimited path must reference only non-list-wrapped Input Object types in the initial and any medial positions, and a leaf type (Enum or Scalar) in the final position.`
+  );
+}
+
+export function invalidCacheTagArgumentTypeErrorMessage({
+  reference,
+  typeString,
+}: InvalidCacheTagArgumentTypeErrorParams): string {
+  return (
+    `The "format" argument references "$args.${reference}", which is of type "${typeString}".` +
+    ` A referenced argument must be a single leaf value, i.e. a nullable or non-nullable Scalar or Enum.`
+  );
+}
+
+export function unavailableCacheTagReferencesError(fieldCoords: string, errorMessages: Array<string>): Error {
+  return new Error(
+    `The "@cacheTag" formats defined on the root field "${fieldCoords}"` +
+      ` reference at least one inaccessible value:\n` +
+      errorMessages.join('\n'),
+  );
+}
+
+export function inaccessibleCacheTagReferenceErrorMessage({
+  coords,
+  reference,
+  subgraphName,
+}: UnavailableCacheTagReferenceErrorMessageParams): string {
+  return ` Subgraph "${subgraphName}" references "$args.${reference}", but "${coords}" defines "@inaccessible".`;
+}
+
+export function fromContextCacheTagReferenceErrorMessage({
+  coords,
+  reference,
+  subgraphName,
+}: UnavailableCacheTagReferenceErrorMessageParams): string {
+  return ` Subgraph "${subgraphName}" references "$args.${reference}", but "${coords}" defines "@fromContext".`;
 }

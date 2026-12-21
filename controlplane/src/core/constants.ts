@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { FeatureIds } from '../types/index.js';
 
 export const hubUserAgent = 'cosmo-hub';
 
@@ -54,4 +55,6 @@ export const organizationSchema = z.object({
   slug: organizationSlugSchema,
 });
 
-export const defaultRetentionLimitInDays = 7;
+export const graphTokenFeatures: FeatureIds[] = ['split-config-loading', 'prompt-to-query'];
+
+export const schemaCheckConcurrency = 5;

@@ -1,20 +1,35 @@
 import { FastifyPluginCallback, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
+import {
+  LoginMethod,
+  LoginMethodType,
+  SocialLoginProvider,
+} from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import { lru } from 'tiny-lru';
 import cookie from 'cookie';
+import {
+  PlainMessage,
+  CustomAccessTokenClaims,
+  UserInfoEndpointResponse,
+  UserSession,
+  OrganizationAcceptedFeatureTermDTO,
+} from '../../types/index.js';
 import { cosmoIdpHintCookieName, decodeJWT, DEFAULT_SESSION_MAX_AGE_SEC, encrypt } from '../crypto/jwt.js';
-import { CustomAccessTokenClaims, UserInfoEndpointResponse, UserSession } from '../../types/index.js';
+import { isSocialLoginProvider, resolveLogin } from '../util.js';
 import * as schema from '../../db/schema.js';
 import { sessions } from '../../db/schema.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
+import { OidcRepository } from '../repositories/OidcRepository.js';
+import { OrganizationLoginMethodRepository } from '../repositories/OrganizationLoginMethodRepository.js';
 import AuthUtils from '../auth-utils.js';
 import WebSessionAuthenticator from '../services/WebSessionAuthenticator.js';
 import Keycloak from '../services/Keycloak.js';
 import { IPlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
 import { AuthenticationError } from '../errors/errors.js';
 import { OrganizationInvitationRepository } from '../repositories/OrganizationInvitationRepository.js';
+import { StaffAccess } from '../services/StaffAccess.js';
 
 export type AuthControllerOptions = {
   db: PostgresJsDatabase<typeof schema>;
@@ -34,6 +49,7 @@ export type AuthControllerOptions = {
   keycloakRealm: string;
   platformWebhooks: IPlatformWebhookService;
   defaultBillingPlanId?: string;
+  staffAccess: StaffAccess;
 };
 
 type SessionRequest = FastifyRequest;
@@ -81,17 +97,72 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         keycloakUserInfoCache.set(userSession.accessToken, userInfoData);
       }
 
-      const orgs = await opts.organizationRepository.memberships({
-        userId: userSession.userId,
-      });
+      const [orgs, staffMembership, invitations] = await Promise.all([
+        opts.organizationRepository.memberships({ userId: userSession.userId }),
+        opts.staffAccess.staffMembership({
+          auth: 'cookie',
+          userId: userSession.userId,
+          idpAlias: userSession.idpAlias,
+        }),
+        opts.orgInvitationRepository.getPendingInvitationsOfUser({ userId: userSession.userId }),
+      ]);
 
-      const invitations = await opts.orgInvitationRepository.getPendingInvitationsOfUser({
-        userId: userSession.userId,
-      });
+      const oidcRepo = new OidcRepository(opts.db);
+      const orgLoginMethodRepo = new OrganizationLoginMethodRepository(opts.db);
+
+      const loginMethodAllowedByOrg = new Map<string, boolean>();
+      const acceptedTermsByOrganizationId = new Map<string, OrganizationAcceptedFeatureTermDTO[]>();
+      await Promise.all(
+        orgs.map(async (o) => {
+          // These are active memberships. Staff eligibility has already checked the WunderGraph organization's rules.
+          if (staffMembership?.wunderGraphOrganizationId !== o.id) {
+            const { isAllowed } = await resolveLogin(
+              { oidcRepo, orgLoginMethodRepo },
+              {
+                organizationId: o.id,
+                idpAlias: userSession.idpAlias,
+                refusesOtherOrganizationsSso: await opts.staffAccess.isWunderGraphOrganization(o.id),
+              },
+            );
+            loginMethodAllowedByOrg.set(o.id, isAllowed);
+          }
+
+          acceptedTermsByOrganizationId.set(o.id, await opts.organizationRepository.getAcceptedFeatureTerms(o.id));
+        }),
+      );
+
+      const emptyLoginMethod = {
+        ssoProviderId: '',
+        ssoProviderName: '',
+        ssoAlias: '',
+        socialProvider: SocialLoginProvider.UNSPECIFIED,
+      };
+      let loginMethod: PlainMessage<LoginMethod> = { ...emptyLoginMethod, type: LoginMethodType.PASSWORD };
+      if (userSession.idpAlias) {
+        const provider = await oidcRepo.getOidcProviderByAliasUnscoped({ alias: userSession.idpAlias });
+        if (provider) {
+          loginMethod = {
+            ...emptyLoginMethod,
+            type: LoginMethodType.SSO,
+            ssoProviderId: provider.id,
+            ssoProviderName: provider.name,
+            ssoAlias: userSession.idpAlias,
+          };
+        } else if (isSocialLoginProvider(userSession.idpAlias)) {
+          loginMethod = {
+            ...emptyLoginMethod,
+            type: LoginMethodType.SOCIAL,
+            socialProvider: userSession.idpAlias === 'google' ? SocialLoginProvider.GOOGLE : SocialLoginProvider.GITHUB,
+          };
+        }
+      }
 
       return {
         id: userSession.userId,
         email: userInfoData.email,
+        firstName: userInfoData.given_name,
+        lastName: userInfoData.family_name,
+        fullName: userInfoData.name,
         organizations: orgs
           .filter((o) => !o.deletion || o.rbac.isOrganizationAdmin)
           .map(({ rbac, ...org }) => ({
@@ -99,9 +170,13 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
             groups: rbac.groups.map(({ description, kcGroupId, ...rest }) => ({
               ...rest,
             })),
+            loginMethodAllowed: loginMethodAllowedByOrg.get(org.id) ?? true,
+            acceptedFeatureTerms: acceptedTermsByOrganizationId.get(org.id) ?? [],
           })),
         invitations,
         expiresAt: userSession.expiresAt,
+        loginMethod,
+        hasStaffAccess: staffMembership !== undefined,
       };
     } catch (err: any) {
       if (err instanceof AuthenticationError) {

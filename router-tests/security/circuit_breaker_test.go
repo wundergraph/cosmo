@@ -6,13 +6,16 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	io_prometheus_client "github.com/prometheus/client_model/go"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	projects "github.com/wundergraph/cosmo/demo/pkg/subgraphs/projects/generated"
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router/core"
 	"github.com/wundergraph/cosmo/router/pkg/config"
@@ -22,6 +25,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"time"
 )
@@ -773,28 +780,32 @@ func TestCircuitBreaker(t *testing.T) {
 
 					expected := []*io_prometheus_client.LabelPair{
 						{
-							Name:  testutils.ToPtr("otel_scope_name"),
-							Value: testutils.ToPtr("cosmo.router.prometheus"),
+							Name:  new("otel_scope_name"),
+							Value: new("cosmo.router.prometheus"),
 						},
 						{
-							Name:  testutils.ToPtr("otel_scope_version"),
-							Value: testutils.ToPtr("0.0.1"),
+							Name:  new("otel_scope_schema_url"),
+							Value: new(""),
 						},
 						{
-							Name:  testutils.ToPtr("wg_federated_graph_id"),
-							Value: testutils.ToPtr("graph"),
+							Name:  new("otel_scope_version"),
+							Value: new("0.0.1"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_cluster_name"),
-							Value: testutils.ToPtr(""),
+							Name:  new("wg_federated_graph_id"),
+							Value: new("graph"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_config_version"),
-							Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+							Name:  new("wg_router_cluster_name"),
+							Value: new(""),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_version"),
-							Value: testutils.ToPtr("dev"),
+							Name:  new("wg_router_config_version"),
+							Value: new(xEnv.RouterConfigVersionMain()),
+						},
+						{
+							Name:  new("wg_router_version"),
+							Value: new("dev"),
 						},
 					}
 
@@ -936,32 +947,36 @@ func TestCircuitBreaker(t *testing.T) {
 
 					expected := []*io_prometheus_client.LabelPair{
 						{
-							Name:  testutils.ToPtr("otel_scope_name"),
-							Value: testutils.ToPtr("cosmo.router.prometheus"),
+							Name:  new("otel_scope_name"),
+							Value: new("cosmo.router.prometheus"),
 						},
 						{
-							Name:  testutils.ToPtr("otel_scope_version"),
-							Value: testutils.ToPtr("0.0.1"),
+							Name:  new("otel_scope_schema_url"),
+							Value: new(""),
 						},
 						{
-							Name:  testutils.ToPtr("wg_federated_graph_id"),
-							Value: testutils.ToPtr("graph"),
+							Name:  new("otel_scope_version"),
+							Value: new("0.0.1"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_cluster_name"),
-							Value: testutils.ToPtr(""),
+							Name:  new("wg_federated_graph_id"),
+							Value: new("graph"),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_config_version"),
-							Value: testutils.ToPtr(xEnv.RouterConfigVersionMain()),
+							Name:  new("wg_router_cluster_name"),
+							Value: new(""),
 						},
 						{
-							Name:  testutils.ToPtr("wg_router_version"),
-							Value: testutils.ToPtr("dev"),
+							Name:  new("wg_router_config_version"),
+							Value: new(xEnv.RouterConfigVersionMain()),
 						},
 						{
-							Name:  testutils.ToPtr("wg_subgraph_name"),
-							Value: testutils.ToPtr(`["employees"]`),
+							Name:  new("wg_router_version"),
+							Value: new("dev"),
+						},
+						{
+							Name:  new("wg_subgraph_name"),
+							Value: new(`["employees"]`),
 						},
 					}
 					require.Equal(t, expected, metricDataPoint.Label)
@@ -1171,13 +1186,14 @@ func TestCircuitBreaker(t *testing.T) {
 						require.Equal(t, float64(ShortCircuitOpened), *metricDataPoint.Gauge.Value)
 
 						expectedOpened := []*io_prometheus_client.LabelPair{
-							{Name: testutils.ToPtr("otel_scope_name"), Value: testutils.ToPtr("cosmo.router.prometheus")},
-							{Name: testutils.ToPtr("otel_scope_version"), Value: testutils.ToPtr("0.0.1")},
-							{Name: testutils.ToPtr("wg_federated_graph_id"), Value: testutils.ToPtr("graph")},
-							{Name: testutils.ToPtr("wg_router_cluster_name"), Value: testutils.ToPtr("")},
-							{Name: testutils.ToPtr("wg_router_config_version"), Value: testutils.ToPtr(xEnv.RouterConfigVersionMain())},
-							{Name: testutils.ToPtr("wg_router_version"), Value: testutils.ToPtr("dev")},
-							{Name: testutils.ToPtr("wg_subgraph_name"), Value: testutils.ToPtr(`["employees"]`)},
+							{Name: new("otel_scope_name"), Value: new("cosmo.router.prometheus")},
+							{Name: new("otel_scope_schema_url"), Value: new("")},
+							{Name: new("otel_scope_version"), Value: new("0.0.1")},
+							{Name: new("wg_federated_graph_id"), Value: new("graph")},
+							{Name: new("wg_router_cluster_name"), Value: new("")},
+							{Name: new("wg_router_config_version"), Value: new(xEnv.RouterConfigVersionMain())},
+							{Name: new("wg_router_version"), Value: new("dev")},
+							{Name: new("wg_subgraph_name"), Value: new(`["employees"]`)},
 						}
 						require.Equal(t, expectedOpened, metricDataPoint.Label)
 					})
@@ -1203,13 +1219,14 @@ func TestCircuitBreaker(t *testing.T) {
 						closedDataPoint := metrics[0]
 						require.Equal(t, float64(ShortCircuitClosed), *closedDataPoint.Gauge.Value)
 						expectedClosed := []*io_prometheus_client.LabelPair{
-							{Name: testutils.ToPtr("otel_scope_name"), Value: testutils.ToPtr("cosmo.router.prometheus")},
-							{Name: testutils.ToPtr("otel_scope_version"), Value: testutils.ToPtr("0.0.1")},
-							{Name: testutils.ToPtr("wg_federated_graph_id"), Value: testutils.ToPtr("graph")},
-							{Name: testutils.ToPtr("wg_router_cluster_name"), Value: testutils.ToPtr("")},
-							{Name: testutils.ToPtr("wg_router_config_version"), Value: testutils.ToPtr(xEnv.RouterConfigVersionMain())},
-							{Name: testutils.ToPtr("wg_router_version"), Value: testutils.ToPtr("dev")},
-							{Name: testutils.ToPtr("wg_subgraph_name"), Value: testutils.ToPtr(`["employees"]`)},
+							{Name: new("otel_scope_name"), Value: new("cosmo.router.prometheus")},
+							{Name: new("otel_scope_schema_url"), Value: new("")},
+							{Name: new("otel_scope_version"), Value: new("0.0.1")},
+							{Name: new("wg_federated_graph_id"), Value: new("graph")},
+							{Name: new("wg_router_cluster_name"), Value: new("")},
+							{Name: new("wg_router_config_version"), Value: new(xEnv.RouterConfigVersionMain())},
+							{Name: new("wg_router_version"), Value: new("dev")},
+							{Name: new("wg_subgraph_name"), Value: new(`["employees"]`)},
 						}
 						require.Equal(t, expectedClosed, closedDataPoint.Label)
 					})
@@ -1236,6 +1253,181 @@ func simulateConnectionFailureOnClose(w http.ResponseWriter) {
 		panic(err)
 	}
 	_ = conn.Close()
+}
+
+func TestGRPCCircuitBreaker(t *testing.T) {
+	t.Parallel()
+
+	const projectsQuery = `query { projects { id } }`
+
+	t.Run("verify circuit breaker opens and recovers for a remote gRPC subgraph", func(t *testing.T) {
+		t.Parallel()
+
+		breaker := getCircuitBreakerWithDefaults()
+		breaker.RequestThreshold = 2
+		breaker.SleepWindow = 2 * time.Second
+
+		trafficConfig := getTrafficConfigWithTimeout(breaker, 1*time.Second)
+
+		var (
+			isSuccessRequest atomic.Bool
+			subgraphCalls    atomic.Int64
+		)
+
+		testenv.Run(t, &testenv.Config{
+			RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
+			EnableGRPC:               true,
+			RouterOptions: []core.Option{
+				core.WithSubgraphCircuitBreakerOptions(core.NewSubgraphCircuitBreakerOptions(trafficConfig)),
+				core.WithSubgraphTransportOptions(core.NewSubgraphTransportOptions(trafficConfig)),
+			},
+			Subgraphs: testenv.SubgraphsConfig{
+				Projects: testenv.SubgraphConfig{
+					GRPCInterceptor: func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+						subgraphCalls.Add(1)
+						if !isSuccessRequest.Load() {
+							return nil, status.Error(codes.Unavailable, "service is down")
+						}
+						return handler(ctx, req)
+					},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			send := func() *testenv.TestResponse {
+				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{Query: projectsQuery})
+				require.NoError(t, err)
+				return res
+			}
+
+			isSuccessRequest.Store(true)
+			require.Contains(t, send().Body, `"projects":[{"id":"1"}`)
+			require.Equal(t, int64(1), subgraphCalls.Load())
+
+			// Failed calls reach the subgraph until the circuit opens
+			isSuccessRequest.Store(false)
+			for range 3 {
+				require.Contains(t, send().Body, `"errors"`)
+			}
+			callsWhenOpened := subgraphCalls.Load()
+			require.Greater(t, callsWhenOpened, int64(1))
+
+			// The subgraph is healthy again, but the circuit is open so calls are rejected without reaching it
+			isSuccessRequest.Store(true)
+			for range 3 {
+				// The rejection is reported as Unavailable, not as an Internal error of the subgraph
+				require.Contains(t, send().Body, `{"message":"rpc error: code = Unavailable desc = circuit breaker is open","extensions":{"code":"Unavailable"}}`)
+			}
+			require.Equal(t, callsWhenOpened, subgraphCalls.Load())
+
+			// After the sleep window a probe is let through and closes the circuit
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.Contains(c, send().Body, `"projects":[{"id":"1"}`)
+			}, 10*time.Second, 200*time.Millisecond)
+			require.Greater(t, subgraphCalls.Load(), callsWhenOpened)
+		})
+	})
+
+	t.Run("verify errors answered by a remote gRPC subgraph do not open the circuit", func(t *testing.T) {
+		t.Parallel()
+
+		breaker := getCircuitBreakerWithDefaults()
+		trafficConfig := getTrafficConfigWithTimeout(breaker, 1*time.Second)
+
+		var subgraphCalls atomic.Int64
+
+		testenv.Run(t, &testenv.Config{
+			RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
+			EnableGRPC:               true,
+			RouterOptions: []core.Option{
+				core.WithSubgraphCircuitBreakerOptions(core.NewSubgraphCircuitBreakerOptions(trafficConfig)),
+				core.WithSubgraphTransportOptions(core.NewSubgraphTransportOptions(trafficConfig)),
+			},
+			Subgraphs: testenv.SubgraphsConfig{
+				Projects: testenv.SubgraphConfig{
+					GRPCInterceptor: func(_ context.Context, _ any, _ *grpc.UnaryServerInfo, _ grpc.UnaryHandler) (any, error) {
+						subgraphCalls.Add(1)
+						return nil, status.Error(codes.NotFound, "not found")
+					},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			for range 5 {
+				res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{Query: projectsQuery})
+				require.NoError(t, err)
+				require.Contains(t, res.Body, `"errors"`)
+			}
+			// Every call reached the subgraph, the circuit never opened
+			require.Equal(t, int64(5), subgraphCalls.Load())
+		})
+	})
+
+	t.Run("verify errors raised in the router for a gRPC reply do not open the circuit", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name        string
+			interceptor grpc.UnaryServerInterceptor
+			message     string
+		}{
+			{
+				// grpc-go rejects the reply in the router with ResourceExhausted
+				name: "reply larger than the max receive message size",
+				interceptor: func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+					res, err := handler(ctx, req)
+					if err != nil {
+						return nil, err
+					}
+					res.(*projects.QueryProjectsResponse).Projects[0].Name = strings.Repeat("a", 5*1024*1024)
+					return res, nil
+				},
+				message: "received message larger than max",
+			},
+			{
+				// grpc-go fails to decode the reply in the router with Internal
+				name: "reply that does not match the proto schema",
+				interceptor: func(_ context.Context, _ any, _ *grpc.UnaryServerInfo, _ grpc.UnaryHandler) (any, error) {
+					return wrapperspb.Bytes([]byte{0xff, 0xff, 0xff}), nil
+				},
+				message: "failed to unmarshal the received message",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				breaker := getCircuitBreakerWithDefaults()
+				trafficConfig := getTrafficConfigWithTimeout(breaker, 1*time.Second)
+
+				var subgraphCalls atomic.Int64
+
+				testenv.Run(t, &testenv.Config{
+					RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
+					EnableGRPC:               true,
+					RouterOptions: []core.Option{
+						core.WithSubgraphCircuitBreakerOptions(core.NewSubgraphCircuitBreakerOptions(trafficConfig)),
+						core.WithSubgraphTransportOptions(core.NewSubgraphTransportOptions(trafficConfig)),
+					},
+					Subgraphs: testenv.SubgraphsConfig{
+						Projects: testenv.SubgraphConfig{
+							GRPCInterceptor: func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+								subgraphCalls.Add(1)
+								return tt.interceptor(ctx, req, info, handler)
+							},
+						},
+					},
+				}, func(t *testing.T, xEnv *testenv.Environment) {
+					for range 5 {
+						res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{Query: projectsQuery})
+						require.NoError(t, err)
+						require.Contains(t, res.Body, tt.message)
+					}
+					// The subgraph answered every call, so the circuit never opened
+					require.Equal(t, int64(5), subgraphCalls.Load())
+				})
+			})
+		}
+	})
 }
 
 func sendRequest(opts SendRequestOptions, featureFlag string, isSuccess bool) string {
@@ -1303,16 +1495,16 @@ func getTrafficConfigWithTimeout(breaker config.CircuitBreaker, timeout time.Dur
 				Enabled: false,
 			},
 			CircuitBreaker:         breaker,
-			RequestTimeout:         testutils.ToPtr(timeout),
-			DialTimeout:            testutils.ToPtr(timeout),
-			ResponseHeaderTimeout:  testutils.ToPtr(timeout),
-			ExpectContinueTimeout:  testutils.ToPtr(timeout),
-			TLSHandshakeTimeout:    testutils.ToPtr(timeout),
-			KeepAliveIdleTimeout:   testutils.ToPtr(timeout),
-			KeepAliveProbeInterval: testutils.ToPtr(10 * time.Second),
-			MaxConnsPerHost:        testutils.ToPtr(20),
-			MaxIdleConns:           testutils.ToPtr(20),
-			MaxIdleConnsPerHost:    testutils.ToPtr(20),
+			RequestTimeout:         new(timeout),
+			DialTimeout:            new(timeout),
+			ResponseHeaderTimeout:  new(timeout),
+			ExpectContinueTimeout:  new(timeout),
+			TLSHandshakeTimeout:    new(timeout),
+			KeepAliveIdleTimeout:   new(timeout),
+			KeepAliveProbeInterval: new(10 * time.Second),
+			MaxConnsPerHost:        new(20),
+			MaxIdleConns:           new(20),
+			MaxIdleConnsPerHost:    new(20),
 		},
 	}
 	return trafficConfig

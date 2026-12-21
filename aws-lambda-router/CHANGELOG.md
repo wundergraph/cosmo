@@ -4,6 +4,84 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.43.8](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.7...aws-lambda-router@0.43.8) (2026-12-11)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.7](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.6...aws-lambda-router@0.43.7) (2026-12-11)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.6](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.5...aws-lambda-router@0.43.6) (2026-12-09)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.5](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.4...aws-lambda-router@0.43.5) (2026-12-02)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.4](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.3...aws-lambda-router@0.43.4) (2026-11-27)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.3](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.2...aws-lambda-router@0.43.3) (2026-11-09)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.2](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.1...aws-lambda-router@0.43.2) (2026-10-27)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.43.1](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.43.0...aws-lambda-router@0.43.1) (2026-10-15)
+
+**Note:** Version bump only for package aws-lambda-router
+
+# [0.43.0](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.6...aws-lambda-router@0.43.0) (2026-09-25)
+
+### Features
+
+* bump go version ([#3277](https://github.com/wundergraph/cosmo/issues/3277)) ([83d96f5](https://github.com/wundergraph/cosmo/commit/83d96f588b6a4b7f6c5def9801a2dd5a140bc75a)) (@Noroth)
+
+## [0.42.6](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.5...aws-lambda-router@0.42.6) (2026-09-09)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.42.5](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.4...aws-lambda-router@0.42.5) (2026-09-02)
+
+### Bug Fixes
+
+* grpc dependency bump ([#3210](https://github.com/wundergraph/cosmo/issues/3210)) ([f92ec25](https://github.com/wundergraph/cosmo/commit/f92ec259c39453a006ae54fc4d19fd5103217edd)) (@SkArchon)
+
+## [0.42.4](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.3...aws-lambda-router@0.42.4) (2026-08-12)
+
+### Bug Fixes
+
+* **router:** bump go-m1cpu to v0.2.2 ([#3155](https://github.com/wundergraph/cosmo/issues/3155)) ([70cd61d](https://github.com/wundergraph/cosmo/commit/70cd61d800569aaed64f9db3e62095ebd9398353)) (@fiam)
+
+## [0.42.3](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.2...aws-lambda-router@0.42.3) (2026-07-27)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.42.2](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.1...aws-lambda-router@0.42.2) (2026-07-22)
+
+**Note:** Version bump only for package aws-lambda-router
+
+## [0.42.1](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.42.0...aws-lambda-router@0.42.1) (2026-06-23)
+
+**Note:** Version bump only for package aws-lambda-router
+
+# [0.42.0](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.41.0...aws-lambda-router@0.42.0) (2026-06-15)
+
+### Features
+
+* **router:** support exemplar filter configuration ([#2921](https://github.com/wundergraph/cosmo/issues/2921)) ([78877ee](https://github.com/wundergraph/cosmo/commit/78877ee0b24a01820431eb49f146af61b5c22f46)) (@Noroth)
+
+# [0.41.0](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.40.2...aws-lambda-router@0.41.0) (2026-05-20)
+
+### Features
+
+* upgrade otel dependencies with backward compatible semconv attributes ([#2714](https://github.com/wundergraph/cosmo/issues/2714)) ([3d90c6c](https://github.com/wundergraph/cosmo/commit/3d90c6c4a2fb2d3f0f0544e6cf7437671e838b6d)) (@Noroth)
+
 ## [0.40.2](https://github.com/wundergraph/cosmo/compare/aws-lambda-router@0.40.1...aws-lambda-router@0.40.2) (2026-03-31)
 
 ### Bug Fixes

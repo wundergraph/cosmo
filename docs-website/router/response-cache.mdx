@@ -1,0 +1,24 @@
+---
+title: "Response Cache"
+sidebarTitle: "Overview"
+description: "Cache subgraph responses in the router so repeated queries do not reach your subgraphs."
+icon: "boxes-stacked"
+---
+
+<CardGroup cols={2}>
+  <Card title="How it works" icon="gears" href="/router/response-cache/how-it-works">
+    Keys, lookups, what is stored, lifetimes, the client header and the storage layout.
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/router/response-cache/configuration">
+    Storage, per-subgraph settings, private responses, Vary and request directives.
+  </Card>
+  <Card title="Invalidation and CDN purging" icon="broom" href="/router/response-cache/invalidation">
+    Cache tags, the invalidation endpoint and the cache tag header.
+  </Card>
+  <Card title="Monitoring" icon="chart-line" href="/router/response-cache/observability">
+    Attributes, metrics, logs and queries for hit rate and cache health.
+  </Card>
+  <Card title="Considerations and limitations" icon="triangle-exclamation" href="/router/response-cache/limitations">
+    What to plan for before you rely on the cache, and what it does not do.
+  </Card>
+</CardGroup>

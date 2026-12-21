@@ -4,6 +4,10 @@ description: "Proposals allow you to introduce changes to your federated graph i
 icon: file-circle-plus
 ---
 
+<Note>
+  Cosmo Cloud Proposals are available on Launch and higher plans.
+</Note>
+
 ## What are Proposals?
 
 Proposals in Cosmo provide a structured way to manage, review, and implement changes to federated graphs. They allow teams to propose and evaluate modifications to subgraphs, enabling a collaborative review process and minimizing the risk of introducing errors or breaking changes.
@@ -13,6 +17,10 @@ A proposal represents a collection of changes to a federated graph, which can in
 - Updates to existing subgraphs
 - Addition of new subgraphs
 - Removal of existing subgraphs
+
+<Note>
+  When adding a new subgraph, its labels must match the label matchers of the federated graph the proposal is for. A proposal with a new subgraph whose labels do not match is rejected, since the subgraph would not be part of that federated graph.
+</Note>
 
 ## Why Use Proposals?
 
@@ -68,6 +76,14 @@ npx wgc proposal update <name> --federation-graph <federated-graph-name> (--subg
 
 **Note**: When updating a proposal, any subgraphs you specify will completely replace the corresponding subgraphs in the existing proposal. The update is not incremental.
 
+### Updating a Proposal Status
+
+Use the [`wgc proposal update-status`](/cli/proposal/update-status) command to approve or close an existing proposal. The command is non-interactive and can be used in CI with a `COSMO_API_KEY` that has write access to the federated graph:
+
+```bash
+npx wgc proposal update-status <name> --federation-graph <federated-graph-name> --status <approved|closed> [--namespace <namespace>] [--json]
+```
+
 ## Configuring Proposals
 
 <Frame>
@@ -76,7 +92,7 @@ npx wgc proposal update <name> --federation-graph <federated-graph-name> (--subg
 
 ### Enabling Proposals
 
-To activate the proposal workflow for your federated graphs:
+Eligible customers can enable Proposals directly in Policies:
 
 1. Navigate to the **Policies** section in your Cosmo dashboard.
 2. Scroll down to the **Enable Proposals** section.
@@ -86,21 +102,21 @@ When enabled, changes to the schema will need to go through a proposal process, 
 
 ### Proposal Configuration
 
-The proposal configuration allows you to set severity levels for subgraph checks and publishes. This makes sure that the schema used for checks and publishes matches a proposal in the namespace. Proposal matching considers proposals in any state.
+The proposal configuration allows you to set severity levels for subgraph checks and publishes. This makes sure that the schema used for a check or publish matches a proposal in the namespace. The proposals considered depend on the operation. Checks match against draft and approved proposals. Publishes match against approved proposals only.
 
 #### Check Severity Level
 
-This sets the severity level for subgraph checks during proposal evaluation. Available levels include:
+This sets the severity level for subgraph checks during proposal evaluation. A check matches against draft and approved proposals. Available levels include:
 
-- **Error**: Returns an error if the schema used for the check doesn't match any proposal in the namespace.
-- **Warn**: Returns a warning if the schema used for the check doesn't match any proposal in the namespace.
+- **Error**: Returns an error if the schema used for the check doesn't match any draft or approved proposal in the namespace.
+- **Warn**: Returns a warning if the schema used for the check doesn't match any draft or approved proposal in the namespace.
 
 #### Publish Severity Level
 
-This determines the severity level for subgraph publishes during proposal evaluation. Options include:
+This determines the severity level for subgraph publishes during proposal evaluation. A publish matches against approved proposals only. Options include:
 
-- **Error**: Returns an error if the schema used for the publish doesn't match any proposal in the namespace.
-- **Warn**: Returns a warning if the schema used for the publish doesn't match any proposal in the namespace.
+- **Error**: Returns an error if the schema used for the publish doesn't match any approved proposal in the namespace.
+- **Warn**: Returns a warning if the schema used for the publish doesn't match any approved proposal in the namespace.
 
 Configuring these severity levels allows you to enforce different levels of strictness in your proposal workflow.
 

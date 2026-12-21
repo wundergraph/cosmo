@@ -1,8 +1,10 @@
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { SQL, and, count, desc, eq, gt, lt, not } from 'drizzle-orm';
+import { SQL, and, count, desc, eq, gt, lt, not, inArray, or, isNull } from 'drizzle-orm';
 import { FastifyBaseLogger } from 'fastify';
 import * as schema from '../../db/schema.js';
 import {
+  featureFlags,
+  federatedGraphsToFeatureFlagSchemaVersions,
   graphCompositions,
   graphCompositionSubgraphs,
   schemaVersion,
@@ -12,8 +14,11 @@ import {
 } from '../../db/schema.js';
 import { DateRange, GraphCompositionDTO } from '../../types/index.js';
 import { CompositionSubgraphRecord } from '../composition/composer.js';
+import { RBACEvaluator } from '../services/RBACEvaluator.js';
 import { traced } from '../tracing.js';
 import { FederatedGraphRepository } from './FederatedGraphRepository.js';
+import { OrganizationRepository } from './OrganizationRepository.js';
+import { SubgraphRepository } from './SubgraphRepository.js';
 
 @traced
 export class GraphCompositionRepository {
@@ -33,6 +38,7 @@ export class GraphCompositionRepository {
     admissionErrorString,
     deploymentErrorString,
     isFeatureFlagComposition,
+    featureFlagId,
     routerCompatibilityVersion,
   }: {
     fedGraphTargetId: string;
@@ -45,6 +51,7 @@ export class GraphCompositionRepository {
     admissionErrorString?: string;
     deploymentErrorString?: string;
     isFeatureFlagComposition: boolean;
+    featureFlagId: string;
     routerCompatibilityVersion: string;
   }) {
     await this.db.transaction(async (tx) => {
@@ -57,18 +64,50 @@ export class GraphCompositionRepository {
 
       const subgraphSchemaVersionIds = composedSubgraphs.map((subgraph) => subgraph.schemaVersionId);
 
-      const previousComposition = (
-        await tx
-          .select({
-            id: graphCompositions.id,
-          })
-          .from(graphCompositions)
-          .innerJoin(schemaVersion, eq(schemaVersion.id, graphCompositions.schemaVersionId))
-          .where(eq(schemaVersion.targetId, fedGraphTargetId))
-          .orderBy(desc(graphCompositions.createdAt))
-          .limit(1)
-          .execute()
-      )[0];
+      let previousCompositionId: string | undefined;
+      if (isFeatureFlagComposition) {
+        previousCompositionId = (
+          await tx
+            .select({ id: graphCompositions.id })
+            .from(graphCompositions)
+            .innerJoin(
+              schemaVersion,
+              and(
+                eq(schemaVersion.targetId, fedGraphTargetId),
+                eq(schemaVersion.id, graphCompositions.schemaVersionId),
+              ),
+            )
+            .innerJoin(
+              federatedGraphsToFeatureFlagSchemaVersions,
+              and(
+                eq(federatedGraphsToFeatureFlagSchemaVersions.featureFlagId, featureFlagId),
+                eq(
+                  federatedGraphsToFeatureFlagSchemaVersions.composedSchemaVersionId,
+                  graphCompositions.schemaVersionId,
+                ),
+              ),
+            )
+            .where(eq(graphCompositions.isFeatureFlagComposition, true))
+            .orderBy(desc(graphCompositions.createdAt))
+            .limit(1)
+            .execute()
+        )[0]?.id;
+      } else {
+        previousCompositionId = (
+          await tx
+            .select({
+              id: graphCompositions.id,
+            })
+            .from(graphCompositions)
+            .innerJoin(schemaVersion, eq(schemaVersion.id, graphCompositions.schemaVersionId))
+            .where(
+              and(eq(schemaVersion.targetId, fedGraphTargetId), eq(graphCompositions.isFeatureFlagComposition, false)),
+            )
+            .orderBy(desc(graphCompositions.createdAt))
+            .limit(1)
+            .execute()
+        )[0]?.id;
+      }
 
       const insertedComposition = await tx
         .insert(graphCompositions)
@@ -96,7 +135,7 @@ export class GraphCompositionRepository {
           targetId: string;
           isFeatureSubgraph: boolean;
         }[] = [];
-        if (previousComposition) {
+        if (previousCompositionId) {
           const prevSubgraphs = await tx
             .select({
               id: graphCompositionSubgraphs.subgraphId,
@@ -108,7 +147,7 @@ export class GraphCompositionRepository {
             .from(graphCompositionSubgraphs)
             .where(
               and(
-                eq(graphCompositionSubgraphs.graphCompositionId, previousComposition.id),
+                eq(graphCompositionSubgraphs.graphCompositionId, previousCompositionId),
                 not(eq(graphCompositionSubgraphs.changeType, 'removed')),
               ),
             )
@@ -116,27 +155,26 @@ export class GraphCompositionRepository {
           prevCompositionSubgraphs.push(...prevSubgraphs);
         }
 
-        const addedSubgraphs = composedSubgraphs.filter(
-          (subgraph) => !prevCompositionSubgraphs.some((prevSubgraph) => prevSubgraph.id === subgraph.id),
-        );
+        const addedSubgraphs: CompositionSubgraphRecord[] = [];
+        const updatedSubgraphs: CompositionSubgraphRecord[] = [];
+        const unchangedSubgraphs: CompositionSubgraphRecord[] = [];
+        for (const subgraph of composedSubgraphs) {
+          const prevSubgraph = prevCompositionSubgraphs.find((ps) => ps.id === subgraph.id);
+          if (!prevSubgraph) {
+            addedSubgraphs.push(subgraph);
+            continue;
+          }
+
+          if (prevSubgraph.schemaVersionId !== subgraphSchemaVersionIds[composedSubgraphs.indexOf(subgraph)]) {
+            updatedSubgraphs.push(subgraph);
+            continue;
+          }
+
+          unchangedSubgraphs.push(subgraph);
+        }
+
         const removedSubgraphs = prevCompositionSubgraphs.filter(
           (subgraph) => !composedSubgraphs.some((prevSubgraph) => prevSubgraph.id === subgraph.id),
-        );
-
-        const updatedSubgraphs = composedSubgraphs.filter((subgraph) => {
-          const prevSubgraph = prevCompositionSubgraphs.find((prevSubgraph) => prevSubgraph.id === subgraph.id);
-          return (
-            prevSubgraph &&
-            prevSubgraph.schemaVersionId !== subgraphSchemaVersionIds[composedSubgraphs.indexOf(subgraph)]
-          );
-        });
-
-        const unchangedSubgraphs = composedSubgraphs.filter((subgraph) =>
-          prevCompositionSubgraphs.some(
-            (prevSubgraph) =>
-              prevSubgraph.id === subgraph.id &&
-              prevSubgraph.schemaVersionId === subgraphSchemaVersionIds[composedSubgraphs.indexOf(subgraph)],
-          ),
         );
 
         const insertValues: (typeof graphCompositionSubgraphs.$inferInsert)[] = [
@@ -212,6 +250,7 @@ export class GraphCompositionRepository {
         admissionError: graphCompositions.admissionError,
         deploymentError: graphCompositions.deploymentError,
         routerCompatibilityVersion: graphCompositions.routerCompatibilityVersion,
+        isFeatureFlagComposition: graphCompositions.isFeatureFlagComposition,
       })
       .from(graphCompositions)
       .innerJoin(schemaVersion, eq(schemaVersion.id, graphCompositions.schemaVersionId))
@@ -225,15 +264,22 @@ export class GraphCompositionRepository {
     }
 
     const composition = compositions[0];
-
-    const isCurrentDeployed = await fedRepo.isLatestValidSchemaVersion(
-      composition.targetId,
-      composition.schemaVersionId,
+    const featureFlagNamesBySchemaVersionId = await this.getFeatureFlagBySchemaVersionIds(
+      composition.isFeatureFlagComposition ? [composition.schemaVersionId] : [],
     );
+
+    const featureFlagInfo = featureFlagNamesBySchemaVersionId.get(composition.schemaVersionId);
+    const isCurrentDeployed = await this.isLatestValidComposition({
+      fedGraphRepo: fedRepo,
+      targetId: composition.targetId,
+      featureFlagId: featureFlagInfo?.id,
+      composition,
+    });
 
     return {
       id: composition.id,
       schemaVersionId: composition.schemaVersionId,
+      targetId: composition.targetId,
       createdAt: composition.createdAt.toISOString(),
       isComposable: composition.isComposable || false,
       compositionErrors: composition.compositionErrors || undefined,
@@ -244,6 +290,8 @@ export class GraphCompositionRepository {
       admissionError: composition.admissionError || undefined,
       deploymentError: composition.deploymentError || undefined,
       routerCompatibilityVersion: composition.routerCompatibilityVersion,
+      isFeatureFlagComposition: composition.isFeatureFlagComposition,
+      featureFlagName: featureFlagInfo?.name,
     };
   }
 
@@ -267,6 +315,7 @@ export class GraphCompositionRepository {
         admissionError: graphCompositions.admissionError,
         deploymentError: graphCompositions.deploymentError,
         routerCompatibilityVersion: graphCompositions.routerCompatibilityVersion,
+        isFeatureFlagComposition: graphCompositions.isFeatureFlagComposition,
       })
       .from(graphCompositions)
       .innerJoin(schemaVersion, eq(schemaVersion.id, graphCompositions.schemaVersionId))
@@ -285,15 +334,22 @@ export class GraphCompositionRepository {
     }
 
     const composition = compositions[0];
-
-    const isCurrentDeployed = await fedRepo.isLatestValidSchemaVersion(
-      composition.targetId,
-      composition.schemaVersionId,
+    const featureFlagNamesBySchemaVersionId = await this.getFeatureFlagBySchemaVersionIds(
+      composition.isFeatureFlagComposition ? [composition.schemaVersionId] : [],
     );
+
+    const featureFlagInfo = featureFlagNamesBySchemaVersionId.get(composition.schemaVersionId);
+    const isCurrentDeployed = await this.isLatestValidComposition({
+      fedGraphRepo: fedRepo,
+      targetId: composition.targetId,
+      featureFlagId: featureFlagInfo?.id,
+      composition,
+    });
 
     return {
       id: composition.id,
       schemaVersionId: composition.schemaVersionId,
+      targetId: composition.targetId,
       createdAt: composition.createdAt.toISOString(),
       isComposable: composition.isComposable || false,
       compositionErrors: composition.compositionErrors || undefined,
@@ -303,11 +359,18 @@ export class GraphCompositionRepository {
       admissionError: composition.admissionError || undefined,
       deploymentError: composition.deploymentError || undefined,
       routerCompatibilityVersion: composition.routerCompatibilityVersion,
+      isFeatureFlagComposition: composition.isFeatureFlagComposition,
+      featureFlagId: featureFlagInfo?.id,
+      featureFlagName: featureFlagInfo?.name,
     };
   }
 
-  public async getCompositionSubgraphs(input: { compositionId: string }) {
-    const res = await this.db
+  public async getCompositionSubgraphs(input: {
+    compositionId: string;
+    schemaVersionId: string;
+    includeChildCompositionSubgraphs?: boolean;
+  }) {
+    const compositionSubgraphs = await this.db
       .select({
         id: graphCompositionSubgraphs.subgraphId,
         schemaVersionId: graphCompositionSubgraphs.schemaVersionId,
@@ -322,7 +385,80 @@ export class GraphCompositionRepository {
       .where(eq(graphCompositionSubgraphs.graphCompositionId, input.compositionId))
       .execute();
 
-    return res;
+    if (!input.includeChildCompositionSubgraphs) {
+      return compositionSubgraphs;
+    }
+
+    const childCompositionSubgraphs = await this.db
+      .select({
+        id: graphCompositionSubgraphs.subgraphId,
+        schemaVersionId: graphCompositionSubgraphs.schemaVersionId,
+        name: graphCompositionSubgraphs.subgraphName,
+        targetId: graphCompositionSubgraphs.subgraphTargetId,
+        isFeatureSubgraph: graphCompositionSubgraphs.isFeatureSubgraph,
+        changeType: graphCompositionSubgraphs.changeType,
+        subgraphType: subgraphs.type,
+      })
+      .from(graphCompositionSubgraphs)
+      .innerJoin(
+        subgraphs,
+        and(eq(graphCompositionSubgraphs.subgraphId, subgraphs.id), eq(subgraphs.isFeatureSubgraph, true)),
+      )
+      .innerJoin(graphCompositions, eq(graphCompositions.id, graphCompositionSubgraphs.graphCompositionId))
+      .innerJoin(
+        federatedGraphsToFeatureFlagSchemaVersions,
+        eq(federatedGraphsToFeatureFlagSchemaVersions.composedSchemaVersionId, graphCompositions.schemaVersionId),
+      )
+      .where(eq(federatedGraphsToFeatureFlagSchemaVersions.baseCompositionSchemaVersionId, input.schemaVersionId))
+      .execute();
+
+    return [...compositionSubgraphs, ...childCompositionSubgraphs];
+  }
+
+  /**
+   * @param input.schemaVersionIds Composed schema versions of the compositions to read.
+   * @returns A row per feature subgraph per composition, where `schemaVersionId` is the version
+   * that composition froze rather than the latest published one. Feature subgraphs deleted since
+   * the composition are omitted, even though `graph_composition_subgraphs` retains their rows.
+   */
+  public async getFeatureSubgraphsByComposedSchemaVersionIds(input: {
+    schemaVersionIds: string[];
+    organizationId: string;
+    rbac?: RBACEvaluator;
+  }) {
+    if (input.schemaVersionIds.length === 0) {
+      return [];
+    }
+
+    const conditions: (SQL<unknown> | undefined)[] = [
+      inArray(graphCompositions.schemaVersionId, input.schemaVersionIds),
+      eq(schemaVersion.organizationId, input.organizationId),
+      eq(graphCompositionSubgraphs.isFeatureSubgraph, true),
+      not(eq(graphCompositionSubgraphs.changeType, 'removed')),
+    ];
+
+    // The query must join targets, which the RBAC conditions gate on.
+    if (!SubgraphRepository.applyRbacConditionsToQuery(input.rbac, conditions)) {
+      return [];
+    }
+
+    return await this.db
+      .select({
+        composedSchemaVersionId: graphCompositions.schemaVersionId,
+        id: graphCompositionSubgraphs.subgraphId,
+        name: graphCompositionSubgraphs.subgraphName,
+        targetId: graphCompositionSubgraphs.subgraphTargetId,
+        schemaVersionId: graphCompositionSubgraphs.schemaVersionId,
+        routingUrl: subgraphs.routingUrl,
+        subscriptionUrl: subgraphs.subscriptionUrl,
+      })
+      .from(graphCompositionSubgraphs)
+      .innerJoin(graphCompositions, eq(graphCompositions.id, graphCompositionSubgraphs.graphCompositionId))
+      .innerJoin(schemaVersion, eq(schemaVersion.id, graphCompositions.schemaVersionId))
+      .innerJoin(subgraphs, eq(subgraphs.id, graphCompositionSubgraphs.subgraphId))
+      .innerJoin(targets, eq(targets.id, subgraphs.targetId))
+      .where(and(...conditions))
+      .execute();
   }
 
   public async getGraphCompositions({
@@ -341,6 +477,7 @@ export class GraphCompositionRepository {
     excludeFeatureFlagCompositions: boolean;
   }) {
     const fedRepo = new FederatedGraphRepository(this.logger, this.db, organizationId);
+    const orgRepo = new OrganizationRepository(this.logger, this.db);
     const conditions: SQL<unknown>[] = [
       eq(schemaVersion.targetId, fedGraphTargetId),
       gt(graphCompositions.createdAt, new Date(dateRange.start)),
@@ -365,6 +502,7 @@ export class GraphCompositionRepository {
         admissionError: graphCompositions.admissionError,
         deploymentError: graphCompositions.deploymentError,
         routerCompatibilityVersion: graphCompositions.routerCompatibilityVersion,
+        isFeatureFlagComposition: graphCompositions.isFeatureFlagComposition,
       })
       .from(graphCompositions)
       .innerJoin(schemaVersion, eq(schemaVersion.id, graphCompositions.schemaVersionId))
@@ -381,16 +519,33 @@ export class GraphCompositionRepository {
     }
 
     const resp = await dbQuery.execute();
+    const featureFlagNamesBySchemaVersionId = await this.getFeatureFlagBySchemaVersionIds(
+      resp.filter((r) => r.isFeatureFlagComposition).map((r) => r.schemaVersionId),
+    );
 
     const compositions: (GraphCompositionDTO & {
       hasMultipleChangedSubgraphs: boolean;
       triggeredBySubgraphName: string;
     })[] = [];
 
-    for (const r of resp) {
-      const isCurrentDeployed = await fedRepo.isLatestValidSchemaVersion(fedGraphTargetId, r.schemaVersionId);
+    const splitConfigFeature = await orgRepo.getEffectiveFeature({ organizationId, featureId: 'split-config-loading' });
+    const splitConfigLoadingEnabled = splitConfigFeature.enabled;
 
-      const compositionSubgraphs = await this.getCompositionSubgraphs({ compositionId: r.id });
+    for (const r of resp) {
+      const compositionSubgraphs = await this.getCompositionSubgraphs({
+        compositionId: r.id,
+        schemaVersionId: r.schemaVersionId,
+        // We only want to include the feature flag subgraphs for legacy compositions
+        includeChildCompositionSubgraphs: !r.isFeatureFlagComposition && !splitConfigLoadingEnabled,
+      });
+
+      const featureFlagInfo = featureFlagNamesBySchemaVersionId.get(r.schemaVersionId);
+      const isCurrentDeployed = await this.isLatestValidComposition({
+        fedGraphRepo: fedRepo,
+        targetId: fedGraphTargetId,
+        featureFlagId: featureFlagInfo?.id,
+        composition: r,
+      });
 
       compositions.push({
         id: r.id,
@@ -407,6 +562,8 @@ export class GraphCompositionRepository {
         hasMultipleChangedSubgraphs: compositionSubgraphs.filter((s) => s.changeType !== 'unchanged').length > 1,
         triggeredBySubgraphName: compositionSubgraphs.find((s) => s.changeType !== 'unchanged')?.name || '',
         routerCompatibilityVersion: r.routerCompatibilityVersion,
+        isFeatureFlagComposition: r.isFeatureFlagComposition,
+        featureFlagName: featureFlagInfo?.name,
       });
     }
 
@@ -447,5 +604,81 @@ export class GraphCompositionRepository {
     }
 
     return compositionsCount[0].count;
+  }
+
+  private async isLatestValidComposition({
+    fedGraphRepo,
+    targetId,
+    featureFlagId,
+    composition: { schemaVersionId, isFeatureFlagComposition },
+  }: {
+    fedGraphRepo: FederatedGraphRepository;
+    targetId: string;
+    featureFlagId: string | undefined;
+    composition: { schemaVersionId: string; isFeatureFlagComposition: boolean };
+  }) {
+    if (!isFeatureFlagComposition) {
+      return await fedGraphRepo.isLatestValidSchemaVersion(targetId, schemaVersionId);
+    }
+
+    if (!featureFlagId) {
+      return false;
+    }
+
+    const latestValidFeatureFlagVersion = await this.db
+      .select({
+        id: schemaVersion.id,
+      })
+      .from(schemaVersion)
+      .innerJoin(graphCompositions, eq(schemaVersion.id, graphCompositions.schemaVersionId))
+      .innerJoin(
+        federatedGraphsToFeatureFlagSchemaVersions,
+        eq(federatedGraphsToFeatureFlagSchemaVersions.composedSchemaVersionId, schemaVersion.id),
+      )
+      .where(
+        and(
+          eq(schemaVersion.targetId, targetId),
+          eq(federatedGraphsToFeatureFlagSchemaVersions.featureFlagId, featureFlagId),
+          eq(graphCompositions.isFeatureFlagComposition, true),
+          eq(graphCompositions.isComposable, true),
+          or(isNull(graphCompositions.deploymentError), eq(graphCompositions.deploymentError, '')),
+          or(isNull(graphCompositions.admissionError), eq(graphCompositions.admissionError, '')),
+        ),
+      )
+      .orderBy(desc(schemaVersion.createdAt))
+      .limit(1)
+      .execute();
+
+    return latestValidFeatureFlagVersion?.[0]?.id === schemaVersionId;
+  }
+
+  private async getFeatureFlagBySchemaVersionIds(
+    composedSchemaVersionIds: string[],
+  ): Promise<Map<string, { id: string; name: string }>> {
+    const metaBySchemaVersionId = new Map<string, { id: string; name: string }>();
+    if (composedSchemaVersionIds.length === 0) {
+      return metaBySchemaVersionId;
+    }
+
+    const rows = await this.db
+      .selectDistinct({
+        composedSchemaVersionId: federatedGraphsToFeatureFlagSchemaVersions.composedSchemaVersionId,
+        featureFlagId: federatedGraphsToFeatureFlagSchemaVersions.featureFlagId,
+        featureFlagName: featureFlags.name,
+      })
+      .from(federatedGraphsToFeatureFlagSchemaVersions)
+      .innerJoin(featureFlags, eq(featureFlags.id, federatedGraphsToFeatureFlagSchemaVersions.featureFlagId))
+      .where(inArray(federatedGraphsToFeatureFlagSchemaVersions.composedSchemaVersionId, composedSchemaVersionIds))
+      .execute();
+
+    for (const row of rows) {
+      if (!row.featureFlagId) {
+        continue;
+      }
+
+      metaBySchemaVersionId.set(row.composedSchemaVersionId, { id: row.featureFlagId, name: row.featureFlagName });
+    }
+
+    return metaBySchemaVersionId;
   }
 }

@@ -6,6 +6,7 @@ import {
   type SubgraphName,
   type TypeName,
 } from '../../types/types';
+import { type DirectiveArgumentData } from '../../directive-definition-data/types/types';
 
 export type IncompatibleMergedTypesErrorParams = {
   actualType: string;
@@ -15,7 +16,7 @@ export type IncompatibleMergedTypesErrorParams = {
 };
 
 export type InvalidNamedTypeErrorParams = {
-  data: FieldData | InputValueData;
+  data: DirectiveArgumentData | FieldData | InputValueData;
   namedTypeData: ParentDefinitionData;
   nodeType: string;
 };
@@ -42,10 +43,26 @@ export type IncompatibleParentTypeMergeErrorParams = {
   incomingNodeType?: string;
 };
 
+export type IncompatibleSharedEnumErrorParams = {
+  inputCoordsBySubgraphName: Map<SubgraphName, Array<string>>;
+  missingValueNamesBySubgraphName: Map<SubgraphName, Array<string>>;
+  outputCoordsBySubgraphName: Map<SubgraphName, Array<string>>;
+  typeName: TypeName;
+};
+
 export type IncompatibleTypeWithProvidesErrorMessageParams = {
   fieldCoords: string;
   responseType: TypeName;
   subgraphName: SubgraphName;
+};
+
+export type DirectlyProvidedInterfaceFieldErrorParams = {
+  directiveCoords: string;
+  directiveName: DirectiveName;
+  fieldSet: string;
+  selection: string;
+  subgraphName: SubgraphName;
+  targetCoords: string;
 };
 
 export type NonExternalConditionalFieldErrorParams = {
@@ -93,4 +110,46 @@ export type InvalidArgumentValueErrorParams = {
   argumentName: ArgumentName;
   value: string;
   expectedTypeString: string;
+};
+
+export type InvalidEntityReturnTypeErrorParams = {
+  fieldCoords: string;
+  returnTypeName: string;
+};
+
+export type InvalidCacheTagArgumentTypeErrorParams = {
+  reference: string;
+  typeString: string;
+};
+
+export type UndefinedCacheTagInputFieldErrorMessageParams = {
+  fieldName: FieldName;
+  inputObjectName: TypeName;
+  reference: string;
+};
+
+export type UndefinedCacheTagKeyFieldErrorMessageParams = {
+  fieldSets: Array<string>;
+  reference: string;
+};
+
+export type ListCacheTagKeyFieldErrorMessageParams = {
+  listReference: string;
+  reference: string;
+  typeReference: string;
+};
+
+export type InvalidCacheTagReferenceErrorMessageParams = {
+  isList: boolean;
+  // The node type of the named type, e.g., "Enum"; used only if isList is false.
+  namedTypeNodeType: string;
+  reference: string;
+  typeReference: string;
+  untraversableReference: string;
+};
+
+export type UnavailableCacheTagReferenceErrorMessageParams = {
+  coords: string;
+  reference: string;
+  subgraphName: SubgraphName;
 };

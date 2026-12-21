@@ -10,17 +10,28 @@ export type InvalidArgumentImplementation = {
 };
 
 export type InvalidFieldImplementation = {
-  implementedResponseType?: string;
-  invalidAdditionalArguments: Set<string>;
+  implementationContextCoords: Set<string>;
+  interfaceContextCoords: Set<string>;
+  invalidAdditionalArguments: Set<ArgumentName>;
   invalidImplementedArguments: InvalidArgumentImplementation[];
   isInaccessible: boolean;
   originalResponseType: string;
+  // Argument names that are not defined at all
   unimplementedArguments: Set<ArgumentName>;
+  implementedResponseType?: string;
+  // Argument names that are not defined in all subgraphs and are removed from the federated field definition
+  unfederatedOptionalArguments?: Set<ArgumentName>;
+  unfederatedRequiredArguments?: Set<ArgumentName>;
 };
 
 export type ImplementationErrors = {
   invalidFieldImplementations: Map<string, InvalidFieldImplementation>;
   unimplementedFields: string[];
+};
+
+export type EnumUsageData = {
+  inputCoordsBySubgraphName: Map<SubgraphName, Set<string>>;
+  outputCoordsBySubgraphName: Map<SubgraphName, Set<string>>;
 };
 
 export type GraphFieldData = {

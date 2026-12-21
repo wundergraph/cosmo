@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -11,8 +10,9 @@ import { OrganizationRepository } from '../../repositories/OrganizationRepositor
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { ProposalRepository } from '../../repositories/ProposalRepository.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function enableProposalsForNamespace(
   opts: RouterOptions,
@@ -34,11 +34,11 @@ export function enableProposalsForNamespace(
       throw new UnauthorizedError();
     }
 
-    const proposalsFeature = await organizationRepo.getFeature({
+    const proposalsFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'proposals',
     });
-    if (!proposalsFeature?.enabled) {
+    if (!proposalsFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
@@ -82,7 +82,7 @@ export function enableProposalsForNamespace(
       auditableDisplayName: namespace.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: namespace.id,
       targetNamespaceDisplayName: namespace.name,
     });

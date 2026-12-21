@@ -1,6 +1,12 @@
 name: Release Preview
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/release-preview.yaml'
+      - '.github/workflows/release.yaml'
   push:
     tags-ignore:
       - '**'
@@ -9,6 +15,7 @@ on:
     paths-ignore:
       - 'docs*/**'
       - '*.md'
+      - '.github/CODEOWNERS'
 
 concurrency:
   group: ${{github.workflow}}-${{github.head_ref}}
@@ -20,28 +27,27 @@ env:
 
 jobs:
   version:
+    permissions:
+      contents: read
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GH_TOKEN_WORKFLOW_PUBLISH }}
+          persist-credentials: false
 
       - uses: ./.github/actions/node
 
-      - run: npm config set //registry.npmjs.org/:_authToken $NPM_TOKEN
-        shell: bash
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
       - name: Install
-        run: pnpm install --frozen-lockfile --filter='wundergraph-cosmo'
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter='wundergraph-cosmo'
 
       - name: Generate next release (dry-run)
-        run: pnpm run release-preview --yes
+        run: |
+          git checkout -B "${GITHUB_BASE_REF:-$GITHUB_REF_NAME}"
+          pnpm run release-preview --yes --no-git-tag-version
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: Show CHANGELOG.md
-        run: echo -e "\`\`\`diff\n$(git --no-pager diff './*/CHANGELOG.md')\n\`\`\`" >> $GITHUB_STEP_SUMMARY
+        run: echo -e "\`\`\`diff\n$(git --no-pager diff './*/CHANGELOG.md')\n\`\`\`" >> "$GITHUB_STEP_SUMMARY"

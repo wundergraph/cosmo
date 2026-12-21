@@ -7,18 +7,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	rErrors "github.com/wundergraph/cosmo/router/internal/errors"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
 	rotel "github.com/wundergraph/cosmo/router/pkg/otel"
+	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	"github.com/wundergraph/cosmo/router/pkg/statistics"
 
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/graphql_datasource/subscriptionclient/transport"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -71,6 +78,7 @@ type HandlerOptions struct {
 	Executor       *Executor
 	Log            *zap.Logger
 	EngineStats    statistics.EngineStatistics
+	MetricStore    rmetric.Store
 	TracerProvider trace.TracerProvider
 	Authorizer     *CosmoAuthorizer
 	RateLimiter    *CosmoRateLimiter
@@ -78,13 +86,22 @@ type HandlerOptions struct {
 	RateLimitConfig          *config.RateLimitConfiguration
 	SubgraphErrorPropagation config.SubgraphErrorPropagationConfiguration
 	EngineLoaderHooks        resolve.LoaderHooks
+	// SubscriptionOnEndHandlers are called once for each subscription that ends.
+	SubscriptionOnEndHandlers []func(ctx SubscriptionOnEndHandlerContext)
 
 	EnableCacheResponseHeaders      bool
 	EnableResponseHeaderPropagation bool
 	EnableCostResponseHeaders       bool
 
 	ApolloSubscriptionMultipartPrintBoundary bool
+	SSEServerWriteTimeout                    time.Duration
 	HeaderPropagation                        *HeaderPropagation
+
+	ResponseCache             caching.Cache
+	ResponseCacheMetrics      rmetric.ResponseCacheMetricStore
+	ResponseCacheInvalidation config.ResponseCacheInvalidationConfig
+	ResponseCacheTagHeader    config.ResponseCacheTagHeaderConfig
+	ResponseCacheSettings     *ResponseCacheSettings
 }
 
 func NewGraphQLHandler(opts HandlerOptions) *GraphQLHandler {
@@ -98,16 +115,69 @@ func NewGraphQLHandler(opts HandlerOptions) *GraphQLHandler {
 		enableResponseHeaderPropagation:          opts.EnableResponseHeaderPropagation,
 		enableCostResponseHeaders:                opts.EnableCostResponseHeaders,
 		engineStats:                              opts.EngineStats,
+		metricStore:                              opts.MetricStore,
 		tracer:                                   tracer,
 		authorizer:                               opts.Authorizer,
 		rateLimiter:                              opts.RateLimiter,
 		rateLimitConfig:                          opts.RateLimitConfig,
 		subgraphErrorPropagation:                 opts.SubgraphErrorPropagation,
 		engineLoaderHooks:                        opts.EngineLoaderHooks,
+		subscriptionOnEndHandlers:                opts.SubscriptionOnEndHandlers,
 		apolloSubscriptionMultipartPrintBoundary: opts.ApolloSubscriptionMultipartPrintBoundary,
+		sseServerWriteTimeout:                    opts.SSEServerWriteTimeout,
 		headerPropagation:                        opts.HeaderPropagation,
+		responseCacheStore:                       opts.ResponseCache,
+		responseCacheInvalidation:                opts.ResponseCacheInvalidation,
+		responseCacheTagHeader:                   newCacheTagHeader(opts.ResponseCacheTagHeader, opts.ResponseCacheMetrics),
+		responseCacheSettings:                    opts.ResponseCacheSettings,
+		responseCacheErrorHandler:                newResponseCacheErrorHandler(opts.Log, opts.ResponseCacheMetrics),
 	}
 	return graphQLHandler
+}
+
+// newResponseCacheErrorHandler builds what the engine calls when it has swallowed
+// a cache failure in order to keep a request alive. The request was served
+// either way; this only decides whether anyone finds out that the cache is no
+// longer doing anything.
+
+func newResponseCacheErrorHandler(log *zap.Logger, metrics rmetric.ResponseCacheMetricStore) func(error) {
+	if log == nil && metrics == nil {
+		return nil
+	}
+
+	sampled := zap.NewNop()
+	if log != nil {
+		sampled = log.WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
+			return zapcore.NewSamplerWithOptions(core, time.Second, 1, 0)
+		}))
+	}
+
+	return func(err error) {
+		if metrics != nil {
+			measureResponseCacheEngineError(metrics, err)
+		}
+		sampled.Warn("Response cache degraded, serving from the subgraph instead", zap.Error(err))
+	}
+}
+
+// measureResponseCacheEngineError counts a failure of the engine around the store.
+// A failure of the store itself was counted where it happened.
+func measureResponseCacheEngineError(metrics rmetric.ResponseCacheMetricStore, err error) {
+	var cacheErr *resolve.ResponseCacheError
+	if !errors.As(err, &cacheErr) {
+		metrics.MeasureEngineError(context.Background(), "", rmetric.ResponseCacheErrorOther)
+		return
+	}
+
+	switch cacheErr.Operation {
+	case resolve.ResponseCacheOperationLookup, resolve.ResponseCacheOperationWrite:
+	case resolve.ResponseCacheOperationRead:
+		metrics.MeasureEngineError(context.Background(), cacheErr.Subgraph, rmetric.ResponseCacheErrorInvalidEntry)
+	case resolve.ResponseCacheOperationCollect:
+		metrics.MeasureEngineError(context.Background(), cacheErr.Subgraph, rmetric.ResponseCacheErrorInvalidResponse)
+	default:
+		metrics.MeasureEngineError(context.Background(), cacheErr.Subgraph, rmetric.ResponseCacheErrorOther)
+	}
 }
 
 // Error and Status Code handling
@@ -124,20 +194,28 @@ type GraphQLHandler struct {
 	log         *zap.Logger
 	executor    *Executor
 	engineStats statistics.EngineStatistics
+	metricStore rmetric.Store
 	tracer      trace.Tracer
 	authorizer  *CosmoAuthorizer
 	rateLimiter *CosmoRateLimiter
 
-	rateLimitConfig          *config.RateLimitConfiguration
-	subgraphErrorPropagation config.SubgraphErrorPropagationConfiguration
-	engineLoaderHooks        resolve.LoaderHooks
-	headerPropagation        *HeaderPropagation
+	rateLimitConfig           *config.RateLimitConfiguration
+	subgraphErrorPropagation  config.SubgraphErrorPropagationConfiguration
+	engineLoaderHooks         resolve.LoaderHooks
+	subscriptionOnEndHandlers []func(ctx SubscriptionOnEndHandlerContext)
+	headerPropagation         *HeaderPropagation
+	responseCacheStore        caching.Cache
+	responseCacheErrorHandler func(error)
+	responseCacheInvalidation config.ResponseCacheInvalidationConfig
+	responseCacheTagHeader    cacheTagHeader
+	responseCacheSettings     *ResponseCacheSettings
 
 	enableCacheResponseHeaders      bool
 	enableResponseHeaderPropagation bool
 	enableCostResponseHeaders       bool
 
 	apolloSubscriptionMultipartPrintBoundary bool
+	sseServerWriteTimeout                    time.Duration
 }
 
 func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -148,6 +226,11 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		trace.WithAttributes(reqCtx.telemetry.traceAttrs...),
 	)
 	defer graphqlExecutionSpan.End()
+	defer func() {
+		if cacheStatus, ok := reqCtx.responseCacheStatus(); ok {
+			graphqlExecutionSpan.SetAttributes(rotel.WgOperationResponseCacheStatus.String(cacheStatus.String()))
+		}
+	}()
 
 	resolveCtx := resolve.NewContext(executionContext)
 	resolveCtx.Variables = reqCtx.operation.variables
@@ -162,6 +245,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resolveCtx.TracingOptions = reqCtx.operation.traceOptions
 	resolveCtx.InitialPayload = reqCtx.operation.initialPayload
 	resolveCtx.Extensions = reqCtx.operation.extensions
+	resolveCtx.InlineArguments = reqCtx.operation.inlineArguments
 	resolveCtx.ExecutionOptions = reqCtx.operation.executionOptions
 
 	if h.headerPropagation != nil {
@@ -174,18 +258,24 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.authorizer != nil {
 		resolveCtx = WithAuthorizationExtension(resolveCtx)
 		resolveCtx.SetAuthorizer(h.authorizer)
+		if h.authorizer.IsPreFetchFieldAuthorizationEnabled() {
+			resolveCtx.SetPreFetchFieldAuthorizer(h.authorizer)
+		}
 	}
 	if h.engineLoaderHooks != nil {
 		resolveCtx.SetEngineLoaderHooks(h.engineLoaderHooks)
 	}
-	resolveCtx = h.configureRateLimiting(resolveCtx)
+	resolveCtx = h.configureRateLimiting(resolveCtx, reqCtx.operation.opType)
+
+	h.configureResponseCache(resolveCtx, reqCtx)
+
 	if reqCtx.customFieldValueRenderer != nil {
 		resolveCtx.SetFieldValueRenderer(reqCtx.customFieldValueRenderer)
 	}
 
 	switch p := reqCtx.operation.preparedPlan.preparedPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		setJSONResponseContentType(w, acceptsGraphQLResponseJSON(r))
 		h.setDebugCacheHeaders(w, reqCtx.operation)
 
 		if h.enableResponseHeaderPropagation {
@@ -207,9 +297,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					propagation.m.Lock()
 					defer propagation.m.Unlock()
-					for k, v := range headers {
-						propagation.header[k] = v
-					}
+					maps.Copy(propagation.header, headers)
 				},
 			)
 		}
@@ -227,19 +315,25 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				pw.reqCtx = reqCtx
 			}
 			if h.enableCostResponseHeaders && reqCtx.operation.costEstimatedSet {
-				// actualListSizes is populated by the resolver after resolution completes,
+				// ArrayStats is populated by the resolver after resolution completes,
 				// and we need to set headers before actual write happens in the same resolver.
-				pw.costHeaderSetter = func(actualListSizes map[string]int) {
+				pw.costHeaderSetter = func(typeStats map[string]resolve.TypeNameStats) {
 					pw.writer.Header().Set(CostEstimatedHeader, strconv.Itoa(reqCtx.operation.costEstimated))
-					if actualListSizes != nil {
+					if typeStats != nil {
 						if costCalc := reqCtx.operation.preparedPlan.preparedPlan.GetCostCalculator(); costCalc != nil {
-							actual := costCalc.ActualCost(resolveCtx.Variables, actualListSizes)
+							actual := costCalc.ActualCost(resolveCtx.VariablesView(), typeStats)
 							reqCtx.operation.costActual = actual
 							reqCtx.operation.costActualSet = true
 							pw.writer.Header().Set(CostActualHeader, strconv.Itoa(actual))
 						}
 					}
 				}
+			}
+			if h.responseCacheStore != nil && h.responseCacheTagHeader.Enabled {
+				pw.cacheTagHeader = &h.responseCacheTagHeader
+			}
+			if h.responseCacheStore != nil && h.enableCacheResponseHeaders {
+				pw.responseCacheStatusFor = reqCtx
 			}
 		}
 
@@ -252,27 +346,104 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Compute actual cost for metrics/telemetry if not already set by the header callback
-		if !reqCtx.operation.costActualSet && resolveCtx.ActualListSizes != nil &&
+		if !reqCtx.operation.costActualSet && resolveCtx.TypeNameStats != nil &&
 			reqCtx.operation.preparedPlan != nil && reqCtx.operation.preparedPlan.preparedPlan != nil {
 			if costCalc := reqCtx.operation.preparedPlan.preparedPlan.GetCostCalculator(); costCalc != nil {
-				reqCtx.operation.costActual = costCalc.ActualCost(resolveCtx.Variables, resolveCtx.ActualListSizes)
+				reqCtx.operation.costActual = costCalc.ActualCost(resolveCtx.VariablesView(), resolveCtx.TypeNameStats)
 				reqCtx.operation.costActualSet = true
 			}
 		}
 
 		graphqlExecutionSpan.SetAttributes(rotel.WgAcquireResolverWaitTimeMs.Int64(info.ResolveAcquireWaitTime.Milliseconds()))
 		graphqlExecutionSpan.SetAttributes(rotel.WgResolverDeduplicatedRequest.Bool(info.ResolveDeduplicated))
+
+		reqCtx.expressionContext.Request.Operation.ResolverAcquireDuration = info.ResolveAcquireWaitTime
+
+		if h.metricStore != nil {
+			h.metricStore.MeasureResolverAcquireDuration(
+				resolveCtx.Context(),
+				info.ResolveAcquireWaitTime,
+				reqCtx.telemetry.metricSliceAttrs,
+				otelmetric.WithAttributes(reqCtx.telemetry.metricAttrs...),
+			)
+		}
 	case *plan.SubscriptionResponsePlan:
+		h.setDebugCacheHeaders(w, reqCtx.operation)
+
+		defer propagateSubgraphErrors(resolveCtx)
+		resolveCtx, writer, writerErr := GetSubscriptionResponseWriter(resolveCtx, r, w, h.apolloSubscriptionMultipartPrintBoundary, h.sseServerWriteTimeout)
+		if writerErr != nil {
+			reqCtx.logger.Error("unable to get subscription response writer", zap.Error(writerErr))
+			trackFinalResponseError(r.Context(), writerErr)
+			if errors.Is(writerErr, errCouldNotFlushResponse) {
+				writeRequestErrors(writeRequestErrorsParams{
+					request:           r,
+					writer:            w,
+					statusCode:        http.StatusInternalServerError,
+					requestErrors:     graphqlerrors.RequestErrorsFromError(errCouldNotFlushResponse),
+					logger:            reqCtx.logger,
+					headerPropagation: h.headerPropagation,
+				})
+			}
+			return
+		}
+
+		if !resolveCtx.ExecutionOptions.SkipLoader {
+			h.engineStats.ConnectionsInc()
+			defer h.engineStats.ConnectionsDec()
+		}
+
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.subscriptionOnEndHandlers, reqCtx)
+
+		err := h.executor.Resolver.ResolveGraphQLSubscription(resolveCtx, p.Response, writer, onSubscriptionEnd)
+		reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
+
+		if err != nil {
+			switch {
+			case errors.Is(err, context.Canceled):
+				reqCtx.logger.Debug("context canceled: unable to resolve subscription response", zap.Error(err))
+				trackFinalResponseError(r.Context(), err)
+			case errors.Is(err, ErrUnauthorized):
+				trackFinalResponseError(resolveCtx.Context(), err)
+				writeRequestErrors(writeRequestErrorsParams{
+					request:           r,
+					writer:            w,
+					statusCode:        http.StatusUnauthorized,
+					requestErrors:     graphqlerrors.RequestErrorsFromError(err),
+					logger:            reqCtx.logger,
+					headerPropagation: h.headerPropagation,
+				})
+			case getErrorType(err) == errorTypeDeliveryGuarantee:
+				// The subscription was rejected before it started, e.g. because the client asked
+				// for a guarantee this field can't serve or presented a cursor that no longer
+				// resumes. The reason, including its code, belongs in the response.
+				trackFinalResponseError(resolveCtx.Context(), err)
+				h.WriteTerminalError(resolveCtx, err, p.Response.Response, writer)
+			default:
+				reqCtx.logger.Error("unable to resolve subscription response", zap.Error(err))
+				trackFinalResponseError(resolveCtx.Context(), err)
+				writeRequestErrors(writeRequestErrorsParams{
+					request:           r,
+					writer:            w,
+					statusCode:        http.StatusInternalServerError,
+					requestErrors:     graphqlerrors.RequestErrorsFromError(errCouldNotResolveResponse),
+					logger:            reqCtx.logger,
+					headerPropagation: h.headerPropagation,
+				})
+			}
+			return
+		}
+	case *plan.DeferResponsePlan:
 		var (
-			writer resolve.SubscriptionResponseWriter
+			writer resolve.DeferResponseWriter
 			ok     bool
 		)
 		h.setDebugCacheHeaders(w, reqCtx.operation)
 
 		defer propagateSubgraphErrors(resolveCtx)
-		resolveCtx, writer, ok = GetSubscriptionResponseWriter(resolveCtx, r, w, h.apolloSubscriptionMultipartPrintBoundary)
+		resolveCtx, writer, ok = GetDeferResponseWriter(resolveCtx, r, w)
 		if !ok {
-			reqCtx.logger.Error("unable to get subscription response writer", zap.Error(errCouldNotFlushResponse))
+			reqCtx.logger.Error("unable to get defer response writer", zap.Error(errCouldNotFlushResponse))
 			trackFinalResponseError(r.Context(), errCouldNotFlushResponse)
 			writeRequestErrors(writeRequestErrorsParams{
 				request:           r,
@@ -290,15 +461,23 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer h.engineStats.ConnectionsDec()
 		}
 
-		err := h.executor.Resolver.ResolveGraphQLSubscription(resolveCtx, p.Response, writer)
+		_, err := h.executor.Resolver.ResolveGraphQLDeferResponse(resolveCtx, p.Response, writer)
 		reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
 
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
-				reqCtx.logger.Debug("context canceled: unable to resolve subscription response", zap.Error(err))
+				reqCtx.logger.Debug("context canceled: unable to resolve defer response", zap.Error(err))
 				trackFinalResponseError(r.Context(), err)
 				return
-			} else if errors.Is(err, ErrUnauthorized) {
+			}
+			// Once a part is on the wire, an error response would land inside the
+			// multipart stream. Leave it unterminated so the client sees it as incomplete.
+			if dw, ok := writer.(*HttpDeferWriter); ok && dw.Committed() {
+				reqCtx.logger.Error("unable to resolve defer response after streaming started", zap.Error(err))
+				trackFinalResponseError(resolveCtx.Context(), err)
+				return
+			}
+			if errors.Is(err, ErrUnauthorized) {
 				trackFinalResponseError(resolveCtx.Context(), err)
 				writeRequestErrors(writeRequestErrorsParams{
 					request:           r,
@@ -311,7 +490,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			reqCtx.logger.Error("unable to resolve subscription response", zap.Error(err))
+			reqCtx.logger.Error("unable to resolve defer response", zap.Error(err))
 			trackFinalResponseError(resolveCtx.Context(), err)
 			writeRequestErrors(writeRequestErrorsParams{
 				request:           r,
@@ -337,7 +516,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *GraphQLHandler) configureRateLimiting(ctx *resolve.Context) *resolve.Context {
+func (h *GraphQLHandler) configureRateLimiting(ctx *resolve.Context, opType OperationType) *resolve.Context {
 	if h.rateLimiter == nil {
 		return ctx
 	}
@@ -348,6 +527,9 @@ func (h *GraphQLHandler) configureRateLimiting(ctx *resolve.Context) *resolve.Co
 		return ctx
 	}
 	if h.rateLimitConfig.Strategy != "simple" {
+		return ctx
+	}
+	if h.rateLimitConfig.ExcludeSubscriptions && opType == OperationTypeSubscription {
 		return ctx
 	}
 	ctx.SetRateLimiter(h.rateLimiter)
@@ -369,13 +551,16 @@ func (h *GraphQLHandler) configureRateLimiting(ctx *resolve.Context) *resolve.Co
 
 // WriteError writes the error to the response writer. This function must be concurrency-safe.
 // @TODO This function should be refactored to be a helper function for websocket and http error writing
-// In the websocket case, we call this function concurrently as part of the polling loop. This is error-prone.
 // WriteError is used by the resolver's AsyncErrorWriter and by request-scoped
 // handlers. For subscription writers it emits a non-terminal error frame
 // (inlined into a next/data frame) so the subscription stays alive - the
 // per-update contract in the resolver. Terminal subscription failures should
 // call WriteTerminalError instead.
 func (h *GraphQLHandler) WriteError(ctx *resolve.Context, err error, res *resolve.GraphQLResponse, w io.Writer) {
+	if writer, ok := w.(interface{ Reset() }); ok {
+		// The writer may hold partial, unflushed JSON. Clear it before writing the error response.
+		writer.Reset()
+	}
 	h.writeError(ctx, err, res, w, false)
 }
 
@@ -454,6 +639,24 @@ func (h *GraphQLHandler) writeError(ctx *resolve.Context, err error, res *resolv
 		if isHttpResponseWriter {
 			httpWriter.WriteHeader(http.StatusOK) // Always return 200 OK when we return a well-formed response
 		}
+	case errorTypeDeliveryGuarantee:
+		guaranteeErr, ok := errors.AsType[*datasource.DeliveryGuaranteeError](err)
+		if !ok {
+			response.Errors[0].Message = "Internal server error"
+			break
+		}
+		supported := make([]string, 0, len(guaranteeErr.Supported))
+		for _, g := range guaranteeErr.Supported {
+			supported = append(supported, string(g))
+		}
+		response.Errors[0].Message = guaranteeErr.Message
+		response.Errors[0].Extensions = &Extensions{
+			Code:        guaranteeErr.Code,
+			CosmoCursor: &CosmoCursorExtension{Supported: supported},
+		}
+		if isHttpResponseWriter {
+			httpWriter.WriteHeader(http.StatusOK) // Always return 200 OK when we return a well-formed response
+		}
 	case errorTypeContextCanceled:
 		response.Errors[0].Message = "Client disconnected"
 		if isHttpResponseWriter {
@@ -469,19 +672,19 @@ func (h *GraphQLHandler) writeError(ctx *resolve.Context, err error, res *resolv
 		if isHttpResponseWriter {
 			httpWriter.WriteHeader(http.StatusInternalServerError)
 		}
-	case errorTypeUpgradeFailed:
-		var upgradeErr transport.ErrFailedUpgrade
-		if h.subgraphErrorPropagation.PropagateStatusCodes && errors.As(err, &upgradeErr) && upgradeErr.StatusCode != 0 {
+	case errorTypeSubscriptionConnectionFailed:
+		var connectionErr transport.ErrFailedSubscriptionConnection
+		if h.subgraphErrorPropagation.PropagateStatusCodes && errors.As(err, &connectionErr) && connectionErr.StatusCode != 0 {
 			response.Errors[0].Extensions = &Extensions{
-				StatusCode: upgradeErr.StatusCode,
+				StatusCode: connectionErr.StatusCode,
 			}
-			if subgraph := reqContext.subgraphResolver.BySubgraphURL(upgradeErr.URL); subgraph != nil {
-				response.Errors[0].Message = fmt.Sprintf("Subscription Upgrade request failed for Subgraph '%s'.", subgraph.Name)
+			if subgraph := reqContext.subgraphResolver.BySubgraphURL(connectionErr.URL); subgraph != nil {
+				response.Errors[0].Message = fmt.Sprintf("Subscription connection request failed for Subgraph '%s'.", subgraph.Name)
 			} else {
-				response.Errors[0].Message = "Subscription Upgrade request failed"
+				response.Errors[0].Message = "Subscription connection request failed"
 			}
 		} else {
-			response.Errors[0].Message = "Subscription Upgrade request failed"
+			response.Errors[0].Message = "Subscription connection request failed"
 		}
 		if isHttpResponseWriter {
 			httpWriter.WriteHeader(http.StatusOK)
@@ -584,5 +787,39 @@ func (h *GraphQLHandler) setDebugCacheHeaders(w http.ResponseWriter, opCtx *oper
 		} else {
 			w.Header().Set(ExecutionPlanCacheHeader, "MISS")
 		}
+	}
+}
+
+// configureResponseCache hands a request's resolve context the response cache,
+// as the request's Cache-Control allows.
+func (h *GraphQLHandler) configureResponseCache(resolveCtx *resolve.Context, reqCtx *requestContext) {
+	cacheControl := reqCtx.cacheControl
+	// The graph mux sets settings with the store, or fails to build.
+	if h.responseCacheStore == nil {
+		return
+	}
+	if store := selectCacheStore(h.responseCacheStore, cacheControl); store != nil {
+		cacheOpts := h.responseCacheSettings.options(reqCtx.expressionContext, h.responseCacheErrorHandler)
+		cacheOpts.Store = store
+		cacheOpts.OnError = h.responseCacheErrorHandler
+		cacheOpts.Invalidation = resolve.ResponseCacheTagIndexOptions{
+			CacheTag: h.responseCacheInvalidation.CacheTag,
+			Subgraph: h.responseCacheInvalidation.Subgraph,
+			Type:     h.responseCacheInvalidation.Type,
+		}
+		cacheOpts.OnlyIfCached = requestOnlyIfCached(cacheControl)
+		if resolveCtx.TracingOptions.Enable {
+			_, synchronous := reqCtx.operation.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
+			// Reads resolveCtx when called: header propagation below replaces it with a copy that collects the subgraph errors.
+			cacheOpts.TraceDetails = h.responseCacheTraceDetailsFunc(func() bool {
+				return synchronous && resolveCtx.SubgraphErrors() == nil
+			})
+		}
+		resolveCtx.SetResponseCache(cacheOpts)
+	}
+	if requestRevalidates(cacheControl) || requestOnlyIfCached(cacheControl) {
+		// The leader of a shared flight may answer from the cache, or refuse
+		// to fetch, so such a request resolves on its own.
+		resolveCtx.ExecutionOptions.DisableInboundRequestDeduplication = true
 	}
 }

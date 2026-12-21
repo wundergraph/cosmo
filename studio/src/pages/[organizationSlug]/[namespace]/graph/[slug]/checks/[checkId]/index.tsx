@@ -1,4 +1,6 @@
 import { FieldUsageSheet } from '@/components/analytics/field-usage';
+import { useCheckParams } from '@/hooks/use-check-params';
+import { useQueryState } from 'nuqs';
 import { getCheckBadge, getCheckIcon, isCheckSuccessful } from '@/components/check-badge-icon';
 import { ChangesTable } from '@/components/checks/changes-table';
 import { ComposedSchemaChangesTable } from '@/components/checks/composed-schema-changes-table';
@@ -81,12 +83,13 @@ import { SiLintcode } from 'react-icons/si';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { MdOutlineExtension } from 'react-icons/md';
+import { buildUrl } from '@/lib/build-url';
 
-const ForceSuccess: React.FC<{ onSubmit: () => void }> = (props) => {
+const ForceSuccess: React.FC<{ onSubmit: () => void; disabled: boolean }> = (props) => {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button className="flex-shrink-0 space-x-2" variant="secondary" size="sm">
+        <Button className="flex-shrink-0 space-x-2" variant="secondary" size="sm" disabled={props.disabled}>
           <CheckCircledIcon /> <span>Force Success</span>
         </Button>
       </AlertDialogTrigger>
@@ -120,7 +123,7 @@ const ProposedSchemas = ({
   graphPruningIssues: GraphPruningIssue[];
 }) => {
   const router = useRouter();
-  const subgraph = router.query.subgraph as string;
+  const [subgraph] = useQueryState('subgraph');
   const hash = router.asPath.split('#')?.[1];
 
   const checkedSubgraph = checkedSubgraphs.find((s) => s.subgraphName === subgraph);
@@ -212,14 +215,12 @@ const ProposedSchemas = ({
 
 const CheckOverviewPage: NextPageWithLayout = () => {
   const graphContext = useContext(GraphContext);
-  const router = useRouter();
 
   const organizationSlug = useCurrentOrganization()?.slug;
   const {
     namespace: { name: namespace },
   } = useWorkspace();
-  const slug = router.query.slug as string;
-  const id = router.query.checkId as string;
+  const { slug, checkId: id } = useCheckParams();
 
   const { data, isLoading, error, refetch } = useQuery(
     getCheckSummary,
@@ -237,6 +238,11 @@ const CheckOverviewPage: NextPageWithLayout = () => {
   const [checksRoute] = useSessionStorage<string | undefined>('checks.route', undefined);
 
   let content: React.ReactNode;
+  const checksLink = buildUrl('/:organizationSlug/:namespace/graph/:slug/checks', {
+    organizationSlug,
+    namespace,
+    slug,
+  });
 
   if (isLoading) {
     content = <Loader fullscreen />;
@@ -249,7 +255,7 @@ const CheckOverviewPage: NextPageWithLayout = () => {
         actions={
           <div className="flex items-center space-x-2">
             <Button variant="outline">
-              <Link href={`/${organizationSlug}/${namespace}/graph/${slug}/checks`} className="flex items-center">
+              <Link href={checksLink} className="flex items-center">
                 <ArrowLeftIcon className="mr-2 h-4 w-4" />
                 All checks
               </Link>
@@ -270,7 +276,7 @@ const CheckOverviewPage: NextPageWithLayout = () => {
       title={id}
       subtitle="A quick glance of the details for this check run"
       breadcrumbs={[
-        <Link key="checks" href={checksRoute || `/${organizationSlug}/${namespace}/graph/${slug}/checks`}>
+        <Link key="checks" href={checksRoute || checksLink}>
           Checks
         </Link>,
       ]}
@@ -340,9 +346,8 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
   const {
     namespace: { name: namespace },
   } = useWorkspace();
-  const slug = router.query.slug as string;
-  const id = router.query.checkId as string;
-  const tab = router.query.tab as string;
+  const { slug, checkId: id } = useCheckParams();
+  const [tab] = useQueryState('tab');
 
   const { mutate: forceSuccess } = useMutation(forceCheckSuccess, {
     onSuccess: (data) => {
@@ -486,7 +491,12 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                 <dd>
                   <Link
                     key={id}
-                    href={`/${organizationSlug}/${namespace}/graph/${slug}/schema/sdl?subgraph=${subgraphName}`}
+                    href={buildUrl('/:organizationSlug/:namespace/graph/:slug/schema/sdl', {
+                      organizationSlug,
+                      namespace,
+                      slug,
+                      subgraphName,
+                    })}
                   >
                     <div className="flex items-center gap-x-1">
                       <CubeIcon />
@@ -503,7 +513,12 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
               <dd className="whitespace-nowrap text-sm">
                 <Link
                   key={data.proposalId}
-                  href={`/${organizationSlug}/${namespace}/graph/${slug}/proposals/${data.proposalId}`}
+                  href={buildUrl('/:organizationSlug/:namespace/graph/:slug/proposals/:proposalId', {
+                    organizationSlug,
+                    namespace,
+                    slug,
+                    proposalId: data.proposalId,
+                  })}
                 >
                   <div className="flex items-center gap-x-1">
                     <ClipboardIcon />
@@ -776,7 +791,9 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
               <dt className="mb-2 text-sm text-muted-foreground">GitHub Commit</dt>
               <dd className="flex items-center gap-x-2 text-sm">
                 <Link
-                  href={`https://github.com/${ghDetails.ownerSlug}/${ghDetails.repositorySlug}/commit/${ghDetails.commitSha}`}
+                  href={`https://github.com/${encodeURIComponent(ghDetails.ownerSlug)}/${encodeURIComponent(
+                    ghDetails.repositorySlug,
+                  )}/commit/${encodeURIComponent(ghDetails.commitSha)}`}
                   className="inline-flex items-center gap-2 text-xs"
                   aria-label="View on GitHub"
                   target="_blank"
@@ -1003,7 +1020,13 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                                   return null;
                                 }
 
-                                const path = `/${organizationSlug}/${namespace}/graph/${name}/checks/${id}`;
+                                const path = buildUrl('/:organizationSlug/:namespace/graph/:name/checks/:id', {
+                                  organizationSlug,
+                                  namespace,
+                                  name,
+                                  id,
+                                });
+
                                 const compositionSkipped = data.check?.compositionSkipped;
                                 const breakingChangesSkipped = data.check?.breakingChangesSkipped;
                                 const clientTrafficCheckSkipped = data.check?.clientTrafficCheckSkipped;
@@ -1148,7 +1171,12 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                                   className="group cursor-pointer hover:bg-secondary/30"
                                   onClick={() =>
                                     router.push(
-                                      `/${organizationSlug}/${linkedCheck.namespace}/graph/${linkedCheck.affectedGraphNames[0]}/checks/${linkedCheck.id}`,
+                                      buildUrl('/:organizationSlug/:namespace/graph/:name/checks/:checkId', {
+                                        organizationSlug,
+                                        namespace: linkedCheck.namespace,
+                                        name: linkedCheck.affectedGraphNames[0],
+                                        checkId: linkedCheck.id,
+                                      }),
                                     )
                                   }
                                 >
@@ -1197,7 +1225,12 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                                     <div className="flex items-center justify-end gap-2">
                                       <Button asChild variant="ghost" size="sm" className="table-action">
                                         <Link
-                                          href={`/${organizationSlug}/${linkedCheck.namespace}/graph/${linkedCheck.affectedGraphNames[0]}/checks/${linkedCheck.id}`}
+                                          href={buildUrl('/:organizationSlug/:namespace/graph/:name/checks/:checkId', {
+                                            organizationSlug,
+                                            namespace: linkedCheck.namespace,
+                                            name: linkedCheck.affectedGraphNames[0],
+                                            checkId: linkedCheck.id,
+                                          })}
                                         >
                                           View
                                         </Link>
@@ -1228,11 +1261,24 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                       <Alert variant="destructive">
                         <AlertTitle>Composition Errors</AlertTitle>
                         <AlertDescription>
-                          <pre className="whitespace-pre-wrap">
-                            {data.compositionErrors.length > 0
-                              ? data.compositionErrors.join('\n').split('Error: ').join('\n')
-                              : 'No composition errors'}
-                          </pre>
+                          <div className="mt-2 space-y-4">
+                            {data.compositionErrors.map((entry, idx) => (
+                              <div key={idx} className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-x-1.5">
+                                  {entry.federatedGraphName && (
+                                    <span className="font-medium">{entry.federatedGraphName}</span>
+                                  )}
+                                  {entry.featureFlag && (
+                                    <>
+                                      <span className="text-muted-foreground">/</span>
+                                      <span className="font-medium">{entry.featureFlag}</span>
+                                    </>
+                                  )}
+                                </div>
+                                <pre className="whitespace-pre-wrap">{entry.message.replace(/^Error:\s*/g, '')}</pre>
+                              </div>
+                            ))}
+                          </div>
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -1241,11 +1287,26 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                       <Alert variant="warn">
                         <AlertTitle>Composition Warnings</AlertTitle>
                         <AlertDescription>
-                          <pre className="whitespace-pre-wrap">
-                            {data.compositionWarnings.length > 0
-                              ? data.compositionWarnings.join('\n').split('Warning: ').join('\n')
-                              : 'No composition wanings'}
-                          </pre>
+                          <div className="mt-2 space-y-4">
+                            {data.compositionWarnings.map((entry, idx) => (
+                              <div key={idx} className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-x-1.5 text-sm">
+                                  {entry.federatedGraphName && (
+                                    <span className="font-medium">{entry.federatedGraphName}</span>
+                                  )}
+                                  {entry.featureFlag && (
+                                    <>
+                                      <span className="text-muted-foreground">/</span>
+                                      <span className="font-medium">{entry.featureFlag}</span>
+                                    </>
+                                  )}
+                                </div>
+                                <pre className="whitespace-pre-wrap text-sm">
+                                  {entry.message.replace(/^Warning:\s*/g, '')}
+                                </pre>
+                              </div>
+                            ))}
+                          </div>
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -1299,9 +1360,10 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                             </>
                           )}
                         </AlertDescription>
-                        {data.check.isForcedSuccess ? (
+                        {!data.check.isForcedSuccess ? (
                           <div className="mt-2 flex space-x-2">
                             <ForceSuccess
+                              disabled={!data.canOverrideCheckChanges}
                               onSubmit={() =>
                                 forceSuccess({
                                   checkId: id,
@@ -1328,6 +1390,7 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                         {data.check.isForcedSuccess ? (
                           <div className="mt-2 flex space-x-2">
                             <ForceSuccess
+                              disabled={!data.canOverrideCheckChanges}
                               onSubmit={() =>
                                 forceSuccess({
                                   checkId: id,
@@ -1350,6 +1413,7 @@ const CheckDetails = ({ data, refetch }: { data: GetCheckSummaryResponse; refetc
                               caption={`${data.changes.length} subgraph changes found`}
                               trafficCheckDays={data.trafficCheckDays}
                               createdAt={data.check.timestamp}
+                              canOverrideCheckChanges={data.canOverrideCheckChanges}
                             />
                           </>
                         )}

@@ -163,6 +163,8 @@ const createTempUser = async (
       userDisplayName: userEmail,
       roles: ['organization-admin'],
       rbac: new RBACEvaluator([updatedOrgAdminGroup!], keycloakUserID),
+      hasStaffAccess: false,
+      isActingAsStaff: false,
     };
   } catch (error) {
     console.log(error);
@@ -177,7 +179,7 @@ vi.mock('../src/core/clickhouse/index.js', () => {
   return { ClickHouseClient };
 });
 
-describe.sequential('Delete user tests', (ctx) => {
+describe('Delete user tests', { concurrent: false }, () => {
   let chClient: ClickHouseClient;
 
   beforeEach(() => {
@@ -340,7 +342,7 @@ describe.sequential('Delete user tests', (ctx) => {
 
     const createOIDCRes = await client.createOIDCProvider({
       clientID: '123',
-      clientSecrect: '345',
+      clientSecret: '345',
       discoveryEndpoint: `http://localhost:8080/realms/${realm}/.well-known/openid-configuration`,
       mappers: [],
     });

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/wundergraph/cosmo/router/pkg/metric"
 
@@ -41,6 +43,7 @@ func NewProviderAdapter(ctx context.Context, logger *zap.Logger, urls []string, 
 		urls:              urls,
 		clusterEnabled:    clusterEnabled,
 		streamMetricStore: store,
+		skipUnavailable:   opts.SkipUnavailableProviders,
 	}
 }
 
@@ -53,15 +56,37 @@ type ProviderAdapter struct {
 	urls              []string
 	clusterEnabled    bool
 	streamMetricStore metric.StreamMetricStore
+	// skipUnavailable mirrors events.skip_unavailable_providers. When true, Startup keeps
+	// the resilient client even if the initial connection check fails, so go-redis can
+	// reconnect on a later command and the provider recovers without a restart.
+	skipUnavailable bool
 }
 
 func (p *ProviderAdapter) Startup(ctx context.Context) error {
+	// Bound the initial connectivity check so a black-holed broker (SYN dropped) cannot block
+	// Startup for the full go-redis dial timeout, which could exceed the caller's startup
+	// timeout and leave this call running in a leaked goroutine.
+	pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	rdCloser, err := rd.NewRedisCloser(&rd.RedisCloserOptions{
 		Logger:         p.logger,
 		URLs:           p.urls,
 		ClusterEnabled: p.clusterEnabled,
+		Context:        pingCtx,
 	})
 	if err != nil {
+		if p.skipUnavailable && rdCloser != nil {
+			// Lenient mode: retain the client even though the initial connection check
+			// failed. go-redis is lazy and reconnects on the next command, so the provider
+			// recovers without a restart once the broker is reachable. The error is still
+			// returned so the caller can log a distinct "could not connect" message.
+			p.conn = rdCloser
+			return err
+		}
+		// Strict mode: the router will abort startup, so close the client we won't keep.
+		if rdCloser != nil {
+			_ = rdCloser.Close()
+		}
 		return err
 	}
 
@@ -85,7 +110,7 @@ func (p *ProviderAdapter) Shutdown(ctx context.Context) error {
 	return p.conn.Close()
 }
 
-func (p *ProviderAdapter) Subscribe(ctx context.Context, conf datasource.SubscriptionEventConfiguration, updater datasource.SubscriptionEventUpdater) error {
+func (p *ProviderAdapter) Subscribe(ctx context.Context, conf datasource.SubscriptionEventConfiguration, _ datasource.DeliveryGuarantee, updater datasource.SubscriptionEventUpdater) error {
 	subConf, ok := conf.(*SubscriptionEventConfiguration)
 	if !ok {
 		return datasource.NewError("subscription event not supported by redis provider", nil)
@@ -96,20 +121,40 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, conf datasource.Subscri
 		zap.String("method", "subscribe"),
 		zap.Strings("channels", subConf.Channels),
 	)
-	sub := p.conn.PSubscribe(ctx, subConf.Channels...)
-	msgChan := sub.Channel()
 
-	cleanup := func() {
-		err := sub.PUnsubscribe(ctx, subConf.Channels...)
-		if err != nil {
-			log.Error(fmt.Sprintf("error unsubscribing from redis for topics %v", subConf.Channels), zap.Error(err))
+	// Guard the possibly-nil connection: in strict mode a failed Startup leaves p.conn nil
+	// (under skip_unavailable_providers the resilient client is retained instead), so return
+	// an error rather than panicking if Subscribe is somehow reached without a connection.
+	if p.conn == nil {
+		return datasource.NewError("redis connection not initialized", nil)
+	}
+
+	// Redis matches every PUBLISH against every registered pattern, so pattern
+	// subscriptions on literal channel names make each publish O(patterns). Only
+	// channels with glob syntax need PSUBSCRIBE.
+	var channels, patterns []string
+	for _, channel := range subConf.Channels {
+		if strings.ContainsAny(channel, `*?[\`) {
+			patterns = append(patterns, channel)
+		} else {
+			channels = append(channels, channel)
 		}
 	}
 
-	p.closeWg.Add(1)
+	sub := p.conn.Subscribe(ctx, channels...)
+	if len(patterns) > 0 {
+		_ = sub.PSubscribe(ctx, patterns...)
+	}
+	msgChan := sub.Channel()
 
-	go func() {
-		defer p.closeWg.Done()
+	cleanup := func() {
+		if err := sub.Close(); err != nil {
+			log.Error("error closing redis subscription", zap.Error(err))
+		}
+	}
+
+	p.closeWg.Go(func() {
+		defer cleanup()
 
 		for {
 			select {
@@ -137,16 +182,14 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, conf datasource.Subscri
 			case <-p.ctx.Done():
 				// When the application context is done, we stop the subscription if it is not already done
 				log.Debug("application context done, stopping subscription")
-				cleanup()
 				return
 			case <-ctx.Done():
 				// When the subscription context is done, we stop the subscription if it is not already done
 				log.Debug("subscription context done, stopping subscription")
-				cleanup()
 				return
 			}
 		}
-	}()
+	})
 
 	return nil
 }

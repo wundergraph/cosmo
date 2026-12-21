@@ -4,6 +4,257 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.51.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.51.2...@wundergraph/cosmo-shared@0.51.3) (2026-12-19)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.51.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.51.1...@wundergraph/cosmo-shared@0.51.2) (2026-12-11)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.51.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.51.0...@wundergraph/cosmo-shared@0.51.1) (2026-12-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.51.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.6...@wundergraph/cosmo-shared@0.51.0) (2026-12-09)
+
+### Features
+
+* serialize configuration for cacheTags ([#3342](https://github.com/wundergraph/cosmo/issues/3342)) ([987658c](https://github.com/wundergraph/cosmo/commit/987658cdea22b994a5aa16944593e92eab0dcbc7)) (@ysmolski)
+
+## [0.50.6](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.5...@wundergraph/cosmo-shared@0.50.6) (2026-12-08)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.50.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.4...@wundergraph/cosmo-shared@0.50.5) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.50.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.3...@wundergraph/cosmo-shared@0.50.4) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.50.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.2...@wundergraph/cosmo-shared@0.50.3) (2026-11-24)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.50.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.1...@wundergraph/cosmo-shared@0.50.2) (2026-11-18)
+
+### Bug Fixes
+
+* **deps:** address wgc security advisories ([#3552](https://github.com/wundergraph/cosmo/issues/3552)) ([9c5cdcb](https://github.com/wundergraph/cosmo/commit/9c5cdcbb2a2c3cff282fff3db940306b5710563d)) (@comatory)
+
+## [0.50.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.50.0...@wundergraph/cosmo-shared@0.50.1) (2026-11-16)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.50.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.27...@wundergraph/cosmo-shared@0.50.0) (2026-11-13)
+
+### Features
+
+* **controlplane:** add deliveryGuarantees to proto and controlplane ([#3434](https://github.com/wundergraph/cosmo/issues/3434)) ([5a5f8c3](https://github.com/wundergraph/cosmo/commit/5a5f8c3f157dd2cce655705908647045112cee92)) (@dkorittki)
+
+## [0.49.27](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.26...@wundergraph/cosmo-shared@0.49.27) (2026-11-12)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.26](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.25...@wundergraph/cosmo-shared@0.49.26) (2026-11-10)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.25](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.24...@wundergraph/cosmo-shared@0.49.25) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.24](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.23...@wundergraph/cosmo-shared@0.49.24) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.23](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.22...@wundergraph/cosmo-shared@0.49.23) (2026-11-05)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.22](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.21...@wundergraph/cosmo-shared@0.49.22) (2026-10-29)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.21](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.20...@wundergraph/cosmo-shared@0.49.21) (2026-10-27)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.20](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.19...@wundergraph/cosmo-shared@0.49.20) (2026-10-22)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.19](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.18...@wundergraph/cosmo-shared@0.49.19) (2026-10-21)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.18](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.17...@wundergraph/cosmo-shared@0.49.18) (2026-10-19)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.17](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.16...@wundergraph/cosmo-shared@0.49.17) (2026-10-14)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.16](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.15...@wundergraph/cosmo-shared@0.49.16) (2026-10-06)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.15](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.14...@wundergraph/cosmo-shared@0.49.15) (2026-09-28)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.14](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.13...@wundergraph/cosmo-shared@0.49.14) (2026-09-16)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.13](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.12...@wundergraph/cosmo-shared@0.49.13) (2026-09-14)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.12](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.11...@wundergraph/cosmo-shared@0.49.12) (2026-09-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.11](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.10...@wundergraph/cosmo-shared@0.49.11) (2026-09-09)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.10](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.9...@wundergraph/cosmo-shared@0.49.10) (2026-09-08)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.9](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.8...@wundergraph/cosmo-shared@0.49.9) (2026-08-26)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.8](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.7...@wundergraph/cosmo-shared@0.49.8) (2026-08-11)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.7](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.6...@wundergraph/cosmo-shared@0.49.7) (2026-08-10)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.6](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.5...@wundergraph/cosmo-shared@0.49.6) (2026-07-31)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.4...@wundergraph/cosmo-shared@0.49.5) (2026-07-29)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.3...@wundergraph/cosmo-shared@0.49.4) (2026-07-17)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.2...@wundergraph/cosmo-shared@0.49.3) (2026-07-14)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.1...@wundergraph/cosmo-shared@0.49.2) (2026-07-14)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.49.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.49.0...@wundergraph/cosmo-shared@0.49.1) (2026-07-08)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+# [0.49.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.48.5...@wundergraph/cosmo-shared@0.49.0) (2026-07-06)
+
+### Features
+
+* upgrade connect v1 to v2 ([#2705](https://github.com/wundergraph/cosmo/issues/2705)) ([c7203f4](https://github.com/wundergraph/cosmo/commit/c7203f47529f75675ca04e6ac4018efe55d4e498)) (@JivusAyrus)
+
+## [0.48.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.48.4...@wundergraph/cosmo-shared@0.48.5) (2026-07-02)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.48.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.48.2...@wundergraph/cosmo-shared@0.48.4) (2026-06-26)
+
+### Bug Fixes
+
+* patch bump published npm packages ([#3021](https://github.com/wundergraph/cosmo/issues/3021)) ([f144989](https://github.com/wundergraph/cosmo/commit/f144989f69d58983fea7f74077c1a393395b1a4c)) (@gmas)
+
+## [0.48.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.48.1...@wundergraph/cosmo-shared@0.48.2) (2026-06-25)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.48.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.48.0...@wundergraph/cosmo-shared@0.48.1) (2026-06-23)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+# [0.48.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.47.0...@wundergraph/cosmo-shared@0.48.0) (2026-06-23)
+
+### Bug Fixes
+
+* proto changes for entity cache ([#2996](https://github.com/wundergraph/cosmo/issues/2996)) ([3db24b0](https://github.com/wundergraph/cosmo/commit/3db24b010905daddfa840abba07faaf416dd892d)) (@SkArchon)
+
+### Features
+
+* **composition:** [@openfed](https://github.com/openfed)__cachePopulate directive (3/5) ([#2984](https://github.com/wundergraph/cosmo/issues/2984)) ([a8cc2af](https://github.com/wundergraph/cosmo/commit/a8cc2afa7767c35b71ac4ebd18e2a9e1cc381a66)) (@SkArchon)
+
+# [0.47.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.17...@wundergraph/cosmo-shared@0.47.0) (2026-06-22)
+
+### Features
+
+* **composition:** [@openfed](https://github.com/openfed)__cacheInvalidate directive (2/5) ([#2983](https://github.com/wundergraph/cosmo/issues/2983)) ([19bbbe5](https://github.com/wundergraph/cosmo/commit/19bbbe5659011ef4536fe43edbb1ae313bda91e3)) (@SkArchon)
+* **composition:** [@openfed](https://github.com/openfed)__entityCache directive (1/5) ([#2980](https://github.com/wundergraph/cosmo/issues/2980)) ([2075164](https://github.com/wundergraph/cosmo/commit/2075164f18ee0cf953effdef2a031c59b3e8d112)) (@SkArchon)
+
+## [0.46.17](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.16...@wundergraph/cosmo-shared@0.46.17) (2026-06-19)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.16](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.15...@wundergraph/cosmo-shared@0.46.16) (2026-06-18)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.15](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.14...@wundergraph/cosmo-shared@0.46.15) (2026-06-16)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.14](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.13...@wundergraph/cosmo-shared@0.46.14) (2026-06-12)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.13](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.12...@wundergraph/cosmo-shared@0.46.13) (2026-06-08)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.12](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.11...@wundergraph/cosmo-shared@0.46.12) (2026-06-06)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.11](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.10...@wundergraph/cosmo-shared@0.46.11) (2026-06-01)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.10](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.9...@wundergraph/cosmo-shared@0.46.10) (2026-05-29)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.9](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.8...@wundergraph/cosmo-shared@0.46.9) (2026-05-27)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.8](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.7...@wundergraph/cosmo-shared@0.46.8) (2026-05-27)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.7](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.6...@wundergraph/cosmo-shared@0.46.7) (2026-05-18)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.6](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.5...@wundergraph/cosmo-shared@0.46.6) (2026-05-14)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
+## [0.46.5](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.4...@wundergraph/cosmo-shared@0.46.5) (2026-05-12)
+
+**Note:** Version bump only for package @wundergraph/cosmo-shared
+
 ## [0.46.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.46.3...@wundergraph/cosmo-shared@0.46.4) (2026-05-07)
 
 **Note:** Version bump only for package @wundergraph/cosmo-shared

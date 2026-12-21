@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/wundergraph/cosmo/router/pkg/otel/otelconfig"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
 
@@ -151,7 +153,9 @@ func NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceI
 	if err != nil {
 		return nil, nil, err
 	}
-	opts = append(opts, sdkmetric.WithReader(promExporter))
+	opts = append(opts,
+		sdkmetric.WithExemplarFilter(c.Prometheus.ExemplarFilter.toOtelExemplarFilter()),
+		sdkmetric.WithReader(promExporter))
 
 	return sdkmetric.NewMeterProvider(opts...), registry, nil
 }
@@ -202,7 +206,7 @@ func createOTELExporter(log *zap.Logger, exp *OpenTelemetryExporter) (sdkmetric.
 
 	var exporter sdkmetric.Exporter
 	switch exp.Exporter {
-	case otelconfig.ExporterOLTPHTTP:
+	case otelconfig.ExporterOTLPHTTP:
 		opts := []otlpmetrichttp.Option{
 			// Includes host and port
 			otlpmetrichttp.WithEndpoint(u.Host),
@@ -225,7 +229,7 @@ func createOTELExporter(log *zap.Logger, exp *OpenTelemetryExporter) (sdkmetric.
 			context.Background(),
 			opts...,
 		)
-	case otelconfig.ExporterOLTPGRPC:
+	case otelconfig.ExporterOTLPGRPC:
 		opts := []otlpmetricgrpc.Option{
 			// Includes host and port
 			otlpmetricgrpc.WithEndpoint(u.Host),
@@ -261,6 +265,8 @@ func NewOtlpMeterProvider(ctx context.Context, log *zap.Logger, c *Config, servi
 	if err != nil {
 		return nil, err
 	}
+
+	opts = append(opts, sdkmetric.WithExemplarFilter(c.OpenTelemetry.ExemplarFilter.toOtelExemplarFilter()))
 
 	if c.OpenTelemetry.TestReader != nil {
 		opts = append(opts, sdkmetric.WithReader(c.OpenTelemetry.TestReader))
@@ -316,13 +322,7 @@ func IsUsingDefaultCloudExporter(metricConfig *Config) bool {
 		return true
 	}
 
-	for _, exp := range metricConfig.OpenTelemetry.Exporters {
-		if isCloudExporter(exp) {
-			return true
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(metricConfig.OpenTelemetry.Exporters, isCloudExporter)
 }
 
 // isCloudExporter checks if the provided is the default cloud exporter.
@@ -367,7 +367,7 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 	// Exclude attributes from metrics
 
 	attributeFilter := func(value attribute.KeyValue) bool {
-		if isKeyInSlice(value.Key, defaultExcludedOtelKeys) {
+		if slices.Contains(defaultExcludedOtelKeys, value.Key) {
 			return false
 		}
 		name := SanitizeName(string(value.Key))
@@ -389,6 +389,13 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 	var view sdkmetric.View = func(i sdkmetric.Instrument) (sdkmetric.Stream, bool) {
 		// In a custom View function, we need to explicitly copy the name, description, and unit.
 		s := sdkmetric.Stream{Name: i.Name, Description: i.Description, Unit: i.Unit}
+
+		// We currently don't want to expose the otelhttp scope metrics.
+		// TODO: Once we want to expose the otelhttp scope metrics, we need to remove this.
+		if i.Scope.Name == otelhttp.ScopeName {
+			s.Aggregation = sdkmetric.AggregationDrop{}
+			return s, true
+		}
 
 		// Filter out metrics that match the excludeMetrics regexes
 		for _, re := range c.Prometheus.ExcludeMetrics {
@@ -419,6 +426,14 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 		sdkmetric.WithResource(r),
 	)
 
+	// When the cardinality limit is explicitly set to 0 or negative, the OTEL SDK will not apply a limit.
+	limit := c.CardinalityLimit
+	if limit <= 0 {
+		limit = DefaultCardinalityLimit
+	}
+
+	opts = append(opts, sdkmetric.WithCardinalityLimit(limit))
+
 	return opts, nil
 }
 
@@ -447,6 +462,14 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 	var view sdkmetric.View = func(i sdkmetric.Instrument) (sdkmetric.Stream, bool) {
 		// In a custom View function, we need to explicitly copy the name, description, and unit.
 		s := sdkmetric.Stream{Name: i.Name, Description: i.Description, Unit: i.Unit}
+
+		// We currently don't want to expose the otelhttp scope metrics.
+		// TODO: Once we want to expose the otelhttp scope metrics, we need to remove this.
+		if i.Scope.Name == otelhttp.ScopeName {
+			s.Aggregation = sdkmetric.AggregationDrop{}
+			return s, true
+		}
+
 		// Filter out metrics that match the excludeMetrics regexes
 		for _, re := range c.OpenTelemetry.ExcludeMetrics {
 			if re.MatchString(i.Name) {
@@ -468,22 +491,19 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 		return s, true
 	}
 
-	// Info: There can be only a single view per instrument. A view with less restriction might override a view.
+	// When the cardinality limit is explicitly set to 0 or negative, the OTEL SDK will not apply a limit.
+	limit := c.CardinalityLimit
+	if limit <= 0 {
+		limit = DefaultCardinalityLimit
+	}
 
+	// Info: There can be only a single view per instrument. A view with less restriction might override a view.
 	return []sdkmetric.Option{
 		// Record information about this application in a Resource.
 		sdkmetric.WithResource(r),
 		sdkmetric.WithView(view),
+		sdkmetric.WithCardinalityLimit(limit),
 	}, nil
-}
-
-func isKeyInSlice(key attribute.Key, keys []attribute.Key) bool {
-	for _, k := range keys {
-		if k == key {
-			return true
-		}
-	}
-	return false
 }
 
 func parseURL(input string) (*url.URL, error) {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
+import { RBACEvaluator } from '../src/core/services/RBACEvaluator.js';
 import { createAPIKeyTestRBACEvaluator, createTestGroup, createTestRBACEvaluator } from '../src/core/test-util.js';
 
 describe('RBAC Evaluator', () => {
@@ -37,6 +38,7 @@ describe('RBAC Evaluator', () => {
     expect(rbac.canDeleteFederatedGraph(fakeTarget())).toBe(false);
     expect(rbac.hasFederatedGraphWriteAccess(fakeTarget())).toBe(false);
     expect(rbac.hasFederatedGraphReadAccess(fakeTarget())).toBe(false);
+    expect(rbac.canOverrideCheckChanges(fakeTarget(), [fakeTarget()])).toBe(false);
     expect(rbac.canCreateSubGraph(fakeNamespace())).toBe(false);
     expect(rbac.canUpdateSubGraph(fakeTarget())).toBe(false);
     expect(rbac.canDeleteSubGraph(fakeTarget())).toBe(false);
@@ -500,6 +502,243 @@ describe('RBAC Evaluator', () => {
     });
   });
 
+  describe('canOverrideCheckChanges', () => {
+    test('Graph writers can override the changes of any check, including checks of new subgraphs', () => {
+      const graph = fakeTarget();
+
+      for (const group of [
+        orgAdmin,
+        orgDeveloper,
+        createTestGroup({ role: 'graph-admin', resources: [graph.targetId] }),
+      ]) {
+        const rbac = createTestRBACEvaluator(group);
+        expect(rbac.canOverrideCheckChanges(graph, [fakeTarget(), null])).toBe(true);
+        expect(rbac.canOverrideCheckChanges(graph, [])).toBe(true);
+      }
+    });
+
+    test('Check approver with read access can override the changes of checks of its subgraphs', () => {
+      const graph = fakeTarget();
+      const subgraph1 = fakeTarget();
+      const subgraph2 = fakeTarget();
+      const rbac = createTestRBACEvaluator(graphViewer, approver(subgraph1, subgraph2));
+
+      expect(rbac.canOverrideCheckChanges(graph, [subgraph1])).toBe(true);
+      expect(rbac.canOverrideCheckChanges(graph, [subgraph1, subgraph2])).toBe(true);
+    });
+
+    test('Check approver cannot override the changes of a check when any checked subgraph is not granted or does not exist', () => {
+      const graph = fakeTarget();
+      const subgraph = fakeTarget();
+      const rbac = createTestRBACEvaluator(graphViewer, approver(subgraph));
+
+      expect(rbac.canOverrideCheckChanges(graph, [subgraph, fakeTarget()])).toBe(false);
+      expect(rbac.canOverrideCheckChanges(graph, [fakeTarget()])).toBe(false);
+      expect(rbac.canOverrideCheckChanges(graph, [subgraph, null])).toBe(false);
+      expect(rbac.canOverrideCheckChanges(graph, [])).toBe(false);
+    });
+
+    test('Check approver needs read access to the federated graph', () => {
+      const subgraph = fakeTarget();
+      const rbac = createTestRBACEvaluator(approver(subgraph));
+
+      expect(rbac.canOverrideCheckChanges(fakeTarget(), [subgraph])).toBe(false);
+      expect(rbac.hasFederatedGraphReadAccess(fakeTarget())).toBe(false);
+      expect(rbac.hasNamespaceReadAccess(fakeNamespace())).toBe(false);
+      expect(rbac.hasSubGraphReadAccess(subgraph)).toBe(false);
+    });
+
+    test('Check approver granted a namespace can override the changes of checks of the subgraphs in it', () => {
+      const ns1 = fakeNamespace();
+      const rbac = createTestRBACEvaluator(
+        graphViewer,
+        createTestGroup({ role: 'subgraph-check-approver', namespaces: [ns1.id] }),
+      );
+
+      expect(rbac.canOverrideCheckChanges(fakeTarget(), [fakeTarget({ namespace: ns1.id })])).toBe(true);
+      expect(rbac.canOverrideCheckChanges(fakeTarget(), [fakeTarget({ namespace: ns1.id }), fakeTarget()])).toBe(false);
+    });
+
+    test('Check approver cannot override the changes of checks of subgraphs outside the IdP namespaces', () => {
+      const ns1 = fakeNamespace();
+      const graph = fakeTarget({ namespace: ns1.id });
+      const rbac = new RBACEvaluator(
+        [graphViewer, createTestGroup({ role: 'subgraph-check-approver' })],
+        undefined,
+        false,
+        {
+          kind: 'restricted',
+          namespaceIds: new Set([ns1.id]),
+        },
+      );
+
+      expect(rbac.canOverrideCheckChanges(graph, [fakeTarget({ namespace: ns1.id })])).toBe(true);
+      expect(rbac.canOverrideCheckChanges(graph, [fakeTarget()])).toBe(false);
+    });
+
+    test('Other subgraph roles on every checked subgraph do not allow overriding the changes of the check', () => {
+      const graph = fakeTarget();
+      const subgraph = fakeTarget();
+
+      for (const role of ['subgraph-admin', 'subgraph-publisher', 'subgraph-checker', 'subgraph-viewer']) {
+        const rbac = createTestRBACEvaluator(graphViewer, createTestGroup({ role, resources: [subgraph.targetId] }));
+        expect(rbac.canOverrideCheckChanges(graph, [subgraph])).toBe(false);
+      }
+    });
+
+    test('Namespace and graph viewer roles do not allow overriding the changes of a check', () => {
+      const subgraph = fakeTarget();
+
+      for (const group of [orgViewer, namespaceAdmin, namespaceViewer, graphViewer]) {
+        expect(createTestRBACEvaluator(group).canOverrideCheckChanges(fakeTarget(), [subgraph])).toBe(false);
+      }
+    });
+
+    test('Check approver granted the namespace of the graph can override the changes of a check that includes a new subgraph', () => {
+      const ns = fakeNamespace();
+      const graph = fakeTarget({ namespace: ns.id });
+      const rbac = createTestRBACEvaluator(graphViewer, namespaceApprover(ns.id));
+
+      expect(rbac.canOverrideCheckChanges(graph, [fakeTarget({ namespace: ns.id }), null])).toBe(true);
+      expect(rbac.canOverrideCheckChanges(graph, [null])).toBe(true);
+    });
+
+    test('Check approver granted every namespace can override the changes of a check that includes a new subgraph', () => {
+      const graph = fakeTarget();
+      const rbac = createTestRBACEvaluator(graphViewer, createTestGroup({ role: 'subgraph-check-approver' }));
+
+      expect(rbac.canOverrideCheckChanges(graph, [fakeTarget({ namespace: graph.namespaceId }), null])).toBe(true);
+    });
+
+    test('Check approver granted another namespace cannot override the changes of a check that includes a new subgraph', () => {
+      const graph = fakeTarget();
+      const rbac = createTestRBACEvaluator(graphViewer, namespaceApprover(fakeNamespace().id));
+
+      expect(rbac.canOverrideCheckChanges(graph, [null])).toBe(false);
+    });
+
+    test('Check approver granted the namespace of the graph without graph read access cannot override the changes of a check that includes a new subgraph', () => {
+      const ns = fakeNamespace();
+      const rbac = createTestRBACEvaluator(namespaceApprover(ns.id));
+
+      expect(rbac.canOverrideCheckChanges(fakeTarget({ namespace: ns.id }), [null])).toBe(false);
+    });
+
+    test('Check approver granted every namespace cannot override the changes of a check that includes a new subgraph outside the IdP namespaces', () => {
+      const allowedNs = fakeNamespace();
+      const graph = fakeTarget();
+      // The rule has no namespaces or subgraphs, so the role has access to every namespace.
+      const rbac = new RBACEvaluator(
+        [graphViewer, createTestGroup({ role: 'subgraph-check-approver' })],
+        undefined,
+        false,
+        { kind: 'restricted', namespaceIds: new Set([allowedNs.id, graph.namespaceId]) },
+      );
+      const rbacOutsideIdp = new RBACEvaluator(
+        [graphViewer, createTestGroup({ role: 'subgraph-check-approver' })],
+        undefined,
+        false,
+        { kind: 'restricted', namespaceIds: new Set([allowedNs.id]) },
+      );
+
+      expect(rbac.canOverrideCheckChanges(graph, [null])).toBe(true);
+      expect(rbacOutsideIdp.canOverrideCheckChanges(graph, [null])).toBe(false);
+    });
+  });
+
+  describe('canManageOverrides', () => {
+    test('Graph writers can manage the overrides of the graph', () => {
+      const graph = fakeTarget();
+
+      for (const group of [
+        orgAdmin,
+        orgDeveloper,
+        createTestGroup({ role: 'graph-admin', resources: [graph.targetId] }),
+      ]) {
+        expect(createTestRBACEvaluator(group).canManageOverrides(graph)).toBe(true);
+      }
+    });
+
+    test('Check approver granted the namespace of the graph with graph read access can manage the overrides of the graph', () => {
+      const ns = fakeNamespace();
+      const graph = fakeTarget({ namespace: ns.id });
+
+      for (const readAccess of [
+        graphViewer,
+        orgViewer,
+        createTestGroup({ role: 'graph-viewer', resources: [graph.targetId] }),
+      ]) {
+        expect(createTestRBACEvaluator(readAccess, namespaceApprover(ns.id)).canManageOverrides(graph)).toBe(true);
+      }
+    });
+
+    test('Check approver granted every namespace with graph read access can manage the overrides of the graph', () => {
+      const rbac = createTestRBACEvaluator(graphViewer, createTestGroup({ role: 'subgraph-check-approver' }));
+
+      expect(rbac.canManageOverrides(fakeTarget())).toBe(true);
+    });
+
+    test('Check approver granted specific subgraphs cannot manage the overrides of the graph, even when they are every subgraph of the namespace', () => {
+      const ns = fakeNamespace();
+      const graph = fakeTarget({ namespace: ns.id });
+      const rbac = createTestRBACEvaluator(
+        graphViewer,
+        approver(fakeTarget({ namespace: ns.id }), fakeTarget({ namespace: ns.id })),
+      );
+
+      expect(rbac.canManageOverrides(graph)).toBe(false);
+    });
+
+    test('Check approver granted another namespace cannot manage the overrides of the graph', () => {
+      const rbac = createTestRBACEvaluator(graphViewer, namespaceApprover(fakeNamespace().id));
+
+      expect(rbac.canManageOverrides(fakeTarget())).toBe(false);
+    });
+
+    test('Check approver granted the namespace of the graph without graph read access cannot manage the overrides of the graph', () => {
+      const ns = fakeNamespace();
+      const graph = fakeTarget({ namespace: ns.id });
+
+      for (const readAccess of [
+        createTestGroup({ role: 'graph-viewer', resources: [fakeTarget({ namespace: ns.id }).targetId] }),
+        createTestGroup({ role: 'graph-viewer', namespaces: [fakeNamespace().id] }),
+        namespaceViewer,
+      ]) {
+        expect(createTestRBACEvaluator(readAccess, namespaceApprover(ns.id)).canManageOverrides(graph)).toBe(false);
+      }
+      expect(createTestRBACEvaluator(namespaceApprover(ns.id)).canManageOverrides(graph)).toBe(false);
+    });
+
+    test('Check approver granted every namespace cannot manage the overrides of a graph outside the IdP namespaces', () => {
+      const allowedNs = fakeNamespace();
+      const rbac = new RBACEvaluator(
+        [graphViewer, createTestGroup({ role: 'subgraph-check-approver' })],
+        undefined,
+        false,
+        { kind: 'restricted', namespaceIds: new Set([allowedNs.id]) },
+      );
+
+      expect(rbac.canManageOverrides(fakeTarget({ namespace: allowedNs.id }))).toBe(true);
+      expect(rbac.canManageOverrides(fakeTarget())).toBe(false);
+    });
+
+    test('Other subgraph roles granted the namespace of the graph do not allow managing the overrides of the graph', () => {
+      const ns = fakeNamespace();
+      const graph = fakeTarget({ namespace: ns.id });
+
+      for (const role of ['subgraph-admin', 'subgraph-publisher', 'subgraph-checker', 'subgraph-viewer']) {
+        const rbac = createTestRBACEvaluator(graphViewer, createTestGroup({ role, namespaces: [ns.id] }));
+        expect(rbac.canManageOverrides(graph)).toBe(false);
+      }
+    });
+
+    test('Viewer and namespace roles do not allow managing the overrides of the graph', () => {
+      for (const group of [orgViewer, namespaceAdmin, namespaceViewer, graphViewer]) {
+        expect(createTestRBACEvaluator(group).canManageOverrides(fakeTarget())).toBe(false);
+      }
+    });
+  });
+
   describe('subgraph-admin', () => {
     test('Should have write access to every graph', () => {
       const rbac = createTestRBACEvaluator(subgraphAdmin);
@@ -884,6 +1123,14 @@ function fakeNamespace(id?: string) {
 
 function fakeFeatureFlag(namespace?: string) {
   return { namespaceId: namespace ?? randomUUID() };
+}
+
+function approver(...subgraphs: { targetId: string }[]) {
+  return createTestGroup({ role: 'subgraph-check-approver', resources: subgraphs.map((s) => s.targetId) });
+}
+
+function namespaceApprover(namespaceId: string) {
+  return createTestGroup({ role: 'subgraph-check-approver', namespaces: [namespaceId] });
 }
 
 function fakeTarget(input?: { id?: string; namespace?: string; userId?: string }) {

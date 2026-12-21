@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -10,7 +9,7 @@ import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { defaultRetentionLimitInDays } from '../../constants.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getNamespaceChecksConfig(
   opts: RouterOptions,
@@ -42,12 +41,12 @@ export function getNamespaceChecksConfig(
       throw new UnauthorizedError();
     }
 
-    const changeRetention = await orgRepo.getFeature({
+    const changeRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'breaking-change-retention',
     });
 
-    const timeframeLimitInDays = changeRetention?.limit ?? defaultRetentionLimitInDays;
+    const timeframeLimitInDays = changeRetention.limit;
     return {
       response: {
         code: EnumStatusCode.OK,

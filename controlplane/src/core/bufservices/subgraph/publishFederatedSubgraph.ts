@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
@@ -7,11 +6,11 @@ import {
   PublishFederatedSubgraphResponse,
   SubgraphType,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { isValidUrl } from '@wundergraph/cosmo-shared';
-import { maxRowLimitForChecks } from '../../constants.js';
+import { PlainMessage } from '../../../types/index.js';
 import { buildSchema } from '../../composition/composition.js';
+import { maxRowLimitForChecks } from '../../constants.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -20,6 +19,8 @@ import { ProposalRepository } from '../../repositories/ProposalRepository.js';
 import { SchemaGraphPruningRepository } from '../../repositories/SchemaGraphPruningRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
+import { CompositionService } from '../../services/CompositionService.js';
+import { RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 import {
   clamp,
   convertToSubgraphType,
@@ -31,12 +32,11 @@ import {
   getLogger,
   handleError,
   isValidGraphName,
-  isValidGrpcNamingScheme,
   isValidLabels,
   isValidPluginVersion,
+  validateSubgraphRouting,
 } from '../../util.js';
 import { OrganizationWebhookService } from '../../webhooks/OrganizationWebhookService.js';
-import { CompositionService } from '../../services/CompositionService.js';
 
 export function publishFederatedSubgraph(
   opts: RouterOptions,
@@ -149,6 +149,7 @@ export function publishFederatedSubgraph(
           schemaSDL: subgraphSchemaSDL,
           routerCompatibilityVersion,
           isDeleted: false,
+          approvedOnly: true,
         });
         if (matches.length === 0) {
           const message = `The subgraph ${req.name}'s schema does not match to this subgraph's schema in any approved proposal.`;
@@ -331,100 +332,28 @@ export function publishFederatedSubgraph(
         };
       }
 
-      if (isEventDrivenGraph) {
-        if (req.routingUrl !== undefined) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details: `An Event-Driven Graph must not define a routing URL`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
-        if (req.subscriptionUrl !== undefined) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details: `An Event-Driven Graph must not define a subscription URL`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
-        if (req.subscriptionProtocol !== undefined) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details: `An Event-Driven Graph must not define a subscription protocol`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
-        if (req.websocketSubprotocol !== undefined) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details: `An Event-Driven Graph must not define a websocket subprotocol.`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
-      } else if (req.type !== SubgraphType.GRPC_PLUGIN) {
-        if (!isValidUrl(routingUrl)) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details: routingUrl
-                ? `Routing URL "${routingUrl}" is not a valid URL.`
-                : req.isFeatureSubgraph
-                  ? `A valid, non-empty routing URL is required to create and publish a feature subgraph.`
-                  : `A valid, non-empty routing URL is required to create and publish a non-Event-Driven subgraph.`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
-        // For GRPC_SERVICE subgraphs, validate that routing URL follows gRPC naming scheme
-        if (req.type === SubgraphType.GRPC_SERVICE && !isValidGrpcNamingScheme(routingUrl)) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details:
-                `Routing URL must follow gRPC naming scheme. ` +
-                `See https://grpc.io/docs/guides/custom-name-resolution/ for examples.`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
+      const routingViolation = validateSubgraphRouting({
+        isEventDrivenGraph,
+        routingUrl: req.routingUrl,
+        subscriptionUrl: req.subscriptionUrl,
+        subscriptionProtocol: req.subscriptionProtocol,
+        websocketSubprotocol: req.websocketSubprotocol,
+        routingUrlRequirement: req.type === SubgraphType.GRPC_PLUGIN ? 'skipped' : 'required',
+        isGrpcService: req.type === SubgraphType.GRPC_SERVICE,
+        isFeatureSubgraph: req.isFeatureSubgraph,
+      });
 
-        if (req.subscriptionUrl && !isValidUrl(req.subscriptionUrl)) {
-          return {
-            response: {
-              code: EnumStatusCode.ERR,
-              details: `Subscription URL "${req.subscriptionUrl}" is not a valid URL`,
-            },
-            compositionErrors: [],
-            deploymentErrors: [],
-            compositionWarnings: [],
-            proposalMatchMessage,
-          };
-        }
+      if (routingViolation) {
+        return {
+          response: {
+            code: EnumStatusCode.ERR,
+            details: routingViolation,
+          },
+          compositionErrors: [],
+          deploymentErrors: [],
+          compositionWarnings: [],
+          proposalMatchMessage,
+        };
       }
 
       if (!isValidGraphName(req.name)) {
@@ -442,12 +371,11 @@ export function publishFederatedSubgraph(
 
       if (req.type === SubgraphType.GRPC_PLUGIN) {
         const count = await pluginRepo.count({ namespaceId: namespace.id });
-        const feature = await orgRepo.getFeature({
+        const feature = await orgRepo.getEffectiveFeature({
           organizationId: authContext.organizationId,
           featureId: 'plugins',
         });
-        const limit = feature?.limit === -1 ? 0 : (feature?.limit ?? 0);
-        if (count >= limit) {
+        if (count >= feature.limit) {
           return {
             response: {
               code: EnumStatusCode.ERR_LIMIT_REACHED,
@@ -462,28 +390,30 @@ export function publishFederatedSubgraph(
       }
 
       // Create the subgraph if it doesn't exist
-      subgraph = await subgraphRepo.create({
-        name: req.name,
-        namespace: req.namespace,
-        namespaceId: namespace.id,
-        createdBy: authContext.userId,
-        labels: req.labels,
-        isEventDrivenGraph,
-        routingUrl,
-        subscriptionUrl: req.subscriptionUrl,
-        subscriptionProtocol:
-          req.subscriptionProtocol === undefined ? undefined : formatSubscriptionProtocol(req.subscriptionProtocol),
-        websocketSubprotocol:
-          req.websocketSubprotocol === undefined ? undefined : formatWebsocketSubprotocol(req.websocketSubprotocol),
-        featureSubgraphOptions:
-          req.isFeatureSubgraph && baseSubgraphID !== ''
-            ? {
-                isFeatureSubgraph: req.isFeatureSubgraph || false,
-                baseSubgraphID,
-              }
-            : undefined,
-        type: formatSubgraphType(req.type),
-      });
+      [subgraph] = await subgraphRepo.create([
+        {
+          name: req.name,
+          namespace: req.namespace,
+          namespaceId: namespace.id,
+          createdBy: authContext.userId,
+          labels: req.labels,
+          isEventDrivenGraph,
+          routingUrl,
+          subscriptionUrl: req.subscriptionUrl,
+          subscriptionProtocol:
+            req.subscriptionProtocol === undefined ? undefined : formatSubscriptionProtocol(req.subscriptionProtocol),
+          websocketSubprotocol:
+            req.websocketSubprotocol === undefined ? undefined : formatWebsocketSubprotocol(req.websocketSubprotocol),
+          featureSubgraphOptions:
+            req.isFeatureSubgraph && baseSubgraphID !== ''
+              ? {
+                  isFeatureSubgraph: req.isFeatureSubgraph || false,
+                  baseSubgraphID,
+                }
+              : undefined,
+          type: formatSubgraphType(req.type),
+        },
+      ]);
 
       if (!subgraph) {
         throw new Error(`Subgraph '${req.name}' could not be created`);
@@ -499,7 +429,7 @@ export function publishFederatedSubgraph(
         auditableDisplayName: subgraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: subgraph.namespaceId,
         targetNamespaceDisplayName: subgraph.namespace,
       });
@@ -561,51 +491,61 @@ export function publishFederatedSubgraph(
       }
     }
 
-    const { deploymentErrors, compositionErrors, compositionWarnings, updatedFederatedGraphs, subgraphChanged } =
-      await opts.db.transaction((tx) => {
-        const subgraphRepo = new SubgraphRepository(logger, tx, authContext.organizationId);
-        const compositionService = new CompositionService(
-          tx,
-          authContext.organizationId,
-          logger,
-          { cdnBaseUrl: opts.cdnBaseUrl, webhookJWTSecret: opts.admissionWebhookJWTSecret },
-          opts.blobStorage,
-          opts.chClient,
-          opts.webhookProxyUrl,
-          req.disableResolvabilityValidation,
-        );
+    // The transaction is managed by `SubgraphRepository.update`
+    // Avoid wrapping this code in a transaction so the whole composition and file upload does not block it.
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
 
-        return subgraphRepo.update(
-          {
-            targetId: subgraph.targetId,
-            labels: subgraph.labels,
-            unsetLabels: false,
-            schemaSDL: subgraphSchemaSDL,
-            updatedBy: authContext.userId,
-            namespaceId: namespace.id,
-            isV2Graph,
-            proto:
-              subgraph.type === 'grpc_plugin'
+    const compositionService = new CompositionService(
+      opts.db,
+      authContext.organizationId,
+      logger,
+      { cdnBaseUrl: opts.cdnBaseUrl, webhookJWTSecret: opts.admissionWebhookJWTSecret },
+      opts.blobStorage,
+      opts.chClient,
+      opts.webhookProxyUrl,
+      req.disableResolvabilityValidation,
+      mapperUpdater,
+    );
+
+    const { deploymentErrors, compositionErrors, compositionWarnings, updatedFederatedGraphs, subgraphChanged } =
+      await subgraphRepo.update(
+        {
+          targetId: subgraph.targetId,
+          labels: subgraph.labels,
+          unsetLabels: false,
+          schemaSDL: subgraphSchemaSDL,
+          updatedBy: authContext.userId,
+          namespaceId: namespace.id,
+          isV2Graph,
+          proto:
+            subgraph.type === 'grpc_plugin'
+              ? {
+                  schema: req.proto?.schema || '',
+                  mappings: req.proto?.mappings || '',
+                  lock: req.proto?.lock || '',
+                  pluginData: {
+                    platforms: req.proto?.platforms || [],
+                    version: req.proto?.version || '',
+                  },
+                }
+              : subgraph.type === 'grpc_service'
                 ? {
                     schema: req.proto?.schema || '',
                     mappings: req.proto?.mappings || '',
                     lock: req.proto?.lock || '',
-                    pluginData: {
-                      platforms: req.proto?.platforms || [],
-                      version: req.proto?.version || '',
-                    },
                   }
-                : subgraph.type === 'grpc_service'
-                  ? {
-                      schema: req.proto?.schema || '',
-                      mappings: req.proto?.mappings || '',
-                      lock: req.proto?.lock || '',
-                    }
-                  : undefined,
-          },
-          compositionService,
-        );
-      });
+                : undefined,
+        },
+        compositionService,
+      );
+
+    deploymentErrors.push(...(await mapperUpdater.flush()));
 
     // if this subgraph is part of a proposal, mark the proposal subgraph as published
     // and if all proposal subgraphs are published, collect proposal details for the webhook
@@ -701,7 +641,7 @@ export function publishFederatedSubgraph(
       auditableDisplayName: subgraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: subgraph.namespaceId,
       targetNamespaceDisplayName: subgraph.namespace,
     });
@@ -723,12 +663,12 @@ export function publishFederatedSubgraph(
       // Best effort approach. This way of counting tokens is not accurate.
       subgraph.schemaSDL.length <= 10_000
     ) {
-      const feature = await orgRepo.getFeature({
+      const feature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'ai',
       });
 
-      if (feature?.enabled) {
+      if (feature.enabled) {
         try {
           await opts.queues.readmeQueue.addJob({
             organizationId: authContext.organizationId,

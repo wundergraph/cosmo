@@ -4,6 +4,7 @@ import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb
 import { joinLabel } from '@wundergraph/cosmo-shared';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { RouterConfig } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
+import { Label } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { normalizeString } from '../../composition/tests/utils/utils.js';
 import { afterAllSetup, beforeAllSetup, genID, genUniqueLabel } from '../src/core/test-util.js';
 import { unsuccessfulBaseCompositionError } from '../src/core/errors/errors.js';
@@ -12,6 +13,7 @@ import {
   assertFeatureFlagExecutionConfig,
   assertNumberOfCompositions,
   createAndPublishSubgraph,
+  createFeatureFlag,
   createFederatedGraph,
   createNamespace,
   createThenPublishSubgraph,
@@ -19,10 +21,13 @@ import {
   DEFAULT_ROUTER_URL,
   DEFAULT_SUBGRAPH_URL_ONE,
   DEFAULT_SUBGRAPH_URL_TWO,
+  featureFlagIntegrationTestSetUp,
+  getDebugTestOptions,
   SetupTest,
 } from './test-util.js';
 
 const schemaDefinition = `schema {\n  query: Query\n}\n\n`;
+const isDebugMode = false;
 let dbname = '';
 
 vi.mock('../src/core/clickhouse/index.js', () => {
@@ -102,7 +107,7 @@ describe('Contract tests', () => {
     expect(contractGraphRes.graph?.routingURL).toBe('http://localhost:8081');
     expect(contractGraphRes.graph?.readme).toBe('test');
     expect(contractGraphRes.graph?.supportsFederation).toEqual(true);
-    expect(blobStorage.keys().length).toBe(2);
+    expect(blobStorage.keys().length).toBe(4);
   });
 
   test('that a contract is created for a federated graph with included tags', async (testContext) => {
@@ -156,11 +161,11 @@ describe('Contract tests', () => {
     expect(contractGraphRes.graph?.routingURL).toBe('http://localhost:8081');
     expect(contractGraphRes.graph?.readme).toBe('test');
     expect(contractGraphRes.graph?.supportsFederation).toEqual(true);
-    expect(blobStorage.keys().length).toBe(2);
+    expect(blobStorage.keys().length).toBe(4);
   });
 
-  test('that an error is returned if a contract is created with both excluded and included tags', async (testContext) => {
-    const { client, server } = await SetupTest({ dbname, chClient });
+  test('that a contract is created with both excluded and included tags', async (testContext) => {
+    const { blobStorage, client, server } = await SetupTest({ dbname, chClient });
     testContext.onTestFinished(() => server.close());
 
     const subgraphName = genID('subgraph');
@@ -168,7 +173,7 @@ describe('Contract tests', () => {
     const contractGraphName = genID('contract');
     const label = genUniqueLabel('label');
 
-    const subgraphSchemaSDL = 'type Query { hello: String!, hi: String! @tag(name: "test") }';
+    const subgraphSchemaSDL = 'type Query @tag(name: "include") { hello: String!, hi: String! @tag(name: "exclude") }';
 
     await createThenPublishSubgraph(
       client,
@@ -191,11 +196,29 @@ describe('Contract tests', () => {
       readme: 'test',
     });
 
-    expect(createContractResponse.response?.code).toBe(1);
-    expect(createContractResponse.response?.details).toBe(
-      `The "exclude" and "include" options for tags are currently mutually exclusive.` +
-        ` Both options have been provided, but one of the options must be empty or unset.`,
-    );
+    expect(createContractResponse.response?.code).toBe(0);
+
+    const fedGraphRes = await client.getFederatedGraphByName({
+      name: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+    expect(fedGraphRes.graph?.name).toBe(fedGraphName);
+
+    const contractGraphRes = await client.getFederatedGraphByName({
+      name: contractGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+    expect(contractGraphRes.graph?.namespace).toBe(DEFAULT_NAMESPACE);
+    expect(contractGraphRes.subgraphs.length).toBe(1);
+    expect(contractGraphRes.subgraphs[0].name).toBe(subgraphName);
+    expect(contractGraphRes.graph?.contract?.sourceFederatedGraphId).toBe(fedGraphRes.graph?.id);
+    expect(contractGraphRes.graph?.contract?.excludeTags).toEqual(['exclude']);
+    expect(contractGraphRes.graph?.contract?.includeTags).toEqual(['include']);
+    expect(contractGraphRes.graph?.labelMatchers).toEqual(fedGraphRes.graph?.labelMatchers);
+    expect(contractGraphRes.graph?.routingURL).toBe('http://localhost:8081');
+    expect(contractGraphRes.graph?.readme).toBe('test');
+    expect(contractGraphRes.graph?.supportsFederation).toEqual(true);
+    expect(blobStorage.keys().length).toBe(4);
   });
 
   test('that the exclude tags of a contract are updated', async (testContext) => {
@@ -302,8 +325,8 @@ describe('Contract tests', () => {
     expect(contractGraphUpdatedRes.graph?.contract?.includeTags).toEqual(['new']);
   });
 
-  test('that an error is returned if a contract is updated with both excludes and includes', async (testContext) => {
-    const { client, server } = await SetupTest({ dbname, chClient });
+  test('that a contract is updated with both excludes and includes', async (testContext) => {
+    const { blobStorage, client, server } = await SetupTest({ dbname, chClient });
     testContext.onTestFinished(() => server.close());
 
     const subgraphName = genID('subgraph');
@@ -311,7 +334,7 @@ describe('Contract tests', () => {
     const contractGraphName = genID('contract');
     const label = genUniqueLabel('label');
 
-    const subgraphSchemaSDL = 'type Query { hello: String!, hi: String! @tag(name: "test") }';
+    const subgraphSchemaSDL = 'type Query @tag(name: "include") { hello: String!, hi: String! @tag(name: "exclude") }';
 
     await createThenPublishSubgraph(
       client,
@@ -328,30 +351,45 @@ describe('Contract tests', () => {
       name: contractGraphName,
       namespace: DEFAULT_NAMESPACE,
       sourceGraphName: fedGraphName,
-      includeTags: ['test'],
+      includeTags: ['include'],
       routingUrl: 'http://localhost:8081',
       readme: 'test',
     });
 
-    const contractGraphRes = await client.getFederatedGraphByName({
+    const contractGraphResA = await client.getFederatedGraphByName({
       name: contractGraphName,
       namespace: DEFAULT_NAMESPACE,
     });
-    expect(contractGraphRes.graph?.contract?.excludeTags).toEqual([]);
-    expect(contractGraphRes.graph?.contract?.includeTags).toEqual(['test']);
+    expect(contractGraphResA.graph?.contract?.excludeTags).toEqual([]);
+    expect(contractGraphResA.graph?.contract?.includeTags).toEqual(['include']);
 
-    const updateContractResponse = await client.updateContract({
+    await client.updateContract({
       name: contractGraphName,
       namespace: DEFAULT_NAMESPACE,
-      excludeTags: ['test'],
-      includeTags: ['new'],
+      includeTags: ['include'],
+      excludeTags: ['exclude'],
     });
+    const fedGraphRes = await client.getFederatedGraphByName({
+      name: fedGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+    expect(fedGraphRes.graph?.name).toBe(fedGraphName);
 
-    expect(updateContractResponse.response?.code).toBe(1);
-    expect(updateContractResponse.response?.details).toBe(
-      `The "exclude" and "include" options for tags are currently mutually exclusive.` +
-        ` Both options have been provided, but one of the options must be empty or unset.`,
-    );
+    const contractGraphResB = await client.getFederatedGraphByName({
+      name: contractGraphName,
+      namespace: DEFAULT_NAMESPACE,
+    });
+    expect(contractGraphResB.graph?.namespace).toBe(DEFAULT_NAMESPACE);
+    expect(contractGraphResB.subgraphs.length).toBe(1);
+    expect(contractGraphResB.subgraphs[0].name).toBe(subgraphName);
+    expect(contractGraphResB.graph?.contract?.sourceFederatedGraphId).toBe(fedGraphRes.graph?.id);
+    expect(contractGraphResB.graph?.contract?.excludeTags).toEqual(['exclude']);
+    expect(contractGraphResB.graph?.contract?.includeTags).toEqual(['include']);
+    expect(contractGraphResB.graph?.labelMatchers).toEqual(fedGraphRes.graph?.labelMatchers);
+    expect(contractGraphResB.graph?.routingURL).toBe('http://localhost:8081');
+    expect(contractGraphResB.graph?.readme).toBe('test');
+    expect(contractGraphResB.graph?.supportsFederation).toEqual(true);
+    expect(blobStorage.keys().length).toBe(4);
   });
 
   test('that contract tags are updated from exclude to include', async (testContext) => {
@@ -567,7 +605,7 @@ describe('Contract tests', () => {
     });
     expect(contractGraphRes.graph?.contract).toBeDefined();
 
-    expect(blobStorage.keys().length).toBe(2);
+    expect(blobStorage.keys().length).toBe(4);
 
     await client.deleteFederatedGraph({
       name: fedGraphName,
@@ -1006,7 +1044,7 @@ describe('Contract tests', () => {
       readme: 'test',
     });
 
-    expect(blobStorage.keys().length).toBe(2);
+    expect(blobStorage.keys().length).toBe(4);
 
     const deleteRes = await client.deleteMonograph({
       name: monographName,
@@ -1559,9 +1597,9 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    expect(blobStorage.keys()).toHaveLength(1);
+    expect(blobStorage.keys()).toHaveLength(2);
     const baseGraphKey = blobStorage.keys()[0];
-    expect(baseGraphKey).toContain(`${baseGraphResponse.graph!.id}/routerconfigs/latest.json`);
+    expect(baseGraphKey).toContain(`${baseGraphResponse.graph!.id}/manifest/latest.json`);
     await assertFeatureFlagExecutionConfig(blobStorage, baseGraphKey, false);
     // Two subgraph publishes for two compositions, the last of which is failing
     await assertNumberOfCompositions(client, baseGraphName, 2, namespace);
@@ -1580,8 +1618,8 @@ describe('Contract tests', () => {
         ` A contract can only be created if its respective source graph has composed successfully.`,
     );
 
-    // There should still only be a single key in storage
-    expect(blobStorage.keys()).toHaveLength(1);
+    // There should be 2 keys in the storage, the mapper and latest
+    expect(blobStorage.keys()).toHaveLength(2);
     // The contract is rejected, so compositions should return ERR_NOT_FOUND and 0 compositions
     await assertNumberOfCompositions(client, contractName, 0, namespace, EnumStatusCode.ERR_NOT_FOUND);
     // The base graph compositions should remain at 2
@@ -1620,9 +1658,9 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    expect(blobStorage.keys()).toHaveLength(1);
+    expect(blobStorage.keys()).toHaveLength(2);
     const baseGraphKey = blobStorage.keys()[0];
-    expect(baseGraphKey).toContain(`${baseGraphResponse.graph!.id}/routerconfigs/latest.json`);
+    expect(baseGraphKey).toContain(`${baseGraphResponse.graph!.id}/manifest/latest.json`);
     await assertFeatureFlagExecutionConfig(blobStorage, baseGraphKey, false);
     // Two subgraph publishes for two compositions
     await assertNumberOfCompositions(client, baseGraphName, 2, namespace);
@@ -1642,10 +1680,12 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    // There should be two keys (the source graph and the contract)
-    expect(blobStorage.keys()).toHaveLength(2);
-    const contractKey = blobStorage.keys()[1];
-    expect(contractKey).toContain(`${contractResponse.graph!.id}/routerconfigs/latest.json`);
+    // There should be 4 keys (the mapper and latest for both, source graph and the contract)
+    const storageKeys = blobStorage.keys();
+    expect(storageKeys).toHaveLength(4);
+    expect(storageKeys).toEqual(
+      expect.arrayContaining([expect.stringContaining(`${contractResponse.graph!.id}/manifest/latest.json`)]),
+    );
 
     // There should be a composition for the contract
     await assertNumberOfCompositions(client, contractName, 1, namespace);
@@ -1686,7 +1726,7 @@ describe('Contract tests', () => {
   });
 
   test('that a contract with exclude tags uploads the correct client schema to the router', async (testContext) => {
-    const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+    const { client, server, blobStorage, users } = await SetupTest({ dbname, chClient });
     testContext.onTestFinished(() => server.close());
 
     const namespace = genID('namespace').toLowerCase();
@@ -1716,9 +1756,11 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    expect(blobStorage.keys()).toHaveLength(1);
-    const baseGraphKey = blobStorage.keys()[0];
-    expect(baseGraphKey).toContain(`${baseGraphResponse.graph!.id}/routerconfigs/latest.json`);
+    let blobStorageKeys = blobStorage.keys();
+    const baseGraphKey = `${users.adminAliceCompanyA.organizationId}/${baseGraphResponse.graph!.id}/manifest/latest.json`;
+    expect(blobStorageKeys).toHaveLength(2);
+    expect(blobStorageKeys).toEqual(expect.arrayContaining([baseGraphKey]));
+
     await assertFeatureFlagExecutionConfig(blobStorage, baseGraphKey, false);
     // Two subgraph publishes for two compositions
     await assertNumberOfCompositions(client, baseGraphName, 2, namespace);
@@ -1738,10 +1780,11 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    // There should be two keys in storage (source graph and contract)
-    expect(blobStorage.keys()).toHaveLength(2);
-    const contractKey = blobStorage.keys()[1];
-    expect(contractKey).toContain(`${contractResponse.graph!.id}/routerconfigs/latest.json`);
+    // There should be four keys in storage (the mapper and latest for the source graph and contract)
+    blobStorageKeys = blobStorage.keys();
+    const contractKey = `${users.adminAliceCompanyA.organizationId}/${contractResponse.graph!.id}/manifest/latest.json`;
+    expect(blobStorageKeys).toHaveLength(4);
+    expect(blobStorageKeys).toEqual(expect.arrayContaining([contractKey]));
 
     // There should be a composition for the contract
     await assertNumberOfCompositions(client, contractName, 1, namespace);
@@ -1849,8 +1892,8 @@ describe('Contract tests', () => {
     // There should be a new contract composition
     await assertNumberOfCompositions(client, contractName, 2, namespace);
 
-    // There should still be only two keys
-    expect(blobStorage.keys()).toHaveLength(2);
+    // There should still be only four keys
+    expect(blobStorage.keys()).toHaveLength(4);
 
     const newRawExecutionConfig = await blobStorage.getObject({ key: contractKey });
     expect(newRawExecutionConfig).toBeDefined();
@@ -1945,7 +1988,7 @@ describe('Contract tests', () => {
   });
 
   test('that a contract with include tags uploads the correct client schema to the router', async (testContext) => {
-    const { client, server, blobStorage } = await SetupTest({ dbname, chClient });
+    const { client, server, blobStorage, users } = await SetupTest({ dbname, chClient });
     testContext.onTestFinished(() => server.close());
 
     const namespace = genID('namespace').toLowerCase();
@@ -1975,9 +2018,11 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    expect(blobStorage.keys()).toHaveLength(1);
-    const baseGraphKey = blobStorage.keys()[0];
-    expect(baseGraphKey).toContain(`${baseGraphResponse.graph!.id}/routerconfigs/latest.json`);
+    let blobStorageKeys = blobStorage.keys();
+    const baseGraphKey = `${users.adminAliceCompanyA.organizationId}/${baseGraphResponse.graph!.id}/manifest/latest.json`;
+    expect(blobStorageKeys).toHaveLength(2);
+    expect(blobStorageKeys).toEqual(expect.arrayContaining([baseGraphKey]));
+
     await assertFeatureFlagExecutionConfig(blobStorage, baseGraphKey, false);
     // Two subgraph publishes for two compositions
     await assertNumberOfCompositions(client, baseGraphName, 2, namespace);
@@ -1997,10 +2042,11 @@ describe('Contract tests', () => {
       namespace,
     });
 
-    // There should be two keys in storage (source graph and contract)
-    expect(blobStorage.keys()).toHaveLength(2);
-    const contractKey = blobStorage.keys()[1];
-    expect(contractKey).toContain(`${contractResponse.graph!.id}/routerconfigs/latest.json`);
+    // There should be four keys in storage (the mapper and latest for the source graph and contract)
+    blobStorageKeys = blobStorage.keys();
+    const contractKey = `${users.adminAliceCompanyA.organizationId}/${contractResponse.graph!.id}/manifest/latest.json`;
+    expect(blobStorageKeys).toHaveLength(4);
+    expect(blobStorageKeys).toEqual(expect.arrayContaining([contractKey]));
 
     // There should be a composition for the contract
     await assertNumberOfCompositions(client, contractName, 1, namespace);
@@ -2105,8 +2151,8 @@ describe('Contract tests', () => {
     // There should be a new contract composition
     await assertNumberOfCompositions(client, contractName, 2, namespace);
 
-    // There should still be only two keys
-    expect(blobStorage.keys()).toHaveLength(2);
+    // There should still be only four keys
+    expect(blobStorage.keys()).toHaveLength(4);
 
     const newRawExecutionConfig = await blobStorage.getObject({ key: contractKey });
     expect(newRawExecutionConfig).toBeDefined();
@@ -2195,4 +2241,76 @@ describe('Contract tests', () => {
     `),
     );
   });
+
+  test(
+    'that a contract is not composed multiple times when a feature subgraph is published',
+    getDebugTestOptions(isDebugMode),
+    async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const namespace = genID('namespace').toLowerCase();
+      const labels: Label[] = [];
+      const baseGraphName = genID('baseFederatedGraph');
+      const contractName = genID('contract');
+      const ffName = genID('featureFlag');
+
+      await createNamespace(client, namespace);
+      await featureFlagIntegrationTestSetUp(
+        client,
+        [
+          { name: 'users', hasFeatureSubgraph: true },
+          { name: 'products-standalone', hasFeatureSubgraph: true },
+        ],
+        baseGraphName,
+        labels,
+        namespace,
+      );
+
+      // Create a contract
+      const createContractResponse = await client.createContract({
+        name: contractName,
+        namespace,
+        sourceGraphName: baseGraphName,
+        excludeTags: [],
+        includeTags: [],
+        routingUrl: 'http://localhost:8081',
+        readme: 'test',
+      });
+
+      expect(createContractResponse.response?.code).toBe(EnumStatusCode.OK);
+
+      // Create a feature flag
+      await createFeatureFlag(client, ffName, labels, ['products-standalone-feature'], namespace, true);
+
+      /**
+       * We expect the base graph and contract to be composed once
+       */
+      await assertNumberOfCompositions(client, baseGraphName, 1, namespace, EnumStatusCode.OK, true);
+      await assertNumberOfCompositions(client, contractName, 1, namespace, EnumStatusCode.OK, true);
+
+      // We expect to see feature flag to be composed
+      await assertNumberOfCompositions(client, baseGraphName, 2, namespace);
+      await assertNumberOfCompositions(client, contractName, 2, namespace);
+
+      // Update the feature subgraph
+      const updateFeatureSubgraphResp = await client.publishFederatedSubgraph({
+        name: 'products-standalone-feature',
+        namespace,
+        schema: fs
+          .readFileSync(join(process.cwd(), `test/test-data/feature-flags/products-feature-update.graphql`))
+          .toString(),
+      });
+
+      expect(updateFeatureSubgraphResp.response?.code).toBe(EnumStatusCode.OK);
+
+      // We expect to not see a new composition for both the base graph and contract
+      await assertNumberOfCompositions(client, baseGraphName, 1, namespace, EnumStatusCode.OK, true);
+      await assertNumberOfCompositions(client, contractName, 1, namespace, EnumStatusCode.OK, true);
+
+      // But expect a new composition for the feature flag
+      await assertNumberOfCompositions(client, baseGraphName, 3, namespace);
+      await assertNumberOfCompositions(client, contractName, 3, namespace);
+    },
+  );
 });

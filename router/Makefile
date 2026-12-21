@@ -23,9 +23,12 @@ test-coverage:
 
 test-fresh: clean-testcache test
 
+.PHONY: lint lint-fix
 lint:
-	go vet ./...
-	staticcheck ./...
+	golangci-lint run
+
+lint-fix:
+	golangci-lint run --fix
 
 clean-testcache:
 	go clean -testcache

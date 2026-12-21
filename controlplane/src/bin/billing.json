@@ -7,7 +7,7 @@
       "weight": 0,
       "features": [
         { "id": "router", "description": "Self-Hosted Router" },
-        { "id": "users", "description": "1 User", "limit": 1 },
+        { "id": "users", "description": "3 users", "limit": 3 },
         {
           "id": "federated-graphs",
           "description": "1 Federated Graph",
@@ -33,7 +33,8 @@
           "id": "plugins",
           "description": "3 Plugins",
           "limit": 3
-        }
+        },
+        { "id": "persisted-operations", "limit": 3000 }
       ]
     },
     "launch@1": {
@@ -80,6 +81,7 @@
           "description": "10 Plugins",
           "limit": 10
         },
+        { "id": "persisted-operations", "limit": 3000 },
         { "id": "proposals", "description": "Proposals" }
       ]
     },
@@ -109,7 +111,7 @@
         },
         {
           "id": "support",
-          "description": "Slack Connect / Private Discord Channel"
+          "description": "Private Discord Channel"
         },
         { "id": "analytics-retention", "limit": 14 },
         { "id": "tracing-retention", "limit": 14 },
@@ -133,6 +135,7 @@
           "description": "20 Plugins",
           "limit": 20
         },
+        { "id": "persisted-operations", "limit": 3000 },
         { "id": "proposals", "description": "Proposals" }
       ]
     },
@@ -189,11 +192,17 @@
           "description": "Custom Number of Plugins",
           "limit": 30
         },
+        { "id": "persisted-operations", "limit": 3000 },
         { "id": "proposals", "description": "Proposals" },
         {
           "id": "subgraph-check-extensions",
           "description": "Subgraph Check Extensions"
-        }
+        },
+        {
+          "id": "login-method-restrictions",
+          "description": "Restrict login methods per organization and namespace"
+        },
+        { "id": "audit-log-streaming", "description": "Audit Log Streaming" }
       ]
     }
   }

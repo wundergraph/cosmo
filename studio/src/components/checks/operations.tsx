@@ -1,4 +1,6 @@
 import { FieldUsageSheet } from '@/components/analytics/field-usage';
+import { useCheckParams } from '@/hooks/use-check-params';
+import { parseAsString, useQueryStates } from 'nuqs';
 import { ChangesTable } from '@/components/checks/changes-table';
 import { EmptyState } from '@/components/empty-state';
 import { GraphContext } from '@/components/layout/graph-layout';
@@ -12,14 +14,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import { ClearableInput } from '@/components/ui/clearable-input';
 import { Loader } from '@/components/ui/loader';
 import { useToast } from '@/components/ui/use-toast';
 import { formatDateTime } from '@/lib/format-date';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery } from '@connectrpc/connect-query';
 import { CheckCircleIcon, ExclamationTriangleIcon, NoSymbolIcon } from '@heroicons/react/24/outline';
-import { ChevronDownIcon, Cross1Icon, InfoCircledIcon, MagnifyingGlassIcon, Share1Icon } from '@radix-ui/react-icons';
+import { ChevronDownIcon, InfoCircledIcon, MagnifyingGlassIcon, Share1Icon } from '@radix-ui/react-icons';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   createIgnoreOverridesForAllOperations,
@@ -30,11 +32,12 @@ import {
   removeOperationOverrides,
   toggleChangeOverridesForAllOperations,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform-PlatformService_connectquery';
+import { create } from '@bufbuild/protobuf';
+import { OverrideChangeSchema } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import copy from 'copy-to-clipboard';
 import Fuse from 'fuse.js';
-import { useRouter } from 'next/router';
+import { pageParam, usePaginationParams } from '@/hooks/use-pagination-params';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useApplyParams } from '../analytics/use-apply-params';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { OperationContentDialog } from './operation-content';
@@ -111,14 +114,12 @@ const CopyableOperationHash = ({ hash }: { hash: string }) => {
 
 export const CheckOperations = () => {
   const graphContext = useContext(GraphContext);
-  const router = useRouter();
   const { toast } = useToast();
-  const pageNumber = router.query.page ? parseInt(router.query.page as string) : 1;
-  const limit = Number.parseInt((router.query.pageSize as string) || '10');
+  const { pageNumber, pageSize: limit, offset } = usePaginationParams();
 
-  const id = router.query.checkId as string;
+  const { checkId: id } = useCheckParams();
 
-  const [search, setSearch] = useState(router.query.search as string);
+  const [{ search }, setSearch] = useQueryStates({ search: parseAsString.withDefault(''), page: pageParam });
   const [debouncedSearch] = useDebounce(search, 500);
   const [applyOnlyFiltered, setApplyOnlyFiltered] = useState(false);
 
@@ -128,14 +129,17 @@ export const CheckOperations = () => {
       checkId: id,
       graphName: graphContext?.graph?.name,
       namespace: graphContext?.graph?.namespace,
-      limit: limit > 200 ? 200 : limit,
-      offset: (pageNumber - 1) * limit,
+      limit,
+      offset,
       search: debouncedSearch,
     },
     {
       enabled: !!graphContext?.graph?.name,
     },
   );
+
+  const canOverrideCheckChanges = data?.canOverrideCheckChanges ?? false;
+  const canIgnoreOperations = data?.canIgnoreOperations ?? false;
 
   const { mutate: createOverrides, isPending: creatingOverrides } = useMutation(createOperationOverrides, {
     onSuccess: (d) => {
@@ -263,8 +267,6 @@ export const CheckOperations = () => {
     },
   );
 
-  const applyParams = useApplyParams();
-
   const copyLink = (hash: string) => {
     const [base, _] = window.location.href.split('?');
     const link = base + `?search=${hash.slice(0, 6)}`;
@@ -314,40 +316,25 @@ export const CheckOperations = () => {
   return (
     <div className=" flex h-full flex-col px-4 lg:px-6">
       <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <MagnifyingGlassIcon className="absolute bottom-0 left-3 top-0 my-auto" />
-          <Input
-            placeholder="Search by hash or name"
-            className="pl-8 pr-10"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              applyParams({ search: e.target.value });
-            }}
-          />
-          {search && (
-            <Button
-              variant="ghost"
-              className="absolute bottom-0 right-0 top-0 my-auto rounded-l-none"
-              onClick={() => {
-                setSearch('');
-                applyParams({ search: null });
-              }}
-            >
-              <Cross1Icon />
-            </Button>
-          )}
-        </div>
+        <ClearableInput
+          icon={<MagnifyingGlassIcon />}
+          containerClassName="flex-1"
+          placeholder="Search by hash or name"
+          clearLabel="Clear search"
+          value={search}
+          onChange={(e) => setSearch({ search: e.target.value, page: null })}
+          onClear={search ? () => setSearch({ search: null, page: null }) : undefined}
+        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary">
+            <Button variant="secondary" disabled={!canOverrideCheckChanges && !canIgnoreOperations}>
               Overrides
               <ChevronDownIcon className="ml-2" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              disabled={togglingGlobalChangeOverrides}
+              disabled={!canOverrideCheckChanges || togglingGlobalChangeOverrides}
               onClick={() => {
                 toggleGlobalChangeOverrides({
                   checkId: id,
@@ -368,7 +355,7 @@ export const CheckOperations = () => {
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              disabled={creatingGlobalIgnoreOverrides || doAllOperationsHaveIgnoreAllOverride}
+              disabled={!canIgnoreOperations || creatingGlobalIgnoreOverrides || doAllOperationsHaveIgnoreAllOverride}
               onClick={() => {
                 createGlobalIgnoreOverrides({
                   checkId: id,
@@ -459,28 +446,38 @@ export const CheckOperations = () => {
                           {!hasIgnoreAllOverride && (
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
-                                <Button size="sm" variant="secondary">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={!canOverrideCheckChanges && !canIgnoreOperations}
+                                >
                                   Overrides
                                   <ChevronDownIcon className="ml-2" />
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
                                 <DropdownMenuItem
-                                  disabled={removingOverrides || creatingOverrides}
+                                  disabled={!canOverrideCheckChanges || removingOverrides || creatingOverrides}
                                   onClick={() => {
                                     doAllChangesHaveOverrides
                                       ? removeOverrides({
                                           graphName: graphContext?.graph?.name,
                                           namespace: graphContext?.graph?.namespace,
                                           operationHash: hash,
-                                          changes: impactingChanges,
+                                          checkId: id,
+                                          changes: impactingChanges.map((c) =>
+                                            create(OverrideChangeSchema, { changeType: c.changeType, path: c.path }),
+                                          ),
                                         })
                                       : createOverrides({
                                           graphName: graphContext?.graph?.name,
                                           namespace: graphContext?.graph?.namespace,
                                           operationHash: hash,
                                           operationName: name,
-                                          changes: impactingChanges,
+                                          checkId: id,
+                                          changes: impactingChanges.map((c) =>
+                                            create(OverrideChangeSchema, { changeType: c.changeType, path: c.path }),
+                                          ),
                                         });
                                   }}
                                   className="cursor-pointer flex-col items-start gap-1"
@@ -494,7 +491,7 @@ export const CheckOperations = () => {
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
-                                  disabled={ignoring}
+                                  disabled={!canIgnoreOperations || ignoring}
                                   onClick={() => {
                                     createIgnoreAll({
                                       operationHash: hash,
@@ -526,6 +523,7 @@ export const CheckOperations = () => {
                             size="sm"
                             variant="secondary"
                             className="mt-4"
+                            disabled={!canIgnoreOperations}
                             isLoading={removing}
                             onClick={() =>
                               removeIgnoreAll({
@@ -552,6 +550,7 @@ export const CheckOperations = () => {
                         }
                         trafficCheckDays={data.trafficCheckDays}
                         createdAt={data.createdAt}
+                        canOverrideCheckChanges={canOverrideCheckChanges}
                       />
                     </div>
                   </AccordionContent>

@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -11,6 +10,7 @@ import { OrganizationRepository } from '../../repositories/OrganizationRepositor
 import type { RouterOptions } from '../../routes.js';
 import { clamp, enrichLogger, getLogger, handleError, validateDateRanges } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getAuditLogs(
   opts: RouterOptions,
@@ -30,13 +30,13 @@ export function getAuditLogs(
       throw new UnauthorizedError();
     }
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
 
     const { dateRange } = validateDateRanges({
-      limit: analyticsRetention?.limit ?? 7,
+      limit: analyticsRetention.limit,
       dateRange: {
         start: req.startDate,
         end: req.endDate,
@@ -71,7 +71,7 @@ export function getAuditLogs(
       endDate: dateRange.end,
     });
 
-    const logs: PlainMessage<AuditLog>[] = auditLogs.map((log) => ({
+    const logs = auditLogs.map((log) => ({
       actorDisplayName: log.actorDisplayName ?? '',
       actorType: log.actorType ?? '',
       apiKeyName: log.apiKeyName ?? '',

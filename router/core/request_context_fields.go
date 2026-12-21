@@ -4,15 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/wundergraph/cosmo/router/internal/expr"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/wundergraph/cosmo/router/internal/expr"
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/wundergraph/cosmo/router/internal/requestlogger"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/logging"
+	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -107,12 +109,21 @@ func RouterAccessLogsFieldHandler(
 	resFields = processCustomAttributes(attributes, responseHeader, resFields, request, reqContext, passedErr)
 
 	if reqContext != nil {
-		copyContext := reqContext.expressionContext.Clone()
-		copyContext.Request.Error = WrapExprError(reqContext.expressionContext.Request.Error)
-		resFields = processExpressionAttributes(logger, exprAttributes, resFields, copyContext)
+		resFields = processExpressionAttributes(logger, exprAttributes, resFields, accessLogExpressionContext(reqContext))
 	}
 
 	return resFields
+}
+
+// accessLogExpressionContext lazily snapshots the expression context for router access logs.
+// It is only called sequentially after request handling, so no synchronization is needed.
+func accessLogExpressionContext(reqContext *requestContext) *expr.Context {
+	if reqContext.accessLogExprContext == nil {
+		ctx := reqContext.expressionContext.Clone()
+		ctx.Request.Error = WrapExprError(ctx.Request.Error)
+		reqContext.accessLogExprContext = ctx
+	}
+	return reqContext.accessLogExprContext
 }
 
 func SubgraphAccessLogsFieldHandler(
@@ -158,7 +169,14 @@ func processExpressionAttributes(
 	for _, exprField := range exprAttributes {
 		result, err := expr.ResolveAnyExpression(exprField.Expr, *overrideExprContext)
 		if err != nil {
-			logger.Error("unable to process expression for access logs", zap.String("fieldKey", exprField.Key), zap.Error(err))
+			// Expression resolution failures at request time are almost always driven by
+			// request/response data (e.g. an absent or non-numeric header passed to
+			// date/float), not by a broken configuration: invalid expressions are
+			// rejected at startup during compilation. Log at debug to avoid flooding the access
+			// log on the hot path, and fall back to the configured default so the field still
+			// behaves as documented (the field is skipped when no default is set).
+			logger.Debug("unable to process expression for access logs", zap.String("fieldKey", exprField.Key), zap.Error(err))
+			resFields = append(resFields, NewExpressionLogField("", exprField.Key, exprField.Default))
 			continue
 		}
 		resFields = append(resFields, NewExpressionLogField(result, exprField.Key, exprField.Default))
@@ -210,7 +228,7 @@ func getCustomDynamicAttributeValue(
 	attribute *config.CustomDynamicAttribute,
 	reqContext *requestContext,
 	err any,
-) interface{} {
+) any {
 	if attribute == nil || attribute.ContextField == "" {
 		return ""
 	}
@@ -304,9 +322,18 @@ func LogLevelHandler(r *http.Request) zapcore.Level {
 		return zapcore.InfoLevel
 	}
 
-	if reqContext.error != nil && !errors.Is(reqContext.error, context.Canceled) {
+	if reqContext.error != nil && !errors.Is(reqContext.error, context.Canceled) && !isDeliveryGuaranteeRejection(reqContext.error) {
 		return zapcore.ErrorLevel
 	}
 
 	return zapcore.InfoLevel
+}
+
+// isDeliveryGuaranteeRejection reports whether err is the router turning down a client's delivery
+// guarantee request, e.g. cursors asked for on a subscription that has none, or a malformed,
+// expired or foreign cursor. That is the client's mistake, not a server failure, so it must not
+// surface as an error log. It is still tracked as a request error in metrics.
+func isDeliveryGuaranteeRejection(err error) bool {
+	_, ok := errors.AsType[*datasource.DeliveryGuaranteeError](err)
+	return ok
 }

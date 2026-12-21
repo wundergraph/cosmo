@@ -1,11 +1,15 @@
-import type { ConnectRouterOptions } from '@connectrpc/connect';
+import type { Client, ConnectRouterOptions } from '@connectrpc/connect';
 import { ConnectRouter } from '@connectrpc/connect';
-import { NodeService } from '@wundergraph/cosmo-connect/dist/node/v1/node_connect';
-import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_connect';
+import { AIService } from '@wundergraph/cosmo-connect/dist/ai/v1/ai_pb';
+import { NodeService } from '@wundergraph/cosmo-connect/dist/node/v1/node_pb';
+import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import pino from 'pino';
 import { App } from 'octokit';
+import Redlock from 'redlock';
+import { PromptToQueryService } from '@wundergraph/cosmo-connect/dist/yoko/v1/prompt_to_query_pb';
 import * as schema from '../db/schema.js';
+import AIServiceImpl from './bufservices/AIService.js';
 import NodeServiceImpl from './bufservices/NodeService.js';
 import PlatformServiceImpl from './bufservices/PlatformService.js';
 import { ClickHouseClient } from './clickhouse/index.js';
@@ -21,6 +25,7 @@ import { DeactivateOrganizationQueue } from './workers/DeactivateOrganizationWor
 import { DeleteUserQueue } from './workers/DeleteUserQueue.js';
 import { ReactivateOrganizationQueue } from './workers/ReactivateOrganizationWorker.js';
 import { DeleteOrganizationAuditLogsQueue } from './workers/DeleteOrganizationAuditLogsWorker.js';
+import { DeleteBatchPublishJobDetailsQueue } from './workers/DeleteBatchPublishJobDetailsWorker.js';
 
 export interface RouterOptions {
   db: PostgresJsDatabase<typeof schema>;
@@ -42,6 +47,7 @@ export interface RouterOptions {
   mailerClient?: Mailer;
   billingDefaultPlanId?: string;
   openaiApiKey?: string;
+  apolloApiUrl?: string;
   queues: {
     readmeQueue: AIGraphReadmeQueue;
     deleteOrganizationQueue: DeleteOrganizationQueue;
@@ -49,19 +55,23 @@ export interface RouterOptions {
     deactivateOrganizationQueue: DeactivateOrganizationQueue;
     reactivateOrganizationQueue: ReactivateOrganizationQueue;
     deleteUserQueue: DeleteUserQueue;
+    deleteBatchPublishJobDetailsQueue: DeleteBatchPublishJobDetailsQueue;
   };
   stripeSecretKey?: string;
   cdnBaseUrl: string;
+  lockAdapter: Redlock;
+  promptToQueryClient?: Client<typeof PromptToQueryService>;
 }
 const handlerOptions: Partial<ConnectRouterOptions> = {
-  maxTimeoutMs: 80_000,
+  maxTimeoutMs: 120_000,
   jsonOptions: {
-    emitDefaultValues: true,
+    alwaysEmitImplicit: true,
   },
 };
 
 export default (opts: RouterOptions) => {
   return (router: ConnectRouter) => {
+    router.service(AIService, AIServiceImpl(opts), handlerOptions);
     router.service(NodeService, NodeServiceImpl(opts), handlerOptions);
     router.service(PlatformService, PlatformServiceImpl(opts), handlerOptions);
   };

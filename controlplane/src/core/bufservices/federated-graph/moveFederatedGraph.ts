@@ -1,17 +1,18 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { MoveGraphRequest, MoveGraphResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import type { PlainMessage } from '../../../types/index.js';
+import { UnauthorizedError } from '../../errors/errors.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
+import { CompositionService } from '../../services/CompositionService.js';
+import { flushMapperIntoResponse, RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { OrganizationWebhookService } from '../../webhooks/OrganizationWebhookService.js';
-import { UnauthorizedError } from '../../errors/errors.js';
-import { CompositionService } from '../../services/CompositionService.js';
 
 export function moveFederatedGraph(
   opts: RouterOptions,
@@ -28,7 +29,15 @@ export function moveFederatedGraph(
       throw new UnauthorizedError();
     }
 
-    return opts.db.transaction(async (tx) => {
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
+
+    const result = await opts.db.transaction(async (tx) => {
       const fedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
       const contractRepo = new ContractRepository(logger, tx, authContext.organizationId);
       const orgWebhooks = new OrganizationWebhookService(
@@ -104,7 +113,7 @@ export function moveFederatedGraph(
         };
       }
 
-      if (!authContext.rbac.isOrganizationAdminOrDeveloper) {
+      if (!authContext.rbac.canDeleteFederatedGraph(graph) || !authContext.rbac.canCreateFederatedGraph(newNamespace)) {
         throw new UnauthorizedError();
       }
 
@@ -150,6 +159,7 @@ export function moveFederatedGraph(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
+        mapperUpdater,
       );
 
       // Only call `composeAndDeployFederatedGraph` after all contracts have been moved
@@ -170,7 +180,7 @@ export function moveFederatedGraph(
           auditableDisplayName: movedGraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: newNamespace.id,
           targetNamespaceDisplayName: newNamespace.name,
         });
@@ -215,5 +225,7 @@ export function moveFederatedGraph(
         compositionWarnings,
       };
     });
+
+    return flushMapperIntoResponse(mapperUpdater, result);
   });
 }

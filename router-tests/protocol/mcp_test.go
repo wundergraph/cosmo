@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,28 @@ import (
 	"go.uber.org/zap"
 )
 
+// requireStructuredContentMatchesText asserts that a successful tool result also
+// exposes its text content as equivalent structured content.
+func requireStructuredContentMatchesText(t *testing.T, resp *mcp.CallToolResult, text string) {
+	t.Helper()
+	require.NotNil(t, resp.StructuredContent)
+	var expectedStructured map[string]any
+	require.NoError(t, json.Unmarshal([]byte(text), &expectedStructured))
+	assert.Equal(t, expectedStructured, resp.StructuredContent)
+}
+
+// toolByName returns the tool with the given name from a tools/list response
+func toolByName(t *testing.T, tools []mcp.Tool, name string) mcp.Tool {
+	t.Helper()
+	for _, tool := range tools {
+		if tool.Name == name {
+			return tool
+		}
+	}
+	t.Fatalf("tool %q not found", name)
+	return mcp.Tool{}
+}
+
 func TestMCP(t *testing.T) {
 
 	t.Run("Discovery", func(t *testing.T) {
@@ -44,12 +67,13 @@ func TestMCP(t *testing.T) {
 					Description: "Provides instructions on how to execute the GraphQL operation via HTTP and how to integrate it into your application.",
 					InputSchema: mcp.ToolInputSchema{
 						Type:       "object",
-						Properties: map[string]interface{}{"operationName": map[string]interface{}{"description": "The exact name of the GraphQL operation to retrieve information for.", "enum": []interface{}{"UpdateMood", "MyEmployees"}, "type": "string"}},
+						Properties: map[string]any{"operationName": map[string]any{"description": "The exact name of the GraphQL operation to retrieve information for.", "enum": []any{"UpdateMood", "MyEmployees"}, "type": "string"}},
 						Required:   []string{"operationName"}},
 					RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
-						Title:        "Get GraphQL Operation Info",
-						ReadOnlyHint: mcp.ToBoolPtr(true),
+						Title:          "Get GraphQL Operation Info",
+						ReadOnlyHint:   new(true),
+						IdempotentHint: new(false),
 					},
 				})
 			})
@@ -77,30 +101,32 @@ func TestMCP(t *testing.T) {
 					Description: "Provides the full GraphQL schema of the API.",
 					InputSchema: mcp.ToolInputSchema{
 						Type:       "object",
-						Properties: map[string]interface{}{},
+						Properties: map[string]any{},
 						Required:   []string(nil),
 					},
 					RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
-						Title:        "Get GraphQL Schema",
-						ReadOnlyHint: mcp.ToBoolPtr(true),
+						Title:          "Get GraphQL Schema",
+						ReadOnlyHint:   new(true),
+						IdempotentHint: new(false),
 					},
 				})
 
 				// Verify execute tool with proper schema
-				// Note: IdempotentHint is a bool (not *bool) in the new SDK, so false + omitempty
-				// means it's omitted from JSON, and the old client deserializes it as nil.
+				// Note: since go-sdk v1.7.0, ReadOnlyHint and IdempotentHint are always
+				// serialized (no omitempty), so the mark3labs client decodes explicit false
+				// values instead of nil.
 				require.Contains(t, resp.Tools, mcp.Tool{
 					Name:        "execute_graphql",
 					Description: "Executes a GraphQL query or mutation.",
 					InputSchema: mcp.ToolInputSchema{
 						Type: "object",
-						Properties: map[string]interface{}{
-							"query": map[string]interface{}{
+						Properties: map[string]any{
+							"query": map[string]any{
 								"type":        "string",
 								"description": "The GraphQL query or mutation string to execute.",
 							},
-							"variables": map[string]interface{}{
+							"variables": map[string]any{
 								"type":                 "object",
 								"additionalProperties": true,
 								"description":          "The variables to pass to the GraphQL query as a JSON object.",
@@ -111,8 +137,10 @@ func TestMCP(t *testing.T) {
 					RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
 						Title:           "Execute GraphQL Query",
-						DestructiveHint: mcp.ToBoolPtr(true),
-						OpenWorldHint:   mcp.ToBoolPtr(true),
+						ReadOnlyHint:    new(false),
+						DestructiveHint: new(true),
+						IdempotentHint:  new(false),
+						OpenWorldHint:   new(true),
 					},
 				})
 
@@ -138,27 +166,30 @@ func TestMCP(t *testing.T) {
 					Description: "This is a GraphQL query that retrieves a list of employees.",
 					InputSchema: mcp.ToolInputSchema{
 						Type:       "object",
-						Properties: map[string]interface{}{"criteria": map[string]interface{}{"additionalProperties": false, "description": "Allows to filter employees by their details.", "nullable": false, "properties": map[string]interface{}{"hasPets": map[string]interface{}{"nullable": true, "type": "boolean"}, "nationality": map[string]interface{}{"enum": []interface{}{"AMERICAN", "DUTCH", "ENGLISH", "GERMAN", "INDIAN", "SPANISH", "UKRAINIAN"}, "nullable": true, "type": "string"}, "nested": map[string]interface{}{"additionalProperties": false, "nullable": true, "properties": map[string]interface{}{"hasChildren": map[string]interface{}{"nullable": true, "type": "boolean"}, "maritalStatus": map[string]interface{}{"enum": []interface{}{"ENGAGED", "MARRIED"}, "nullable": true, "type": "string"}}, "type": "object"}}, "type": "object"}},
+						Properties: map[string]any{"criteria": map[string]any{"additionalProperties": false, "description": "Allows to filter employees by their details.", "properties": map[string]any{"hasPets": map[string]any{"type": []any{"boolean", "null"}}, "nationality": map[string]any{"enum": []any{"AMERICAN", "DUTCH", "ENGLISH", "GERMAN", "INDIAN", "SPANISH", "UKRAINIAN", nil}, "type": []any{"string", "null"}}, "nested": map[string]any{"additionalProperties": false, "properties": map[string]any{"hasChildren": map[string]any{"type": []any{"boolean", "null"}}, "maritalStatus": map[string]any{"enum": []any{"ENGAGED", "MARRIED", nil}, "type": []any{"string", "null"}}}, "type": []any{"object", "null"}}}, "type": "object"}},
 						Required:   []string(nil)},
 					RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
 						Title:          "Execute operation MyEmployees",
-						ReadOnlyHint:   mcp.ToBoolPtr(true),
-						IdempotentHint: mcp.ToBoolPtr(true),
-						OpenWorldHint:  mcp.ToBoolPtr(true),
+						ReadOnlyHint:   new(true),
+						IdempotentHint: new(true),
+						OpenWorldHint:  new(true),
 					},
 				})
 
 				// Verify UpdateMood operation
-				// Note: ReadOnlyHint and IdempotentHint are bool (not *bool) in the new SDK,
-				// so false + omitempty means they're omitted from JSON, and the old client gets nil.
+				// Note: since go-sdk v1.7.0, ReadOnlyHint and IdempotentHint are always
+				// serialized (no omitempty), so the mark3labs client decodes explicit false
+				// values instead of nil.
 				require.Contains(t, resp.Tools, mcp.Tool{
 					Name:        "execute_operation_update_mood",
 					Description: "This mutation update the mood of an employee.",
-					InputSchema: mcp.ToolInputSchema{Type: "object", Properties: map[string]interface{}{"employeeID": map[string]interface{}{"type": "integer"}, "mood": map[string]interface{}{"enum": []interface{}{"HAPPY", "SAD"}, "type": "string"}}, Required: []string{"employeeID", "mood"}}, RawInputSchema: json.RawMessage(nil),
+					InputSchema: mcp.ToolInputSchema{Type: "object", Properties: map[string]any{"employeeID": map[string]any{"type": "integer"}, "mood": map[string]any{"enum": []any{"HAPPY", "SAD"}, "type": "string"}}, Required: []string{"employeeID", "mood"}}, RawInputSchema: json.RawMessage(nil),
 					Annotations: mcp.ToolAnnotation{
-						Title:         "Execute operation UpdateMood",
-						OpenWorldHint: mcp.ToBoolPtr(true),
+						Title:          "Execute operation UpdateMood",
+						ReadOnlyHint:   new(false),
+						IdempotentHint: new(false),
+						OpenWorldHint:  new(true),
 					},
 				})
 			})
@@ -277,7 +308,7 @@ func TestMCP(t *testing.T) {
 
 					req := mcp.CallToolRequest{}
 					req.Params.Name = "get_operation_info"
-					req.Params.Arguments = map[string]interface{}{
+					req.Params.Arguments = map[string]any{
 						"operationName": "MyEmployees",
 					}
 
@@ -298,7 +329,7 @@ Description: This is a GraphQL query that retrieves a list of employees.
 
 Input Schema:
 ` + bt + `json
-{"additionalProperties":false,"description":"This is a GraphQL query that retrieves a list of employees.","nullable":true,"properties":{"criteria":{"additionalProperties":false,"description":"Allows to filter employees by their details.","nullable":false,"properties":{"hasPets":{"nullable":true,"type":"boolean"},"nationality":{"enum":["AMERICAN","DUTCH","ENGLISH","GERMAN","INDIAN","SPANISH","UKRAINIAN"],"nullable":true,"type":"string"},"nested":{"additionalProperties":false,"nullable":true,"properties":{"hasChildren":{"nullable":true,"type":"boolean"},"maritalStatus":{"enum":["ENGAGED","MARRIED"],"nullable":true,"type":"string"}},"type":"object"}},"type":"object"}},"type":"object"}
+{"additionalProperties":false,"description":"This is a GraphQL query that retrieves a list of employees.","properties":{"criteria":{"additionalProperties":false,"description":"Allows to filter employees by their details.","properties":{"hasPets":{"type":["boolean","null"]},"nationality":{"enum":["AMERICAN","DUTCH","ENGLISH","GERMAN","INDIAN","SPANISH","UKRAINIAN",null],"type":["string","null"]},"nested":{"additionalProperties":false,"properties":{"hasChildren":{"type":["boolean","null"]},"maritalStatus":{"enum":["ENGAGED","MARRIED",null],"type":["string","null"]}},"type":["object","null"]}},"type":"object"}},"type":"object"}
 ` + bt + `
 
 GraphQL Query:
@@ -348,8 +379,8 @@ Important Notes:
 
 						req := mcp.CallToolRequest{}
 						req.Params.Name = "execute_operation_my_employees"
-						req.Params.Arguments = map[string]interface{}{
-							"criteria": map[string]interface{}{},
+						req.Params.Arguments = map[string]any{
+							"criteria": map[string]any{},
 						}
 
 						resp, err := xEnv.MCPClient.CallTool(xEnv.Context, req)
@@ -377,7 +408,7 @@ Important Notes:
 
 						req := mcp.CallToolRequest{}
 						req.Params.Name = "execute_operation_my_employees"
-						req.Params.Arguments = map[string]interface{}{
+						req.Params.Arguments = map[string]any{
 							"criteria": nil,
 						}
 
@@ -405,7 +436,7 @@ Important Notes:
 
 						req := mcp.CallToolRequest{}
 						req.Params.Name = "execute_operation_update_mood"
-						req.Params.Arguments = map[string]interface{}{
+						req.Params.Arguments = map[string]any{
 							"employeeID": 1,
 							"mood":       "HAPPY",
 						}
@@ -437,7 +468,7 @@ Important Notes:
 
 						req := mcp.CallToolRequest{}
 						req.Params.Name = "execute_graphql"
-						req.Params.Arguments = map[string]interface{}{
+						req.Params.Arguments = map[string]any{
 							"query": `
 							query {
 							  employees {
@@ -490,6 +521,204 @@ Important Notes:
 				})
 			})
 
+		})
+	})
+
+	t.Run("Structured Tool Output", func(t *testing.T) {
+		outputSchemaEnabled := config.MCPConfiguration{
+			Enabled:      true,
+			OutputSchema: config.MCPOutputSchemaConfiguration{Enabled: true},
+		}
+
+		t.Run("Tools declare an output schema when enabled", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: outputSchemaEnabled,
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+
+				resp, err := xEnv.MCPClient.ListTools(xEnv.Context, mcp.ListToolsRequest{})
+				require.NoError(t, err)
+				require.NotNil(t, resp)
+
+				myEmployees := toolByName(t, resp.Tools, "execute_operation_my_employees")
+				myEmployeesSchema, err := json.Marshal(myEmployees.OutputSchema)
+				require.NoError(t, err)
+				assert.JSONEq(t, `{
+					"type": "object",
+					"properties": {
+						"data": {
+							"type": ["object", "null"],
+							"properties": {
+								"findEmployees": {
+									"description": "This is a GraphQL query that retrieves a list of employees.",
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"currentMood": {"enum": ["HAPPY", "SAD"], "type": "string"},
+											"details": {
+												"type": ["object", "null"],
+												"properties": {
+													"forename": {"type": "string"},
+													"nationality": {"enum": ["AMERICAN", "DUTCH", "ENGLISH", "GERMAN", "INDIAN", "SPANISH", "UKRAINIAN"], "type": "string"}
+												},
+												"required": ["forename", "nationality"]
+											},
+											"id": {"type": "integer"},
+											"isAvailable": {"type": ["boolean", "null"]},
+											"products": {
+												"type": "array",
+												"items": {"enum": ["CONSULTANCY", "COSMO", "ENGINE", "FINANCE", "HUMAN_RESOURCES", "MARKETING", "SDK"], "type": "string"}
+											}
+										},
+										"required": ["currentMood", "details", "id", "isAvailable", "products"]
+									}
+								}
+							},
+							"required": ["findEmployees"]
+						}
+					}
+				}`, string(myEmployeesSchema))
+
+				updateMood := toolByName(t, resp.Tools, "execute_operation_update_mood")
+				updateMoodSchema, err := json.Marshal(updateMood.OutputSchema)
+				require.NoError(t, err)
+				assert.JSONEq(t, `{
+					"type": "object",
+					"properties": {
+						"data": {
+							"type": ["object", "null"],
+							"properties": {
+								"updateMood": {
+									"description": "This mutation update the mood of an employee.",
+									"type": "object",
+									"properties": {
+										"currentMood": {"enum": ["HAPPY", "SAD"], "type": "string"},
+										"details": {
+											"type": ["object", "null"],
+											"properties": {"forename": {"type": "string"}},
+											"required": ["forename"]
+										},
+										"id": {"type": "integer"}
+									},
+									"required": ["currentMood", "details", "id"]
+								}
+							},
+							"required": ["updateMood"]
+						}
+					}
+				}`, string(updateMoodSchema))
+			})
+		})
+
+		t.Run("Tools declare no output schema when disabled", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: config.MCPConfiguration{
+					Enabled: true,
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+
+				resp, err := xEnv.MCPClient.ListTools(xEnv.Context, mcp.ListToolsRequest{})
+				require.NoError(t, err)
+				require.NotNil(t, resp)
+
+				for _, tool := range resp.Tools {
+					assert.Equal(t, mcp.ToolOutputSchema{}, tool.OutputSchema,
+						"tool %q must not declare an output schema when the flag is disabled", tool.Name)
+				}
+			})
+		})
+
+		t.Run("Successful results carry structured content matching the text content", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: outputSchemaEnabled,
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+
+				req := mcp.CallToolRequest{}
+				req.Params.Name = "execute_operation_my_employees"
+				req.Params.Arguments = map[string]any{
+					"criteria": map[string]any{},
+				}
+
+				resp, err := xEnv.MCPClient.CallTool(xEnv.Context, req)
+				require.NoError(t, err)
+				require.NotNil(t, resp)
+				require.False(t, resp.IsError)
+
+				content, ok := resp.Content[0].(mcp.TextContent)
+				require.True(t, ok)
+
+				requireStructuredContentMatchesText(t, resp, content.Text)
+			})
+		})
+
+		t.Run("Structured content is returned for execute_graphql without a declared output schema", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: config.MCPConfiguration{
+					Enabled:                   true,
+					EnableArbitraryOperations: true,
+					OutputSchema:              config.MCPOutputSchemaConfiguration{Enabled: true},
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+
+				req := mcp.CallToolRequest{}
+				req.Params.Name = "execute_graphql"
+				req.Params.Arguments = map[string]any{
+					"query": `query { employees { id } }`,
+				}
+
+				resp, err := xEnv.MCPClient.CallTool(xEnv.Context, req)
+				require.NoError(t, err)
+				require.NotNil(t, resp)
+				require.False(t, resp.IsError)
+
+				content, ok := resp.Content[0].(mcp.TextContent)
+				require.True(t, ok)
+
+				// The MCP specification permits structured content on tools
+				// that declare no output schema
+				requireStructuredContentMatchesText(t, resp, content.Text)
+			})
+		})
+
+		t.Run("No structured content when disabled", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: config.MCPConfiguration{
+					Enabled: true,
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+
+				req := mcp.CallToolRequest{}
+				req.Params.Name = "execute_operation_my_employees"
+				req.Params.Arguments = map[string]any{
+					"criteria": map[string]any{},
+				}
+
+				resp, err := xEnv.MCPClient.CallTool(xEnv.Context, req)
+				require.NoError(t, err)
+				require.NotNil(t, resp)
+				require.False(t, resp.IsError)
+
+				assert.Nil(t, resp.StructuredContent)
+			})
+		})
+
+		t.Run("Error results carry no structured content", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: outputSchemaEnabled,
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+
+				req := mcp.CallToolRequest{}
+				req.Params.Name = "execute_operation_my_employees"
+				req.Params.Arguments = map[string]any{
+					"criteria": nil,
+				}
+
+				resp, err := xEnv.MCPClient.CallTool(xEnv.Context, req)
+				require.NoError(t, err)
+				require.True(t, resp.IsError)
+
+				assert.Nil(t, resp.StructuredContent)
+			})
 		})
 	})
 
@@ -552,17 +781,17 @@ Important Notes:
 				mcpAddr := xEnv.GetMCPServerAddr()
 
 				// Create a POST request with MCP payload
-				mcpRequest := map[string]interface{}{
+				mcpRequest := map[string]any{
 					"jsonrpc": "2.0",
 					"id":      1,
 					"method":  "tools/list",
-					"params":  map[string]interface{}{},
+					"params":  map[string]any{},
 				}
 
 				requestBody, err := json.Marshal(mcpRequest)
 				require.NoError(t, err)
 
-				req, err := http.NewRequest("POST", mcpAddr, strings.NewReader(string(requestBody)))
+				req, err := http.NewRequest("POST", mcpAddr, bytes.NewReader(requestBody))
 				require.NoError(t, err)
 
 				// Add cross-origin headers
@@ -708,6 +937,52 @@ Important Notes:
 				assert.Contains(t, allowedHeaders, "X-Custom-Auth")
 
 				assert.Equal(t, "86400", resp.Header.Get("Access-Control-Max-Age"))
+			})
+		})
+	})
+
+	t.Run("Content-Type Handling", func(t *testing.T) {
+		// Regression test: a Content-Type with parameters, such as
+		// "application/json; charset=utf-8", must be accepted. Guards against upstream
+		// MCP go-sdk changes.
+		t.Run("JSON Content-Type with charset parameter is accepted", func(t *testing.T) {
+			testenv.Run(t, &testenv.Config{
+				MCP: config.MCPConfiguration{
+					Enabled: true,
+					Session: config.MCPSessionConfig{
+						Stateless: true,
+					},
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+				mcpAddr := xEnv.GetMCPServerAddr()
+
+				mcpRequest := map[string]any{
+					"jsonrpc": "2.0",
+					"id":      1,
+					"method":  "tools/call",
+					"params": map[string]any{
+						"name": "execute_operation_my_employees",
+						"arguments": map[string]any{
+							"criteria": map[string]any{},
+						},
+					},
+				}
+
+				requestBody, err := json.Marshal(mcpRequest)
+				require.NoError(t, err)
+
+				req, err := http.NewRequest("POST", mcpAddr, bytes.NewReader(requestBody))
+				require.NoError(t, err)
+				req.Header.Set("Content-Type", "application/json; charset=utf-8")
+				req.Header.Set("Accept", "application/json, text/event-stream")
+
+				resp, err := xEnv.RouterClient.Do(req)
+				require.NoError(t, err)
+				defer resp.Body.Close() //nolint:errcheck
+
+				assert.NotEqual(t, http.StatusUnsupportedMediaType, resp.StatusCode,
+					"router must accept application/json with a charset parameter")
+				assert.Equal(t, http.StatusOK, resp.StatusCode)
 			})
 		})
 	})
@@ -961,14 +1236,14 @@ input UserInput {
 
 				// Make a direct HTTP POST request with custom headers
 				// This simulates a real MCP client sending custom headers on tool calls
-				mcpRequest := map[string]interface{}{
+				mcpRequest := map[string]any{
 					"jsonrpc": "2.0",
 					"id":      1,
 					"method":  "tools/call",
-					"params": map[string]interface{}{
+					"params": map[string]any{
 						"name": "execute_operation_my_employees",
-						"arguments": map[string]interface{}{
-							"criteria": map[string]interface{}{},
+						"arguments": map[string]any{
+							"criteria": map[string]any{},
 						},
 					},
 				}
@@ -976,7 +1251,7 @@ input UserInput {
 				requestBody, err := json.Marshal(mcpRequest)
 				require.NoError(t, err)
 
-				req, err := http.NewRequest("POST", mcpAddr, strings.NewReader(string(requestBody)))
+				req, err := http.NewRequest("POST", mcpAddr, bytes.NewReader(requestBody))
 				require.NoError(t, err)
 
 				// Add various headers to test forwarding
@@ -1071,14 +1346,14 @@ input UserInput {
 			}, func(t *testing.T, xEnv *testenv.Environment) {
 				mcpAddr := xEnv.GetMCPServerAddr()
 
-				mcpRequest := map[string]interface{}{
+				mcpRequest := map[string]any{
 					"jsonrpc": "2.0",
 					"id":      1,
 					"method":  "tools/call",
-					"params": map[string]interface{}{
+					"params": map[string]any{
 						"name": "execute_operation_my_employees",
-						"arguments": map[string]interface{}{
-							"criteria": map[string]interface{}{},
+						"arguments": map[string]any{
+							"criteria": map[string]any{},
 						},
 					},
 				}
@@ -1086,13 +1361,13 @@ input UserInput {
 				requestBody, err := json.Marshal(mcpRequest)
 				require.NoError(t, err)
 
-				req, err := http.NewRequest("POST", mcpAddr, strings.NewReader(string(requestBody)))
+				req, err := http.NewRequest("POST", mcpAddr, bytes.NewReader(requestBody))
 				require.NoError(t, err)
 
 				// Set headers that should be filtered
 				req.Header.Set("Proxy-Authenticate", "Basic")
 				req.Header.Set("Proxy-Authorization", "Basic YWxhZGRpbjpvcGVuc2VzYW1l")
-				req.Header.Set("Content-Type", "application/json")              // New SDK rejects non-standard content type params
+				req.Header.Set("Content-Type", "application/json")              // base media type must be application/json
 				req.Header.Set("Accept", "application/json, text/event-stream") // Required by Streamable HTTP transport
 				req.Header.Set("Accept-Encoding", "br")                         // Request brotli (which go client doesn't support by default)
 				req.Header.Set("Alt-Svc", "h2=\":443\"; ma=2592000")
@@ -1144,14 +1419,10 @@ input UserInput {
 				assert.Empty(t, capturedSubgraphRequest.Header.Get("Proxy-Connection"))
 			})
 
-			// Breaking change from SDK migration (mark3labs/mcp-go -> modelcontextprotocol/go-sdk):
-			// The old SDK accepted non-standard Content-Type params (e.g., "application/json; foo=bar")
-			// and silently stripped them. The new SDK's StreamableHTTPHandler rejects them with 415
-			// Unsupported Media Type at the transport level before our code runs.
-			//
-			// This is the correct behavior per the MCP spec which requires "application/json".
-			// No legitimate MCP client sends custom content-type params.
-			t.Run("Non-standard Content-Type params are rejected by the SDK", func(t *testing.T) {
+			// Regression test: a Content-Type with extra parameters, such as
+			// "application/json; foo=bar", must be accepted as long as the base media type
+			// is application/json. Guards against upstream MCP go-sdk changes.
+			t.Run("Content-Type params are accepted", func(t *testing.T) {
 				testenv.Run(t, &testenv.Config{
 					MCP: config.MCPConfiguration{
 						Enabled: true,
@@ -1162,20 +1433,20 @@ input UserInput {
 				}, func(t *testing.T, xEnv *testenv.Environment) {
 					mcpAddr := xEnv.GetMCPServerAddr()
 
-					mcpRequest := map[string]interface{}{
+					mcpRequest := map[string]any{
 						"jsonrpc": "2.0",
 						"id":      1,
 						"method":  "tools/call",
-						"params": map[string]interface{}{
+						"params": map[string]any{
 							"name":      "execute_operation_my_employees",
-							"arguments": map[string]interface{}{},
+							"arguments": map[string]any{},
 						},
 					}
 
 					requestBody, err := json.Marshal(mcpRequest)
 					require.NoError(t, err)
 
-					req, err := http.NewRequest("POST", mcpAddr, strings.NewReader(string(requestBody)))
+					req, err := http.NewRequest("POST", mcpAddr, bytes.NewReader(requestBody))
 					require.NoError(t, err)
 					req.Header.Set("Content-Type", "application/json; foo=bar")
 					req.Header.Set("Accept", "application/json, text/event-stream")
@@ -1184,8 +1455,8 @@ input UserInput {
 					require.NoError(t, err)
 					defer resp.Body.Close() //nolint:errcheck
 
-					assert.Equal(t, http.StatusUnsupportedMediaType, resp.StatusCode,
-						"New SDK rejects non-standard Content-Type params with 415")
+					assert.Equal(t, http.StatusOK, resp.StatusCode,
+						"router accepts application/json with media type parameters")
 				})
 			})
 		})

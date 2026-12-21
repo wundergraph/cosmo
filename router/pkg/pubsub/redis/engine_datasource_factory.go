@@ -23,11 +23,12 @@ const (
 type EngineDataSourceFactory struct {
 	RedisAdapter datasource.Adapter
 
-	fieldName  string
-	eventType  EventType
-	channels   []string
-	providerId string
-	logger     *zap.Logger
+	fieldName             string
+	eventType             EventType
+	channels              []string
+	providerId            string
+	logger                *zap.Logger
+	deliveryGuaranteeMode datasource.DeliveryGuaranteeMode
 }
 
 func (c *EngineDataSourceFactory) GetFieldName() string {
@@ -74,7 +75,7 @@ func (c *EngineDataSourceFactory) ResolveDataSourceInput(eventData []byte) (stri
 
 // ResolveDataSourceSubscription returns the subscription data source
 func (c *EngineDataSourceFactory) ResolveDataSourceSubscription() (datasource.SubscriptionDataSource, error) {
-	uniqueRequestIdFn := func(ctx *resolve.Context, input []byte, xxh *xxhash.Digest) error {
+	triggerHashInputFn := func(input []byte, xxh *xxhash.Digest) error {
 		val, _, _, err := jsonparser.Get(input, "channels")
 		if err != nil {
 			return err
@@ -99,16 +100,17 @@ func (c *EngineDataSourceFactory) ResolveDataSourceSubscription() (datasource.Su
 	}
 
 	return datasource.NewPubSubSubscriptionDataSource[*SubscriptionEventConfiguration](
-		c.RedisAdapter, uniqueRequestIdFn, c.logger, eventCreateFn,
+		c.RedisAdapter, triggerHashInputFn, c.logger, eventCreateFn,
 	), nil
 }
 
 // ResolveDataSourceSubscriptionInput builds the input for the subscription data source
 func (c *EngineDataSourceFactory) ResolveDataSourceSubscriptionInput() (string, error) {
 	evtCfg := SubscriptionEventConfiguration{
-		Provider:  c.providerId,
-		Channels:  c.channels,
-		FieldName: c.fieldName,
+		Provider:      c.providerId,
+		Channels:      c.channels,
+		FieldName:     c.fieldName,
+		GuaranteeMode: c.deliveryGuaranteeMode,
 	}
 	object, err := json.Marshal(evtCfg)
 	if err != nil {

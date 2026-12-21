@@ -12,6 +12,7 @@ import (
 	rErrors "github.com/wundergraph/cosmo/router/internal/errors"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	"github.com/wundergraph/cosmo/router/internal/unique"
+	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/graphql_datasource/subscriptionclient/transport"
@@ -31,12 +32,13 @@ const (
 	errorTypeUnauthorized
 	errorTypeContextCanceled
 	errorTypeContextTimeout
-	errorTypeUpgradeFailed
+	errorTypeSubscriptionConnectionFailed
 	errorTypeEDFS
 	errorTypeInvalidWsSubprotocol
 	errorTypeEDFSInvalidMessage
 	errorTypeMergeResult
 	errorTypeStreamsHandlerError
+	errorTypeDeliveryGuarantee
 )
 
 type (
@@ -47,11 +49,17 @@ type (
 	}
 
 	Extensions struct {
-		RateLimit     json.RawMessage `json:"rateLimit,omitempty"`
-		Authorization json.RawMessage `json:"authorization,omitempty"`
-		Trace         json.RawMessage `json:"trace,omitempty"`
-		StatusCode    int             `json:"statusCode,omitempty"`
-		Code          string          `json:"code,omitempty"`
+		RateLimit     json.RawMessage       `json:"rateLimit,omitempty"`
+		Authorization json.RawMessage       `json:"authorization,omitempty"`
+		Trace         json.RawMessage       `json:"trace,omitempty"`
+		StatusCode    int                   `json:"statusCode,omitempty"`
+		Code          string                `json:"code,omitempty"`
+		CosmoCursor   *CosmoCursorExtension `json:"cosmoCursor,omitempty"`
+	}
+
+	// CosmoCursorExtension carries the cursor handshake details of an error.
+	CosmoCursorExtension struct {
+		Supported []string `json:"supported"`
 	}
 )
 
@@ -60,18 +68,21 @@ const (
 	ExtCodeErrErrorRequestCanceled          = "REQUEST_CANCELED"
 	ExtCodeErrBatchSizeExceeded             = "BATCH_LIMIT_EXCEEDED"
 	ExtCodeErrBatchSubscriptionsUnsupported = "BATCHING_SUBSCRIPTION_UNSUPPORTED"
+	ExtCodeErrDeferMultipartNotAccepted     = "DEFER_BAD_HEADER"
+	ExtCodeErrDeferSpecNotSupported         = "DEFER_UNSUPPORTED_SPEC"
 )
 
 // isTerminalSubscriptionError reports whether the given error, when surfaced
 // from the resolver during a subscription, should terminate the stream rather
 // than being delivered inline as a per-update error. These are errors that
-// invalidate the whole subscription (auth reject, upgrade failure, rate limit)
+// invalidate the whole subscription (auth reject, connection failure, rate limit)
 // — continuing to deliver updates after one of these wouldn't be meaningful.
 func isTerminalSubscriptionError(err error) bool {
 	switch getErrorType(err) {
 	case errorTypeUnauthorized,
-		errorTypeUpgradeFailed,
+		errorTypeSubscriptionConnectionFailed,
 		errorTypeInvalidWsSubprotocol,
+		errorTypeDeliveryGuarantee,
 		errorTypeRateLimit,
 		errorTypeContextCanceled,
 		errorTypeContextTimeout:
@@ -90,15 +101,19 @@ func getErrorType(err error) errorType {
 	if errors.Is(err, context.Canceled) {
 		return errorTypeContextCanceled
 	}
-	var upgradeErr transport.ErrFailedUpgrade
-	if errors.As(err, &upgradeErr) {
-		return errorTypeUpgradeFailed
+	var connectionErr transport.ErrFailedSubscriptionConnection
+	if errors.As(err, &connectionErr) {
+		return errorTypeSubscriptionConnectionFailed
 	}
 	var nErr net.Error
 	if errors.As(err, &nErr) {
 		if nErr.Timeout() {
 			return errorTypeContextTimeout
 		}
+	}
+	var deliveryGuaranteeErr *datasource.DeliveryGuaranteeError
+	if errors.As(err, &deliveryGuaranteeErr) {
+		return errorTypeDeliveryGuarantee
 	}
 	var edfsErr *datasource.Error
 	if errors.As(err, &edfsErr) {
@@ -228,6 +243,18 @@ type writeRequestErrorsParams struct {
 	headerPropagation *HeaderPropagation
 }
 
+// isSubscriptionRequest reports whether the request carries a subscription operation.
+// requestContext can be nil, e.g. when called from module WriteResponseError or the batch handler.
+func isSubscriptionRequest(requestContext *requestContext) bool {
+	return requestContext != nil && requestContext.operation != nil && requestContext.operation.opType == "subscription"
+}
+
+// negotiateErrorResponse returns how request errors are written for r. Subscriptions can be
+// streamed as SSE or multipart. Other operations prefer a JSON media type over streaming.
+func negotiateErrorResponse(r *http.Request, isSubscription bool) SubscriptionParams {
+	return NegotiateSubscriptionParams(r, !isSubscription)
+}
+
 // writeRequestErrors writes the given request errors to the http.ResponseWriter.
 // It accepts a graphqlerrors.RequestErrors object and writes it to the response based on the GraphQL spec.
 func writeRequestErrors(params writeRequestErrorsParams) {
@@ -240,7 +267,7 @@ func writeRequestErrors(params writeRequestErrorsParams) {
 	// According to the tests requestContext can be nil (when called from module WriteResponseError)
 	// As such we have coded this condition defensively to be safe
 	requestContext := getRequestContext(params.request.Context())
-	isSubscription := requestContext != nil && requestContext.operation != nil && requestContext.operation.opType == "subscription"
+	isSubscription := isSubscriptionRequest(requestContext)
 
 	// We only want to apply header propagation for non-subscription operations
 	// In certain cases the requestContext can be nil, e.g.:- when called from the batch handler
@@ -251,7 +278,7 @@ func writeRequestErrors(params writeRequestErrorsParams) {
 		}
 	}
 
-	wgRequestParams := NegotiateSubscriptionParams(params.request, !isSubscription)
+	wgRequestParams := negotiateErrorResponse(params.request, isSubscription)
 
 	// Is subscription
 	if wgRequestParams.UseSse || wgRequestParams.UseMultipart {
@@ -284,7 +311,7 @@ func writeRequestErrors(params writeRequestErrorsParams) {
 		}
 	} else {
 		// Regular request
-		params.writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		setJSONResponseContentType(params.writer, wgRequestParams.UseGraphQLResponseJSON)
 		if params.statusCode != 0 {
 			params.writer.WriteHeader(params.statusCode)
 		}
@@ -292,6 +319,17 @@ func writeRequestErrors(params writeRequestErrorsParams) {
 
 	if _, err := params.requestErrors.WriteResponse(params.writer); err != nil {
 		if params.logger != nil {
+			if rErrors.IsBrokenPipe(err) {
+				params.logger.Warn("Broken pipe, error writing response", zap.Error(err))
+				return
+			}
+			params.logger.Error("Error writing response", zap.Error(err))
+		}
+		return
+	}
+
+	if wgRequestParams.UseSse {
+		if _, err := params.writer.Write([]byte("\n\n")); err != nil && params.logger != nil {
 			if rErrors.IsBrokenPipe(err) {
 				params.logger.Warn("Broken pipe, error writing response", zap.Error(err))
 				return
@@ -357,9 +395,16 @@ func requestErrorsFromHttpError(httpErr HttpError) graphqlerrors.RequestErrors {
 }
 
 // writeOperationError writes the given error to the http.ResponseWriter but evaluates the error type first.
-// It also logs additional information about the error.
-func writeOperationError(r *http.Request, w http.ResponseWriter, requestLogger *zap.Logger, err error, propagation *HeaderPropagation) {
+// It also logs additional information about the error. The status code of classified errors depends on
+// the configured status codes, see graphql_over_http.status_codes. Clients that accept
+// application/graphql-response+json always get the status codes of the spec.
+func writeOperationError(r *http.Request, w http.ResponseWriter, requestLogger *zap.Logger, err error, propagation *HeaderPropagation, statusCodes config.GraphQLOverHTTPStatusCodes) {
 	requestLogger.Debug("operation error", zap.Error(err))
+
+	// Use the media type writeRequestErrors picks, so streamed errors keep the configured status codes
+	if negotiateErrorResponse(r, isSubscriptionRequest(getRequestContext(r.Context()))).UseGraphQLResponseJSON {
+		statusCodes = config.GraphQLOverHTTPStatusCodesSeptember2026
+	}
 
 	var reportErr ReportError
 	var httpErr HttpError
@@ -376,10 +421,23 @@ func writeOperationError(r *http.Request, w http.ResponseWriter, requestLogger *
 			headerPropagation: propagation,
 		})
 	case errors.As(err, &httpErr):
+		statusCode := httpErr.StatusCode()
+		if gqlErr, ok := errors.AsType[*httpGraphqlError](err); ok {
+			switch statusCodes {
+			case config.GraphQLOverHTTPStatusCodesSeptember2026:
+				if specStatusCode, ok := specStatusCodes[gqlErr.kind]; ok {
+					statusCode = specStatusCode
+				}
+			}
+			// A 405 response must list the allowed methods
+			if gqlErr.kind == errorKindMutationOverGET {
+				w.Header().Set("Allow", http.MethodPost)
+			}
+		}
 		writeRequestErrors(writeRequestErrorsParams{
 			request:           r,
 			writer:            w,
-			statusCode:        httpErr.StatusCode(),
+			statusCode:        statusCode,
 			requestErrors:     requestErrorsFromHttpError(httpErr),
 			logger:            requestLogger,
 			headerPropagation: propagation,
@@ -448,4 +506,18 @@ func WrapExprError(err error) error {
 		return nil
 	}
 	return &ExprWrapError{Err: err}
+}
+
+// isNetTimeoutError reports whether err was caused by a network timeout, e.g. the server's read
+// deadline expiring while a slow client is still sending the request body.
+func isNetTimeoutError(err error) bool {
+	netErr, ok := errors.AsType[net.Error](err)
+	return ok && netErr.Timeout()
+}
+
+func newRequestBodyTimeoutError() error {
+	return &httpGraphqlError{
+		message:    "timeout while reading the request body",
+		statusCode: http.StatusRequestTimeout,
+	}
 }

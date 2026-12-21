@@ -1,16 +1,7 @@
-FROM --platform=${BUILDPLATFORM} golang:1.25 AS builder
+FROM --platform=${BUILDPLATFORM} golang:1.26.12 AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
-ARG COMMIT
-ARG DATE
-
-ARG VERSION=dev
-ENV VERSION=$VERSION
-
-ENV COMMIT=$COMMIT
-
-ENV DATE=$DATE
 
 WORKDIR /app/
 
@@ -23,6 +14,12 @@ RUN go mod download
 # Copy the rest of the files
 COPY . .
 
+# Declare the build info only here. DATE changes on every build, so declaring it
+# earlier would stop the layers above from being cached.
+ARG VERSION=dev
+ARG COMMIT
+ARG DATE
+
 # Build the binary with manual build info injection
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags "-extldflags=-static \
@@ -31,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     -X 'github.com/wundergraph/cosmo/router/core.Date=${DATE}'" \
     -a -o router cmd/router/main.go
 
-FROM --platform=${TARGETPLATFORM} gcr.io/distroless/base-debian12:nonroot AS nonroot
+FROM gcr.io/distroless/static-debian13:nonroot AS nonroot
 
 # nonroot user uid
 USER 65532
@@ -45,7 +42,7 @@ CMD ["/router"]
 
 EXPOSE 3002
 
-FROM --platform=${TARGETPLATFORM} gcr.io/distroless/base-debian12
+FROM gcr.io/distroless/static-debian13
 
 COPY --from=builder /app/router /router
 

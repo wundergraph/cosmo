@@ -4,6 +4,190 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.69.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.1...@wundergraph/composition@0.69.2) (2026-12-19)
+
+### Bug Fixes
+
+* __typename is a valid selection on [@requires](https://github.com/requires) that returns Union ([#3823](https://github.com/wundergraph/cosmo/issues/3823)) ([2368d96](https://github.com/wundergraph/cosmo/commit/2368d962c28f0b588e0ba16ce1f61a7b3665bf59)) (@Aenimus)
+
+## [0.69.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.0...@wundergraph/composition@0.69.1) (2026-12-11)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.69.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.3...@wundergraph/composition@0.69.0) (2026-12-08)
+
+### Features
+
+* **composition:** support cacheTag on entities ([#3341](https://github.com/wundergraph/cosmo/issues/3341)) ([581a0e7](https://github.com/wundergraph/cosmo/commit/581a0e7cf4af675455b1d67d6d8444de09e563b9)) (@ysmolski)
+
+## [0.68.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.2...@wundergraph/composition@0.68.3) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.68.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.1...@wundergraph/composition@0.68.2) (2026-11-18)
+
+### Bug Fixes
+
+* **deps:** address wgc security advisories ([#3552](https://github.com/wundergraph/cosmo/issues/3552)) ([9c5cdcb](https://github.com/wundergraph/cosmo/commit/9c5cdcbb2a2c3cff282fff3db940306b5710563d)) (@comatory)
+
+## [0.68.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.0...@wundergraph/composition@0.68.1) (2026-11-16)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.68.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.67.1...@wundergraph/composition@0.68.0) (2026-11-12)
+
+### Features
+
+* **composition:** add `deliveryGuarantees` field to `[@edfs](https://github.com/edfs)__kafkaSubscribe` ([#3415](https://github.com/wundergraph/cosmo/issues/3415)) ([ab4500b](https://github.com/wundergraph/cosmo/commit/ab4500b0d5dd46d679d9c55882c0669c214d2bef)) (@dkorittki)
+
+### Bug Fixes
+
+* fix validation of [@interface](https://github.com/interface)Object field arguments ([#3522](https://github.com/wundergraph/cosmo/issues/3522)) ([29fb17d](https://github.com/wundergraph/cosmo/commit/29fb17d6222486baf30f8d3aad810cf465d0d08c)) (@Aenimus)
+* return error if implemented arg is not federated ([#3506](https://github.com/wundergraph/cosmo/issues/3506)) ([d2db43f](https://github.com/wundergraph/cosmo/commit/d2db43fec5f04930b4314f32b1e2a8a5de84f24c)) (@Aenimus)
+
+## [0.67.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.67.0...@wundergraph/composition@0.67.1) (2026-11-10)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.67.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.66.3...@wundergraph/composition@0.67.0) (2026-11-09)
+
+### Features
+
+* **composition:** support [@cache](https://github.com/cache)Tag on root fields ([#3131](https://github.com/wundergraph/cosmo/issues/3131)) ([cc790f2](https://github.com/wundergraph/cosmo/commit/cc790f20a8f7c701438038941bdf00543e91c29c)) (@SkArchon)
+
+### Bug Fixes
+
+* client schema should remove invalid field arguments ([#3489](https://github.com/wundergraph/cosmo/issues/3489)) ([d0bdafd](https://github.com/wundergraph/cosmo/commit/d0bdafd4e782ac80e4b56f0147800fef9af42d14)) (@Aenimus)
+
+## [0.66.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.66.2...@wundergraph/composition@0.66.3) (2026-11-09)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.66.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.66.1...@wundergraph/composition@0.66.2) (2026-11-05)
+
+### Bug Fixes
+
+* remove [@defer](https://github.com/defer) defs/refs from schemas ([#3473](https://github.com/wundergraph/cosmo/issues/3473)) ([d1139d3](https://github.com/wundergraph/cosmo/commit/d1139d3b2417f8cf7b433ba2857fc8cd0d4a0057)) (@Aenimus)
+
+## [0.66.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.66.0...@wundergraph/composition@0.66.1) (2026-10-21)
+
+### Bug Fixes
+
+* dropped client enum value descriptions ([#3388](https://github.com/wundergraph/cosmo/issues/3388)) ([eaf9ef1](https://github.com/wundergraph/cosmo/commit/eaf9ef1bba2a7f509759f3c4993c47731bba2835)) (@Aenimus)
+
+## [0.66.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.65.2...@wundergraph/composition@0.66.0) (2026-10-19)
+
+### Features
+
+* descriptive error for inconsistent enums used as input and output ([#3313](https://github.com/wundergraph/cosmo/issues/3313)) ([73f0017](https://github.com/wundergraph/cosmo/commit/73f001743fc0216a53f3e4d367ccc5af10be9aa9)) (@alepane21)
+
+## [0.65.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.65.1...@wundergraph/composition@0.65.2) (2026-09-28)
+
+### Bug Fixes
+
+* strip context arguments and internal scalars from federated schemas ([#3229](https://github.com/wundergraph/cosmo/issues/3229)) ([3f52fcc](https://github.com/wundergraph/cosmo/commit/3f52fcc9b321baedcdf4e984d09532abe7d786f5)) (@gausie)
+
+## [0.65.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.65.0...@wundergraph/composition@0.65.1) (2026-09-16)
+
+### Bug Fixes
+
+* restore lint autofix ([#3242](https://github.com/wundergraph/cosmo/issues/3242)) ([cd65459](https://github.com/wundergraph/cosmo/commit/cd654597c46d77fcbc0c44b2352fef177f6ccec6)) (@comatory)
+
+# [0.65.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.64.1...@wundergraph/composition@0.65.0) (2026-09-14)
+
+### Features
+
+* wgc router compose supports contracts ([#3240](https://github.com/wundergraph/cosmo/issues/3240)) ([4311d09](https://github.com/wundergraph/cosmo/commit/4311d097529e24038391f9897070482c100dec12)) (@Aenimus)
+
+## [0.64.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.64.0...@wundergraph/composition@0.64.1) (2026-09-09)
+
+### Bug Fixes
+
+* add repeatable to [@context](https://github.com/context) ([#3228](https://github.com/wundergraph/cosmo/issues/3228)) ([a19b871](https://github.com/wundergraph/cosmo/commit/a19b8712067806871f82ef033ea376a8679651fa)) (@Aenimus)
+
+# [0.64.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.63.4...@wundergraph/composition@0.64.0) (2026-09-09)
+
+### Features
+
+* add minimal support for newer federation directives ([#3223](https://github.com/wundergraph/cosmo/issues/3223)) ([adade22](https://github.com/wundergraph/cosmo/commit/adade22b3745a6645961ab5330214ab1e9c1b68b)) (@Aenimus)
+
+## [0.63.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.63.3...@wundergraph/composition@0.63.4) (2026-09-08)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.63.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.63.2...@wundergraph/composition@0.63.3) (2026-08-11)
+
+### Bug Fixes
+
+* allow fields marked with `[@inaccessible](https://github.com/inaccessible)` to be used in `SubscriptionFilter` ([#3142](https://github.com/wundergraph/cosmo/issues/3142)) ([a3621f9](https://github.com/wundergraph/cosmo/commit/a3621f97e318b4684b85c7f753c2f4856332af8d)) (@wilsonrivera)
+
+## [0.63.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.63.1...@wundergraph/composition@0.63.2) (2026-07-29)
+
+### Bug Fixes
+
+* executable directive definitions missing in client schema ([#3123](https://github.com/wundergraph/cosmo/issues/3123)) ([207203b](https://github.com/wundergraph/cosmo/commit/207203bd28d93baf63707d62e70a3e4ff06b5675)) (@comatory)
+
+## [0.63.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.63.0...@wundergraph/composition@0.63.1) (2026-07-14)
+
+### Bug Fixes
+
+* **composition:** change how interface field selections are validated… ([#3027](https://github.com/wundergraph/cosmo/issues/3027)) ([0b32412](https://github.com/wundergraph/cosmo/commit/0b324123adc6007136b74b528be29b6bc0f913ca)) (@Aenimus)
+
+# [0.63.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.62.2...@wundergraph/composition@0.63.0) (2026-07-02)
+
+### Features
+
+* **composition:** support [@provides](https://github.com/provides) on fields returning a Union type ([#3026](https://github.com/wundergraph/cosmo/issues/3026)) ([8fd5a7c](https://github.com/wundergraph/cosmo/commit/8fd5a7c3dba68178ad2704d84e7ec6d9e1ae35c4)) (@Aenimus)
+
+## [0.62.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.62.0...@wundergraph/composition@0.62.2) (2026-06-26)
+
+### Bug Fixes
+
+* patch bump published npm packages ([#3021](https://github.com/wundergraph/cosmo/issues/3021)) ([f144989](https://github.com/wundergraph/cosmo/commit/f144989f69d58983fea7f74077c1a393395b1a4c)) (@gmas)
+
+# [0.62.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.61.0...@wundergraph/composition@0.62.0) (2026-06-25)
+
+### Features
+
+* **composition:** support in/exclude contract tags simultaneously ([#3016](https://github.com/wundergraph/cosmo/issues/3016)) ([c132b32](https://github.com/wundergraph/cosmo/commit/c132b32192db217ca058b5f50f1b8c56613af63e)) (@Aenimus)
+
+# [0.61.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.60.0...@wundergraph/composition@0.61.0) (2026-06-23)
+
+### Features
+
+* **composition:** [@openfed](https://github.com/openfed)__cachePopulate directive (3/5) ([#2984](https://github.com/wundergraph/cosmo/issues/2984)) ([a8cc2af](https://github.com/wundergraph/cosmo/commit/a8cc2afa7767c35b71ac4ebd18e2a9e1cc381a66)) (@SkArchon)
+
+# [0.60.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.59.2...@wundergraph/composition@0.60.0) (2026-06-22)
+
+### Features
+
+* **composition:** [@openfed](https://github.com/openfed)__cacheInvalidate directive (2/5) ([#2983](https://github.com/wundergraph/cosmo/issues/2983)) ([19bbbe5](https://github.com/wundergraph/cosmo/commit/19bbbe5659011ef4536fe43edbb1ae313bda91e3)) (@SkArchon)
+* **composition:** [@openfed](https://github.com/openfed)__entityCache directive (1/5) ([#2980](https://github.com/wundergraph/cosmo/issues/2980)) ([2075164](https://github.com/wundergraph/cosmo/commit/2075164f18ee0cf953effdef2a031c59b3e8d112)) (@SkArchon)
+
+## [0.59.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.59.1...@wundergraph/composition@0.59.2) (2026-06-19)
+
+### Bug Fixes
+
+* **composition:** composed directive versions should not override dir… ([#2992](https://github.com/wundergraph/cosmo/issues/2992)) ([6cb341b](https://github.com/wundergraph/cosmo/commit/6cb341bd2bb5f687fa462627b4e5cb623a73b89a)) (@Aenimus)
+
+## [0.59.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.59.0...@wundergraph/composition@0.59.1) (2026-06-18)
+
+### Bug Fixes
+
+* **composition:** propagate composed directives regardless of subgrap… ([#2981](https://github.com/wundergraph/cosmo/issues/2981)) ([04f5d0a](https://github.com/wundergraph/cosmo/commit/04f5d0a51013e1bee181ae5fc07b5e92dd78ce36)) (@Aenimus)
+
+# [0.59.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.58.4...@wundergraph/composition@0.59.0) (2026-05-18)
+
+### Features
+
+* support dot-path in slicingArguments ([#2801](https://github.com/wundergraph/cosmo/issues/2801)) ([aec1738](https://github.com/wundergraph/cosmo/commit/aec1738c071e028893239b6c4f9bf492cf175f36)) (@ysmolski)
+
+## [0.58.4](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.58.3...@wundergraph/composition@0.58.4) (2026-05-14)
+
+### Bug Fixes
+
+* **composition:** apply subscription filters on union and interface return types ([#2797](https://github.com/wundergraph/cosmo/issues/2797)) ([4c91d4f](https://github.com/wundergraph/cosmo/commit/4c91d4fd7420b19b2e9aa0dd382ba7e1c95b85a3)) (@jensneuse)
+
 ## [0.58.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.58.2...@wundergraph/composition@0.58.3) (2026-05-07)
 
 **Note:** Version bump only for package @wundergraph/composition

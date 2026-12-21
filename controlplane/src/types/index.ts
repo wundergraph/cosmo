@@ -1,3 +1,4 @@
+import type { Message } from '@bufbuild/protobuf';
 import {
   CompositionError,
   CompositionWarning,
@@ -5,10 +6,34 @@ import {
   LintSeverity,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { JWTPayload } from 'jose';
-import { PlainMessage } from '@bufbuild/protobuf';
 import { DBSubgraphType, GraphPruningRuleEnum, OrganizationRole, ProposalMatch, ProposalOrigin } from '../db/models.js';
 import { RBACEvaluator } from '../core/services/RBACEvaluator.js';
+import type { EffectiveFeature } from '../core/features.js';
 import { ComposeGraphsTaskResultItem } from '../core/composition/composeGraphs.types.js';
+
+/**
+ * Utility type that strips protobuf-es V2 message metadata ($typeName, $unknown)
+ * from a message type, making it compatible with plain object literals.
+ * This is the V2 equivalent of protobuf-es V1's PlainMessage<T>.
+ * It recursively strips metadata from nested message types as well.
+ */
+export type PlainMessage<T> =
+  T extends Message<any>
+    ? { [P in keyof T as P extends '$typeName' | '$unknown' ? never : P]: PlainField<T[P]> }
+    : { [P in keyof T as P extends '$typeName' | '$unknown' ? never : P]: PlainField<T[P]> };
+
+type PlainField<F> =
+  F extends Message<any>
+    ? PlainMessage<F>
+    : F extends Array<infer U>
+      ? U extends Message<any>
+        ? PlainMessage<U>[]
+        : F
+      : F extends { [key: string]: Message<any> }
+        ? { [K in keyof F]: PlainMessage<F[K]> }
+        : F extends { value: Message<any>; case: string }
+          ? { value: PlainMessage<F['value']>; case: F['case'] }
+          : F;
 
 export const COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID = 'composition-ignore-external-keys';
 export const SPLIT_CONFIG_LOADING_FEATURE_ID = 'split-config-loading';
@@ -23,11 +48,14 @@ export type FeatureIds =
   | 'trace-sampling-rate'
   | 'requests'
   | 'feature-flags'
+  | 'persisted-operations'
   // Boolean features
   | 'ai'
+  | 'audit-log-streaming'
   | 'cache-warmer'
   | 'composition-ignore-external-keys' // COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID
   | 'field-pruning-grace-period'
+  | 'login-method-restrictions'
   | 'oidc'
   | 'plugins'
   | 'proposals'
@@ -37,7 +65,8 @@ export type FeatureIds =
   | 'sso'
   | 'subgraph-check-extensions'
   | 'support'
-  | 'split-config-loading';
+  | 'split-config-loading'
+  | 'prompt-to-query';
 
 export type Features = {
   [key in FeatureIds]: Feature;
@@ -115,6 +144,8 @@ export interface FederatedGraphChangelogDTO {
     createdAt: string;
   }[];
   compositionId: string;
+  featureFlagId: string;
+  featureFlagName: string;
 }
 
 export interface ProtoSubgraph {
@@ -168,6 +199,7 @@ export interface FeatureFlagDTO {
   createdAt: string;
   updatedAt: string;
   featureSubgraphs: FeatureSubgraphDTO[];
+  hasFailedLatestComposition?: boolean;
 }
 
 export interface MigrationSubgraph {
@@ -182,6 +214,7 @@ export interface CheckedSubgraphDTO {
   subgraphName: string;
   isDeleted: boolean;
   isNew: boolean;
+  isFeatureSubgraph: boolean;
   labels: Label[];
 }
 
@@ -232,6 +265,7 @@ export interface SchemaCheckDTO {
   linkedChecks: LinkedCheckDTO[];
   checkExtensionDeliveryId: string | undefined;
   checkExtensionErrorMessage: string | undefined;
+  hasFeatureSubgraphCheck: boolean;
 }
 
 export interface SchemaCheckSummaryDTO extends SchemaCheckDTO {
@@ -256,8 +290,8 @@ export interface SchemaCheckDetailsDTO {
     isBreaking: boolean;
     subgraphName?: string;
   }[];
-  compositionErrors: string[];
-  compositionWarnings: string[];
+  compositionErrors: PlainMessage<CompositionError>[];
+  compositionWarnings: PlainMessage<CompositionWarning>[];
   composedSchemaBreakingChanges: {
     id: string;
     message: string;
@@ -265,6 +299,7 @@ export interface SchemaCheckDetailsDTO {
     path?: string;
     isBreaking: boolean;
     federatedGraphName: string;
+    featureFlag: string;
   }[];
 }
 
@@ -279,6 +314,7 @@ export interface OrganizationDTO {
   billing?: {
     plan: string;
     email?: string;
+    isBillDue?: boolean;
   };
   subscription?: {
     status: string;
@@ -296,6 +332,14 @@ export interface OrganizationDTO {
   };
   kcGroupId: string | undefined;
 }
+
+export type OrganizationListingDTO = Pick<
+  OrganizationDTO,
+  'id' | 'name' | 'slug' | 'createdAt' | 'deactivation' | 'deletion'
+> & {
+  plan?: string;
+  activeMemberCount: number;
+};
 
 export interface UserDTO {
   id: string;
@@ -315,6 +359,12 @@ export interface OrganizationGroupDTO {
     namespaces: string[];
     resources: string[];
   }[];
+}
+
+export interface OrganizationAcceptedFeatureTermDTO {
+  featureId: FeatureIds;
+  lastAcceptedBy?: string;
+  lastAcceptedAt?: Date;
 }
 
 export interface OrganizationMemberDTO {
@@ -368,6 +418,25 @@ export interface BillingPlanDTO {
     description: string;
     limit?: number;
   }[];
+}
+
+export interface OrganizationBillingDTO {
+  plan?: {
+    id: string;
+    name: string;
+    price: number;
+  };
+  isBillDue: boolean;
+  subscription?: {
+    status: string;
+    trialEnd: Date | null;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    cancelAtPeriodEnd: boolean;
+    cancelAt: Date | null;
+    canceledAt: Date | null;
+  };
+  features: EffectiveFeature[];
 }
 
 // https://github.com/kamilkisiela/graphql-inspector/blob/f3b9ed7e277f1a4928da7d0fdc212685ff77752a/packages/core/src/diff/changes/change.ts
@@ -491,6 +560,9 @@ export type UserInfoEndpointResponse = {
   family_name: string;
   email: string;
   groups: string[];
+  // Set by the realm-level `identity_provider` protocol mapper when the user
+  // federated through a broker IdP. Absent for direct username/password logins.
+  identity_provider?: string;
 };
 
 export type AuthContext = {
@@ -502,7 +574,21 @@ export type AuthContext = {
   rbac: RBACEvaluator;
   userDisplayName: string;
   apiKeyName?: string;
+  loginMethod?: LoginMethod;
+  // Whether the actor is WunderGraph staff. Always false for API keys.
+  hasStaffAccess: boolean;
+  // Whether the actor is WunderGraph staff in an organization other than the WunderGraph one. They then act only as
+  // staff, and the organization's login-method rules don't apply to them.
+  isActingAsStaff: boolean;
 };
+
+/**
+ * The outcome of evaluating the IdP namespace gate for a login method:
+ * - `all`        — no gate applies; every namespace is reachable.
+ * - `none`       — the login method is allowed in no namespace.
+ * - `restricted` — reachable only in `namespaceIds`.
+ */
+export type NamespaceAccess = { kind: 'all' } | { kind: 'none' } | { kind: 'restricted'; namespaceIds: Set<string> };
 
 export interface GraphApiKeyJwtPayload extends JWTPayload {
   federated_graph_id: string;
@@ -555,6 +641,16 @@ export interface ClientDTO {
   lastUpdatedBy: string;
 }
 
+export interface ClientDTOWithOperationMetadata {
+  id: string;
+  name: string;
+  createdAt: string;
+  createdBy: string;
+  lastUpdatedAt: string;
+  lastUpdatedBy: string;
+  persistedOperationsCount: number;
+}
+
 export interface PersistedOperationWithClientDTO {
   id: string;
   operationId: string;
@@ -598,6 +694,7 @@ export interface UpdatedPersistedOperation {
 export interface GraphCompositionDTO {
   id: string;
   schemaVersionId: string;
+  targetId?: string;
   createdAt: string;
   createdBy?: string;
   compositionErrors?: string;
@@ -608,6 +705,9 @@ export interface GraphCompositionDTO {
   admissionError?: string;
   deploymentError?: string;
   routerCompatibilityVersion: string;
+  isFeatureFlagComposition: boolean;
+  featureFlagId?: string;
+  featureFlagName?: string;
 }
 
 export interface FeatureFlagCompositionDTO {
@@ -650,6 +750,13 @@ export interface FederatedGraphRequestRateResult {
 export interface DateRange<T extends string | number = string> {
   start: T;
   end: T;
+}
+
+export interface GraphFieldUsage {
+  typeName: string;
+  fieldName: string;
+  requestCount: bigint;
+  subgraphs: { subgraphId: string; requestCount: bigint }[];
 }
 
 export type TimeFilters = {
@@ -830,3 +937,12 @@ export interface FederatedGraphAndCompositionResults {
   federatedGraph: FederatedGraphDTO;
   results: ComposeGraphsTaskResultItem[];
 }
+
+export const SOCIAL_LOGIN_PROVIDERS = ['google', 'github'] as const;
+export type SocialLoginProvider = (typeof SOCIAL_LOGIN_PROVIDERS)[number];
+
+export type LoginMethod =
+  | { type: 'sso'; ssoProviderId: string; alias: string }
+  | { type: 'social'; provider: SocialLoginProvider; alias: string }
+  | { type: 'password' }
+  | { type: 'api-key' };

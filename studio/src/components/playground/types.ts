@@ -1,6 +1,7 @@
 import { SHARE_OPTIONS } from '@/lib/constants';
 import { createContext } from 'react';
 import { z } from 'zod';
+import { ResponseCacheTrace } from './response-cache-trace';
 
 export type TabState = {
   id: string;
@@ -29,11 +30,17 @@ type PlaygroundContextType = {
   setView: (val: PlaygroundView) => void;
   isHydrated: boolean;
   setIsHydrated: (v: boolean) => void;
+  /** The url the playground sends its operations to. */
+  routingUrl: string;
+  /** Set when a feature flag is selected in the playground toolbar. */
+  featureFlagName?: string;
 };
 
 export const PlaygroundContext = createContext<PlaygroundContextType>({
   graphId: '',
   tabsState: { tabs: [], activeTabIndex: 0 },
+  routingUrl: '',
+  featureFlagName: undefined,
   view: 'response',
   setView: () => {},
   isHydrated: false,
@@ -78,6 +85,7 @@ export type ARTFetchNode = {
   singleFlightSharedResponse: boolean;
   loadSkipped: boolean;
   loadStats?: LoadStats;
+  responseCache?: ResponseCacheTrace;
 };
 
 export type Representation = {

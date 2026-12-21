@@ -5,22 +5,23 @@ inputs:
   working-directory:
     description: The working directory to run the linter in
     required: true
-    type: string
 
 runs:
   using: composite
   steps:
-    - name: Run go vet
-      run: go vet ./...
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/golangci-lint
+        key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/go.sum', inputs.working-directory)) }}
+        restore-keys: |
+          golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ inputs.working-directory }}-
+
+    - name: Run golangci-lint
+      run: |
+        echo "::add-matcher::$GITHUB_ACTION_PATH/problem-matcher.json"
+        golangci-lint run --path-mode=abs --output.text.colors=false
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-
-    - name: Run staticcheck linter
-      uses: dominikh/staticcheck-action@v1.3.1
-      with:
-        version: 2025.1.1
-        install-go: false
-        working-directory: ${{ inputs.working-directory }}
 
     - name: Check gofmt formatting
       run: |
@@ -30,5 +31,10 @@ runs:
           echo "$files"
           exit 1
         fi
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+
+    - name: Check go fix
+      run: go fix -diff ./...
       shell: bash
       working-directory: ${{ inputs.working-directory }}

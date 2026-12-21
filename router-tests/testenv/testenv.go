@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math/rand"
 	"mime/multipart"
 	"net"
@@ -26,6 +25,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,6 +53,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/wundergraph/cosmo/demo/pkg/subgraphs"
@@ -80,6 +81,10 @@ const (
 	myRedisProviderID     = "my-redis"
 )
 
+// Handler defines what is run inside the test environment.
+// It is provided to testenv.Run and executed inside it.
+type Handler func(t *testing.T, xEnv *Environment)
+
 var (
 	//go:embed testdata/config.json
 	ConfigJSONTemplate string
@@ -95,6 +100,9 @@ var (
 	ConfigWithPluginsJSONTemplate string
 	//go:embed testdata/configWithGRPC.json
 	ConfigWithGRPCJSONTemplate string
+
+	//go:embed testdata/natsSubscriptionFilter.json
+	NatsSubscriptionFilterJSONTemplate string
 
 	// routerTestsDir is the absolute path to the router-tests directory,
 	// derived from this source file's location. Used internally by testexec.go
@@ -114,7 +122,7 @@ func init() {
 }
 
 // Run runs the test and fails the test if an error occurs
-func Run(t *testing.T, cfg *Config, f func(t *testing.T, xEnv *Environment)) {
+func Run(t *testing.T, cfg *Config, f Handler) {
 	t.Helper()
 	env, err := CreateTestEnv(t, cfg)
 	if env != nil {
@@ -173,6 +181,7 @@ func Bench(b *testing.B, cfg *Config, f func(b *testing.B, xEnv *Environment)) {
 	}
 	b.StartTimer()
 	f(b, env)
+	b.StopTimer()
 	if cfg.AssertCacheMetrics != nil {
 		assertCacheMetrics(b, env, cfg.AssertCacheMetrics.BaseGraphAssertions, "")
 
@@ -180,6 +189,7 @@ func Bench(b *testing.B, cfg *Config, f func(b *testing.B, xEnv *Environment)) {
 			assertCacheMetrics(b, env, v, ff)
 		}
 	}
+	b.StartTimer()
 }
 
 const letterBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -288,14 +298,22 @@ type MetricOptions struct {
 	PrometheusEngineStatsOptions          EngineStatOptions
 	PrometheusSchemaFieldUsage            PrometheusSchemaFieldUsage
 	EnableOTLPConnectionMetrics           bool
+	EnableOTLPNetworkMetrics              bool
+	EnableOTLPResolverMetrics             bool
 	EnableOTLPCircuitBreakerMetrics       bool
 	EnableOTLPStreamMetrics               bool
 	EnablePrometheusConnectionMetrics     bool
+	EnablePrometheusNetworkMetrics        bool
+	EnablePrometheusResolverMetrics       bool
 	EnablePrometheusCircuitBreakerMetrics bool
 	EnablePrometheusStreamMetrics         bool
+	EnableOTLPResponseCacheMetrics        bool
+	EnablePrometheusResponseCacheMetrics  bool
 	LogExporter                           MetricsLogExporterOptions
 	OTLPCostStats                         config.CostStats
 	PrometheusCostStats                   config.CostStats
+	OTLPExemplarFilter                    config.ExemplarFilter
+	PrometheusExemplarFilter              config.ExemplarFilter
 }
 
 type PrometheusSchemaFieldUsage struct {
@@ -322,13 +340,14 @@ type Config struct {
 	ModifyEngineExecutionConfiguration func(engineExecutionConfiguration *config.EngineExecutionConfiguration)
 	ModifySecurityConfiguration        func(securityConfiguration *config.SecurityConfiguration)
 	ModifySubgraphErrorPropagation     func(subgraphErrorPropagation *config.SubgraphErrorPropagationConfiguration)
+	ModifySubgraphExtensionPropagation func(subgraphExtensionPropagation *config.SubgraphExtensionPropagationConfiguration)
 	ModifyWebsocketConfiguration       func(websocketConfiguration *config.WebSocketConfiguration)
 	ModifyCDNConfig                    func(cdnConfig *config.CDNConfiguration)
 	DemoMode                           bool
 	KafkaSeeds                         []string
 	DisableWebSockets                  bool
 	DisableParentBasedSampler          bool
-	TLSConfig                          *core.TlsConfig
+	TLSConfig                          config.TLSConfiguration
 	TraceExporter                      trace.SpanExporter
 	TracingSanitizeUTF8                *config.SanitizeUTF8Config
 	IPAnonymization                    *core.IPAnonymizationConfig
@@ -350,6 +369,8 @@ type Config struct {
 	ResponseTraceHeader                config.ResponseTraceHeader
 	Logger                             *zap.Logger
 	AccessLogger                       *zap.Logger
+	AccessLogFilter                    string
+	SubgraphAccessLogFilter            string
 	AccessLogFields                    []config.CustomAttribute
 	MetricOptions                      MetricOptions
 	ModifyEventsConfiguration          func(cfg *config.EventsConfiguration)
@@ -366,7 +387,8 @@ type Config struct {
 	NoShutdownTestServer               bool
 	MCP                                config.MCPConfiguration
 	MCPOperationsPath                  string
-	MCPAuthToken                       string // Optional Bearer token for MCP authentication
+	MCPStorageProviders                []config.FileSystemStorageProvider // Storage providers of the servers in MCP.Servers
+	MCPAuthToken                       string                             // Optional Bearer token for MCP authentication
 	EnableRedis                        bool
 	EnableRedisCluster                 bool
 	Plugins                            PluginConfig
@@ -422,6 +444,10 @@ type SubgraphConfig struct {
 	// TLSConfig enables TLS on this subgraph server. When set, the subgraph uses StartTLS()
 	// instead of Start(). This is useful for testing mTLS between the router and subgraphs.
 	TLSConfig *tls.Config
+
+	// GRPCTLSConfig enables TLS on the gRPC subgraph server. When set, the gRPC server
+	// uses TLS credentials instead of plain connections.
+	GRPCTLSConfig *tls.Config
 }
 
 type LogObservationConfig struct {
@@ -630,7 +656,7 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 	)
 
 	if cfg.EnableGRPC {
-		projectServer, endpoint = makeSafeGRPCServer(t, &projects.ProjectsService_ServiceDesc, &service.ProjectsService{}, cfg.Subgraphs.Projects.GRPCInterceptor)
+		projectServer, endpoint = makeSafeGRPCServer(t, &projects.ProjectsService_ServiceDesc, &service.ProjectsService{}, cfg.Subgraphs.Projects.GRPCInterceptor, cfg.Subgraphs.Projects.GRPCTLSConfig)
 	}
 
 	replacements := map[string]string{
@@ -706,7 +732,7 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 			return &config.Config{}, nil
 		},
 		RouterFactory: func(ctx context.Context, res *core.RouterResources) (*core.Router, error) {
-			rr, err := configureRouter(listenerAddr, cfg, &routerConfig, cdnServer, natsSetup)
+			rr, err := configureRouter(ctx, listenerAddr, cfg, &routerConfig, cdnServer, natsSetup)
 			if err != nil {
 				cancel(err)
 				return nil, err
@@ -716,20 +742,15 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		},
 	})
 
-	if cfg.TLSConfig != nil && cfg.TLSConfig.Enabled {
-
-		cert, err := tls.LoadX509KeyPair(cfg.TLSConfig.CertFile, cfg.TLSConfig.KeyFile)
+	if cfg.TLSConfig.Server.Enabled {
+		cert, err := tls.LoadX509KeyPair(cfg.TLSConfig.Server.CertFile, cfg.TLSConfig.Server.KeyFile)
 		require.NoError(t, err)
 
-		caCert, err := os.ReadFile(cfg.TLSConfig.CertFile)
-		if err != nil {
-			log.Fatal(err)
-		}
+		caCert, err := os.ReadFile(cfg.TLSConfig.Server.CertFile)
+		require.NoError(t, err)
 
 		caCertPool := x509.NewCertPool()
-		if ok := caCertPool.AppendCertsFromPEM(caCert); !ok {
-			t.Fatalf("could not append ca cert to pool")
-		}
+		require.True(t, caCertPool.AppendCertsFromPEM(caCert), "could not append ca cert to pool")
 
 		// Retain the default transport settings
 		httpClient := cleanhttp.DefaultPooledClient()
@@ -855,7 +876,8 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		}
 	}
 
-	if cfg.MCP.Enabled {
+	// With mcp.servers_only, no server is on /mcp. The test connects to each path.
+	if cfg.MCP.Enabled && !cfg.MCP.ServersOnly {
 		// Create MCP client connecting to the MCP server
 		mcpAddr := fmt.Sprintf("http://%s/mcp", cfg.MCP.Server.ListenAddr)
 
@@ -1073,7 +1095,7 @@ func CreateTestEnv(t testing.TB, cfg *Config) (*Environment, error) {
 	)
 
 	if cfg.EnableGRPC {
-		projectServer, endpoint = makeSafeGRPCServer(t, &projects.ProjectsService_ServiceDesc, &service.ProjectsService{}, cfg.Subgraphs.Projects.GRPCInterceptor)
+		projectServer, endpoint = makeSafeGRPCServer(t, &projects.ProjectsService_ServiceDesc, &service.ProjectsService{}, cfg.Subgraphs.Projects.GRPCInterceptor, cfg.Subgraphs.Projects.GRPCTLSConfig)
 	}
 
 	replacements := map[string]string{
@@ -1141,26 +1163,21 @@ func CreateTestEnv(t testing.TB, cfg *Config) (*Environment, error) {
 	}
 
 	listenerAddr := fmt.Sprintf("localhost:%d", freeport.GetOne(t))
-	rr, err := configureRouter(listenerAddr, cfg, &routerConfig, cdnServer, natsSetup)
+	rr, err := configureRouter(ctx, listenerAddr, cfg, &routerConfig, cdnServer, natsSetup)
 	if err != nil {
 		cancel(err)
 		return nil, err
 	}
 
-	if cfg.TLSConfig != nil && cfg.TLSConfig.Enabled {
-
-		cert, err := tls.LoadX509KeyPair(cfg.TLSConfig.CertFile, cfg.TLSConfig.KeyFile)
+	if cfg.TLSConfig.Server.Enabled {
+		cert, err := tls.LoadX509KeyPair(cfg.TLSConfig.Server.CertFile, cfg.TLSConfig.Server.KeyFile)
 		require.NoError(t, err)
 
-		caCert, err := os.ReadFile(cfg.TLSConfig.CertFile)
-		if err != nil {
-			log.Fatal(err)
-		}
+		caCert, err := os.ReadFile(cfg.TLSConfig.Server.CertFile)
+		require.NoError(t, err)
 
 		caCertPool := x509.NewCertPool()
-		if ok := caCertPool.AppendCertsFromPEM(caCert); !ok {
-			t.Fatalf("could not append ca cert to pool")
-		}
+		require.True(t, caCertPool.AppendCertsFromPEM(caCert), "could not append ca cert to pool")
 
 		// Retain the default transport settings
 		httpClient := cleanhttp.DefaultPooledClient()
@@ -1296,7 +1313,8 @@ func CreateTestEnv(t testing.TB, cfg *Config) (*Environment, error) {
 		return nil, err
 	}
 
-	if cfg.MCP.Enabled {
+	// With mcp.servers_only, no server is on /mcp. The test connects to each path.
+	if cfg.MCP.Enabled && !cfg.MCP.ServersOnly {
 		// Create MCP client connecting to the MCP server
 		mcpAddr := fmt.Sprintf("http://%s/mcp", cfg.MCP.Server.ListenAddr)
 
@@ -1337,9 +1355,12 @@ func GenerateVersionedJwtToken() (string, error) {
 	return jwtToken.SignedString([]byte("hunter2"))
 }
 
-func configureRouter(listenerAddr string, testConfig *Config, routerConfig *nodev1.RouterConfig, cdn *httptest.Server, natsData *NatsData) (*core.Router, error) {
+func configureRouter(ctx context.Context, listenerAddr string, testConfig *Config, routerConfig *nodev1.RouterConfig, cdn *httptest.Server, natsData *NatsData) (*core.Router, error) {
 	cfg := config.Config{
 		Graph: config.Graph{},
+		SecurityConfiguration: config.SecurityConfiguration{
+			NormalizationLimits: config.NormalizationLimits{MaxSelections: 10000},
+		},
 		CDN: config.CDNConfiguration{
 			URL:       cdn.URL,
 			CacheSize: 1024 * 1024,
@@ -1374,22 +1395,23 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 	}
 
 	engineExecutionConfig := config.EngineExecutionConfiguration{
-		EnableNetPoll:                     true,
 		EnableSingleFlight:                true,
 		EnableInboundRequestDeduplication: false,
 		EnableRequestTracing:              true,
 		EnableNormalizationCache:          true,
+		EnableDefer:                       true,
+		EnableMultiFetch:                  true,
+		EnableScheduleFetches:             true,
+		EnableGRPCWireEncoding:            true,
 		NormalizationCacheSize:            1024,
 		Debug: config.EngineDebugConfiguration{
 			ReportWebSocketConnections: true,
 			PrintQueryPlans:            false,
 			EnableCacheResponseHeaders: true,
 		},
-		WebSocketServerPollTimeout:    300 * time.Millisecond,
-		WebSocketServerConnBufferSize: 1,
-		WebSocketServerReadTimeout:    1 * time.Second,
-		WebSocketServerWriteTimeout:   2 * time.Second,
-		WebSocketClientWriteTimeout:   2 * time.Second,
+		WebSocketServerReadTimeout:  1 * time.Second,
+		WebSocketServerWriteTimeout: 2 * time.Second,
+		WebSocketClientWriteTimeout: 2 * time.Second,
 		// Avoid get in conflict with any test that doesn't expect to handle pings
 		WebSocketClientPingInterval:    30 * time.Second,
 		MaxConcurrentResolvers:         32,
@@ -1410,6 +1432,10 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 
 	if testConfig.ModifySubgraphErrorPropagation != nil {
 		testConfig.ModifySubgraphErrorPropagation(&cfg.SubgraphErrorPropagation)
+	}
+
+	if testConfig.ModifySubgraphExtensionPropagation != nil {
+		testConfig.ModifySubgraphExtensionPropagation(&cfg.SubgraphExtensionPropagation)
 	}
 
 	var natsEventSources []config.NatsEventSource
@@ -1459,6 +1485,15 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 			Kafka: kafkaEventSources,
 			Redis: redisEventSources,
 		},
+		// The demo schema has fields in cursor mode, which require a keyring.
+		DeliveryGuarantees: config.DeliveryGuaranteesConfiguration{
+			CursorResume: config.CursorResumeConfiguration{
+				IdentityClaim: "sub",
+				Keys: []config.CursorKeyConfiguration{
+					{ID: 1, Secret: "router-tests-cursor-secret-0123456789"},
+				},
+			},
+		},
 	}
 	if testConfig.ModifyEventsConfiguration != nil {
 		testConfig.ModifyEventsConfiguration(&eventsConfiguration)
@@ -1468,6 +1503,8 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 		core.WithDisableUsageTracking(),
 		core.WithLogger(testConfig.Logger),
 		core.WithAccessLogs(&core.AccessLogsConfig{
+			Filter:                testConfig.AccessLogFilter,
+			SubgraphFilter:        testConfig.SubgraphAccessLogFilter,
 			Logger:                testConfig.AccessLogger,
 			Attributes:            testConfig.AccessLogFields,
 			IgnoreQueryParamsList: testConfig.IgnoreQueryParamsList,
@@ -1491,6 +1528,7 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 			OmitExtensions:        testConfig.BatchingConfig.OmitExtensions,
 		}),
 		core.WithSubgraphErrorPropagation(cfg.SubgraphErrorPropagation),
+		core.WithSubgraphExtensionPropagation(cfg.SubgraphExtensionPropagation),
 		core.WithTLSConfig(testConfig.TLSConfig),
 		core.WithInstanceID("test-instance"),
 		core.WithGracePeriod(15 * time.Second),
@@ -1521,12 +1559,12 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 			mcpOperationsPath = testConfig.MCPOperationsPath
 		}
 		routerOpts = append(routerOpts, core.WithStorageProviders(config.StorageProviders{
-			FileSystem: []config.FileSystemStorageProvider{
+			FileSystem: append([]config.FileSystemStorageProvider{
 				{
 					ID:   "test",
 					Path: mcpOperationsPath,
 				},
-			},
+			}, testConfig.MCPStorageProviders...),
 		}))
 
 		testConfig.MCP.Storage.ProviderID = "test"
@@ -1543,7 +1581,8 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 			return nil, fmt.Errorf("RegistryURL must be a host-only OCI registry address (no http:// or https:// scheme), got %q", testConfig.Plugins.RegistryURL)
 		}
 		pluginsCfg.Registry = config.PluginRegistryConfiguration{
-			URL: testConfig.Plugins.RegistryURL,
+			URL:      testConfig.Plugins.RegistryURL,
+			Insecure: true,
 		}
 	}
 	routerOpts = append(routerOpts, core.WithPlugins(pluginsCfg))
@@ -1624,11 +1663,15 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 
 		prometheusConfig = rmetric.PrometheusConfig{
 			Enabled:         true,
+			ExemplarFilter:  rmetric.ExemplarFilter(testConfig.MetricOptions.PrometheusExemplarFilter),
 			ListenAddr:      fmt.Sprintf("localhost:%d", testConfig.PrometheusPort),
 			Path:            "/metrics",
 			TestRegistry:    testConfig.PrometheusRegistry,
 			GraphqlCache:    testConfig.MetricOptions.EnablePrometheusRouterCache,
+			ResponseCache:   testConfig.MetricOptions.EnablePrometheusResponseCacheMetrics,
 			ConnectionStats: testConfig.MetricOptions.EnablePrometheusConnectionMetrics,
+			NetworkStats:    testConfig.MetricOptions.EnablePrometheusNetworkMetrics,
+			ResolverStats:   testConfig.MetricOptions.EnablePrometheusResolverMetrics,
 			EngineStats: rmetric.EngineStatsConfig{
 				Subscription: testConfig.MetricOptions.PrometheusEngineStatsOptions.EnableSubscription,
 			},
@@ -1654,10 +1697,14 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 				},
 				OTLP: config.MetricsOTLP{
 					Enabled:         true,
+					ExemplarFilter:  testConfig.MetricOptions.OTLPExemplarFilter,
 					RouterRuntime:   testConfig.MetricOptions.EnableRuntimeMetrics,
 					GraphqlCache:    testConfig.MetricOptions.EnableOTLPRouterCache,
+					ResponseCache:   testConfig.MetricOptions.EnableOTLPResponseCacheMetrics,
 					Streams:         testConfig.MetricOptions.EnableOTLPStreamMetrics,
 					ConnectionStats: testConfig.MetricOptions.EnableOTLPConnectionMetrics,
+					Network:         config.TelemetryCategory{Enabled: testConfig.MetricOptions.EnableOTLPNetworkMetrics},
+					Resolver:        config.TelemetryCategory{Enabled: testConfig.MetricOptions.EnableOTLPResolverMetrics},
 					EngineStats: config.EngineStats{
 						Subscriptions: testConfig.MetricOptions.OTLPEngineStatsOptions.EnableSubscription,
 					},
@@ -1737,7 +1784,7 @@ func configureRouter(listenerAddr string, testConfig *Config, routerConfig *node
 		routerOpts = append(routerOpts, core.WithWebSocketConfiguration(wsConfig))
 		routerOpts = append(routerOpts, core.WithClientHeader(testConfig.ClientHeader))
 	}
-	return core.NewRouter(routerOpts...)
+	return core.NewRouter(ctx, routerOpts...)
 }
 
 func testTokenClaims() jwt.MapClaims {
@@ -1770,7 +1817,7 @@ func makeSubgraphTestServer(_ testing.TB, handler http.Handler, tlsConfig *tls.C
 	return s
 }
 
-func makeSafeGRPCServer(t testing.TB, sd *grpc.ServiceDesc, service any, interceptor grpc.UnaryServerInterceptor) (*grpc.Server, string) {
+func makeSafeGRPCServer(t testing.TB, sd *grpc.ServiceDesc, service any, interceptor grpc.UnaryServerInterceptor, tlsConfig *tls.Config) (*grpc.Server, string) {
 	t.Helper()
 
 	// We could use freeport here, but it is easy to use ephemeral port and get the endpoint
@@ -1784,6 +1831,9 @@ func makeSafeGRPCServer(t testing.TB, sd *grpc.ServiceDesc, service any, interce
 	var opts []grpc.ServerOption
 	if interceptor != nil {
 		opts = append(opts, grpc.ChainUnaryInterceptor(interceptor))
+	}
+	if tlsConfig != nil {
+		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))
 	}
 
 	s := grpc.NewServer(opts...)
@@ -1804,8 +1854,11 @@ func SetupCDNServer(t testing.TB) (cdnServer *httptest.Server, port int) {
 	baseCdnFile := filepath.Join(path.Dir(filePath), "testdata", "cdn")
 	cdnFileServer := http.FileServer(http.Dir(baseCdnFile))
 	var cdnRequestLog []string
+	var cdnRequestLogMu sync.Mutex
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
+			cdnRequestLogMu.Lock()
+			defer cdnRequestLogMu.Unlock()
 			requestLog, err := json.Marshal(cdnRequestLog)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1820,7 +1873,9 @@ func SetupCDNServer(t testing.TB) (cdnServer *httptest.Server, port int) {
 			return
 		}
 
+		cdnRequestLogMu.Lock()
 		cdnRequestLog = append(cdnRequestLog, r.Method+" "+r.URL.Path)
+		cdnRequestLogMu.Unlock()
 		// Ensure we have an authorization header with a valid token
 		authorization := r.Header.Get("Authorization")
 		token, ok := strings.CutPrefix(authorization, "Bearer ")
@@ -1947,6 +2002,11 @@ func (e *Environment) GetMCPServerAddr() string {
 	return ""
 }
 
+// MCPServerURL returns the URL of the MCP server on path, for a server in MCP.Servers.
+func (e *Environment) MCPServerURL(path string) string {
+	return fmt.Sprintf("http://%s%s", e.cfg.MCP.Server.ListenAddr, path)
+}
+
 // Shutdown closes all resources associated with the test environment. Can be called multiple times but will only
 // shut down resources once.
 func (e *Environment) Shutdown() {
@@ -2017,12 +2077,13 @@ func (e *Environment) Shutdown() {
 		}
 	}
 
-	// Flush Kafka connection
+	// Flush Kafka connection and close client
 	if e.cfg.EnableKafka && e.KafkaClient != nil {
 		err := e.KafkaClient.Flush(ctx)
 		if err != nil {
 			e.t.Logf("could not flush Kafka connection: %s", err)
 		}
+		e.KafkaClient.Close()
 	}
 
 	if e.routerCmd != nil {
@@ -2293,15 +2354,16 @@ func (e *Environment) MakeGraphQLRequestAsMultipartForm(request GraphQLRequest) 
 	formValues["operations"] = bytes.NewReader(data)
 
 	if len(request.Files) > 0 {
-		mapStr := `{`
+		var mapStr strings.Builder
+		mapStr.WriteString(`{`)
 		for i := 0; i < len(request.Files); i++ {
 			if i > 0 {
-				mapStr += ", "
+				mapStr.WriteString(", ")
 			}
-			mapStr += fmt.Sprintf(`"%d": ["%s"]`, i, request.Files[i].VariablesPath)
+			fmt.Fprintf(&mapStr, `"%d": ["%s"]`, i, request.Files[i].VariablesPath)
 		}
-		mapStr += `}`
-		formValues["map"] = strings.NewReader(mapStr)
+		mapStr.WriteString(`}`)
+		formValues["map"] = strings.NewReader(mapStr.String())
 		for i := 0; i < len(request.Files); i++ {
 			formValues[fmt.Sprintf("%d", i)] = bytes.NewReader(request.Files[i].FileContent)
 		}
@@ -2411,10 +2473,21 @@ func (e *Environment) MakeGraphQLMultipartRequest(method string, body io.Reader)
 	return req
 }
 
+func (e *Environment) MakeGraphQLDeferRequest(method string, body io.Reader) *http.Request {
+	req, err := http.NewRequest(method, e.GraphQLRequestURL(), body)
+	require.NoError(e.t, err)
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "multipart/mixed")
+	req.Header.Set("Connection", "keep-alive")
+
+	return req
+}
+
 func (e *Environment) GraphQLWebSocketSubscriptionURL() string {
 	u, err := url.Parse(e.GraphQLRequestURL())
 	require.NoError(e.t, err)
-	u.Scheme = "ws"
+	u.Scheme = websocketScheme(u.Scheme)
 	return u.String()
 }
 
@@ -2423,8 +2496,31 @@ func (e *Environment) AbsintheSubscriptionURL() string {
 	require.NoError(e.t, err)
 	u, err := url.Parse(joined)
 	require.NoError(e.t, err)
-	u.Scheme = "ws"
+	u.Scheme = websocketScheme(u.Scheme)
 	return u.String()
+}
+
+// websocketScheme maps the router's HTTP scheme to the matching WebSocket
+// scheme so that a TLS-enabled router (https) is dialed over wss.
+func websocketScheme(httpScheme string) string {
+	if httpScheme == "https" {
+		return "wss"
+	}
+	return "ws"
+}
+
+// websocketTLSClientConfig returns a tls.Config trusting the router's test
+// certificate when TLS is enabled, or nil otherwise. It lets the WebSocket
+// dialers reach a wss endpoint using the self-signed testdata certs.
+func (e *Environment) websocketTLSClientConfig() *tls.Config {
+	if !e.cfg.TLSConfig.Server.Enabled {
+		return nil
+	}
+	caCert, err := os.ReadFile(e.cfg.TLSConfig.Server.CertFile)
+	require.NoError(e.t, err)
+	caCertPool := x509.NewCertPool()
+	require.True(e.t, caCertPool.AppendCertsFromPEM(caCert), "could not append ca cert to pool")
+	return &tls.Config{RootCAs: caCertPool}
 }
 
 func (e *Environment) GraphQLServeSentEventsURL() string {
@@ -2441,8 +2537,9 @@ type WebSocketMessage struct {
 }
 
 type GraphQLResponse struct {
-	Data   json.RawMessage `json:"data,omitempty"`
-	Errors []GraphQLError  `json:"errors,omitempty"`
+	Data       json.RawMessage `json:"data,omitempty"`
+	Errors     []GraphQLError  `json:"errors,omitempty"`
+	Extensions json.RawMessage `json:"extensions,omitempty"`
 }
 
 type GraphQLErrorExtensions struct {
@@ -2450,19 +2547,23 @@ type GraphQLErrorExtensions struct {
 	StatusCode  int            `json:"statusCode"`
 	ServiceName string         `json:"serviceName"`
 	Errors      []GraphQLError `json:"errors"`
+	CosmoCursor *struct {
+		Supported []string `json:"supported"`
+	} `json:"cosmoCursor,omitempty"`
 }
 
 type GraphQLError struct {
 	Message    string                 `json:"message"`
 	Path       []any                  `json:"path,omitempty"`
-	Extensions GraphQLErrorExtensions `json:"extensions,omitempty"`
+	Extensions GraphQLErrorExtensions `json:"extensions"`
 }
 
 const maxSocketRetries = 5
 
 func (e *Environment) GraphQLWebsocketDialWithRetry(header http.Header, query url.Values) (*websocket.Conn, *http.Response, error) {
 	dialer := websocket.Dialer{
-		Subprotocols: []string{"graphql-transport-ws"},
+		Subprotocols:    []string{"graphql-transport-ws"},
+		TLSClientConfig: e.websocketTLSClientConfig(),
 	}
 
 	waitBetweenRetriesInMs := rand.Intn(10)
@@ -2582,8 +2683,8 @@ func (e *Environment) ReadSSE(ctx context.Context, body io.ReadCloser, handler f
 			}
 
 			// SSE lines typically start with "event", "data", etc.
-			if strings.HasPrefix(line, "data: ") {
-				data := strings.TrimPrefix(line, "data: ")
+			if after, ok := strings.CutPrefix(line, "data: "); ok {
+				data := after
 				handler(data)
 			}
 		}
@@ -2593,6 +2694,7 @@ func (e *Environment) ReadSSE(ctx context.Context, body io.ReadCloser, handler f
 func (e *Environment) AbsintheWebsocketDialWithRetry(header http.Header) (*websocket.Conn, *http.Response, error) {
 	dialer := websocket.Dialer{
 		// Subprotocols: []string{"absinthe"}, explicitly removed as this needs to be added by the absinthe handler
+		TLSClientConfig: e.websocketTLSClientConfig(),
 	}
 
 	waitBetweenRetriesInMs := rand.Intn(10)
@@ -2600,7 +2702,7 @@ func (e *Environment) AbsintheWebsocketDialWithRetry(header http.Header) (*webso
 
 	var err error
 
-	for i := 0; i < maxSocketRetries; i++ {
+	for i := range maxSocketRetries {
 		u := e.AbsintheSubscriptionURL()
 
 		conn, resp, err := dialer.Dial(u, header)
@@ -2908,6 +3010,15 @@ func (e *Environment) WaitForTriggerCount(desiredCount uint64, timeout time.Dura
 	}
 }
 
+// RequireTriggerCount asserts that the current trigger count equals desiredCount exactly.
+// Call this after WaitForSubscriptionCount has confirmed all subscriptions are active;
+// trigger creation is synchronous with subscription registration so no additional waiting is needed.
+func (e *Environment) RequireTriggerCount(desiredCount uint64) {
+	e.t.Helper()
+	report := e.syncReporter().GetReport()
+	require.Equal(e.t, desiredCount, report.Triggers, "expected exactly %d triggers, got %d", desiredCount, report.Triggers)
+}
+
 // NATSPublishUntilMinMessagesSent publishes a NATS message repeatedly until the
 // total MessagesSent count reaches minCount. This handles fan-out scenarios where
 // multiple subscriptions must all receive the message: if some consumers aren't
@@ -3017,7 +3128,7 @@ func ReadSSEField(t testing.TB, reader *bufio.Reader) string {
 	}
 }
 
-func WSReadJSON(t testing.TB, conn *websocket.Conn, v interface{}) (err error) {
+func WSReadJSON(t testing.TB, conn *websocket.Conn, v any) (err error) {
 	t.Helper()
 
 	b := backoff.New(5*time.Second, 100*time.Millisecond)
@@ -3105,7 +3216,7 @@ func WSWriteMessage(t testing.TB, conn *websocket.Conn, messageType int, data []
 	return fmt.Errorf("failed to write message to WebSocket: %w", err)
 }
 
-func WSWriteJSON(t testing.TB, conn *websocket.Conn, v interface{}) (err error) {
+func WSWriteJSON(t testing.TB, conn *websocket.Conn, v any) (err error) {
 	b := backoff.New(5*time.Second, 100*time.Millisecond)
 
 	attempts := 0

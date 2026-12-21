@@ -8,8 +8,18 @@ on:
       - 'router-plugin/**/*'
       - 'router-tests/**/*'
       - 'connect/**/*'
+      - 'composition/**/*'
       - 'Makefile'
+      - '.golangci.yml'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/go/**'
+      - '.github/actions/mise/**'
+      - '.github/actions/go-linter/**'
       - '.github/workflows/router-ci.yaml'
+      - '.github/actions/node/**'
+      - '.mise/locks/**'
+      - 'package.json'
 
 concurrency:
   group: ${{github.workflow}}-${{github.head_ref}}
@@ -46,9 +56,6 @@ jobs:
         with:
           working-directory: ./router
 
-      - name: Install tools
-        run: make setup-build-tools
-
       - uses: ./.github/actions/node
 
       - name: Install Cli Node Dependencies
@@ -56,11 +63,6 @@ jobs:
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
           pnpm buf generate --template buf.ts.gen.yaml
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic run build
-
-      - name: Install Bun For Plugin Building
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.2.15
 
       - name: Generate Go code
         run: make generate-go
@@ -142,9 +144,6 @@ jobs:
         with:
           working-directory: ./router
 
-      - name: Install tools
-        run: make setup-build-tools
-
       - uses: ./.github/actions/node
 
       - name: Install Cli Node Dependencies
@@ -152,11 +151,6 @@ jobs:
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
           pnpm buf generate --template buf.ts.gen.yaml
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic run build
-
-      - name: Install Bun For Plugin Building
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.2.15
 
       - name: Generate Go code
         run: make generate-go
@@ -357,9 +351,6 @@ jobs:
           cache-dependency-path: |
             router-tests/go.sum
 
-      - name: Install tools
-        run: make setup-build-tools
-
       - uses: ./.github/actions/node
 
       - name: Install Cli Node Dependencies
@@ -367,11 +358,6 @@ jobs:
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
           pnpm buf generate --template buf.ts.gen.yaml
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic run build
-
-      - name: Install Bun For Plugin Building
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.2.15
 
       - name: Install dependencies
         working-directory: ./router-tests

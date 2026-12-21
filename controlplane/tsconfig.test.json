@@ -1,16 +1,16 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "moduleResolution": "NodeNext",
     "declaration": false,
     "target": "esnext",
     "lib": ["ESNext", "DOM"],
     "sourceMap": true,
     "outDir": "./dist",
+    "rootDir": "..",
     "module": "NodeNext",
     "noEmit": true
   },
-  "include": ["test/**/*"],
+  "include": ["test/**/*", "src/redlock.d.ts"],
   "exclude": ["node_modules"]
 }

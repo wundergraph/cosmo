@@ -62,9 +62,13 @@ func BuildProvidersAndDataSources(
 	hostName string,
 	routerListenAddr string,
 	hooks pubsub_datasource.Hooks,
+	cursors pubsub_datasource.Cursors,
 ) ([]pubsub_datasource.Provider, []plan.DataSource, error) {
 	if store == nil {
 		store = metric.NewNoopStreamMetricStore()
+	}
+	if logger == nil {
+		logger = zap.NewNop()
 	}
 
 	var pubSubProviders []pubsub_datasource.Provider
@@ -79,7 +83,7 @@ func BuildProvidersAndDataSources(
 			events: dsConf.Configuration.GetCustomEvents().GetKafka(),
 		})
 	}
-	kafkaPubSubProviders, kafkaOuts, err := build(ctx, kafkaBuilder, config.Providers.Kafka, kafkaDsConfsWithEvents, store, hooks)
+	kafkaPubSubProviders, kafkaOuts, err := build(ctx, kafkaBuilder, config.Providers.Kafka, kafkaDsConfsWithEvents, store, hooks, cursors, logger, config.SkipUnavailableProviders)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -97,7 +101,7 @@ func BuildProvidersAndDataSources(
 			events: dsConf.Configuration.GetCustomEvents().GetNats(),
 		})
 	}
-	natsPubSubProviders, natsOuts, err := build(ctx, natsBuilder, config.Providers.Nats, natsDsConfsWithEvents, store, hooks)
+	natsPubSubProviders, natsOuts, err := build(ctx, natsBuilder, config.Providers.Nats, natsDsConfsWithEvents, store, hooks, cursors, logger, config.SkipUnavailableProviders)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -115,7 +119,7 @@ func BuildProvidersAndDataSources(
 			events: dsConf.Configuration.GetCustomEvents().GetRedis(),
 		})
 	}
-	redisPubSubProviders, redisOuts, err := build(ctx, redisBuilder, config.Providers.Redis, redisDsConfsWithEvents, store, hooks)
+	redisPubSubProviders, redisOuts, err := build(ctx, redisBuilder, config.Providers.Redis, redisDsConfsWithEvents, store, hooks, cursors, logger, config.SkipUnavailableProviders)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -133,6 +137,9 @@ func build[P GetID, E GetEngineEventConfiguration](
 	providersData []P, dsConfs []dsConfAndEvents[E],
 	store metric.StreamMetricStore,
 	hooks pubsub_datasource.Hooks,
+	cursors pubsub_datasource.Cursors,
+	logger *zap.Logger,
+	skipUnavailableProviders bool,
 ) (map[string]pubsub_datasource.Provider, []plan.DataSource, error) {
 	pubSubProviders := make(map[string]pubsub_datasource.Provider)
 	var outs []plan.DataSource
@@ -147,13 +154,26 @@ func build[P GetID, E GetEngineEventConfiguration](
 		}
 	}
 
+	// fields in cursor mode can't serve cursors without a keyring, so they must not be silently downgraded
+	if !cursors.Enabled() {
+		for _, dsConf := range dsConfs {
+			for _, event := range dsConf.events {
+				engineEvent := event.GetEngineEventConfiguration()
+				if pubsub_datasource.NewDeliveryGuaranteeMode(engineEvent) == pubsub_datasource.DeliveryGuaranteeModeCursor {
+					return nil, nil, fmt.Errorf("field %s.%s declares the cursor delivery guarantee, but no cursor keys are configured in events.delivery_guarantees.cursor_resume.keys", engineEvent.GetTypeName(), engineEvent.GetFieldName())
+				}
+			}
+		}
+	}
+
 	// initialize providers if used
 	for _, providerData := range providersData {
 		if !slices.Contains(usedProviderIds, providerData.GetID()) {
 			continue
 		}
 		provider, err := builder.BuildProvider(providerData, pubsub_datasource.ProviderOpts{
-			StreamMetricStore: store,
+			StreamMetricStore:        store,
+			SkipUnavailableProviders: skipUnavailableProviders,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -163,23 +183,40 @@ func build[P GetID, E GetEngineEventConfiguration](
 	}
 
 	// check if all used providers are initialized
+	missingProviderIds := make(map[string]struct{})
 	for _, providerId := range usedProviderIds {
-		if _, ok := pubSubProviders[providerId]; !ok {
-			return pubSubProviders, nil, &ProviderNotDefinedError{
-				ProviderID:     providerId,
-				ProviderTypeID: builder.TypeID(),
-			}
+		if _, ok := pubSubProviders[providerId]; ok {
+			continue
 		}
+		err := &ProviderNotDefinedError{
+			ProviderID:     providerId,
+			ProviderTypeID: builder.TypeID(),
+		}
+		if !skipUnavailableProviders {
+			return pubSubProviders, nil, err
+		}
+		// Lenient mode: do not prevent the router from starting
+		logger.Error("Event provider referenced by the execution config is not defined; skipping affected data sources, the corresponding fields will be unavailable",
+			zap.String("provider_id", providerId),
+			zap.String("provider_type", builder.TypeID()),
+		)
+		missingProviderIds[providerId] = struct{}{}
 	}
 
 	// build data sources for each event
 	for _, dsConf := range dsConfs {
 		for i, event := range dsConf.events {
+			// Skip events that reference a provider which could not be initialized
+			// (only possible when skipUnavailableProviders is enabled).
+			if _, ok := missingProviderIds[event.GetEngineEventConfiguration().GetProviderId()]; ok {
+				continue
+			}
 			plannerConfig := pubsub_datasource.NewPlannerConfig(
 				builder,
 				event,
 				pubSubProviders,
 				hooks,
+				cursors,
 			)
 			out, err := plan.NewDataSourceConfiguration(
 				dsConf.dsConf.Configuration.Id+"-"+builder.TypeID()+"-"+strconv.Itoa(i),

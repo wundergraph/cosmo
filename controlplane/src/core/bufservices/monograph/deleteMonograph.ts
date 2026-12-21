@@ -1,12 +1,11 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   DeleteMonographRequest,
   DeleteMonographResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { FederatedGraphDTO } from '../../../types/index.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { PlainMessage, FederatedGraphDTO } from '../../../types/index.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace } from '../../repositories/NamespaceRepository.js';
@@ -91,7 +90,7 @@ export function deleteMonograph(
           auditableDisplayName: deletedGraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: deletedGraph.namespaceId,
           targetNamespaceDisplayName: deletedGraph.namespace,
         });

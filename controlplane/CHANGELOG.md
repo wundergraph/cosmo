@@ -4,6 +4,677 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.276.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.2...controlplane@0.276.3) (2026-12-19)
+
+**Note:** Version bump only for package controlplane
+
+## [0.276.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.1...controlplane@0.276.2) (2026-12-18)
+
+### Bug Fixes
+
+* build the router config mapper only from flags in the graph's namespace ([#3821](https://github.com/wundergraph/cosmo/issues/3821)) ([7bc50c1](https://github.com/wundergraph/cosmo/commit/7bc50c136c43d43c8970db54259f29ffe59c5b42)) (@wilsonrivera)
+
+## [0.276.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.276.0...controlplane@0.276.1) (2026-12-18)
+
+### Bug Fixes
+
+* **controlplane:** scope feature flag router config hashes to the graph namespace ([#3820](https://github.com/wundergraph/cosmo/issues/3820)) ([e92098b](https://github.com/wundergraph/cosmo/commit/e92098b3bb10471face73a71624d6f5edba98fd2)) (@fiam)
+
+## [0.276.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.4...controlplane@0.276.0) (2026-12-18)
+
+### Features
+
+* **controlplane:** add analytics copy policy ([#3596](https://github.com/wundergraph/cosmo/issues/3596)) ([b159e50](https://github.com/wundergraph/cosmo/commit/b159e506065d6cfbda325956d52a75a803050aef)) (@pepol)
+* **controlplane:** sync a PII-free analytics DB ([#3595](https://github.com/wundergraph/cosmo/issues/3595)) ([61038d2](https://github.com/wundergraph/cosmo/commit/61038d2802ad8b2b071ecdbf4e62902cb06a77f9)) (@pepol)
+
+## [0.275.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.3...controlplane@0.275.4) (2026-12-17)
+
+### Bug Fixes
+
+* **controlplane:** check the plan before switching a feature in updateFeatureSettings ([#3715](https://github.com/wundergraph/cosmo/issues/3715)) ([d924a0a](https://github.com/wundergraph/cosmo/commit/d924a0a5b62e64c62921d84d904a5458554cafa6)) (@JivusAyrus)
+
+## [0.275.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.2...controlplane@0.275.3) (2026-12-16)
+
+### Bug Fixes
+
+* **controlplane:** stop retaining completed Connect requests in the Sentry span registry ([#3774](https://github.com/wundergraph/cosmo/issues/3774)) ([93fd2e2](https://github.com/wundergraph/cosmo/commit/93fd2e2ea6f9a8e7c6307c55481bb210d0c2992d)) (@fiam)
+
+## [0.275.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.1...controlplane@0.275.2) (2026-12-11)
+
+**Note:** Version bump only for package controlplane
+
+## [0.275.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.275.0...controlplane@0.275.1) (2026-12-11)
+
+### Bug Fixes
+
+* **controlplane:** preserve staff organization memberships ([#3721](https://github.com/wundergraph/cosmo/issues/3721)) ([8fe7d63](https://github.com/wundergraph/cosmo/commit/8fe7d631cb99fb4e1edb15859888ad96504ade66)) (@gausie)
+* **controlplane:** show the inviter's email in invitation emails ([#3716](https://github.com/wundergraph/cosmo/issues/3716)) ([15e9790](https://github.com/wundergraph/cosmo/commit/15e97901b67215bf844335661992ad916e090562)) (@JivusAyrus)
+
+## [0.275.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.274.1...controlplane@0.275.0) (2026-12-09)
+
+### Features
+
+* let namespace-wide check approvers ignore operations ([#3637](https://github.com/wundergraph/cosmo/issues/3637)) ([38a4b5f](https://github.com/wundergraph/cosmo/commit/38a4b5fc8f1690affef68fd852f8825738ec1203)) (@JivusAyrus)
+
+## [0.274.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.274.0...controlplane@0.274.1) (2026-12-09)
+
+### Bug Fixes
+
+* **controlplane:** wait for Prompt to Query indexing in GenerateQuery ([#3698](https://github.com/wundergraph/cosmo/issues/3698)) ([3e4d13c](https://github.com/wundergraph/cosmo/commit/3e4d13c30d25cee76da031aae48634de564228c9)) (@endigma)
+
+## [0.274.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.273.1...controlplane@0.274.0) (2026-12-08)
+
+### Features
+
+* **controlplane:** list every organization for staff ([#3644](https://github.com/wundergraph/cosmo/issues/3644)) ([4cf1f15](https://github.com/wundergraph/cosmo/commit/4cf1f150c3d1e4847201ce2741b71929457a4b7e)) (@gausie)
+* **controlplane:** read an organization's billing ([#3685](https://github.com/wundergraph/cosmo/issues/3685)) ([0af5d5e](https://github.com/wundergraph/cosmo/commit/0af5d5eabca5321c8eadbb2c334cf9cc9d7eb2c5)) (@gausie)
+
+## [0.273.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.273.0...controlplane@0.273.1) (2026-12-06)
+
+### Bug Fixes
+
+* tighten staff access and fix issues found reviewing it ([#3636](https://github.com/wundergraph/cosmo/issues/3636)) ([3972992](https://github.com/wundergraph/cosmo/commit/3972992eea3025db0e255a3e1d03ab6d65aaa5ae)) (@gausie)
+
+## [0.273.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.272.0...controlplane@0.273.0) (2026-12-04)
+
+### Features
+
+* let WunderGraph staff act in every organization ([#3626](https://github.com/wundergraph/cosmo/issues/3626)) ([8d2f64e](https://github.com/wundergraph/cosmo/commit/8d2f64e112d4930ff93fd0c62f5585a94f0c1b10)) (@gausie)
+
+## [0.272.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.271.1...controlplane@0.272.0) (2026-12-02)
+
+### Features
+
+* add staff access group and report it from whoami and the session ([#3625](https://github.com/wundergraph/cosmo/issues/3625)) ([df3ad96](https://github.com/wundergraph/cosmo/commit/df3ad968587cb74f8f24afaf087cfb9f82e00c9b)) (@gausie)
+
+## [0.271.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.271.0...controlplane@0.271.1) (2026-12-02)
+
+**Note:** Version bump only for package controlplane
+
+## [0.271.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.270.1...controlplane@0.271.0) (2026-12-01)
+
+### Features
+
+* add marketing opt-in feature to user signup process ([#3610](https://github.com/wundergraph/cosmo/issues/3610)) ([1d2bdd0](https://github.com/wundergraph/cosmo/commit/1d2bdd036497ea1504fb4ef5ed6481c3d603aebf)) (@JivusAyrus)
+
+## [0.270.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.270.0...controlplane@0.270.1) (2026-11-30)
+
+**Note:** Version bump only for package controlplane
+
+## [0.270.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.269.0...controlplane@0.270.0) (2026-11-27)
+
+### Features
+
+* **controlplane:** add request duration histogram ([#3556](https://github.com/wundergraph/cosmo/issues/3556)) ([a368cff](https://github.com/wundergraph/cosmo/commit/a368cfff7b51b1bf2a7fa2b9445a505c75ce742d)) (@gmas)
+
+## [0.269.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.268.0...controlplane@0.269.0) (2026-11-25)
+
+### Features
+
+* make public collection names unique ([#3582](https://github.com/wundergraph/cosmo/issues/3582)) ([1a072ba](https://github.com/wundergraph/cosmo/commit/1a072ba78c80cfd7ac704b2a36e6d5a18dd48891)) (@JivusAyrus)
+
+## [0.268.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.267.0...controlplane@0.268.0) (2026-11-24)
+
+### Features
+
+* add subgraph-scoped check approver role ([#3532](https://github.com/wundergraph/cosmo/issues/3532)) ([9d9009a](https://github.com/wundergraph/cosmo/commit/9d9009a3a39289960d04d48dda3824a006092dcd)) (@JivusAyrus)
+
+## [0.267.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.266.2...controlplane@0.267.0) (2026-11-23)
+
+### Features
+
+* **cli:** add wgc audit-log stream commands ([#3540](https://github.com/wundergraph/cosmo/issues/3540)) ([d6e0fe8](https://github.com/wundergraph/cosmo/commit/d6e0fe858c42b5b8e2cf5d3de56a09f3ac516b3d)) (@gausie)
+* **studio:** move Apollo migration into a tab on the create graph page ([#3566](https://github.com/wundergraph/cosmo/issues/3566)) ([d5e5b72](https://github.com/wundergraph/cosmo/commit/d5e5b72d99e2ffcb1dd6ce74004524be786e978d)) (@gausie)
+
+### Bug Fixes
+
+* **controlplane:** don't flag [@inaccessible](https://github.com/inaccessible) enum value changes as breaking [ENG-10075] ([#3563](https://github.com/wundergraph/cosmo/issues/3563)) ([0739615](https://github.com/wundergraph/cosmo/commit/0739615fa85cad58527c84bf64ffb6ecadd460bf)) (@gausie)
+* **controlplane:** don't flag removing schema-only definitions as breaking ([#3564](https://github.com/wundergraph/cosmo/issues/3564)) ([f1b457d](https://github.com/wundergraph/cosmo/commit/f1b457d62edd0e76c38546a4847af6a3b4858a17)) (@gausie)
+* **controlplane:** judge [@inaccessible](https://github.com/inaccessible) changes by what clients can see ([#3573](https://github.com/wundergraph/cosmo/issues/3573)) ([9d5f2a4](https://github.com/wundergraph/cosmo/commit/9d5f2a421ec69242a0dd06ceb20faf3694cb1b78)) (@gausie)
+
+## [0.266.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.266.1...controlplane@0.266.2) (2026-11-19)
+
+### Bug Fixes
+
+* **controlplane:** stop sending the whole schema to ClickHouse in graph pruning checks [COSMO-550] ([#3561](https://github.com/wundergraph/cosmo/issues/3561)) ([2743106](https://github.com/wundergraph/cosmo/commit/2743106bdd0f5080c8cdefcfa18e94f10e4f0abc)) (@gausie)
+
+## [0.266.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.266.0...controlplane@0.266.1) (2026-11-19)
+
+### Bug Fixes
+
+* stop check-extension validation at the first schema mismatch ([#3520](https://github.com/wundergraph/cosmo/issues/3520)) ([7b9fbfe](https://github.com/wundergraph/cosmo/commit/7b9fbfe5adc4a00d4cb86315b071ca6a1c80ad7d)) (@comatory)
+
+## [0.266.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.265.1...controlplane@0.266.0) (2026-11-18)
+
+### Features
+
+* **controlplane:** stream audit logs to Splunk HEC ([#3539](https://github.com/wundergraph/cosmo/issues/3539)) ([51d4eed](https://github.com/wundergraph/cosmo/commit/51d4eedcf52ea67405eba9d617ceca61cfaa787b)) (@gausie)
+
+### Bug Fixes
+
+* **controlplane:** stop storing plaintext API keys ([#3453](https://github.com/wundergraph/cosmo/issues/3453)) ([fbc6878](https://github.com/wundergraph/cosmo/commit/fbc68784d8550c0d25167b0bac208c33b9b78f8f)) (@gausie)
+
+### Performance Improvements
+
+* **controlplane:** index audit logs by organization and creation time ([#3538](https://github.com/wundergraph/cosmo/issues/3538)) ([92d0a68](https://github.com/wundergraph/cosmo/commit/92d0a68bfec3acb18933e81fab2c66eda396d3ce)) (@gausie)
+
+## [0.265.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.265.0...controlplane@0.265.1) (2026-11-16)
+
+**Note:** Version bump only for package controlplane
+
+## [0.265.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.264.0...controlplane@0.265.0) (2026-11-13)
+
+### Features
+
+* **controlplane:** add deliveryGuarantees to proto and controlplane ([#3434](https://github.com/wundergraph/cosmo/issues/3434)) ([5a5f8c3](https://github.com/wundergraph/cosmo/commit/5a5f8c3f157dd2cce655705908647045112cee92)) (@dkorittki)
+* update clickhouse query ([#3526](https://github.com/wundergraph/cosmo/issues/3526)) ([91595fa](https://github.com/wundergraph/cosmo/commit/91595fa08a872faed234828226b8f631e52cacf9)) (@wilsonrivera)
+
+## [0.264.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.263.0...controlplane@0.264.0) (2026-11-12)
+
+### Features
+
+* **controlplane:** add publish improvements to subgraph check ([#3439](https://github.com/wundergraph/cosmo/issues/3439)) ([bde32e4](https://github.com/wundergraph/cosmo/commit/bde32e4e19933a40df4685d704bba50ec37c9fa5)) (@wilsonrivera)
+
+## [0.263.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.262.1...controlplane@0.263.0) (2026-11-12)
+
+### Features
+
+* send the client schema instead of the federated schema to the prompt to query service ([#3490](https://github.com/wundergraph/cosmo/issues/3490)) ([6063223](https://github.com/wundergraph/cosmo/commit/6063223d27453c1142419e6e8ac6c573af5bf3a2)) (@wilsonrivera)
+
+### Bug Fixes
+
+* migrate all packages to Zod v4 ([#3511](https://github.com/wundergraph/cosmo/issues/3511)) ([68cc6a9](https://github.com/wundergraph/cosmo/commit/68cc6a9631b45ba4614963299dbc1186c661bdff)) (@comatory)
+* show all permitted federated graphs when rules mix namespaces and graphs ([#3510](https://github.com/wundergraph/cosmo/issues/3510)) ([c3b4d25](https://github.com/wundergraph/cosmo/commit/c3b4d25f90be67f5782939ddc2295579ab030583)) (@JivusAyrus)
+
+## [0.262.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.262.0...controlplane@0.262.1) (2026-11-10)
+
+**Note:** Version bump only for package controlplane
+
+## [0.262.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.261.4...controlplane@0.262.0) (2026-11-09)
+
+### Features
+
+* improve proposals check performance ([#3478](https://github.com/wundergraph/cosmo/issues/3478)) ([2f72ff7](https://github.com/wundergraph/cosmo/commit/2f72ff7267cf7caed8290acaf4f60e16d297d426)) (@wilsonrivera)
+
+## [0.261.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.261.3...controlplane@0.261.4) (2026-11-09)
+
+**Note:** Version bump only for package controlplane
+
+## [0.261.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.261.2...controlplane@0.261.3) (2026-11-09)
+
+### Bug Fixes
+
+* **controlplane:** allow [@defer](https://github.com/defer) in persisted operations ([#3472](https://github.com/wundergraph/cosmo/issues/3472)) ([b90094a](https://github.com/wundergraph/cosmo/commit/b90094a7f6c5f82d3275e24428ca4368969da226)) (@Noroth)
+
+## [0.261.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.261.1...controlplane@0.261.2) (2026-11-05)
+
+**Note:** Version bump only for package controlplane
+
+## [0.261.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.261.0...controlplane@0.261.1) (2026-11-04)
+
+### Bug Fixes
+
+* **controlplane:** add hashed API key column ([#3452](https://github.com/wundergraph/cosmo/issues/3452)) ([9f06b87](https://github.com/wundergraph/cosmo/commit/9f06b87ad4b199dd08ca7b9a78a22ec9e926bc16)) (@gausie)
+
+## [0.261.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.260.0...controlplane@0.261.0) (2026-10-29)
+
+### Features
+
+* **controlplane:** add GetGraphFieldUsage rpc for per-field request counts of a graph ([#3351](https://github.com/wundergraph/cosmo/issues/3351)) ([01f68b7](https://github.com/wundergraph/cosmo/commit/01f68b7068774876e6eaf47336436044cba031e1)) (@iliya-i)
+
+## [0.260.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.259.0...controlplane@0.260.0) (2026-10-27)
+
+### Features
+
+* add bill-due flag and unpaid balance banner for organizations ([#3423](https://github.com/wundergraph/cosmo/issues/3423)) ([d8e111a](https://github.com/wundergraph/cosmo/commit/d8e111a126262c67c7aa43e6329b47380dd067f0)) (@JivusAyrus)
+
+## [0.259.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.258.0...controlplane@0.259.0) (2026-10-27)
+
+### Features
+
+* add operation collections to the studio playground ([#3358](https://github.com/wundergraph/cosmo/issues/3358)) ([f146c7a](https://github.com/wundergraph/cosmo/commit/f146c7ac1eb5bdb47da094a8621d4548ed4b3002)) (@JivusAyrus)
+* implement user segmentation in signup flow with Keycloak integration ([#3408](https://github.com/wundergraph/cosmo/issues/3408)) ([85a0cd4](https://github.com/wundergraph/cosmo/commit/85a0cd49dba9e7dab9123fb39718373f02a08c48)) (@JivusAyrus)
+
+## [0.258.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.257.0...controlplane@0.258.0) (2026-10-23)
+
+### Features
+
+* enable `split-config-loading` by default for new organizations ([#3288](https://github.com/wundergraph/cosmo/issues/3288)) ([ce50105](https://github.com/wundergraph/cosmo/commit/ce501057f0d1af193051db8788cfeaf6aa18447c)) (@wilsonrivera)
+
+### Bug Fixes
+
+* patch October 2026 Node.js security advisories in Cosmo ([#3410](https://github.com/wundergraph/cosmo/issues/3410)) ([9e17bf9](https://github.com/wundergraph/cosmo/commit/9e17bf98e57f24883d10fbc47d2e33ebca35c772)) (@comatory)
+
+## [0.257.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.256.0...controlplane@0.257.0) (2026-10-22)
+
+### Features
+
+* show feature subgraphs in playground and schema dropdowns ([#3196](https://github.com/wundergraph/cosmo/issues/3196)) ([1a0e5af](https://github.com/wundergraph/cosmo/commit/1a0e5af27cd00feee557918cbafd7a4132826e6b)) (@gausie)
+
+### Bug Fixes
+
+* check both namespaces before moving a subgraph ([#3406](https://github.com/wundergraph/cosmo/issues/3406)) ([c49066d](https://github.com/wundergraph/cosmo/commit/c49066d28e4faf2227f765c9a0830fb6c30b9b19)) (@gausie)
+* show feature flag changelogs separately from the base graph in studio ([#3397](https://github.com/wundergraph/cosmo/issues/3397)) ([a860f6c](https://github.com/wundergraph/cosmo/commit/a860f6c6bac07235ac23e5bc7c0ddb21fa2ab270)) (@JivusAyrus)
+
+## [0.256.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.255.2...controlplane@0.256.0) (2026-10-21)
+
+### Features
+
+* handle concurrent mapper updates ([#3368](https://github.com/wundergraph/cosmo/issues/3368)) ([70d340c](https://github.com/wundergraph/cosmo/commit/70d340c482408639fa214e95bdf68aa4e8a0a5ce)) (@wilsonrivera)
+
+## [0.255.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.255.1...controlplane@0.255.2) (2026-10-19)
+
+### Bug Fixes
+
+* **billing.json:** update user limit from 1 to 3 in Developer plan ([#3357](https://github.com/wundergraph/cosmo/issues/3357)) ([c5a8527](https://github.com/wundergraph/cosmo/commit/c5a8527e7b2a773680de0240c0ad2914771e4cb1)) (@JivusAyrus)
+
+## [0.255.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.255.0...controlplane@0.255.1) (2026-10-19)
+
+**Note:** Version bump only for package controlplane
+
+## [0.255.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.254.0...controlplane@0.255.0) (2026-10-15)
+
+### Features
+
+* update trace queries to utilize new ClickHouse tables ([#3362](https://github.com/wundergraph/cosmo/issues/3362)) ([e2ab6fa](https://github.com/wundergraph/cosmo/commit/e2ab6fa224224f75ff64375279e2e2202c108c71)) (@JivusAyrus)
+
+### Bug Fixes
+
+* **controlplane:** validate persisted IDs against router character rules ([#3330](https://github.com/wundergraph/cosmo/issues/3330)) ([a86ca72](https://github.com/wundergraph/cosmo/commit/a86ca72f85e7c9a6e6ebcf379492cf1434c23098)) (@fiam)
+
+## [0.254.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.253.4...controlplane@0.254.0) (2026-10-14)
+
+### Features
+
+* add proposal status command ([#3164](https://github.com/wundergraph/cosmo/issues/3164)) ([02589dd](https://github.com/wundergraph/cosmo/commit/02589dd0c2f8bd18fa91eebc81d3c8da8b931ac1)) (@alepane21)
+* enhance span tracking for aborted requests ([#3299](https://github.com/wundergraph/cosmo/issues/3299)) ([c780a4e](https://github.com/wundergraph/cosmo/commit/c780a4e20a617ddf80e91445ec59d5022be6f664)) (@JivusAyrus)
+
+## [0.253.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.253.3...controlplane@0.253.4) (2026-10-13)
+
+**Note:** Version bump only for package controlplane
+
+## [0.253.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.253.2...controlplane@0.253.3) (2026-10-12)
+
+### Bug Fixes
+
+* **controlplane:** isolate persisted operation deletion paths ([#3329](https://github.com/wundergraph/cosmo/issues/3329)) ([1658153](https://github.com/wundergraph/cosmo/commit/1658153f800bd94c4caeebc7382c24fac9bda25e)) (@fiam)
+
+## [0.253.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.253.1...controlplane@0.253.2) (2026-10-07)
+
+### Bug Fixes
+
+* update tinypool and proxy-addr to resolve critical vulnerabilities ([#3334](https://github.com/wundergraph/cosmo/issues/3334)) ([f6d7d10](https://github.com/wundergraph/cosmo/commit/f6d7d10515c4a5a17ef4f4c3e3d5b4569991c623)) (@gausie)
+
+## [0.253.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.253.0...controlplane@0.253.1) (2026-10-06)
+
+### Bug Fixes
+
+* correct authorization header format ([#3332](https://github.com/wundergraph/cosmo/issues/3332)) ([7c8a650](https://github.com/wundergraph/cosmo/commit/7c8a650f0ebf1a104dafa4571ec751a57001488e)) (@wilsonrivera)
+
+## [0.253.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.252.1...controlplane@0.253.0) (2026-10-06)
+
+### Features
+
+* implement ptq rpc and index schemas ([#3138](https://github.com/wundergraph/cosmo/issues/3138)) ([0cfafef](https://github.com/wundergraph/cosmo/commit/0cfafef170f9c8d45a8a66afbb10cb4d72fc5971)) (@wilsonrivera)
+* improve subgraph publish performance ([#3312](https://github.com/wundergraph/cosmo/issues/3312)) ([546ffdd](https://github.com/wundergraph/cosmo/commit/546ffdd222d50f4305bca40e86badbba5d57a3fc)) (@wilsonrivera)
+
+## [0.252.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.252.0...controlplane@0.252.1) (2026-09-28)
+
+**Note:** Version bump only for package controlplane
+
+# [0.252.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.251.1...controlplane@0.252.0) (2026-09-25)
+
+### Features
+
+* bump go version ([#3277](https://github.com/wundergraph/cosmo/issues/3277)) ([83d96f5](https://github.com/wundergraph/cosmo/commit/83d96f588b6a4b7f6c5def9801a2dd5a140bc75a)) (@Noroth)
+* implement script for enabling `split-config-loading` ([#3227](https://github.com/wundergraph/cosmo/issues/3227)) ([e7162a7](https://github.com/wundergraph/cosmo/commit/e7162a756430e32d845ad0fe2f4152df59e01a03)) (@wilsonrivera)
+
+## [0.251.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.251.0...controlplane@0.251.1) (2026-09-23)
+
+### Bug Fixes
+
+* increase timeout settings for client, build server, and routes ([#3274](https://github.com/wundergraph/cosmo/issues/3274)) ([1e77927](https://github.com/wundergraph/cosmo/commit/1e779279f0f1b677d164ee3deb55be16418ab415)) (@JivusAyrus)
+
+# [0.251.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.250.2...controlplane@0.251.0) (2026-09-18)
+
+### Features
+
+* **sentry:** always sample the checks and publishes ([#3253](https://github.com/wundergraph/cosmo/issues/3253)) ([e016228](https://github.com/wundergraph/cosmo/commit/e016228614e3f889961adf89a3aa8ceddaddb9d1)) (@JivusAyrus)
+
+## [0.250.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.250.1...controlplane@0.250.2) (2026-09-17)
+
+### Bug Fixes
+
+* apply rbac correctly when groups are limited to specific subgraphs ([#3215](https://github.com/wundergraph/cosmo/issues/3215)) ([26545dc](https://github.com/wundergraph/cosmo/commit/26545dc13544a7483280efae680ea4776936ee40)) (@wilsonrivera)
+* remove Slack Connect from Scale plan ([#3255](https://github.com/wundergraph/cosmo/issues/3255)) ([2f2a294](https://github.com/wundergraph/cosmo/commit/2f2a2945ae0f384370466b1bc05747b3cc384257)) (@jvr545)
+
+## [0.250.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.250.0...controlplane@0.250.1) (2026-09-16)
+
+### Bug Fixes
+
+* **controlplane:** upgrade fastify to v5 ([#3193](https://github.com/wundergraph/cosmo/issues/3193)) ([86a355b](https://github.com/wundergraph/cosmo/commit/86a355bcb4ed0fce51747c4d2cedfa31c105dde3)) (@gausie)
+* restore lint autofix ([#3242](https://github.com/wundergraph/cosmo/issues/3242)) ([cd65459](https://github.com/wundergraph/cosmo/commit/cd654597c46d77fcbc0c44b2352fef177f6ccec6)) (@comatory)
+
+# [0.250.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.249.3...controlplane@0.250.0) (2026-09-14)
+
+### Features
+
+* add an option to set default headers ([#3208](https://github.com/wundergraph/cosmo/issues/3208)) ([fd12221](https://github.com/wundergraph/cosmo/commit/fd12221ef769fea0920941b47acf151655d82223)) (@JivusAyrus)
+
+## [0.249.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.249.2...controlplane@0.249.3) (2026-09-09)
+
+**Note:** Version bump only for package controlplane
+
+## [0.249.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.249.1...controlplane@0.249.2) (2026-09-09)
+
+**Note:** Version bump only for package controlplane
+
+## [0.249.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.249.0...controlplane@0.249.1) (2026-09-08)
+
+**Note:** Version bump only for package controlplane
+
+# [0.249.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.248.0...controlplane@0.249.0) (2026-08-31)
+
+### Features
+
+* add migration scripts for otel_spans_by_trace table and materialized view ([#3186](https://github.com/wundergraph/cosmo/issues/3186)) ([5f85878](https://github.com/wundergraph/cosmo/commit/5f85878984d451455009a10fc3dee961afc903e9)) (@JivusAyrus)
+* add traces_detail_by_time table and materialized view for enhanced trace data retrieval ([#3093](https://github.com/wundergraph/cosmo/issues/3093)) ([8d60ddb](https://github.com/wundergraph/cosmo/commit/8d60ddbce9440fc415c893a0c652ec938ea39497)) (@JivusAyrus)
+
+# [0.248.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.247.1...controlplane@0.248.0) (2026-08-30)
+
+### Bug Fixes
+
+* allow AWS default credential chain for S3 storage ([#3116](https://github.com/wundergraph/cosmo/issues/3116)) ([7530061](https://github.com/wundergraph/cosmo/commit/7530061b6171b55d2ef51a516a92f405f2d05b70)) (@davideugui1)
+
+### Features
+
+* upgrade keycloak to 26.7.2 ([#3181](https://github.com/wundergraph/cosmo/issues/3181)) ([23daace](https://github.com/wundergraph/cosmo/commit/23daaced53bda57c52673aef2dc38e0398dd6c42)) (@JivusAyrus)
+
+## [0.247.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.247.0...controlplane@0.247.1) (2026-08-26)
+
+### Bug Fixes
+
+* show feature flags for a federated graph under split config ([#3129](https://github.com/wundergraph/cosmo/issues/3129)) ([6a8da18](https://github.com/wundergraph/cosmo/commit/6a8da18dffcb02d012ae9491c017293e78efda39)) (@JivusAyrus)
+
+# [0.247.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.246.0...controlplane@0.247.0) (2026-08-11)
+
+### Features
+
+* **controlplane:** add CreateFederatedSubgraphs batch rpc ([#3152](https://github.com/wundergraph/cosmo/issues/3152)) ([9543225](https://github.com/wundergraph/cosmo/commit/95432255e3391369c617712e7c04e1762d122a39)) (@thisisnithin)
+
+# [0.246.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.245.4...controlplane@0.246.0) (2026-08-10)
+
+### Features
+
+* resolve feature subgraphs in federated graph field usage ([#3144](https://github.com/wundergraph/cosmo/issues/3144)) ([e81b5fa](https://github.com/wundergraph/cosmo/commit/e81b5fa984e8496aab8042f351372b239358099a)) (@JivusAyrus)
+
+## [0.245.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.245.3...controlplane@0.245.4) (2026-07-31)
+
+**Note:** Version bump only for package controlplane
+
+## [0.245.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.245.2...controlplane@0.245.3) (2026-07-30)
+
+**Note:** Version bump only for package controlplane
+
+## [0.245.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.245.1...controlplane@0.245.2) (2026-07-29)
+
+**Note:** Version bump only for package controlplane
+
+## [0.245.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.245.0...controlplane@0.245.1) (2026-07-27)
+
+**Note:** Version bump only for package controlplane
+
+# [0.245.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.244.1...controlplane@0.245.0) (2026-07-22)
+
+### Features
+
+* store changelog diff for feature flag compositions ([#3068](https://github.com/wundergraph/cosmo/issues/3068)) ([9ed6dbb](https://github.com/wundergraph/cosmo/commit/9ed6dbbcf11fad4c4adc08b64343a2965f89b8d1)) (@JivusAyrus)
+
+## [0.244.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.244.0...controlplane@0.244.1) (2026-07-17)
+
+### Bug Fixes
+
+* reactivate users via SCIM ([#3097](https://github.com/wundergraph/cosmo/issues/3097)) ([ef01bcf](https://github.com/wundergraph/cosmo/commit/ef01bcff0c4c130ed1388cdf574e87e8d13b6552)) (@wilsonrivera)
+
+# [0.244.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.243.0...controlplane@0.244.0) (2026-07-17)
+
+### Bug Fixes
+
+* orphan subgraphs not shown as active on the header ([#3086](https://github.com/wundergraph/cosmo/issues/3086)) ([417c9e8](https://github.com/wundergraph/cosmo/commit/417c9e8df987296d47ef2cb28f1eeaef1ff4d7cf)) (@wilsonrivera)
+
+### Features
+
+* test contents of `mapper.json` ([#2854](https://github.com/wundergraph/cosmo/issues/2854)) ([4a56b39](https://github.com/wundergraph/cosmo/commit/4a56b39c3e9ce628900faede74c788342d2113bf)) (@wilsonrivera)
+
+# [0.243.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.242.4...controlplane@0.243.0) (2026-07-16)
+
+### Features
+
+* fallback to owned organizations when the user has not been assigned to any group in Keycloak ([#3088](https://github.com/wundergraph/cosmo/issues/3088)) ([711f396](https://github.com/wundergraph/cosmo/commit/711f3965261efd9c87ed00f84f30dcd2f6260e8b)) (@wilsonrivera)
+
+## [0.242.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.242.3...controlplane@0.242.4) (2026-07-15)
+
+### Bug Fixes
+
+* cascade-delete schema check rows on feature flag deletion ([#3089](https://github.com/wundergraph/cosmo/issues/3089)) ([ee9753b](https://github.com/wundergraph/cosmo/commit/ee9753bafec377f30a493051dcbb3f15b6acf458)) (@JivusAyrus)
+
+## [0.242.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.242.2...controlplane@0.242.3) (2026-07-14)
+
+### Bug Fixes
+
+* avoid extra compositions due trailing newline ([#3084](https://github.com/wundergraph/cosmo/issues/3084)) ([3c15243](https://github.com/wundergraph/cosmo/commit/3c152431af88e9c67d78460d6f5f92f9c19818c0)) (@wilsonrivera)
+
+## [0.242.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.242.1...controlplane@0.242.2) (2026-07-14)
+
+### Bug Fixes
+
+* active subgraph not shown on the subgraph details page ([#3063](https://github.com/wundergraph/cosmo/issues/3063)) ([96663cc](https://github.com/wundergraph/cosmo/commit/96663ccf9ec6ed817e3c7f80d0a3cae01f9b9592)) (@wilsonrivera)
+* prevent stack overflow in schema checks by not sending parsed ASTs to the composition worker ([#3079](https://github.com/wundergraph/cosmo/issues/3079)) ([6288994](https://github.com/wundergraph/cosmo/commit/6288994f6f862433e4ae102249996c31bd0b44ed)) (@JivusAyrus)
+
+## [0.242.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.242.0...controlplane@0.242.1) (2026-07-14)
+
+**Note:** Version bump only for package controlplane
+
+# [0.242.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.241.0...controlplane@0.242.0) (2026-07-08)
+
+### Features
+
+* add support for feature subgraph checks ([#3029](https://github.com/wundergraph/cosmo/issues/3029)) ([8aadbf0](https://github.com/wundergraph/cosmo/commit/8aadbf0995725f7ef27f93e118679d12571354d9)) (@JivusAyrus)
+
+# [0.241.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.240.2...controlplane@0.241.0) (2026-07-06)
+
+### Bug Fixes
+
+* optimize clickhouse queries of traces page ([#3042](https://github.com/wundergraph/cosmo/issues/3042)) ([e242571](https://github.com/wundergraph/cosmo/commit/e242571394bdc9dbddab362c7031c68914b57c6b)) (@JivusAyrus)
+
+### Features
+
+* decouple feature flag composition when split config is enabled ([#3034](https://github.com/wundergraph/cosmo/issues/3034)) ([f704e34](https://github.com/wundergraph/cosmo/commit/f704e34224f3843d4900d1719070d702802dd6ef)) (@wilsonrivera)
+* **proposal:** add validation for new subgraph labels against federated graph matchers ([#3046](https://github.com/wundergraph/cosmo/issues/3046)) ([493cb0a](https://github.com/wundergraph/cosmo/commit/493cb0a1e58f530b69a615132a154136e466f81f)) (@JivusAyrus)
+* upgrade connect v1 to v2 ([#2705](https://github.com/wundergraph/cosmo/issues/2705)) ([c7203f4](https://github.com/wundergraph/cosmo/commit/c7203f47529f75675ca04e6ac4018efe55d4e498)) (@JivusAyrus)
+
+## [0.240.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.240.1...controlplane@0.240.2) (2026-07-02)
+
+**Note:** Version bump only for package controlplane
+
+## [0.240.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.240.0...controlplane@0.240.1) (2026-07-02)
+
+### Bug Fixes
+
+* contracts composed multiple times ([#3040](https://github.com/wundergraph/cosmo/issues/3040)) ([a9650ee](https://github.com/wundergraph/cosmo/commit/a9650ee129698f1c4852ce3f2abcaa41ad488e05)) (@wilsonrivera)
+
+# [0.240.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.239.2...controlplane@0.240.0) (2026-07-01)
+
+### Features
+
+* add support for config splitting ([#2893](https://github.com/wundergraph/cosmo/issues/2893)) ([4d54ed9](https://github.com/wundergraph/cosmo/commit/4d54ed991997d2700e130e876199b53d4318538c)) (@wilsonrivera)
+
+## [0.239.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.239.1...controlplane@0.239.2) (2026-06-29)
+
+### Bug Fixes
+
+* incorrect number of feature flag composition when publishing feature subgraphs ([#3031](https://github.com/wundergraph/cosmo/issues/3031)) ([db31b60](https://github.com/wundergraph/cosmo/commit/db31b60e97f7a8f56684015f5cb931c5358c46d1)) (@wilsonrivera)
+
+## [0.239.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.239.0...controlplane@0.239.1) (2026-06-26)
+
+**Note:** Version bump only for package controlplane
+
+# [0.239.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.238.0...controlplane@0.239.0) (2026-06-25)
+
+### Features
+
+* **cli:** support in/exclude contract tags simultaneously ([#3017](https://github.com/wundergraph/cosmo/issues/3017)) ([5efb3c2](https://github.com/wundergraph/cosmo/commit/5efb3c20fbd44110388e33943e43b13debba4c39)) (@Aenimus)
+
+# [0.238.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.237.1...controlplane@0.238.0) (2026-06-25)
+
+### Features
+
+* **controlplane:** persist proposal state notification graph ([#2993](https://github.com/wundergraph/cosmo/issues/2993)) ([20bd48f](https://github.com/wundergraph/cosmo/commit/20bd48f6e584bb968d64eeec24d0e401b8f5f82f)) (@wilsonrivera)
+
+## [0.237.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.237.0...controlplane@0.237.1) (2026-06-23)
+
+### Bug Fixes
+
+* pagination in proposals page ([#2989](https://github.com/wundergraph/cosmo/issues/2989)) ([a45b33c](https://github.com/wundergraph/cosmo/commit/a45b33c03577f615873639c72f6ad310ba71856b)) (@JivusAyrus)
+
+# [0.237.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.236.4...controlplane@0.237.0) (2026-06-23)
+
+### Features
+
+* improve performance of subgraph batch-publish ([#2969](https://github.com/wundergraph/cosmo/issues/2969)) ([e920085](https://github.com/wundergraph/cosmo/commit/e9200856e33c7277d99c6903046ac9ce39a25c2f)) (@JivusAyrus)
+
+## [0.236.4](https://github.com/wundergraph/cosmo/compare/controlplane@0.236.3...controlplane@0.236.4) (2026-06-22)
+
+**Note:** Version bump only for package controlplane
+
+## [0.236.3](https://github.com/wundergraph/cosmo/compare/controlplane@0.236.2...controlplane@0.236.3) (2026-06-19)
+
+**Note:** Version bump only for package controlplane
+
+## [0.236.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.236.1...controlplane@0.236.2) (2026-06-18)
+
+**Note:** Version bump only for package controlplane
+
+## [0.236.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.236.0...controlplane@0.236.1) (2026-06-17)
+
+### Bug Fixes
+
+* **controlplane:** handle unpublished subgraph in proposal update ([#2975](https://github.com/wundergraph/cosmo/issues/2975)) ([7532f9a](https://github.com/wundergraph/cosmo/commit/7532f9a7248ac9cd8369ccfdec43692befa14f35)) (@thisisnithin)
+
+# [0.236.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.235.0...controlplane@0.236.0) (2026-06-16)
+
+### Features
+
+* add script to delete data older than 90 days ([#2693](https://github.com/wundergraph/cosmo/issues/2693)) ([068592b](https://github.com/wundergraph/cosmo/commit/068592b99aaf5650327b7db7a5d0c4d421b345cc)) (@wilsonrivera)
+* controlpanel move to a accept first strategy for batch ([#2963](https://github.com/wundergraph/cosmo/issues/2963)) ([f54ef2a](https://github.com/wundergraph/cosmo/commit/f54ef2a4de3f218810eb2f800ad4e1c8c864496e)) (@wilsonrivera)
+* cron to enqueue inactive organizations for deletion ([#2418](https://github.com/wundergraph/cosmo/issues/2418)) ([1658315](https://github.com/wundergraph/cosmo/commit/1658315cb996954dd00c5c1af1bf2edf3509bb27)) (@wilsonrivera)
+
+# [0.235.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.234.0...controlplane@0.235.0) (2026-06-15)
+
+### Features
+
+* **controlplane:** always sample batch subgraph publish traces ([#2957](https://github.com/wundergraph/cosmo/issues/2957)) ([2665d95](https://github.com/wundergraph/cosmo/commit/2665d9550139e2ad5aa38ad737076e3da09c6fc7)) (@gausie)
+
+# [0.234.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.233.0...controlplane@0.234.0) (2026-06-12)
+
+### Features
+
+* delete & list clients using wgc ([#2795](https://github.com/wundergraph/cosmo/issues/2795)) ([9aef4ca](https://github.com/wundergraph/cosmo/commit/9aef4cad767748accc70a5fa87f3d8f7c5062ea6)) (@comatory)
+
+# [0.233.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.232.1...controlplane@0.233.0) (2026-06-10)
+
+### Features
+
+* controlplane improve composition queries ([#2903](https://github.com/wundergraph/cosmo/issues/2903)) ([deb6f17](https://github.com/wundergraph/cosmo/commit/deb6f17e25d7f5e7438aaee088b54253efa0054c)) (@wilsonrivera)
+* improve performance for subgraph batch publishing ([#2949](https://github.com/wundergraph/cosmo/issues/2949)) ([746c876](https://github.com/wundergraph/cosmo/commit/746c876a71929c2aef075a81ccff508f2f7cf44b)) (@wilsonrivera)
+
+## [0.232.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.232.0...controlplane@0.232.1) (2026-06-10)
+
+### Bug Fixes
+
+* dedupe and exclude disabled feature flags in schema page dropdown ([#2938](https://github.com/wundergraph/cosmo/issues/2938)) ([8887e60](https://github.com/wundergraph/cosmo/commit/8887e60f469714793b9ed9247eb3e76961111e2b)) (@JivusAyrus)
+
+# [0.232.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.231.0...controlplane@0.232.0) (2026-06-08)
+
+### Bug Fixes
+
+* serve latest feature flag schema version after republishing a feature subgraph ([#2930](https://github.com/wundergraph/cosmo/issues/2930)) ([111e98f](https://github.com/wundergraph/cosmo/commit/111e98f4dee089cabf3a4b59ed786fbe4099b1c3)) (@JivusAyrus)
+
+### Features
+
+* implement early stop for feature flag updates with no changes ([#2932](https://github.com/wundergraph/cosmo/issues/2932)) ([ccbcb76](https://github.com/wundergraph/cosmo/commit/ccbcb76839c0c5f37af19fddd0b7c872332fb275)) (@JivusAyrus)
+
+# [0.231.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.230.0...controlplane@0.231.0) (2026-06-06)
+
+### Features
+
+* **cli:** add subgraph batch-publish command ([#2899](https://github.com/wundergraph/cosmo/issues/2899)) ([9361a30](https://github.com/wundergraph/cosmo/commit/9361a3073dc207ae9bfb5b9661108c09b42028c8)) (@thisisnithin)
+
+# [0.230.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.229.0...controlplane@0.230.0) (2026-06-02)
+
+### Features
+
+* add more tracing instrumentation to the composition worker pool ([#2905](https://github.com/wundergraph/cosmo/issues/2905)) ([81f82e7](https://github.com/wundergraph/cosmo/commit/81f82e7fc78e136436aa04944d5a463a4fd0b469)) (@wilsonrivera)
+
+# [0.229.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.228.0...controlplane@0.229.0) (2026-06-01)
+
+### Features
+
+* add functionality to restrict the login methods of an organization ([#2896](https://github.com/wundergraph/cosmo/issues/2896)) ([2c2cb71](https://github.com/wundergraph/cosmo/commit/2c2cb717f485666aa0bc94297d7c94469e0ce894)) (@JivusAyrus)
+* add span for `composeGraphsInWorker` ([#2901](https://github.com/wundergraph/cosmo/issues/2901)) ([254810f](https://github.com/wundergraph/cosmo/commit/254810f7edf14fab284f25d0f09c0fb8c62e7ded)) (@wilsonrivera)
+* make persisted operations limit configurable per organization plan ([#2894](https://github.com/wundergraph/cosmo/issues/2894)) ([c395857](https://github.com/wundergraph/cosmo/commit/c395857d7c0b36234890d0d0c788f25185b565b9)) (@JivusAyrus)
+* restrict proposal matching to approved and draft states ([#2898](https://github.com/wundergraph/cosmo/issues/2898)) ([0da10d7](https://github.com/wundergraph/cosmo/commit/0da10d7d4750baed13cbb140495df8ae68f34e61)) (@JivusAyrus)
+
+# [0.228.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.227.0...controlplane@0.228.0) (2026-05-29)
+
+### Features
+
+* add options to restrict certain namespaces to certain login methods ([#2876](https://github.com/wundergraph/cosmo/issues/2876)) ([42b307b](https://github.com/wundergraph/cosmo/commit/42b307b1b5ec9d91d9fb4dad90ecae5e364ac189)) (@JivusAyrus)
+
+# [0.227.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.226.0...controlplane@0.227.0) (2026-05-27)
+
+### Features
+
+* declutter step 1 in the onboarding + new empty state ([#2888](https://github.com/wundergraph/cosmo/issues/2888)) ([89635b7](https://github.com/wundergraph/cosmo/commit/89635b75e4cb6ff893d6c4fbbe2b541cfc0dfa12)) (@comatory)
+
+# [0.226.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.225.1...controlplane@0.226.0) (2026-05-27)
+
+### Features
+
+* studio handles analytics downtime gracefully ([#2878](https://github.com/wundergraph/cosmo/issues/2878)) ([716b786](https://github.com/wundergraph/cosmo/commit/716b786bd55008292015ec8950182aa61e98cb16)) (@comatory)
+
+## [0.225.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.225.0...controlplane@0.225.1) (2026-05-20)
+
+### Bug Fixes
+
+* continuous healthcheck for ClickHouse + HTTP status code for unavailability ([#2875](https://github.com/wundergraph/cosmo/issues/2875)) ([be9d015](https://github.com/wundergraph/cosmo/commit/be9d015228db043b3925b08c4a85065acc26a18b)) (@comatory)
+
+# [0.225.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.224.2...controlplane@0.225.0) (2026-05-19)
+
+### Features
+
+* add PostHog name properties to identify call ([#2857](https://github.com/wundergraph/cosmo/issues/2857)) ([662d279](https://github.com/wundergraph/cosmo/commit/662d279530eb270beef8e0e2ed2a218124ae9430)) (@GrueneKatze)
+
+## [0.224.2](https://github.com/wundergraph/cosmo/compare/controlplane@0.224.1...controlplane@0.224.2) (2026-05-18)
+
+**Note:** Version bump only for package controlplane
+
+## [0.224.1](https://github.com/wundergraph/cosmo/compare/controlplane@0.224.0...controlplane@0.224.1) (2026-05-14)
+
+**Note:** Version bump only for package controlplane
+
+# [0.224.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.223.0...controlplane@0.224.0) (2026-05-13)
+
+### Features
+
+* fix recomposition bugs and optimise recompositions ([#2860](https://github.com/wundergraph/cosmo/issues/2860)) ([e49a03b](https://github.com/wundergraph/cosmo/commit/e49a03ba5ea9bd62191276662f622615ab7eaaff)) (@wilsonrivera)
+
+# [0.223.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.222.0...controlplane@0.223.0) (2026-05-12)
+
+### Features
+
+* add feature flag recomposition support ([#2853](https://github.com/wundergraph/cosmo/issues/2853)) ([3f125a2](https://github.com/wundergraph/cosmo/commit/3f125a2effce36a1a2040f219bc1aa5a872aab93)) (@wilsonrivera)
+
 # [0.222.0](https://github.com/wundergraph/cosmo/compare/controlplane@0.221.3...controlplane@0.222.0) (2026-05-11)
 
 ### Features

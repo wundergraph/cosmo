@@ -1,18 +1,17 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   UpdateOrgMemberGroupRequest,
   UpdateOrgMemberGroupResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { OidcRepository } from '../../repositories/OidcRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { OrganizationGroupRepository } from '../../repositories/OrganizationGroupRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { OrganizationGroupDTO } from '../../../types/index.js';
+import { PlainMessage, OrganizationGroupDTO } from '../../../types/index.js';
 
 export function updateOrgMemberGroup(
   opts: RouterOptions,
@@ -60,9 +59,12 @@ export function updateOrgMemberGroup(
         };
       }
 
-      // Ensure that the organization member has not signed in with SSO
-      const provider = await oidcRepo.getOidcProvider({ organizationId: authContext.organizationId });
-      if (provider) {
+      // Ensure that the organization member has not signed in with SSO via any
+      // of the org's configured providers.
+      const providers = await oidcRepo.listOidcProvidersByOrganizationId({
+        organizationId: authContext.organizationId,
+      });
+      for (const provider of providers) {
         // checking if the user has logged in using the sso
         const ssoUser = await opts.keycloakClient.client.users.find({
           realm: opts.keycloakRealm,
@@ -188,7 +190,7 @@ export function updateOrgMemberGroup(
           targetId: orgMember.userID,
           targetType: 'user',
           targetDisplayName: orgMember.email,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
         });
       }
 
@@ -219,7 +221,7 @@ export function updateOrgMemberGroup(
           targetId: orgMember.userID,
           targetType: 'user',
           targetDisplayName: orgMember.email,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
         });
       }
 

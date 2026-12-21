@@ -1,32 +1,50 @@
-# Give everyone ownership for everything expections listed below
-* @wundergraph/Cosmo @wundergraph/Router
+/.github/           @wundergraph/Platform
+/.github/CODEOWNERS @wundergraph/Owners
 
-# Protect the CODEOWNERS file
-/.github/CODEOWNERS @StarpTech @Aenimus
+/admission-server/  @wundergraph/Cosmo
+/aws-lambda-router/ @wundergraph/Router
+/cdn-server/        @wundergraph/Cosmo @wundergraph/Platform
+/cli/               @wundergraph/Cosmo
+/composition/       @wundergraph/Cosmo
+/connect/           @wundergraph/Router
+/connect-go/        @wundergraph/Router
+/controlplane/      @wundergraph/Cosmo
+/graphqlmetrics/    @wundergraph/Platform @wundergraph/Router
+/helm/              @wundergraph/Platform
+/infrastructure/    @wundergraph/Platform
+/keycloak/          @wundergraph/Cosmo
+/.oss-scanner/      @wundergraph/Platform
+/otelcollector/     @wundergraph/Platform
+/patches/           @wundergraph/Cosmo
+/playground/        @wundergraph/Cosmo
+/protographic/      @wundergraph/Router
+/router/            @wundergraph/Router
+/router-tests/      @wundergraph/Router
+/router-plugin/     @wundergraph/Router
+/shared/            @wundergraph/Cosmo
+/studio/            @wundergraph/Cosmo
 
-/admission-server/ @JivusAyrus @StarpTech @thisisnithin @wilsonrivera @Aenimus
-/cdn-server/ @JivusAyrus @StarpTech @thisisnithin @wilsonrivera @Aenimus
-/cli/ @endigma @JivusAyrus @StarpTech @jensneuse @wilsonrivera @Aenimus
-/composition/ @Aenimus @JivusAyrus @StarpTech @thisisnithin @wilsonrivera
-/connect/ @Aenimus @JivusAyrus @StarpTech @jensneuse @endigma @wilsonrivera
-/connect-go/ @Aenimus @JivusAyrus @StarpTech @jensneuse @endigma @wilsonrivera
-/controlplane/ @JivusAyrus @wilsonrivera @StarpTech @thisisnithin @Aenimus
-/graphqlmetrics/ @Noroth @pepol @StarpTech
-/helm/ @Noroth @pepol @StarpTech
-/infrastructure/ @Noroth @pepol @StarpTech
-/keycloak/ @JivusAyrus @wilsonrivera @StarpTech @thisisnithin @Aenimus
-/otelcollector/ @Noroth @pepol @StarpTech
-/playground/ @wundergraph/Router @thisisnithin @StarpTech @Aenimus @JivusAyrus
-/proto/ @JivusAyrus @wilsonrivera @StarpTech @endigma
-/protographic/ @Noroth @StarpTech @endigma @dkorittki
-# Same owner for router and tests to avoid requesting too many reviewers
-/router/ @Noroth @devsergiy @StarpTech @jensneuse @endigma @SkArchon
-/router-tests/ @Noroth @devsergiy @StarpTech @jensneuse @endigma @SkArchon
-/router-plugin/ @Noroth @StarpTech @endigma @devsergiy @SkArchon
-/shared/ @Aenimus @JivusAyrus @StarpTech @thisisnithin @wilsonrivera
-/studio/ @JivusAyrus @wilsonrivera @StarpTech @thisisnithin @Aenimus
-# Cosmo Streams / EDFS
-/router/pkg/pubsub @alepane21 @StarpTech @jensneuse @dkorittki
+/router/internal/graphiql/graphiql.html
+
+/buf.connect-go.go.gen.yaml     @wundergraph/Router
+/buf.graphqlmetrics.go.gen.yaml @wundergraph/Router
+/buf.router.go.gen.yaml         @wundergraph/Router
+/buf.ts.gen.yaml                @wundergraph/Cosmo
+
+/.npmrc               @wundergraph/Cosmo
+/package.json         @wundergraph/Cosmo
+/pnpm-lock.yaml       @wundergraph/Cosmo
+/pnpm-workspace.yaml  @wundergraph/Cosmo
+/tsconfig.base.json   @wundergraph/Cosmo
+/vitest.workspace.ts  @wundergraph/Cosmo
+
+/codecov.yaml @wundergraph/Platform
+
+/.release-please-manifest.json  @wundergraph/Platform
+/release-please-config.json     @wundergraph/Platform
+
+/.trivyignore.yaml  @wundergraph/Platform
+/trivy.yaml         @wundergraph/Platform
 
 # generated protobuf files, sourced from /proto/
 /router/gen/

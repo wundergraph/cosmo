@@ -20,6 +20,7 @@
           "Endpoint": "https://my-otel-collector.example.com",
           "HTTPPath": "/v1/traces",
           "Headers": {},
+          "SamplingRate": 0.5,
           "BatchTimeout": 10000000000,
           "ExportTimeout": 30000000000
         }
@@ -61,7 +62,14 @@
         "Enabled": true,
         "RouterRuntime": true,
         "GraphqlCache": true,
+        "ResponseCache": true,
         "ConnectionStats": true,
+        "Network": {
+          "Enabled": true
+        },
+        "Resolver": {
+          "Enabled": true
+        },
         "EngineStats": {
           "Subscriptions": true
         },
@@ -90,14 +98,22 @@
             "server\\.uptime"
           ],
           "IncludeMetrics": null
-        }
+        },
+        "ExemplarFilter": "trace_based"
       },
       "Prometheus": {
         "Enabled": true,
         "Path": "/metrics",
         "ListenAddr": "127.0.0.1:8088",
         "GraphqlCache": true,
+        "ResponseCache": true,
         "ConnectionStats": true,
+        "Network": {
+          "Enabled": true
+        },
+        "Resolver": {
+          "Enabled": true
+        },
         "Streams": false,
         "EngineStats": {
           "Subscriptions": true
@@ -119,10 +135,43 @@
             "Interval": 2000000000,
             "ExportTimeout": 10000000000
           }
-        }
+        },
+        "ExemplarFilter": "trace_based"
       },
       "CardinalityLimit": 2000
     }
+  },
+  "Pyroscope": {
+    "Enabled": true,
+    "ServerAddress": "https://profiles-prod-001.grafana.net",
+    "ApplicationName": "cosmo-router",
+    "BasicAuth": {
+      "Username": "123456",
+      "Password": "my-access-token"
+    },
+    "Headers": {
+      "X-Custom-Header": "value"
+    },
+    "Tags": {
+      "env": "prod"
+    },
+    "UploadRate": 15000000000,
+    "ProfileTypes": [
+      "cpu",
+      "alloc_objects",
+      "alloc_space",
+      "inuse_objects",
+      "inuse_space",
+      "goroutines",
+      "mutex_count",
+      "mutex_duration",
+      "block_count",
+      "block_duration",
+      "goroutine_leak"
+    ],
+    "DisableGCRuns": false,
+    "MutexProfileFraction": 5,
+    "BlockProfileRate": 5
   },
   "GraphqlMetrics": {
     "Enabled": true,
@@ -133,6 +182,9 @@
     "AllowOrigins": [
       "*"
     ],
+    "MatchOrigins": [
+      "^https://([a-z0-9-]+\\.)*example\\.com$"
+    ],
     "AllowMethods": [
       "HEAD",
       "GET",
@@ -142,6 +194,9 @@
       "Origin",
       "Content-Length",
       "Content-Type"
+    ],
+    "ExposeHeaders": [
+      "x-trace-id"
     ],
     "AllowCredentials": true,
     "MaxAge": 300000000000
@@ -180,11 +235,32 @@
           "InsecureSkipCaVerification": false
         }
       }
-    }
+    },
+    "ClientGRPC": {
+      "All": {
+        "CertFile": "/path/to/grpc-client.crt",
+        "KeyFile": "/path/to/grpc-client.key",
+        "CaFile": "/path/to/grpc-ca.crt",
+        "InsecureSkipCaVerification": false,
+        "Enabled": true
+      },
+      "Subgraphs": {
+        "my-grpc-subgraph": {
+          "CertFile": "/path/to/my-grpc-subgraph-client.crt",
+          "KeyFile": "/path/to/my-grpc-subgraph-client.key",
+          "CaFile": "/path/to/my-grpc-subgraph-ca.crt",
+          "InsecureSkipCaVerification": false,
+          "Enabled": true
+        }
+      }
+    },
+    "Watch": true,
+    "WatchInterval": 5000000000
   },
   "CacheControl": {
     "Enabled": true,
     "Value": "max-age=180, public",
+    "MissingNoStore": true,
     "Subgraphs": [
       {
         "Name": "products",
@@ -196,10 +272,18 @@
     "Enabled": false,
     "Server": {
       "ListenAddr": "localhost:5025",
-      "BaseURL": "http://localhost:5025"
+      "BaseURL": "http://localhost:5025",
+      "Version": "1.0.0",
+      "Title": "Cosmo Graph",
+      "Description": "Federated graph exposed via MCP.",
+      "Discover": {
+        "Instructions": "Use the operation tools to interact with the graph."
+      }
     },
     "Storage": {
-      "ProviderID": "mcp"
+      "ProviderID": "mcp",
+      "ObjectPath": "mcp/manifest.json",
+      "PollInterval": 30000000000
     },
     "Session": {
       "Stateless": true
@@ -210,22 +294,30 @@
     "ExposeSchema": false,
     "RouterURL": "https://cosmo-router.wundergraph.com",
     "OmitToolNamePrefix": false,
+    "OmitToolTitlePrefix": false,
     "OAuth": {
       "Enabled": false,
       "JWKS": null,
       "AuthorizationServerURL": "",
+      "AuthorizationServerURLs": null,
       "Scopes": {
         "Initialize": null,
         "ToolsList": null,
         "ToolsCall": null,
         "ExecuteGraphQL": null,
         "GetOperationInfo": null,
-        "GetSchema": null
+        "GetSchema": null,
+        "GenerateQuery": null
       },
       "ScopeChallengeIncludeTokenScopes": false,
       "MaxScopeCombinations": 2048
     },
-    "ResourceDocumentation": ""
+    "ResourceDocumentation": "",
+    "OutputSchema": {
+      "Enabled": true
+    },
+    "Servers": null,
+    "ServersOnly": false
   },
   "ConnectRPC": {
     "Enabled": false,
@@ -257,7 +349,8 @@
           "Name": "",
           "Value": "",
           "Expression": "",
-          "ValueFrom": null
+          "ValueFrom": null,
+          "FromFile": null
         },
         {
           "Operation": "propagate",
@@ -269,7 +362,8 @@
           "Name": "",
           "Value": "",
           "Expression": "",
-          "ValueFrom": null
+          "ValueFrom": null,
+          "FromFile": null
         },
         {
           "Operation": "propagate",
@@ -281,7 +375,8 @@
           "Name": "",
           "Value": "",
           "Expression": "",
-          "ValueFrom": null
+          "ValueFrom": null,
+          "FromFile": null
         },
         {
           "Operation": "set",
@@ -293,7 +388,8 @@
           "Name": "X-API-Key",
           "Value": "some-secret",
           "Expression": "",
-          "ValueFrom": null
+          "ValueFrom": null,
+          "FromFile": null
         },
         {
           "Operation": "set",
@@ -310,7 +406,8 @@
             "ContextField": "operation_name",
             "ResponseHeader": "",
             "Expression": ""
-          }
+          },
+          "FromFile": null
         },
         {
           "Operation": "set",
@@ -322,7 +419,38 @@
           "Name": "x-expression-header",
           "Value": "",
           "Expression": "request.header.Get('X-Operation-Name')",
-          "ValueFrom": null
+          "ValueFrom": null,
+          "FromFile": null
+        },
+        {
+          "Operation": "set",
+          "Matching": "",
+          "NegateMatch": false,
+          "Named": "",
+          "Rename": "",
+          "Default": "",
+          "Name": "x-from-file-header",
+          "Value": "",
+          "Expression": "",
+          "ValueFrom": null,
+          "FromFile": {
+            "Path": "/etc/secrets/api-key",
+            "RefreshInterval": 60000000000,
+            "Prefix": "Bearer "
+          }
+        },
+        {
+          "Operation": "remove",
+          "Matching": "(?i)^X-Custom-Internal-.*",
+          "NegateMatch": false,
+          "Named": "",
+          "Rename": "",
+          "Default": "",
+          "Name": "",
+          "Value": "",
+          "Expression": "",
+          "ValueFrom": null,
+          "FromFile": null
         }
       ],
       "Response": [
@@ -352,7 +480,21 @@
             "Name": "",
             "Value": "",
             "Expression": "",
-            "ValueFrom": null
+            "ValueFrom": null,
+            "FromFile": null
+          },
+          {
+            "Operation": "remove",
+            "Matching": "",
+            "NegateMatch": false,
+            "Named": "X-API-Key",
+            "Rename": "",
+            "Default": "",
+            "Name": "",
+            "Value": "",
+            "Expression": "",
+            "ValueFrom": null,
+            "FromFile": null
           }
         ],
         "Response": [
@@ -424,7 +566,11 @@
       "MaxRequestBodyBytes": 5000000,
       "MaxHeaderBytes": 4194304,
       "DecompressionEnabled": false,
-      "ResponseCompressionMinSize": 4096
+      "ResponseCompressionMinSize": 4096,
+      "RequestReadTimeout": 30000000000,
+      "RequestHeaderReadTimeout": 5000000000,
+      "IdleTimeout": 90000000000,
+      "WriteTimeout": 120000000000
     },
     "Subgraphs": {
       "products": {
@@ -486,6 +632,7 @@
       }
     },
     "Router": {
+      "Filter": "",
       "Fields": [
         {
           "Key": "hello",
@@ -514,6 +661,7 @@
       ]
     },
     "Subgraphs": {
+      "Filter": "",
       "Enabled": true,
       "Fields": [
         {
@@ -552,8 +700,9 @@
   "LogLevel": "info",
   "JSONLog": true,
   "LogServiceName": "my-custom-router",
-  "ShutdownDelay": 15000000000,
+  "ShutdownDelay": 30000000000,
   "GracePeriod": 20000000000,
+  "DrainPeriod": 5000000000,
   "PollInterval": 10000000000,
   "PollJitter": 5000000000,
   "HealthCheckPath": "/health",
@@ -580,7 +729,8 @@
           "Secret": "",
           "Algorithm": "",
           "KeyId": "",
-          "Audiences": null
+          "Audiences": null,
+          "Issuers": null
         },
         {
           "URL": "https://example.com/.well-known/jwks2.json",
@@ -599,7 +749,8 @@
           "Secret": "",
           "Algorithm": "",
           "KeyId": "",
-          "Audiences": null
+          "Audiences": null,
+          "Issuers": null
         },
         {
           "URL": "https://example.com/.well-known/jwks3.json",
@@ -615,7 +766,8 @@
           "Secret": "",
           "Algorithm": "",
           "KeyId": "",
-          "Audiences": null
+          "Audiences": null,
+          "Issuers": null
         }
       ],
       "ScopeClaim": "customscp",
@@ -635,13 +787,15 @@
           "Name": "authz",
           "ValuePrefixes": null
         }
-      ]
+      ],
+      "OnError": "continue"
     },
     "IgnoreIntrospection": false
   },
   "Authorization": {
     "RequireAuthentication": false,
-    "RejectOperationIfUnauthorized": false
+    "RejectOperationIfUnauthorized": false,
+    "EnablePreFetchFieldAuthorization": false
   },
   "RateLimit": {
     "Enabled": true,
@@ -675,7 +829,8 @@
     "ErrorExtensionCode": {
       "Enabled": true,
       "Code": "RATE_LIMIT_EXCEEDED"
-    }
+    },
+    "ExcludeSubscriptions": true
   },
   "LocalhostFallbackInsideDocker": true,
   "CDN": {
@@ -740,10 +895,32 @@
         }
       ]
     },
+    "SkipUnavailableProviders": false,
     "Handlers": {
       "OnReceiveEvents": {
         "MaxConcurrentHandlers": 100,
         "HandlerTimeout": 5000000000
+      },
+      "BeforeEventsDispatch": {
+        "HandlerTimeout": 5000000000
+      }
+    },
+    "DeliveryGuarantees": {
+      "CursorResume": {
+        "IdentityClaim": "sub",
+        "Keys": [
+          {
+            "ID": 1,
+            "Secret": "first-secret-at-least-32-bytes-long",
+            "ExpiresAt": "2026-12-31T00:00:00Z"
+          },
+          {
+            "ID": 2,
+            "Secret": "second-secret-at-least-32-bytes-long",
+            "ExpiresAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "MaxResumeWindow": 21600000000000
       }
     }
   },
@@ -757,8 +934,56 @@
     },
     "Workers": 8,
     "ItemsPerSecond": 50,
+    "ItemDelay": 0,
     "Timeout": 30000000000,
     "InMemoryFallback": true
+  },
+  "ResponseCache": {
+    "Enabled": true,
+    "KeyPrefix": "response_cache_test:",
+    "Storage": {
+      "Provider": "redis",
+      "ProviderID": "my_redis",
+      "MaxEntries": 2048
+    },
+    "Invalidation": {
+      "CacheTag": true,
+      "Subgraph": false,
+      "Type": true,
+      "Endpoint": {
+        "Enabled": true,
+        "ListenAddr": "localhost:5027",
+        "Path": "/invalidation",
+        "SharedKey": "a-shared-key-that-is-long-enough-to-pass"
+      }
+    },
+    "TagHeader": {
+      "Enabled": true,
+      "Name": "Surrogate-Key",
+      "Delimiter": " ",
+      "Tiers": [
+        "cache_tag"
+      ],
+      "MaxBytes": 1024,
+      "OnOverflow": "private"
+    },
+    "All": {
+      "Enabled": true,
+      "FallbackTTL": 30000000000,
+      "PrivateID": "request.auth.claims.sub"
+    },
+    "Subgraphs": {
+      "inventory": {
+        "Enabled": false,
+        "FallbackTTL": null,
+        "PrivateID": ""
+      },
+      "products": {
+        "Enabled": true,
+        "FallbackTTL": 300000000000,
+        "PrivateID": "request.header.Get('X-User-Id')"
+      }
+    }
   },
   "RouterConfigPath": "latest.json",
   "RouterRegistration": true,
@@ -827,12 +1052,16 @@
       "Mode": "enforce",
       "MaxEstimatedLimit": 1000,
       "EstimatedListSize": 10,
-      "ExposeHeaders": false
+      "ExposeHeaders": false,
+      "IgnoreImplementingTypeWeights": false
     },
     "DepthLimit": null,
     "ParserLimits": {
       "ApproximateDepthLimit": 200,
       "TotalFieldsLimit": 3500
+    },
+    "NormalizationLimits": {
+      "MaxSelections": 20000
     },
     "OperationNameLengthLimit": 2000
   },
@@ -854,16 +1083,18 @@
       "EnableNormalizationCacheResponseHeader": false,
       "EnableCacheResponseHeaders": false,
       "AlwaysIncludeQueryPlan": false,
-      "AlwaysSkipLoader": false
+      "AlwaysSkipLoader": false,
+      "SynchronousCacheWrites": false
     },
     "EnableSingleFlight": true,
     "ForceEnableSingleFlight": false,
     "EnableInboundRequestDeduplication": true,
     "ForceEnableInboundRequestDeduplication": false,
     "EnableRequestTracing": true,
+    "ForceUnauthenticatedRequestTracing": false,
     "EnableExecutionPlanCacheResponseHeader": false,
     "MaxConcurrentResolvers": 32,
-    "EnableNetPoll": true,
+    "EnableNetPoll": false,
     "ExecutionPlanCacheSize": 1024,
     "SlowPlanCacheSize": 300,
     "SlowPlanCacheThreshold": 100000000,
@@ -881,6 +1112,11 @@
     "DisableVariablesRemapping": false,
     "EnableRequireFetchReasons": false,
     "SubscriptionFetchTimeout": 30000000000,
+    "SSEServerWriteTimeout": 10000000000,
+    "EnableDefer": false,
+    "EnableMultiFetch": true,
+    "EnableScheduleFetches": true,
+    "EnableGRPCWireEncoding": true,
     "WebSocketServerReadTimeout": 5000000000,
     "WebSocketServerWriteTimeout": 10000000000,
     "WebSocketServerPollTimeout": 1000000000,
@@ -891,7 +1127,16 @@
     "WebSocketClientPingTimeout": 30000000000,
     "WebSocketClientAckTimeout": 30000000000,
     "ValidateRequiredExternalFields": false,
-    "RelaxSubgraphOperationFieldSelectionMergingNullability": false
+    "RelaxSubgraphOperationFieldSelectionMergingNullability": false,
+    "AllowStringLiteralsForEnums": false,
+    "ValidateInlineArguments": {
+      "Mode": "off",
+      "EnforceHTTPStatusCode": 400,
+      "ErrorCode": "INLINE_ARGUMENT_VALUES_NOT_ALLOWED",
+      "ErrorMessage": "Inline argument values are not allowed. Use variables instead.",
+      "IncludePersistedOperations": false,
+      "ReturnInResponseExtensions": false
+    }
   },
   "WebSocket": {
     "Enabled": true,
@@ -899,6 +1144,7 @@
       "Enabled": true,
       "HandlerPath": "/absinthe/socket"
     },
+    "DefaultSubprotocol": "graphql-transport-ws",
     "ForwardUpgradeHeaders": {
       "Enabled": true,
       "AllowList": [
@@ -949,6 +1195,14 @@
     ],
     "AllowedFields": null
   },
+  "SubgraphExtensionPropagation": {
+    "Enabled": true,
+    "AllowedExtensionFields": [
+      "rateLimit",
+      "auth"
+    ],
+    "Algorithm": "last_write"
+  },
   "StorageProviders": {
     "S3": [
       {
@@ -993,6 +1247,13 @@
       "Enabled": false,
       "ProviderID": "",
       "ObjectPath": ""
+    },
+    "Manifest": {
+      "Path": "",
+      "SkipMissingFeatureFlags": false,
+      "IgnoredFeatureFlags": null,
+      "Watch": false,
+      "WatchInterval": 1000000000
     }
   },
   "SplitConfigPoller": {
@@ -1000,7 +1261,12 @@
     "IgnoredFeatureFlags": [
       "experimental-checkout",
       "ab-test-foo"
-    ]
+    ],
+    "FetchRetry": {
+      "MaxAttempts": 5,
+      "Interval": 1000000000,
+      "MaxDuration": 30000000000
+    }
   },
   "PersistedOperationsConfig": {
     "Disabled": false,
@@ -1072,17 +1338,35 @@
     },
     "SubrequestHTTPError": {
       "Enabled": false
+    },
+    "SkipNullVariablesError": {
+      "Enabled": false
+    },
+    "CacheControlAnyPublic": {
+      "Enabled": true
     }
+  },
+  "GraphQLOverHTTP": {
+    "StatusCodes": "September2026"
   },
   "ClientHeader": {
     "Name": "Client-Name",
     "Version": "Client_Version"
   },
+  "BackwardsCompatibility": {
+    "PersistedOperations": {
+      "AllowMismatchedSHA256IDs": false
+    },
+    "VariablesValidation": {
+      "AllowInt64Values": false
+    }
+  },
   "Plugins": {
     "Enabled": true,
     "Path": "some/path/to/plugins",
     "Registry": {
-      "URL": "cosmo-registry.wundergraph.com"
+      "URL": "cosmo-registry.wundergraph.com",
+      "Insecure": false
     }
   },
   "WatchConfig": {

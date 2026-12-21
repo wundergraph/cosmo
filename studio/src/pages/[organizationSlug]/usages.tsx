@@ -1,4 +1,5 @@
 import { ChartTooltip } from '@/components/analytics/charts';
+import { useParams } from 'next/navigation';
 import { UserContext } from '@/components/app-provider';
 import { EmptyState } from '@/components/empty-state';
 import { getDashboardLayout } from '@/components/layout/dashboard-layout';
@@ -16,11 +17,11 @@ import { useQuery } from '@connectrpc/connect-query';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { getOrganizationRequestsCount } from '@wundergraph/cosmo-connect/dist/platform/v1/platform-PlatformService_connectquery';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import { useContext, useEffect } from 'react';
 import { CgDanger } from 'react-icons/cg';
 import { IoWarningOutline } from 'react-icons/io5';
 import { Bar, BarChart, Legend, ResponsiveContainer, XAxis, YAxis } from 'recharts';
+import { buildUrl } from '@/lib/build-url';
 
 const valueFormatter = (number: number) => `${formatMetric(number)}`;
 
@@ -158,6 +159,12 @@ const UsagesPage: NextPageWithLayout = () => {
                 </dd>
               </div>
               <div className="flex">
+                <dt className="flex-1 px-2 text-sm text-muted-foreground">Persisted Operations (per graph)</dt>
+                <dd className="w-1/3 px-2 text-right text-sm font-medium">
+                  <FeatureLimit id="persisted-operations" fallback={3000} />
+                </dd>
+              </div>
+              <div className="flex">
                 <dt className="flex-1 px-2 text-sm text-muted-foreground">Analytics Data Retention</dt>
                 <dd className="w-1/3 px-2 text-right text-sm font-medium">
                   <FeatureLimit id="analytics-retention" fallback={30} /> days
@@ -202,13 +209,11 @@ const UsagesPage: NextPageWithLayout = () => {
 };
 
 const IncreaseLimits = () => {
-  const router = useRouter();
-
-  const slug = router.query.organizationSlug as string;
+  const { organizationSlug: slug } = useParams<{ organizationSlug: string }>();
 
   return (
     <Button asChild variant="outline">
-      <Link href={`/${slug}/billing`}>Increase limits</Link>
+      <Link href={buildUrl('/:slug/billing', { slug })}>Increase limits</Link>
     </Button>
   );
 };

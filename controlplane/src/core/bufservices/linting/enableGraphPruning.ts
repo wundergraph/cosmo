@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -10,6 +9,7 @@ import { OrganizationRepository } from '../../repositories/OrganizationRepositor
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function enableGraphPruning(
   opts: RouterOptions,
@@ -42,11 +42,11 @@ export function enableGraphPruning(
       throw new UnauthorizedError();
     }
 
-    const fieldPruningGracePeriod = await organizationRepo.getFeature({
+    const fieldPruningGracePeriod = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'field-pruning-grace-period',
     });
-    if (!fieldPruningGracePeriod || !fieldPruningGracePeriod.limit) {
+    if (fieldPruningGracePeriod.limit === 0) {
       return {
         response: {
           code: EnumStatusCode.ERR,

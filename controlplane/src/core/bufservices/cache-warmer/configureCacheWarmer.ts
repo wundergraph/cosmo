@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -11,6 +10,7 @@ import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { OrganizationRepository } from '../../../core/repositories/OrganizationRepository.js';
 import { CacheWarmerRepository } from '../../../core/repositories/CacheWarmerRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function configureCacheWarmer(
   opts: RouterOptions,
@@ -29,11 +29,11 @@ export function configureCacheWarmer(
       throw new UnauthorizedError();
     }
 
-    const cacheWarmerFeature = await organizationRepo.getFeature({
+    const cacheWarmerFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'cache-warmer',
     });
-    if (!cacheWarmerFeature?.enabled) {
+    if (!cacheWarmerFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
@@ -59,6 +59,10 @@ export function configureCacheWarmer(
           details: `Namespace '${req.namespace}' not found`,
         },
       };
+    }
+
+    if (!authContext.rbac.hasNamespaceWriteAccess(namespace)) {
+      throw new UnauthorizedError();
     }
 
     if (req.maxOperationsCount > 500) {

@@ -3,8 +3,6 @@ package service;
 
 option go_package = "github.com/wundergraph/cosmo/demo/pkg/subgraphs/projects";
 
-import "google/protobuf/wrappers.proto";
-
 // Service definition for ProjectsService
 service ProjectsService {
   // Lookup Employee entity by id
@@ -39,8 +37,13 @@ service ProjectsService {
   rpc QueryTasksByPriority(QueryTasksByPriorityRequest) returns (QueryTasksByPriorityResponse) {}
   rpc RequireEmployeeDeepWorkItemInfoById(RequireEmployeeDeepWorkItemInfoByIdRequest) returns (RequireEmployeeDeepWorkItemInfoByIdResponse) {}
   rpc RequireEmployeeFilteredProjectSummaryById(RequireEmployeeFilteredProjectSummaryByIdRequest) returns (RequireEmployeeFilteredProjectSummaryByIdResponse) {}
+  rpc RequireEmployeeLatestWorkOperationById(RequireEmployeeLatestWorkOperationByIdRequest) returns (RequireEmployeeLatestWorkOperationByIdResponse) {}
+  rpc RequireEmployeeOptionalLatestWorkOperationById(RequireEmployeeOptionalLatestWorkOperationByIdRequest) returns (RequireEmployeeOptionalLatestWorkOperationByIdResponse) {}
+  rpc RequireEmployeeRecommendedWorkItemById(RequireEmployeeRecommendedWorkItemByIdRequest) returns (RequireEmployeeRecommendedWorkItemByIdResponse) {}
+  rpc RequireEmployeeRecommendedWorkItemsById(RequireEmployeeRecommendedWorkItemsByIdRequest) returns (RequireEmployeeRecommendedWorkItemsByIdResponse) {}
   rpc RequireEmployeeReviewReportById(RequireEmployeeReviewReportByIdRequest) returns (RequireEmployeeReviewReportByIdResponse) {}
   rpc RequireEmployeeTaggedProjectSummaryById(RequireEmployeeTaggedProjectSummaryByIdRequest) returns (RequireEmployeeTaggedProjectSummaryByIdResponse) {}
+  rpc RequireEmployeeWorkAuditById(RequireEmployeeWorkAuditByIdRequest) returns (RequireEmployeeWorkAuditByIdResponse) {}
   rpc RequireEmployeeWorkItemHandlerInfoById(RequireEmployeeWorkItemHandlerInfoByIdRequest) returns (RequireEmployeeWorkItemHandlerInfoByIdResponse) {}
   rpc RequireEmployeeWorkItemInfoById(RequireEmployeeWorkItemInfoByIdRequest) returns (RequireEmployeeWorkItemInfoByIdResponse) {}
   rpc RequireEmployeeWorkItemSpecsInfoById(RequireEmployeeWorkItemSpecsInfoByIdRequest) returns (RequireEmployeeWorkItemSpecsInfoByIdResponse) {}
@@ -60,6 +63,10 @@ service ProjectsService {
   rpc ResolveProjectTopPriorityItem(ResolveProjectTopPriorityItemRequest) returns (ResolveProjectTopPriorityItemResponse) {}
   rpc ResolveTaskIsBlocked(ResolveTaskIsBlockedRequest) returns (ResolveTaskIsBlockedResponse) {}
   rpc ResolveTaskTotalEffort(ResolveTaskTotalEffortRequest) returns (ResolveTaskTotalEffortResponse) {}
+  rpc ResolveWorkAuditFindingRemediation(ResolveWorkAuditFindingRemediationRequest) returns (ResolveWorkAuditFindingRemediationResponse) {}
+  rpc ResolveWorkAuditRemediationEstimatedHours(ResolveWorkAuditRemediationEstimatedHoursRequest) returns (ResolveWorkAuditRemediationEstimatedHoursResponse) {}
+  rpc ResolveWorkAuditRiskScore(ResolveWorkAuditRiskScoreRequest) returns (ResolveWorkAuditRiskScoreResponse) {}
+  rpc ResolveWorkAuditStepEffort(ResolveWorkAuditStepEffortRequest) returns (ResolveWorkAuditStepEffortResponse) {}
 }
 
 // Wrapper message for a list of Employee.
@@ -479,7 +486,7 @@ message MutationUpdateProjectStatusResponse {
   ProjectUpdate update_project_status = 1;
 }
 message ResolveProjectSubProjectsArgs {
-  google.protobuf.BoolValue include_archived = 1;
+  optional bool include_archived = 1;
 }
 
 message ResolveProjectSubProjectsContext {
@@ -506,7 +513,7 @@ message ResolveProjectSubProjectsResponse {
 message ResolveProjectFilteredTasksArgs {
   TaskStatus status = 1;
   TaskPriority priority = 2;
-  google.protobuf.Int32Value limit = 3;
+  optional int32 limit = 3;
 }
 
 message ResolveProjectFilteredTasksContext {
@@ -529,13 +536,13 @@ message ResolveProjectFilteredTasksResponse {
 }
 
 message ResolveProjectCompletionRateArgs {
-  google.protobuf.BoolValue include_subtasks = 1;
+  optional bool include_subtasks = 1;
 }
 
 message ResolveProjectCompletionRateContext {
   string id = 1;
-  google.protobuf.StringValue start_date = 2;
-  google.protobuf.StringValue end_date = 3;
+  optional string start_date = 2;
+  optional string end_date = 3;
   ProjectStatus status = 4;
 }
 
@@ -555,12 +562,12 @@ message ResolveProjectCompletionRateResponse {
 }
 
 message ResolveProjectEstimatedDaysRemainingArgs {
-  google.protobuf.StringValue from_date = 1;
+  optional string from_date = 1;
 }
 
 message ResolveProjectEstimatedDaysRemainingContext {
   string id = 1;
-  google.protobuf.StringValue end_date = 2;
+  optional string end_date = 2;
   ProjectStatus status = 3;
 }
 
@@ -572,7 +579,7 @@ message ResolveProjectEstimatedDaysRemainingRequest {
 }
 
 message ResolveProjectEstimatedDaysRemainingResult {
-  google.protobuf.Int32Value estimated_days_remaining = 1;
+  optional int32 estimated_days_remaining = 1;
 }
 
 message ResolveProjectEstimatedDaysRemainingResponse {
@@ -580,7 +587,7 @@ message ResolveProjectEstimatedDaysRemainingResponse {
 }
 
 message ResolveProjectCriticalDeadlineArgs {
-  google.protobuf.Int32Value within_days = 1;
+  optional int32 within_days = 1;
 }
 
 message ResolveProjectCriticalDeadlineContext {
@@ -605,7 +612,7 @@ message ResolveProjectCriticalDeadlineResponse {
 }
 
 message ResolveProjectTopPriorityItemArgs {
-  google.protobuf.StringValue category = 1;
+  optional string category = 1;
 }
 
 message ResolveProjectTopPriorityItemContext {
@@ -663,14 +670,14 @@ message ResolveProjectActiveMilestoneCountResponse {
 }
 
 message ResolveMilestoneIsAtRiskArgs {
-  google.protobuf.DoubleValue threshold = 1;
+  optional double threshold = 1;
 }
 
 message ResolveMilestoneIsAtRiskContext {
   string id = 1;
-  google.protobuf.StringValue end_date = 2;
+  optional string end_date = 2;
   MilestoneStatus status = 3;
-  google.protobuf.DoubleValue completion_percentage = 4;
+  optional double completion_percentage = 4;
 }
 
 message ResolveMilestoneIsAtRiskRequest {
@@ -689,11 +696,11 @@ message ResolveMilestoneIsAtRiskResponse {
 }
 
 message ResolveMilestoneDaysUntilDueArgs {
-  google.protobuf.StringValue from_date = 1;
+  optional string from_date = 1;
 }
 
 message ResolveMilestoneDaysUntilDueContext {
-  google.protobuf.StringValue end_date = 1;
+  optional string end_date = 1;
 }
 
 message ResolveMilestoneDaysUntilDueRequest {
@@ -704,7 +711,7 @@ message ResolveMilestoneDaysUntilDueRequest {
 }
 
 message ResolveMilestoneDaysUntilDueResult {
-  google.protobuf.Int32Value days_until_due = 1;
+  optional int32 days_until_due = 1;
 }
 
 message ResolveMilestoneDaysUntilDueResponse {
@@ -712,7 +719,7 @@ message ResolveMilestoneDaysUntilDueResponse {
 }
 
 message ResolveTaskIsBlockedArgs {
-  google.protobuf.BoolValue check_dependencies = 1;
+  optional bool check_dependencies = 1;
 }
 
 message ResolveTaskIsBlockedContext {
@@ -736,13 +743,13 @@ message ResolveTaskIsBlockedResponse {
 }
 
 message ResolveTaskTotalEffortArgs {
-  google.protobuf.BoolValue include_subtasks = 1;
+  optional bool include_subtasks = 1;
 }
 
 message ResolveTaskTotalEffortContext {
   string id = 1;
-  google.protobuf.DoubleValue estimated_hours = 2;
-  google.protobuf.DoubleValue actual_hours = 3;
+  optional double estimated_hours = 2;
+  optional double actual_hours = 3;
 }
 
 message ResolveTaskTotalEffortRequest {
@@ -753,16 +760,103 @@ message ResolveTaskTotalEffortRequest {
 }
 
 message ResolveTaskTotalEffortResult {
-  google.protobuf.DoubleValue total_effort = 1;
+  optional double total_effort = 1;
 }
 
 message ResolveTaskTotalEffortResponse {
   repeated ResolveTaskTotalEffortResult result = 1;
 }
 
+message ResolveWorkAuditRiskScoreArgs {
+  double weight = 1;
+}
+
+message ResolveWorkAuditRiskScoreContext {
+  string expertise = 1;
+}
+
+message ResolveWorkAuditRiskScoreRequest {
+  // context provides the resolver context for the field riskScore of type WorkAudit.
+  repeated ResolveWorkAuditRiskScoreContext context = 1;
+  // field_args provides the arguments for the resolver field riskScore of type WorkAudit.
+  ResolveWorkAuditRiskScoreArgs field_args = 2;
+}
+
+message ResolveWorkAuditRiskScoreResult {
+  double risk_score = 1;
+}
+
+message ResolveWorkAuditRiskScoreResponse {
+  repeated ResolveWorkAuditRiskScoreResult result = 1;
+}
+
+message ResolveWorkAuditFindingRemediationArgs {
+  bool detailed = 1;
+}
+
+message ResolveWorkAuditFindingRemediationContext {
+  string code = 1;
+  int32 severity = 2;
+}
+
+message ResolveWorkAuditFindingRemediationRequest {
+  // context provides the resolver context for the field remediation of type WorkAuditFinding.
+  repeated ResolveWorkAuditFindingRemediationContext context = 1;
+  // field_args provides the arguments for the resolver field remediation of type WorkAuditFinding.
+  ResolveWorkAuditFindingRemediationArgs field_args = 2;
+}
+
+message ResolveWorkAuditFindingRemediationResult {
+  WorkAuditRemediation remediation = 1;
+}
+
+message ResolveWorkAuditFindingRemediationResponse {
+  repeated ResolveWorkAuditFindingRemediationResult result = 1;
+}
+
+message ResolveWorkAuditRemediationEstimatedHoursContext {
+  string description = 1;
+}
+
+message ResolveWorkAuditRemediationEstimatedHoursRequest {
+  // context provides the resolver context for the field estimatedHours of type WorkAuditRemediation.
+  repeated ResolveWorkAuditRemediationEstimatedHoursContext context = 1;
+}
+
+message ResolveWorkAuditRemediationEstimatedHoursResult {
+  double estimated_hours = 1;
+}
+
+message ResolveWorkAuditRemediationEstimatedHoursResponse {
+  repeated ResolveWorkAuditRemediationEstimatedHoursResult result = 1;
+}
+
+message ResolveWorkAuditStepEffortArgs {
+  double multiplier = 1;
+}
+
+message ResolveWorkAuditStepEffortContext {
+  string title = 1;
+}
+
+message ResolveWorkAuditStepEffortRequest {
+  // context provides the resolver context for the field effort of type WorkAuditStep.
+  repeated ResolveWorkAuditStepEffortContext context = 1;
+  // field_args provides the arguments for the resolver field effort of type WorkAuditStep.
+  ResolveWorkAuditStepEffortArgs field_args = 2;
+}
+
+message ResolveWorkAuditStepEffortResult {
+  double effort = 1;
+}
+
+message ResolveWorkAuditStepEffortResponse {
+  repeated ResolveWorkAuditStepEffortResult result = 1;
+}
+
 message ResolveEmployeeCurrentWorkloadArgs {
-  google.protobuf.BoolValue include_completed = 1;
-  google.protobuf.StringValue project_id = 2;
+  optional bool include_completed = 1;
+  optional string project_id = 2;
 }
 
 message ResolveEmployeeCurrentWorkloadContext {
@@ -785,7 +879,7 @@ message ResolveEmployeeCurrentWorkloadResponse {
 }
 
 message ResolveEmployeeAverageTaskCompletionDaysArgs {
-  google.protobuf.StringValue project_id = 1;
+  optional string project_id = 1;
   TaskPriority priority = 2;
 }
 
@@ -801,7 +895,7 @@ message ResolveEmployeeAverageTaskCompletionDaysRequest {
 }
 
 message ResolveEmployeeAverageTaskCompletionDaysResult {
-  google.protobuf.DoubleValue average_task_completion_days = 1;
+  optional double average_task_completion_days = 1;
 }
 
 message ResolveEmployeeAverageTaskCompletionDaysResponse {
@@ -1162,19 +1256,140 @@ message RequireEmployeeDeepWorkItemInfoByIdFields {
   EmployeeWorkItem primary_work_item = 1;
 }
 
+message RequireEmployeeRecommendedWorkItemByIdRequest {
+  // RequireEmployeeRecommendedWorkItemByIdContext provides the context for the required fields method RequireEmployeeRecommendedWorkItemById.
+  repeated RequireEmployeeRecommendedWorkItemByIdContext context = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemByIdContext {
+  LookupEmployeeByIdRequestKey key = 1;
+  RequireEmployeeRecommendedWorkItemByIdFields fields = 2;
+}
+
+message RequireEmployeeRecommendedWorkItemByIdResponse {
+  // RequireEmployeeRecommendedWorkItemByIdResult provides the result for the required fields method RequireEmployeeRecommendedWorkItemById.
+  repeated RequireEmployeeRecommendedWorkItemByIdResult result = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemByIdResult {
+  EmployeeWorkItem recommended_work_item = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemByIdFields {
+  string expertise = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemsByIdRequest {
+  // RequireEmployeeRecommendedWorkItemsByIdContext provides the context for the required fields method RequireEmployeeRecommendedWorkItemsById.
+  repeated RequireEmployeeRecommendedWorkItemsByIdContext context = 1;
+  // RequireEmployeeRecommendedWorkItemsByIdArgs provides the field arguments for the required field with method RequireEmployeeRecommendedWorkItemsById.
+  RequireEmployeeRecommendedWorkItemsByIdArgs field_args = 2;
+}
+
+message RequireEmployeeRecommendedWorkItemsByIdContext {
+  LookupEmployeeByIdRequestKey key = 1;
+  RequireEmployeeRecommendedWorkItemsByIdFields fields = 2;
+}
+
+message RequireEmployeeRecommendedWorkItemsByIdArgs {
+  int32 limit = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemsByIdResponse {
+  // RequireEmployeeRecommendedWorkItemsByIdResult provides the result for the required fields method RequireEmployeeRecommendedWorkItemsById.
+  repeated RequireEmployeeRecommendedWorkItemsByIdResult result = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemsByIdResult {
+  repeated EmployeeWorkItem recommended_work_items = 1;
+}
+
+message RequireEmployeeRecommendedWorkItemsByIdFields {
+  string expertise = 1;
+}
+
+message RequireEmployeeLatestWorkOperationByIdRequest {
+  // RequireEmployeeLatestWorkOperationByIdContext provides the context for the required fields method RequireEmployeeLatestWorkOperationById.
+  repeated RequireEmployeeLatestWorkOperationByIdContext context = 1;
+}
+
+message RequireEmployeeLatestWorkOperationByIdContext {
+  LookupEmployeeByIdRequestKey key = 1;
+  RequireEmployeeLatestWorkOperationByIdFields fields = 2;
+}
+
+message RequireEmployeeLatestWorkOperationByIdResponse {
+  // RequireEmployeeLatestWorkOperationByIdResult provides the result for the required fields method RequireEmployeeLatestWorkOperationById.
+  repeated RequireEmployeeLatestWorkOperationByIdResult result = 1;
+}
+
+message RequireEmployeeLatestWorkOperationByIdResult {
+  WorkReviewResult latest_work_operation = 1;
+}
+
+message RequireEmployeeLatestWorkOperationByIdFields {
+  string expertise = 1;
+}
+
+message RequireEmployeeOptionalLatestWorkOperationByIdRequest {
+  // RequireEmployeeOptionalLatestWorkOperationByIdContext provides the context for the required fields method RequireEmployeeOptionalLatestWorkOperationById.
+  repeated RequireEmployeeOptionalLatestWorkOperationByIdContext context = 1;
+}
+
+message RequireEmployeeOptionalLatestWorkOperationByIdContext {
+  LookupEmployeeByIdRequestKey key = 1;
+  RequireEmployeeOptionalLatestWorkOperationByIdFields fields = 2;
+}
+
+message RequireEmployeeOptionalLatestWorkOperationByIdResponse {
+  // RequireEmployeeOptionalLatestWorkOperationByIdResult provides the result for the required fields method RequireEmployeeOptionalLatestWorkOperationById.
+  repeated RequireEmployeeOptionalLatestWorkOperationByIdResult result = 1;
+}
+
+message RequireEmployeeOptionalLatestWorkOperationByIdResult {
+  WorkReviewResult optional_latest_work_operation = 1;
+}
+
+message RequireEmployeeOptionalLatestWorkOperationByIdFields {
+  string expertise = 1;
+}
+
+message RequireEmployeeWorkAuditByIdRequest {
+  // RequireEmployeeWorkAuditByIdContext provides the context for the required fields method RequireEmployeeWorkAuditById.
+  repeated RequireEmployeeWorkAuditByIdContext context = 1;
+}
+
+message RequireEmployeeWorkAuditByIdContext {
+  LookupEmployeeByIdRequestKey key = 1;
+  RequireEmployeeWorkAuditByIdFields fields = 2;
+}
+
+message RequireEmployeeWorkAuditByIdResponse {
+  // RequireEmployeeWorkAuditByIdResult provides the result for the required fields method RequireEmployeeWorkAuditById.
+  repeated RequireEmployeeWorkAuditByIdResult result = 1;
+}
+
+message RequireEmployeeWorkAuditByIdResult {
+  WorkAudit work_audit = 1;
+}
+
+message RequireEmployeeWorkAuditByIdFields {
+  string expertise = 1;
+}
+
 message Project {
   string id = 1;
   string name = 2;
-  google.protobuf.StringValue description = 3;
-  google.protobuf.StringValue start_date = 4;
-  google.protobuf.StringValue end_date = 5;
+  optional string description = 3;
+  optional string start_date = 4;
+  optional string end_date = 5;
   ProjectStatus status = 6;
   repeated Employee team_members = 7;
   repeated Product related_products = 8;
   ListOfString milestone_ids = 9;
   repeated Milestone milestones = 10;
   repeated Task tasks = 11;
-  google.protobuf.DoubleValue progress = 12;
+  optional double progress = 12;
   ListOfString tags = 13;
   ListOfProject alternative_projects = 14;
   ListOfProject dependencies = 15;
@@ -1188,11 +1403,11 @@ message Milestone {
   string id = 1;
   string project_id = 2;
   string name = 3;
-  google.protobuf.StringValue description = 4;
-  google.protobuf.StringValue start_date = 5;
-  google.protobuf.StringValue end_date = 6;
+  optional string description = 4;
+  optional string start_date = 5;
+  optional string end_date = 6;
   MilestoneStatus status = 7;
-  google.protobuf.DoubleValue completion_percentage = 8;
+  optional double completion_percentage = 8;
   repeated Milestone dependencies = 9;
   ListOfTask subtasks = 10;
   ListOfEmployee reviewers = 11;
@@ -1202,17 +1417,17 @@ message Task {
   reserved 18 to 19;
   string id = 1;
   string project_id = 2;
-  google.protobuf.StringValue milestone_id = 3;
-  google.protobuf.Int32Value assignee_id = 4;
+  optional string milestone_id = 3;
+  optional int32 assignee_id = 4;
   string name = 5;
-  google.protobuf.StringValue description = 6;
+  optional string description = 6;
   TaskPriority priority = 7;
   TaskStatus status = 8;
   // Deprecation notice: No more estimations!
-  google.protobuf.DoubleValue estimated_hours = 9 [deprecated = true];
-  google.protobuf.DoubleValue actual_hours = 10;
-  google.protobuf.StringValue created_at = 11;
-  google.protobuf.StringValue completed_at = 12;
+  optional double estimated_hours = 9 [deprecated = true];
+  optional double actual_hours = 10;
+  optional string created_at = 11;
+  optional string completed_at = 12;
   ListOfString labels = 13;
   ListOfTask subtasks = 14;
   repeated Task dependencies = 15;
@@ -1280,28 +1495,28 @@ message Node {
 
 message ProjectInput {
   string name = 1;
-  google.protobuf.StringValue description = 2;
-  google.protobuf.StringValue start_date = 3;
-  google.protobuf.StringValue end_date = 4;
+  optional string description = 2;
+  optional string start_date = 3;
+  optional string end_date = 4;
   ProjectStatus status = 5;
 }
 
 message MilestoneInput {
   string project_id = 1;
   string name = 2;
-  google.protobuf.StringValue description = 3;
-  google.protobuf.StringValue due_date = 4;
+  optional string description = 3;
+  optional string due_date = 4;
   MilestoneStatus status = 5;
 }
 
 message TaskInput {
   string project_id = 1;
-  google.protobuf.Int32Value assignee_id = 2;
+  optional int32 assignee_id = 2;
   string name = 3;
-  google.protobuf.StringValue description = 4;
+  optional string description = 4;
   TaskPriority priority = 5;
   TaskStatus status = 6;
-  google.protobuf.DoubleValue estimated_hours = 7;
+  optional double estimated_hours = 7;
 }
 
 message ProjectUpdate {
@@ -1311,7 +1526,7 @@ message ProjectUpdate {
   ProjectUpdateType update_type = 4;
   string description = 5;
   string timestamp = 6;
-  google.protobuf.StringValue metadata = 7;
+  optional string metadata = 7;
 }
 
 message Timestamped {
@@ -1426,4 +1641,28 @@ message WorkRejection {
 message WorkSetup {
   string priority = 1;
   EmployeeWorkItem primary_item = 2;
+}
+
+message WorkAudit {
+  string expertise = 1;
+  WorkAuditReport report = 2;
+}
+
+message WorkAuditReport {
+  string generated_at = 1;
+  repeated WorkAuditFinding findings = 2;
+}
+
+message WorkAuditFinding {
+  string code = 1;
+  int32 severity = 2;
+}
+
+message WorkAuditRemediation {
+  string description = 1;
+  repeated WorkAuditStep steps = 2;
+}
+
+message WorkAuditStep {
+  string title = 1;
 }

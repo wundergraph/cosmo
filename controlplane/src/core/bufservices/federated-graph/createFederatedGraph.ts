@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
@@ -7,16 +6,18 @@ import {
   CreateFederatedGraphResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { isValidUrl } from '@wundergraph/cosmo-shared';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { PlainMessage } from '../../../types/index.js';
+import { UnauthorizedError } from '../../errors/errors.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
+import { CompositionService } from '../../services/CompositionService.js';
+import { flushMapperIntoResponse, RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
 import { enrichLogger, getLogger, handleError, isValidGraphName, isValidLabelMatchers } from '../../util.js';
 import { OrganizationWebhookService } from '../../webhooks/OrganizationWebhookService.js';
-import { UnauthorizedError } from '../../errors/errors.js';
-import { CompositionService } from '../../services/CompositionService.js';
 
 export function createFederatedGraph(
   opts: RouterOptions,
@@ -127,13 +128,12 @@ export function createFederatedGraph(
     }
 
     const count = await fedGraphRepo.count();
-    const feature = await orgRepo.getFeature({
+    const { limit: federatedGraphLimit } = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'federated-graphs',
     });
 
-    const limit = feature?.limit === -1 ? undefined : feature?.limit;
-    if (limit && count >= limit) {
+    if (federatedGraphLimit !== undefined && count >= federatedGraphLimit) {
       return {
         response: {
           code: EnumStatusCode.ERR_LIMIT_REACHED,
@@ -184,7 +184,7 @@ export function createFederatedGraph(
       auditableDisplayName: federatedGraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: federatedGraph.namespaceId,
       targetNamespaceDisplayName: federatedGraph.namespace,
     });
@@ -207,6 +207,14 @@ export function createFederatedGraph(
       };
     }
 
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
+
     const { deploymentErrors, compositionErrors, compositionWarnings } = await opts.db.transaction((tx) => {
       const compositionService = new CompositionService(
         tx,
@@ -217,6 +225,7 @@ export function createFederatedGraph(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
+        mapperUpdater,
       );
 
       return compositionService.composeAndDeployFederatedGraph({ actorId: authContext.userId, federatedGraph });
@@ -242,7 +251,7 @@ export function createFederatedGraph(
       authContext.userId,
     );
 
-    return {
+    return flushMapperIntoResponse(mapperUpdater, {
       response: {
         code:
           compositionErrors.length > 0
@@ -254,6 +263,6 @@ export function createFederatedGraph(
       compositionErrors,
       deploymentErrors,
       compositionWarnings,
-    };
+    });
   });
 }

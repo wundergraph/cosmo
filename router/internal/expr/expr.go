@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -47,15 +48,11 @@ func (copyCtx Context) Clone() *Context {
 	copyCtx.Request.Auth.Scopes = scopes
 
 	claims := make(map[string]any, len(copyCtx.Request.Auth.Claims))
-	for k, v := range copyCtx.Request.Auth.Claims {
-		claims[k] = v
-	}
+	maps.Copy(claims, copyCtx.Request.Auth.Claims)
 	copyCtx.Request.Auth.Claims = claims
 
 	query := make(map[string]string, len(copyCtx.Request.URL.Query))
-	for k, v := range copyCtx.Request.URL.Query {
-		query[k] = v
-	}
+	maps.Copy(query, copyCtx.Request.URL.Query)
 	copyCtx.Request.URL.Query = query
 
 	return &copyCtx
@@ -64,37 +61,56 @@ func (copyCtx Context) Clone() *Context {
 // Request is the context for the request object in expressions. Be aware, that only value receiver methods
 // are exported in the expr environment. This is because the expressions are evaluated in a read-only context.
 type Request struct {
-	Auth      RequestAuth    `expr:"auth"` // if changing the expr tag, the ExprRequestAuthKey should be updated
-	URL       RequestURL     `expr:"url"`
-	Header    RequestHeaders `expr:"header"`
-	Body      Body           `expr:"body"`
-	Trace     Trace          `expr:"trace"`
-	Operation Operation      `expr:"operation"`
-	Client    Client         `expr:"client"`
-	Error     error          `expr:"error"`
+	Auth      RequestAuth `expr:"auth"` // if changing the expr tag, the ExprRequestAuthKey should be updated
+	URL       RequestURL  `expr:"url"`
+	Header    Headers     `expr:"header"`
+	Body      Body        `expr:"body"`
+	Trace     Trace       `expr:"trace"`
+	Operation Operation   `expr:"operation"`
+	Client    Client      `expr:"client"`
+	Error     error       `expr:"error"`
 }
 
 type Response struct {
-	Body Body `expr:"body"`
+	Body  Body          `expr:"body"`
+	Cache ResponseCache `expr:"cache"`
+}
+
+// ResponseCache is what the response cache did for the response as a whole.
+type ResponseCache struct {
+	// Status is "hit", "partial_hit" or "miss". It is empty when no fetch was counted.
+	Status string `expr:"status"`
 }
 
 type Operation struct {
-	Sha256Hash        string        `expr:"sha256Hash"`
-	ParsingTime       time.Duration `expr:"parsingTime"`
-	Name              string        `expr:"name"`
-	Type              string        `expr:"type"`
-	PersistedID       string        `expr:"persistedId"`
-	NormalizationTime time.Duration `expr:"normalizationTime"`
-	Hash              string        `expr:"hash"`
-	QueryPlanHash     string        `expr:"queryPlanHash"`
-	ValidationTime    time.Duration `expr:"validationTime"`
-	PlanningTime      time.Duration `expr:"planningTime"`
+	Sha256Hash              string        `expr:"sha256Hash"`
+	ParsingTime             time.Duration `expr:"parsingTime"`
+	Name                    string        `expr:"name"`
+	Type                    string        `expr:"type"`
+	PersistedID             string        `expr:"persistedId"`
+	NormalizationTime       time.Duration `expr:"normalizationTime"`
+	Hash                    string        `expr:"hash"`
+	QueryPlanHash           string        `expr:"queryPlanHash"`
+	ValidationTime          time.Duration `expr:"validationTime"`
+	PlanningTime            time.Duration `expr:"planningTime"`
+	ResolverAcquireDuration time.Duration `expr:"resolverAcquireDuration"`
 
 	NormalizationCacheHit          bool `expr:"normalizationCacheHit"`
 	VariablesNormalizationCacheHit bool `expr:"variablesNormalizationCacheHit"`
 	VariablesRemappingCacheHit     bool `expr:"variablesRemappingCacheHit"`
 	PersistedOperationCacheHit     bool `expr:"persistedOperationCacheHit"`
 	PlanCacheHit                   bool `expr:"planCacheHit"`
+	QueryDepth                     int  `expr:"queryDepth"`
+	QueryTotalFields               int  `expr:"queryTotalFields"`
+	QueryRootFields                int  `expr:"queryRootFields"`
+	QueryRootFieldAliases          int  `expr:"queryRootFieldAliases"`
+	QueryComplexityCacheHit        bool `expr:"queryComplexityCacheHit"`
+
+	// Variables is the JSON string of the operation variables sent with the request. It is only
+	// populated when an expression references it, to avoid the serialization cost on every request.
+	// The value can contain sensitive data and can be large, so it should be logged with care.
+	// Not populated for WebSocket subscriptions (see request.operation note in the docs).
+	Variables string `expr:"variables"`
 }
 
 type Client struct {
@@ -125,7 +141,7 @@ type RequestURL struct {
 	Query map[string]string `expr:"query"`
 }
 
-type RequestHeaders struct {
+type Headers struct {
 	Header http.Header `expr:"-"` // Do not expose the full header
 }
 
@@ -139,15 +155,58 @@ type RequestAuth struct {
 type SubgraphRequest struct {
 	Error       error       `expr:"error"`
 	ClientTrace ClientTrace `expr:"clientTrace"`
+	// StartTime is the Unix epoch in milliseconds at which the router started the subgraph
+	// fetch. It marks the start of the subgraph "latency" measurement reported in the
+	// subgraph access log. It is expressed in the same unit as datetime so the two can
+	// be combined directly, e.g. to compute how long it took the subgraph to start processing:
+	// (datetime(subgraph.response.header.Get('X-Server-Start')).UnixMilli() - subgraph.request.startTime) / 1000
+	StartTime int64 `expr:"startTime"`
 }
 
 type SubgraphResponse struct {
-	Body Body `expr:"body"`
+	Body   Body                  `expr:"body"`
+	Header Headers               `expr:"header"`
+	Cache  SubgraphResponseCache `expr:"cache"`
+}
+
+// SubgraphResponseCache is what the response cache did for the fetch.
+// Everything is empty when the response cache is not enabled.
+type SubgraphResponseCache struct {
+	// Status is "hit", "partial_hit", "miss" or "not_cacheable".
+	Status string `expr:"status"`
+	// StoreDecision is "stored", or the reason the response was not stored.
+	// It is "empty" for a fetch nothing was decided for.
+	StoreDecision string `expr:"storeDecision"`
+	// LookupDuration is the time spent asking the cache.
+	LookupDuration time.Duration `expr:"lookupDuration"`
+	// EntityType names the types the fetch resolves fields of.
+	EntityType string `expr:"entityType"`
 }
 
 type ClientTrace struct {
 	FetchDuration             time.Duration `expr:"fetchDuration"`
 	ConnectionAcquireDuration time.Duration `expr:"connAcquireDuration"`
+	DNSLookupDuration         time.Duration `expr:"dnsLookupDuration"`
+	TCPConnectDuration        time.Duration `expr:"tcpConnectDuration"`
+	TLSHandshakeDuration      time.Duration `expr:"tlsHandshakeDuration"`
+	TimeToFirstRequestByte    time.Duration `expr:"timeToFirstRequestByte"`
+	TimeToLastRequestByte     time.Duration `expr:"timeToLastRequestByte"`
+	TimeToFirstByte           time.Duration `expr:"timeToFirstByte"`
+	TimeToLastByte            time.Duration `expr:"timeToLastByte"`
+	// Connection identifies the connection the fetch was sent on. It is empty when the
+	// transport failed before acquiring a connection.
+	Connection Connection `expr:"connection"`
+}
+
+// Connection describes the subgraph connection used by a fetch. LocalAddr (the router's
+// ip:port) identifies a single connection and matches the client address the subgraph
+// sees, so it can be used to correlate fetches with each other and with subgraph logs.
+type Connection struct {
+	LocalAddr  string        `expr:"localAddr"`
+	RemoteAddr string        `expr:"remoteAddr"`
+	Reused     bool          `expr:"reused"`
+	WasIdle    bool          `expr:"wasIdle"`
+	IdleTime   time.Duration `expr:"idleTime"`
 }
 
 // Subgraph Related
@@ -161,14 +220,14 @@ type Subgraph struct {
 // Get returns the value of the header with the given key. If the header is not present, an empty string is returned.
 // The key is case-insensitive and transformed to the canonical format.
 // TODO: Use interface to expose only the required methods. Blocked by https://github.com/expr-lang/expr/issues/744
-func (r RequestHeaders) Get(key string) string {
+func (r Headers) Get(key string) string {
 	return r.Header.Get(key)
 }
 
 // LoadRequest loads the request object into the context.
 func LoadRequest(req *http.Request) Request {
 	r := Request{
-		Header: RequestHeaders{
+		Header: Headers{
 			Header: req.Header,
 		},
 	}

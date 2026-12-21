@@ -84,9 +84,12 @@ describe('Restore Organization', (ctx) => {
     expect(graphRes.response?.code).toBe(EnumStatusCode.OK);
     expect(graphRes.subgraphs.length).toBe(1);
 
-    const graphKey = `${org!.id}/${graphRes.graph?.id}/routerconfigs/latest.json`;
-
-    expect(blobStorage.keys().includes(graphKey)).toEqual(true);
+    expect(blobStorage.keys()).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(`${org!.id}/${graphRes.graph?.id}/manifest/latest.json`),
+        expect.stringContaining(`${org!.id}/${graphRes.graph?.id}/manifest/mapper.json`),
+      ]),
+    );
 
     const worker = createDeleteOrganizationWorker({
       redisConnection: server.redisForWorker,
@@ -105,7 +108,7 @@ describe('Restore Organization', (ctx) => {
       deleteOrganizationQueue: queues.deleteOrganizationQueue,
     });
 
-    const restoreOrgResult = await client.restoreOrganization({ userID: mainUserContext.userId });
+    const restoreOrgResult = await client.restoreOrganization({});
     expect(restoreOrgResult.response?.code).toBe(EnumStatusCode.OK);
 
     const job = await queues.deleteOrganizationQueue.getJob({ organizationId: org!.id });
@@ -122,6 +125,11 @@ describe('Restore Organization', (ctx) => {
     const orgAfterDeletion = await orgRepo.bySlug(orgName);
     expect(orgAfterDeletion).not.toBeNull();
 
-    expect(blobStorage.keys().includes(graphKey)).toEqual(true);
+    expect(blobStorage.keys()).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(`${org!.id}/${graphRes.graph?.id}/manifest/latest.json`),
+        expect.stringContaining(`${org!.id}/${graphRes.graph?.id}/manifest/mapper.json`),
+      ]),
+    );
   });
 });

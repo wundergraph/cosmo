@@ -1,3 +1,4 @@
+import { type OperationTypeNode } from 'graphql';
 import {
   type ArgumentName,
   type DirectiveArgumentCoords,
@@ -5,6 +6,7 @@ import {
   type FieldName,
   type TypeName,
 } from '../types/types';
+import { type CURSOR_UPPER, type OFF_UPPER } from '../utils/string-constants';
 
 export type NatsEventType = 'subscribe' | 'publish' | 'request';
 
@@ -18,12 +20,23 @@ export type StreamConfiguration = {
   streamName: string;
 };
 
+export type DeliveryGuaranteeMode = typeof OFF_UPPER | typeof CURSOR_UPPER;
+
+export type DeliveryGuaranteesConfiguration = {
+  mode: DeliveryGuaranteeMode;
+};
+
+export type DeliveryGuarantees = {
+  deliveryGuarantees?: DeliveryGuaranteesConfiguration;
+};
+
 export type KafkaEventConfiguration = {
   fieldName: string;
   providerId: string;
   providerType: 'kafka';
   topics: string[];
   type: KafkaEventType;
+  deliveryGuarantees?: DeliveryGuaranteesConfiguration;
 };
 
 export type NatsEventConfiguration = {
@@ -98,6 +111,62 @@ export type ConfigurationData = {
   keys?: RequiredFieldConfiguration[];
   requireFetchReasonsFieldNames?: Array<FieldName>;
   requires?: RequiredFieldConfiguration[];
+  entityCaching?: EntityCachingConfiguration;
+};
+
+// Extracted from @openfed__entityCache(maxAge: Int!, negativeCacheTTL: Int, includeHeaders: Boolean,
+// partialCacheLoad: Boolean, shadowMode: Boolean) on OBJECT types. Defines per-entity cache TTL and behavior.
+export type EntityCacheConfiguration = {
+  typeName: TypeName;
+  maxAgeSeconds: number;
+  // TTL (in seconds) for caching "not found" entity responses (entity returned null
+  // from _entities without errors). 0 disables negative caching; composition rejects
+  // negative values at validation time.
+  notFoundCacheTtlSeconds: number;
+  // When true, request headers are included in the cache key (useful for user-specific entities).
+  includeHeaders: boolean;
+  // When true, allows partial cache hits — the router fetches only missing entities from the subgraph.
+  partialCacheLoad: boolean;
+  // When true, the cache runs in shadow mode — cache reads/writes happen but responses always come
+  // from the subgraph. Useful for warming caches or validating correctness without affecting traffic.
+  shadowMode: boolean;
+};
+
+// Extracted from @openfed__cacheInvalidate on Mutation/Subscription fields.
+// Tells the router to evict the returned entity from the cache after the operation completes.
+export type CacheInvalidateConfiguration = {
+  entityTypeName: TypeName;
+  fieldName: FieldName;
+  operationType: OperationTypeNode;
+};
+
+// Extracted from @openfed__cachePopulate on Mutation/Subscription fields.
+// Tells the router to populate the entity cache with the operation's return value.
+// maxAgeSeconds overrides the entity's default TTL when provided.
+export type CachePopulateConfiguration = {
+  entityTypeName: TypeName;
+  fieldName: FieldName;
+  maxAgeSeconds: number;
+  operationType: OperationTypeNode;
+};
+
+export type CacheTagConfiguration = {
+  // Absent for an entity.
+  fieldName?: FieldName;
+  // This is the normalized format; a placeholder contains no whitespace, e.g., "products-{$args.filter.category}" or "product-{$key.id}".
+  format: string;
+  typeName: TypeName;
+};
+
+export type EntityCachingConfiguration = {
+  // Attached to the Mutation/Subscription type's ConfigurationData from @openfed__cacheInvalidate.
+  cacheInvalidateConfigurations: Array<CacheInvalidateConfiguration>;
+  // Attached to the Mutation/Subscription type's ConfigurationData from @openfed__cachePopulate.
+  cachePopulateConfigurations: Array<CachePopulateConfiguration>;
+  // Attached to the Query root type's or an entity type's ConfigurationData from @cacheTag.
+  cacheTagConfigurations: Array<CacheTagConfiguration>;
+  // Attached to an entity type's ConfigurationData (e.g. "Product") from @openfed__entityCache.
+  entityCacheConfigurations: Array<EntityCacheConfiguration>;
 };
 
 export type Costs = {

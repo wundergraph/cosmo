@@ -362,7 +362,7 @@
           "properties": {
             "storage": {
               "description": "The storage provider for the execution config. Only one provider can be active. When no provider is specified, the router will fallback to the Cosmo CDN provider to download the execution config. Updating the execution config is happening in the background without downtime.",
-              "required": ["provider_id", "object_path"],
+              "required": ["provider_id"],
               "properties": {
                 "provider_id": {
                   "description": "The ID of the storage provider. The ID must match the ID of the storage provider in the storage_providers section.",
@@ -370,18 +370,12 @@
                 },
                 "object_path": {
                   "type": "string",
-                  "description": "The path to the execution config in the storage provider. The path is used to download the execution config from the storage provider."
+                  "description": "The path to the execution config in the storage provider. The path is used to download the execution config from the storage provider. Required for S3 providers. Not used by CDN providers."
                 }
               }
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
+            },
             "fallback_storage": {
-              "description": "The fallback storage provider for the execution config in case the primary one fails.",
+              "description": "The fallback storage provider for the execution config in case the primary one fails. Can be combined with storage. When storage is omitted, the Cosmo CDN is the primary provider.",
               "required": ["enabled"],
               "properties": {
                 "enabled": {
@@ -395,6 +389,57 @@
                 "object_path": {
                   "type": "string",
                   "description": "The path to the execution config in the storage provider. The path is used to download the execution config from the storage provider. If the path ends with `.zst` (zstd compressed) or `.gz` (gzip compressed), the file will be decompressed before reading."
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "type": "object",
+              "description": "The configuration for loading the execution config from a manifest directory on the local file system. The manifest describes the base graph and any feature flag execution configs as separate files in a directory.",
+              "additionalProperties": false,
+              "required": ["path"],
+              "dependentSchemas": {
+                "watch_interval": {
+                  "properties": {
+                    "watch": {
+                      "const": true
+                    }
+                  }
+                }
+              },
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "directory-path",
+                  "description": "The path to the manifest directory. The directory contains the manifest file and the individual execution config files referenced by it."
+                },
+                "skip_missing_feature_flags": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Skip feature flags listed in the manifest whose execution config file cannot be loaded, instead of aborting the load. Use this when occasional missing feature flag files should not prevent the router from loading the rest of the manifest."
+                },
+                "ignored_feature_flags": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Feature flag names to skip entirely when loading the manifest. Listed flags are not loaded even when referenced by the manifest."
+                },
+                "watch": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Enable the watch mode. The watch mode is used to watch the manifest directory for changes. If a file changes, the router will reload the execution config without downtime."
+                },
+                "watch_interval": {
+                  "type": "string",
+                  "description": "The interval at which the manifest directory is checked for changes. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.",
+                  "default": "1s",
+                  "duration": {
+                    "minimum": "100ms"
+                  }
                 }
               }
             }
@@ -416,6 +461,37 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "Feature flag names to skip entirely during config polling. Listed flags are not fetched even when present in the mapper."
+        },
+        "fetch_retry": {
+          "type": "object",
+          "description": "Retry behavior when a file is received from the CDN with a truncated response body (unexpected EOF while reading it).",
+          "additionalProperties": false,
+          "properties": {
+            "max_attempts": {
+              "type": "integer",
+              "default": 3,
+              "minimum": 1,
+              "description": "The total number of fetches for a single file, including the first one. Set to 1 to disable retries. The default value is 3."
+            },
+            "interval": {
+              "type": "string",
+              "format": "go-duration",
+              "default": "100ms",
+              "duration": {
+                "minimum": "1ms"
+              },
+              "description": "The base interval of the exponential backoff with jitter between attempts. The wait before the nth retry is a random value between 0 and interval * 2^(n-1), capped by max_duration. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'."
+            },
+            "max_duration": {
+              "type": "string",
+              "format": "go-duration",
+              "default": "2s",
+              "duration": {
+                "minimum": "1ms"
+              },
+              "description": "The maximum wait between two attempts. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'."
+            }
+          }
         }
       }
     },
@@ -434,16 +510,127 @@
         }
       }
     },
+    "pyroscope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The configuration for continuous profiling with Grafana Pyroscope. When enabled, the router continuously collects profiles and sends them to the configured Pyroscope server.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable continuous profiling. The default value is false. When enabled, a server address must be configured."
+        },
+        "server_address": {
+          "type": "string",
+          "format": "http-url",
+          "description": "The address of the Pyroscope server to which the profiles are sent, e.g. your own Pyroscope or Grafana Cloud instance. Required when profiling is enabled."
+        },
+        "application_name": {
+          "type": "string",
+          "default": "wundergraph.cosmo.router",
+          "description": "The application name under which the profiles are stored. The default value is 'wundergraph.cosmo.router'."
+        },
+        "basic_auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The basic authentication credentials for the Pyroscope server, e.g. for Grafana Cloud. Alternatively, use the headers option to authenticate with a bearer token.",
+          "properties": {
+            "username": {
+              "type": "string",
+              "description": "The username for basic authentication. For Grafana Cloud, this is the stack user ID."
+            },
+            "password": {
+              "type": "string",
+              "description": "The password for basic authentication. For Grafana Cloud, this is an access token with profile write permissions."
+            }
+          }
+        },
+        "headers": {
+          "type": "object",
+          "description": "The headers to send with each profile upload request. Use this to set custom authentication headers.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "object",
+          "description": "The static tags to attach to all profiles. The router always attaches the hostname and the router version as tags.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "upload_rate": {
+          "type": "string",
+          "format": "go-duration",
+          "default": "15s",
+          "duration": {
+            "minimum": "1s"
+          },
+          "description": "The interval at which the profiles are uploaded to the Pyroscope server. The period is specified as a string with a number and a unit, e.g. 15s, 1m. The default value is 15s."
+        },
+        "profile_types": {
+          "type": "array",
+          "description": "The profile types to collect. If not specified, the default profile types of the pyroscope client are used: cpu, alloc_objects, alloc_space, inuse_objects, inuse_space.",
+          "default": ["cpu", "alloc_objects", "alloc_space", "inuse_objects", "inuse_space"],
+          "items": {
+            "type": "string",
+            "enum": [
+              "cpu",
+              "alloc_objects",
+              "alloc_space",
+              "inuse_objects",
+              "inuse_space",
+              "goroutines",
+              "mutex_count",
+              "mutex_duration",
+              "block_count",
+              "block_duration",
+              "goroutine_leak"
+            ]
+          }
+        },
+        "disable_gc_runs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Disable the automatic runtime.GC runs between collecting the heap profiles. The Go runtime only updates the heap profile data during a garbage collection cycle, so the profiler triggers a GC run before each upload to get accurate memory profiles. Set this to true if the additional GC pauses are a concern, e.g. for routers with a very large heap or strict latency requirements, at the cost of less up-to-date memory profiles. The default value is false."
+        },
+        "mutex_profile_fraction": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 5,
+          "description": "The fraction of mutex contention events that are reported in the mutex profile. On average 1/n events are reported. Set to 0 to disable mutex profiling. The default value is 5."
+        },
+        "block_profile_rate": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 5,
+          "description": "The fraction of goroutine blocking events that are reported in the blocking profile. The profiler aims to sample an average of one blocking event per n nanoseconds spent blocked. Set to 0 to disable block profiling. The default value is 5."
+        }
+      }
+    },
     "dev_mode": {
       "type": "boolean",
       "default": false,
-      "description": "Enable the development mode. The development mode is used to enable the development features like ART (Advanced Request Tracing) and pretty logs."
+      "description": "Enable the development mode. Development mode enables developer-focused behavior (such as pretty logs) and allows ART request options without request-token authentication."
     },
     "tls": {
       "type": "object",
       "additionalProperties": false,
       "description": "The configuration for the TLS. The TLS is used to enable the TLS for the router.",
       "properties": {
+        "watch": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reload router server and HTTP/gRPC subgraph client certificate and key files from disk when they change. New connections use the new files. Open connections are not affected. CA bundles and NATS TLS files are not watched. A file that fails to load is reported and the previous one stays in use. The default value is false."
+        },
+        "watch_interval": {
+          "type": "string",
+          "description": "The interval at which the certificate files are checked for changes. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.",
+          "default": "1s",
+          "duration": {
+            "minimum": "100ms"
+          }
+        },
         "server": {
           "type": "object",
           "description": "The configuration for the server TLS. Useful e.g. if you want to establish a secure connection from the Load-Balancer to the router.",
@@ -564,6 +751,88 @@
               }
             }
           }
+        },
+        "client_grpc": {
+          "type": "object",
+          "description": "The TLS configuration for outbound gRPC connections from the router to gRPC subgraphs. Enables TLS/mTLS by presenting a client certificate when connecting to gRPC subgraphs.",
+          "additionalProperties": false,
+          "properties": {
+            "all": {
+              "type": "object",
+              "description": "TLS configuration applied to all gRPC subgraph connections.",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Enable TLS for all gRPC subgraph connections."
+                },
+                "cert_file": {
+                  "type": "string",
+                  "format": "file-path",
+                  "description": "The path to the client certificate chain file. Used to authenticate the router to gRPC subgraphs. May include intermediate certificates."
+                },
+                "key_file": {
+                  "type": "string",
+                  "format": "file-path",
+                  "description": "The path to the client private key file."
+                },
+                "ca_file": {
+                  "type": "string",
+                  "format": "file-path",
+                  "description": "The path to the CA certificate file. Used to verify gRPC subgraph server certificates. If not set, the system's root CAs are used."
+                },
+                "insecure_skip_ca_verification": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Skip verification of the gRPC subgraph server certificate. Only use for development or testing."
+                }
+              },
+              "required": ["enabled"],
+              "dependencies": {
+                "cert_file": ["key_file"],
+                "key_file": ["cert_file"]
+              }
+            },
+            "subgraphs": {
+              "type": "object",
+              "description": "Per-subgraph gRPC TLS configuration overrides. Each key is a subgraph name. Fully overrides the 'all' config for that subgraph.",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Enable TLS for this gRPC subgraph connection."
+                  },
+                  "cert_file": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "The path to the client certificate chain file for this gRPC subgraph. May include intermediate certificates."
+                  },
+                  "key_file": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "The path to the client private key file for this gRPC subgraph."
+                  },
+                  "ca_file": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "The path to the CA certificate file for verifying this gRPC subgraph's server certificate."
+                  },
+                  "insecure_skip_ca_verification": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip verification of this gRPC subgraph's server certificate. Only use for development or testing."
+                  }
+                },
+                "required": ["enabled"],
+                "dependencies": {
+                  "cert_file": ["key_file"],
+                  "key_file": ["cert_file"]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -592,6 +861,11 @@
               "description": "The path to mount the Absinthe Protocol Handler on. The default value is '/absinthe/socket'."
             }
           }
+        },
+        "default_subprotocol": {
+          "type": "string",
+          "enum": ["graphql-transport-ws", "graphql-ws"],
+          "description": "The subprotocol to use when the client does not send a Sec-WebSocket-Protocol header. By default such connections are rejected."
         },
         "forward_upgrade_headers": {
           "type": "object",
@@ -861,6 +1135,10 @@
           "additionalProperties": false,
           "description": "The configuration for the router access logs",
           "properties": {
+            "filter": {
+              "type": "string",
+              "description": "Boolean expression evaluated before emitting an access log. True includes the entry. Empty includes all entries. Evaluation errors preserve the entry. Panic entries are always logged."
+            },
             "fields": {
               "$ref": "#/$defs/context_fields"
             },
@@ -879,6 +1157,10 @@
           "additionalProperties": false,
           "description": "The configuration for the subgraph access logs",
           "properties": {
+            "filter": {
+              "type": "string",
+              "description": "Boolean expression evaluated before emitting an access log. True includes the entry. Empty includes all entries. Evaluation errors preserve the entry."
+            },
             "enabled": {
               "type": "boolean",
               "description": "Enable the subgraph access logs.",
@@ -981,7 +1263,7 @@
                   },
                   "expression": {
                     "type": "string",
-                    "description": "The name of the request header from which to extract the value. The value is only extracted when a request context is available otherwise the default value is used."
+                    "description": "The expression to evaluate for the value. If the evaluation fails, the default value is used."
                   }
                 },
                 "oneOf": [
@@ -1062,6 +1344,12 @@
                     "additionalProperties": {
                       "type": "string"
                     }
+                  },
+                  "sampling_rate": {
+                    "type": "number",
+                    "description": "The share of the recorded traces sent to this exporter. For traces the router samples itself, the effective rate is the lower of this and the global sampling rate. Defaults to 1, which sends every recorded trace.",
+                    "minimum": 0,
+                    "maximum": 1
                   },
                   "batch_timeout": {
                     "type": "string",
@@ -1226,6 +1514,10 @@
                           "operation_hash",
                           "router_config_version"
                         ]
+                      },
+                      "expression": {
+                        "type": "string",
+                        "description": "The expression to evaluate for the value. If the evaluation fails, the default value is used."
                       }
                     }
                   }
@@ -1257,10 +1549,39 @@
                   "default": false,
                   "description": "Enable the collection of connection stats. The default value is false."
                 },
+                "network": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Configure additional network metrics.",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Enable per-request subgraph HTTP phase metrics, including DNS lookup, TCP connect, TLS handshake, time-to-first-request-byte, time-to-last-request-byte, time-to-first-byte, and time-to-last-byte histograms. The default value is false."
+                    }
+                  }
+                },
+                "resolver": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Configure additional resolver metrics.",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Enable resolver metrics, including resolver concurrency gauges and resolver acquire duration histograms. The default value is false."
+                    }
+                  }
+                },
                 "streams": {
                   "type": "boolean",
                   "default": false,
                   "description": "Enable the collection of stream metrics. This contains metrics related to EDFS. The default value is false."
+                },
+                "response_cache": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Enable the collection of metrics for the response cache. This contains metrics related to lookups, writes and invalidations of the response cache store. The default value is false."
                 },
                 "circuit_breaker": {
                   "type": "boolean",
@@ -1379,6 +1700,12 @@
                   "not": {
                     "required": ["exclude_metrics", "include_metrics"]
                   }
+                },
+                "exemplar_filter": {
+                  "type": "string",
+                  "default": "always_off",
+                  "enum": ["trace_based", "always_off", "always_on"],
+                  "description": "Controls which metric measurements are eligible to record exemplars. 'always_off' records no exemplars (the default). 'trace_based' only records exemplars for measurements taken within a sampled trace context. 'always_on' records exemplars for all measurements. See https://opentelemetry.io/docs/specs/otel/metrics/sdk/#exemplarfilter."
                 }
               }
             },
@@ -1413,10 +1740,39 @@
                   "default": false,
                   "description": "Enable the collection of connection stats. The default value is false."
                 },
+                "network": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Configure additional network metrics.",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Enable per-request subgraph HTTP phase metrics, including DNS lookup, TCP connect, TLS handshake, time-to-first-request-byte, time-to-last-request-byte, time-to-first-byte, and time-to-last-byte histograms. The default value is false."
+                    }
+                  }
+                },
+                "resolver": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Configure additional resolver metrics.",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Enable resolver metrics, including resolver concurrency gauges and resolver acquire duration histograms. The default value is false."
+                    }
+                  }
+                },
                 "streams": {
                   "type": "boolean",
                   "default": false,
                   "description": "Enable the collection of stream metrics. This contains metrics related to EDFS. The default value is false."
+                },
+                "response_cache": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Enable the collection of metrics for the response cache. This contains metrics related to lookups, writes and invalidations of the response cache store. The default value is false."
                 },
                 "circuit_breaker": {
                   "type": "boolean",
@@ -1519,6 +1875,12 @@
                       }
                     }
                   }
+                },
+                "exemplar_filter": {
+                  "type": "string",
+                  "default": "always_off",
+                  "enum": ["trace_based", "always_off", "always_on"],
+                  "description": "Controls which metric measurements are eligible to record exemplars. 'always_off' records no exemplars (the default). 'trace_based' only records exemplars for measurements taken within a sampled trace context. 'always_on' records exemplars for all measurements. See https://opentelemetry.io/docs/specs/otel/metrics/sdk/#exemplarfilter."
                 }
               }
             }
@@ -1537,8 +1899,16 @@
         },
         "allow_origins": {
           "type": "array",
-          "description": "The allowed origins. The default value is to allow all origins. The value can be a list of origins or the wildcard '*'.",
+          "description": "The allowed origins. Origins can use any URL scheme, and wildcard patterns are supported. The default '*' allows all origins.",
           "default": ["*"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "match_origins": {
+          "type": "array",
+          "description": "Go regular expressions matched against the original Origin header, in addition to allow_origins. Patterns are unanchored; use ^ and $ to match the entire origin. Matching is case-insensitive by default; prefix a pattern with (?-i) for case-sensitive matching. Set allow_origins to [] to allow only regex matches; its default '*' still allows all origins. Invalid expressions fail startup when CORS is enabled.",
+          "default": [],
           "items": {
             "type": "string"
           }
@@ -1578,6 +1948,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "expose_headers": {
+          "type": "array",
+          "description": "The exposed CORS HTTP headers. These are values browser clients are allowed to read from regular responses. Defaults to an empty list.",
+          "default": [],
+          "items": {"type": "string"}
         },
         "allow_credentials": {
           "type": "boolean",
@@ -1705,7 +2081,12 @@
       "type": "string",
       "format": "go-duration",
       "description": "The grace period before the router shuts down. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.",
-      "default": "20s"
+      "default": "30s"
+    },
+    "drain_period": {
+      "type": "string",
+      "format": "go-duration",
+      "description": "How long the router answers every response with 'Connection: close' after a stop signal (never on a config reload), before it shuts the HTTP server down, so clients retire pooled keep-alive connections instead of hitting EOF. The router also reports not ready while draining, and stops draining early once all client connections are closed. When unset, the drain gets the part of shutdown_delay that grace_period leaves (shutdown_delay - grace_period, 30s with the defaults). Set it above the longest idle timeout of any pooled client in front of the router. An explicit value runs inside the shutdown_delay, so shutdown_delay must be at least drain_period + grace_period; the router refuses to start otherwise. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'. 0s disables the drain."
     },
     "poll_interval": {
       "type": "string",
@@ -1814,6 +2195,42 @@
               "bytes": {
                 "minimum": "1B"
               }
+            },
+            "request_read_timeout": {
+              "type": "string",
+              "format": "go-duration",
+              "description": "The maximum duration for reading the entire client request, including headers and body. Slow clients that do not finish sending the request within this period have their connection closed. The period is specified as a string with a number and a unit, e.g. 10s, 1m. The supported units are 'ms', 's', 'm', 'h'.",
+              "default": "60s",
+              "duration": {
+                "minimum": "1s"
+              }
+            },
+            "request_header_read_timeout": {
+              "type": "string",
+              "format": "go-duration",
+              "description": "The maximum duration for reading the client request headers. Setting this to 0 falls back to request_read_timeout. Applies to HTTP/1 only; for HTTP/2 over TLS, idle_timeout limits slow headers, except while another stream on the same connection is open. The period is specified as a string with a number and a unit, e.g. 5s, 10s, 1m. The supported units are 'ms', 's', 'm', 'h'.",
+              "default": "0s",
+              "duration": {
+                "minimum": "0s"
+              }
+            },
+            "idle_timeout": {
+              "type": "string",
+              "format": "go-duration",
+              "description": "The maximum duration to wait for the next request on a keep-alive client connection. Setting this to 0 falls back to request_read_timeout. The period is specified as a string with a number and a unit, e.g. 30s, 1m, 2m. The supported units are 'ms', 's', 'm', 'h'.",
+              "default": "0s",
+              "duration": {
+                "minimum": "0s"
+              }
+            },
+            "write_timeout": {
+              "type": "string",
+              "format": "go-duration",
+              "description": "The maximum duration for writing the response to the client, measured from the end of reading the request headers. Disabled by default (0). When set, it also terminates long-lived responses such as subscriptions over SSE or multipart once the duration elapses, so only set it if you don't use them. The period is specified as a string with a number and a unit, e.g. 30s, 1m. The supported units are 'ms', 's', 'm', 'h'.",
+              "default": "0s",
+              "duration": {
+                "minimum": "0s"
+              }
             }
           }
         },
@@ -1848,6 +2265,9 @@
                   },
                   {
                     "$ref": "#/$defs/set_header_rule"
+                  },
+                  {
+                    "$ref": "#/$defs/remove_header_rule"
                   }
                 ]
               }
@@ -1860,7 +2280,7 @@
                     "$ref": "#/$defs/traffic_shaping_header_response_rule"
                   },
                   {
-                    "$ref": "#/$defs/set_header_rule"
+                    "$ref": "#/$defs/set_response_header_rule"
                   }
                 ]
               }
@@ -1882,6 +2302,9 @@
                     },
                     {
                       "$ref": "#/$defs/set_header_rule"
+                    },
+                    {
+                      "$ref": "#/$defs/remove_header_rule"
                     }
                   ]
                 }
@@ -1936,6 +2359,11 @@
           "type": "string",
           "description": "Global cache control value.",
           "examples": ["max-age=180, public"]
+        },
+        "missing_no_store": {
+          "type": "boolean",
+          "default": false,
+          "description": "Merges a subgraph response with no caching directives (no Cache-Control or Expires, or only directives that do not affect caching) as no-store, unless a value is configured for it. By default, a response with neither header is ignored, and one with only such directives withdraws public. gRPC subgraphs are skipped, as the router does not read their response metadata."
         },
         "subgraphs": {
           "type": "array",
@@ -1997,6 +2425,15 @@
                     "description": "The audiences of the JWKs. The audiences are used to verify the JWT (JSON Web Token). The audiences are specified as a list of strings.",
                     "items": {
                       "type": "string"
+                    }
+                  },
+                  "issuers": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "description": "The accepted issuers of the JWT. If set, the token's 'iss' claim must exactly match one of these values. Tokens without an 'iss' claim are rejected.",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   },
                   "secret": {
@@ -2125,6 +2562,12 @@
                 ]
               }
             },
+            "on_error": {
+              "type": "string",
+              "enum": ["reject", "continue"],
+              "default": "reject",
+              "description": "Controls JWT credential failures. The default 'reject' returns HTTP 401 Unauthorized, or sends an error message and closes the connection for WebSocket initial-payload authentication. With 'continue', invalid tokens, unsupported header prefixes, and empty tokens are ignored. Custom authenticator errors and malformed WebSocket payloads still return errors. Required authentication and field authorization still apply."
+            },
             "scope_claim": {
               "type": "string",
               "description": "The JWT claim to use when reading scopes for authorization. Only top level claims are supported. The default value is 'scope'.",
@@ -2190,6 +2633,10 @@
         "reject_operation_if_unauthorized": {
           "type": "boolean",
           "description": "Reject the operation if the request is not authorized. If the value is true, the operation is rejected if the request is not authorized."
+        },
+        "enable_pre_fetch_field_authorization": {
+          "type": "boolean",
+          "description": "Authorize fields protected by an authorization rule in a single batch call before any subgraph fetch executes (scope-only, independent of the returned data), instead of filtering them out of the response after the fetch. This avoids fetching data that the client is not authorized to see."
         }
       }
     },
@@ -2309,6 +2756,11 @@
           "type": "string",
           "description": "The expression to define a key suffix for the rate limit, e.g. by using request headers, claims, or a combination of both with a fallback strategy. The expression is specified as a string and needs to evaluate to a string. Please see https://expr-lang.org/ for more information."
         },
+        "exclude_subscriptions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Exclude subscription operations from rate limiting. Be aware that disabling rate limiting for subscriptions can expose the router and subgraphs to a denial-of-service risk from unrestricted clients."
+        },
         "error_extension_code": {
           "type": "object",
           "description": "If enabled, a code will be added to the extensions.code field of error objects related to rate limiting. This allows clients to easily identify if an error happened due to rate limiting.",
@@ -2381,6 +2833,29 @@
               "type": "string",
               "description": "The base URL of the MCP server used for OAuth 2.0 discovery (RFC 9728). This URL is advertised in the Protected Resource Metadata endpoint and used to construct the resource metadata URL. Required when OAuth is enabled. The URL is specified as a string with the format 'scheme://host:port'.",
               "format": "http-url"
+            },
+            "version": {
+              "type": "string",
+              "description": "The version reported to MCP clients as the server version in serverInfo, alongside the server name derived from graph_name. Use this to expose your own API version to AI agents. Defaults to the router release version when unset."
+            },
+            "title": {
+              "type": "string",
+              "description": "A human-readable display name for this MCP server, reported to MCP clients in serverInfo. Clients show it in UIs, falling back to the machine name derived from graph_name when unset."
+            },
+            "description": {
+              "type": "string",
+              "description": "A human-readable description of this MCP server, reported to MCP clients in serverInfo."
+            },
+            "discover": {
+              "type": "object",
+              "description": "Configuration for the server identity exposed via the MCP server/discover method (protocol version 2026-07-28).",
+              "additionalProperties": false,
+              "properties": {
+                "instructions": {
+                  "type": "string",
+                  "description": "Natural-language guidance for MCP clients (AI agents) on how to use this server effectively. Served in the server/discover response and in the legacy initialize response, so all clients receive it."
+                }
+              }
             }
           }
         },
@@ -2396,7 +2871,20 @@
           "properties": {
             "provider_id": {
               "type": "string",
-              "description": "The ID of the storage provider to use for loading GraphQL operations. Only storage provider of type 'file_system' are supported. The provider must be configured in the storage_providers section."
+              "description": "The ID of the storage provider to use for loading GraphQL operations. The provider must be configured in the storage_providers section. Without object_path, only storage providers of type 'file_system' are supported, and the router loads the operation files in its directory. With object_path, storage providers of type 'file_system' and 's3' are supported."
+            },
+            "object_path": {
+              "type": "string",
+              "description": "The path of an operation manifest in the storage provider. When set, the router loads the MCP operations from the manifest and polls it for a new revision. The key of each operation in the manifest is its tool name."
+            },
+            "poll_interval": {
+              "type": "string",
+              "format": "go-duration",
+              "description": "The interval at which the router polls the operation manifest for a new revision. Only used with object_path. The period is specified as a string with a number and a unit, e.g. 10s, 1m, 1h. Minimum is 1s.",
+              "default": "10s",
+              "duration": {
+                "minimum": "1s"
+              }
             }
           },
           "required": ["provider_id"]
@@ -2438,6 +2926,43 @@
           "default": false,
           "description": "When enabled, MCP tool names generated from GraphQL operations omit the 'execute_operation_' prefix. For example, the GraphQL operation 'GetUser' results in a tool named 'get_user' instead of 'execute_operation_get_user'."
         },
+        "omit_tool_title_prefix": {
+          "type": "boolean",
+          "default": false,
+          "description": "When enabled, MCP tool titles generated from GraphQL operations omit the 'Execute operation' prefix. For example, the GraphQL operation 'GetUser' results in a tool title 'GetUser' instead of 'Execute operation GetUser'."
+        },
+        "output_schema": {
+          "type": "object",
+          "description": "Configuration for MCP structured tool output (MCP specification revision 2025-06-18).",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "When enabled, every tool generated from a GraphQL operation declares an output schema derived from the operation's selection set, and successful tool results additionally carry the response as structured content. This lets MCP clients know the response shape ahead of time and validate results, at the cost of larger tools/list payloads and roughly doubled tool result sizes, which consume more of the AI model's context window."
+            }
+          }
+        },
+        "servers_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Serve only the MCP servers in 'servers'. The router then serves no MCP server on '/mcp'. The router does not start if this option is set and 'servers' has no entries."
+        },
+        "servers": {
+          "type": "object",
+          "description": "More MCP servers, by name. The router serves each server on the path '/mcp/<name>' of the shared listener, with its own operations and its own OAuth configuration. A server takes all other options from the top-level 'mcp' options. The server of the top-level options stays on '/mcp', unless 'servers_only' is set. Environment variables cannot set the options of a server in this map.",
+          "propertyNames": {
+            "pattern": "^[a-zA-Z0-9_-]+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "storage": { "$ref": "#/properties/mcp/properties/storage" },
+              "oauth": { "$ref": "#/properties/mcp/properties/oauth" }
+            }
+          }
+        },
         "resource_documentation": {
           "type": "string",
           "description": "A URL to a human-readable page describing this MCP resource, its access policies, and how to get started. Included in the RFC 9728 Protected Resource Metadata response if set.",
@@ -2456,7 +2981,17 @@
             "authorization_server_url": {
               "type": "string",
               "description": "The base URL of the OAuth 2.0 authorization server. This URL is advertised to MCP clients via the Protected Resource Metadata endpoint (RFC 9728) to enable automatic discovery of OAuth endpoints. Clients will append '/.well-known/oauth-authorization-server' to this URL to discover token, authorization, and registration endpoints. Example: 'https://auth.example.com'",
-              "format": "http-url"
+              "format": "http-url",
+              "deprecated": true,
+              "deprecationMessage": "The authorization_server_url is deprecated. Please use the authorization_server_urls configuration instead."
+            },
+            "authorization_server_urls": {
+              "type": "array",
+              "description": "A list of base URLs of OAuth 2.0 authorization servers. All URLs are advertised to MCP clients via the Protected Resource Metadata endpoint (RFC 9728). Use this field to trust more than one authorization server. Entries are merged with 'authorization_server_url' and duplicates are removed. Configure a JWKS entry for each issuer under 'jwks' so the router can validate its tokens.",
+              "items": {
+                "type": "string",
+                "format": "http-url"
+              }
             },
             "scopes": {
               "type": "object",
@@ -2492,6 +3027,11 @@
                   "type": "array",
                   "description": "Scopes required to call the get_schema built-in tool. Additive to tools_call scopes. Only relevant when expose_schema is true.",
                   "items": { "type": "string" }
+                },
+                "generate_query": {
+                  "type": "array",
+                  "description": "Scopes required to call the generate_query built-in tool. Additive to tools_call scopes. Only relevant when query generation is enabled.",
+                  "items": { "type": "string" }
                 }
               }
             },
@@ -2519,6 +3059,15 @@
                       "type": "string"
                     }
                   },
+                  "issuers": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "description": "The accepted issuers of the JWT. If set, the token's 'iss' claim must exactly match one of these values. Tokens without an 'iss' claim are rejected.",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
                   "secret": {
                     "type": "string",
                     "description": "The secret of the JWKs"
@@ -2538,11 +3087,7 @@
                     "default": ["sig"],
                     "items": {
                       "type": "string",
-                      "enum": [
-                        "sig",
-                        "enc",
-                        ""
-                      ]
+                      "enum": ["sig", "enc", ""]
                     }
                   },
                   "algorithms": {
@@ -2750,6 +3295,11 @@
       "description": "The configuration for EDFS. See https://cosmo-docs.wundergraph.com/router/event-driven-federated-subscriptions-edfs for more information.",
       "additionalProperties": false,
       "properties": {
+        "skip_unavailable_providers": {
+          "type": "boolean",
+          "default": false,
+          "description": "Start the router even when an event provider referenced by the execution config is unavailable, instead of aborting startup. This covers both a provider that is not defined in this configuration and a provider that is defined but cannot be reached at startup (e.g. the broker is down). The router logs an error and starts anyway, leaving only the fields backed by that provider unavailable; requests to them return an error instead of crashing the router. Defaults to false, in which case an unavailable provider prevents the router from starting."
+        },
         "providers": {
           "type": "object",
           "description": "The provider configuration. The provider configuration is used to configure the event-driven federated subscriptions.",
@@ -2983,7 +3533,7 @@
           "properties": {
             "on_receive_events": {
               "type": "object",
-              "description": "Configuration for the OnReceiveEvents hook that is called when events are received from a broker.",
+              "description": "Configuration for the OnReceiveEvents hook that is called for each subscriber when events are received from a broker.",
               "additionalProperties": false,
               "properties": {
                 "max_concurrent_handlers": {
@@ -2998,9 +3548,250 @@
                   "default": "5s"
                 }
               }
+            },
+            "before_events_dispatch": {
+              "type": "object",
+              "description": "Configuration for the BeforeEventsDispatch hook, that is called once per event batch, before delivering them to subscribers.",
+              "additionalProperties": false,
+              "properties": {
+                "handler_timeout": {
+                  "type": "string",
+                  "description": "The amount of time that BeforeEventsDispatch handlers can run in total for a single batch of events. Specify as a duration string (e.g., '5s', '1m', '500ms').",
+                  "default": "5s"
+                }
+              }
+            }
+          }
+        },
+        "delivery_guarantees": {
+          "type": "object",
+          "description": "Configuration for the delivery guarantees subscriptions can negotiate. Which subscription fields serve a guarantee is declared in the schema via the deliveryGuarantees argument of the EDFS subscribe directive.",
+          "additionalProperties": false,
+          "properties": {
+            "cursor_resume": {
+              "type": "object",
+              "description": "Configuration for cursor-based resumption of subscriptions. Required when a subscription field declares the cursor delivery guarantee.",
+              "additionalProperties": false,
+              "properties": {
+                "identity_claim": {
+                  "type": "string",
+                  "description": "The claim of an authenticated request that cursors are bound to. A cursor can only be resumed by a client with the same authenticator, issuer, audience and identity claim. An authenticated request without this claim can't negotiate the cursor guarantee.",
+                  "minLength": 1,
+                  "default": "sub"
+                },
+                "max_resume_window": {
+                  "type": "string",
+                  "description": "How long after it was issued a cursor can still be resumed. A client presenting an older cursor is rejected. Specify as a duration string (e.g., '3h', '30m').",
+                  "default": "3h"
+                },
+                "keys": {
+                  "type": "array",
+                  "description": "The keyring cursors are signed with. The router signs new cursors with the key with the highest id that has not expired. Removing a key revokes all cursors signed with it.",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "secret"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "description": "The id of the key. Must be unique within the keyring.",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "secret": {
+                        "type": "string",
+                        "description": "The secret the key is derived from. All router instances must share the same secrets.",
+                        "minLength": 32
+                      },
+                      "expires_at": {
+                        "type": "string",
+                        "description": "The point in time, as an RFC 3339 timestamp, after which the key no longer signs new cursors. The key still verifies cursors for as long as it is configured.",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
+      }
+    },
+    "response_cache": {
+      "type": "object",
+      "description": "Caches subgraph responses, either in Redis or in this router's own memory. Two things are cached: each entity of a federation entity fetch, per selection set, so asking for different fields of the same entity does not share a cache entry, and a batch is served from the cache only when every entity in it is present; and the whole answer of a root query fetch, keyed by the request that produced it, so any difference in the operation or its variables sends the request to the subgraph unchanged. Neither key covers the headers the router forwards on its own; a subgraph whose answer varies by request header names them in a Vary response header, and the router keeps one variant per set of values it sent, learned from the first response. Vary: *, or more than 100 names, is not cached. Only subgraph responses whose Cache-Control header asks to be cached are stored; public is not required.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable response caching.",
+          "default": false
+        },
+        "key_prefix": {
+          "type": "string",
+          "description": "Prepended to every cache key so response cache entries cannot collide with anything else sharing the Redis instance. Applies to the 'redis' storage provider only: the 'memory' storage provider shares its keyspace with nothing and ignores this.",
+          "default": "cosmo_response_cache:"
+        },
+        "all": {
+          "description": "What the cache does for every subgraph that has no entry of its own under 'subgraphs'.",
+          "$ref": "#/$defs/response_cache_subgraph_all"
+        },
+        "subgraphs": {
+          "type": "object",
+          "description": "Per-subgraph settings. Each key is a subgraph name. An entry fully overrides 'all' for that subgraph and is explicit: nothing is inherited from 'all' and nothing is defaulted. An entry without 'enabled: true' does not cache that subgraph, an enabled entry must name a 'fallback_ttl' or startup fails, and an entry without 'private_id' does not cache that subgraph's private responses even when 'all' names one.",
+          "additionalProperties": {
+            "$ref": "#/$defs/response_cache_subgraph_entry"
+          }
+        },
+        "storage": {
+          "type": "object",
+          "description": "Where cached entities are stored.",
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": ["redis", "memory"],
+              "default": "redis",
+              "description": "Which backend holds the cache. 'redis' stores entries in the Redis instance named by 'provider_id', so every router replica shares one cache and entries outlive the process. 'memory' stores them in this router process: each replica then caches on its own, nothing survives a restart, and no Redis is needed. Defaults to 'redis', so caching in memory has to be asked for by name.",
+              "examples": ["redis", "memory"]
+            },
+            "provider_id": {
+              "type": "string",
+              "description": "The ID of a Redis storage provider declared under 'storage_providers.redis'. Required when 'provider' is 'redis', which is the default; an unknown ID fails startup. The instance must run Redis 7.0 or newer: tagged writes use EXPIRE options that older versions reject. Ignored by the 'memory' provider."
+            },
+            "max_entries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 10000,
+              "description": "The greatest number of entries the 'memory' provider holds, after which the least valuable are evicted. Entries are counted, not measured, so the memory this costs depends on the size of the cached subgraph responses. Ignored by the 'redis' provider.",
+              "examples": [10000]
+            }
+          },
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "memory"
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {},
+          "else": {
+            "required": ["provider_id"]
+          }
+        },
+        "invalidation": {
+          "type": "object",
+          "description": "Secondary indexes built over cached entries so they can later be invalidated by what they are about rather than waiting out their TTL. Each index is independent; with all of them off entries are cached untagged.",
+          "additionalProperties": false,
+          "properties": {
+            "cache_tag": {
+              "type": "boolean",
+              "description": "Index entries under the cache tags a subgraph declares. A subgraph opts in by returning an 'apolloEntityCacheTags' extension: an array of arrays holding one list of tags per cached value, in the same order as the '_entities' it answered with, or a single element outer array for a root query fetch. The extension is consumed by the router and never forwarded to clients. Set to false to stop recording declared cache tags.",
+              "default": true
+            },
+            "subgraph": {
+              "type": "boolean",
+              "description": "Index every cached entry under the subgraph that answered it, so everything one subgraph contributed can be found without that subgraph having declared anything. Set to false to stop maintaining the by-subgraph index.",
+              "default": true
+            },
+            "type": {
+              "type": "boolean",
+              "description": "Index every cached entity under its __typename, scoped to the subgraph that answered so invalidating one subgraph's type leaves the others alone. Requires the typename to be present in what is cached, which a root query fetch has no single one of. Set to false to stop maintaining the by-type index.",
+              "default": true
+            },
+            "endpoint": {
+              "type": "object",
+              "description": "An HTTP endpoint that drops cached entries before their TTL. It listens on an address of its own rather than as a route on the router's port, so that reaching the graph does not by itself reach the thing that empties its cache. It accepts a POST carrying a JSON array of invalidation requests, each naming a 'kind' of 'subgraph', 'type' or 'cache_tag' together with the subgraph it applies to, and answers 202 with the number of cache keys removed.",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Start the invalidation listener. When disabled, entries are still indexed and still expire on their own TTL; they simply cannot be dropped early.",
+                  "default": false
+                },
+                "listen_addr": {
+                  "type": "string",
+                  "format": "hostname-port",
+                  "description": "The address the invalidation endpoint listens on. Defaults to loopback, because an endpoint that empties the cache should be exposed on purpose rather than by inheriting whatever the router itself is exposed on. Expose it to internal networks only.",
+                  "default": "localhost:5027"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The path the invalidation endpoint is served at.",
+                  "default": "/invalidation"
+                },
+                "shared_key": {
+                  "type": "string",
+                  "minLength": 32,
+                  "description": "Compared in full against the 'Authorization' header of an invalidation request, with no 'Bearer' prefix expected. Required when the endpoint is enabled: an enabled endpoint without a key fails startup rather than accepting unauthenticated requests."
+                }
+              }
+            }
+          }
+        },
+        "cache_tag_header": {
+          "type": "object",
+          "description": "Returns the cache tags of a response in a header a CDN or reverse proxy can purge by: 'subgraph-{name}' per subgraph touched, 'type-{subgraph}-{type}' per entity type touched, and every tag a subgraph declared in its 'apolloCacheTags' or 'apolloEntityCacheTags' extension, unchanged, limited to 'tiers'. Sent on cache hits and misses alike; fetches that were not cacheable contribute nothing. Independent of the 'invalidation' indexes. Not sent on subscriptions, deferred or batched responses, or responses carrying subgraph errors. Off by default.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Emit the header.",
+              "default": false
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The name of the header. Use 'Surrogate-Key' for Fastly.",
+              "default": "Cache-Tag",
+              "examples": ["Cache-Tag", "Surrogate-Key"]
+            },
+            "delimiter": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What separates tags in the header value. Use a space for Fastly. A tag containing the delimiter cannot be sent and is left out.",
+              "default": ",",
+              "examples": [",", " "]
+            },
+            "tiers": {
+              "type": "array",
+              "description": "Which tags the header carries: 'subgraph' for 'subgraph-{name}', 'type' for 'type-{subgraph}-{type}', 'cache_tag' for the tags subgraphs declared. A CDN can purge by every tag it is sent, so leave out the tiers a purge must not reach. Independent of the 'invalidation' indexes, which use the same names. A response with no tag of these tiers gets no header.",
+              "items": {
+                "type": "string",
+                "enum": ["subgraph", "type", "cache_tag"]
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "default": ["subgraph", "type", "cache_tag"],
+              "examples": [["cache_tag"]]
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The largest header value emitted, in bytes. When the tags do not fit, 'on_overflow' decides. The default matches Cloudflare's Cache-Tag limit.",
+              "default": 16384
+            },
+            "on_overflow": {
+              "type": "string",
+              "enum": ["truncate", "private"],
+              "description": "What a response gets when its tags do not fit 'max_bytes'. 'truncate' groups them coarsest first, subgraph then type then declared, and leaves out the finest that do not fit, so a CDN may hold the response under fewer tags than it has. 'private' sends no header and sets 'Cache-Control: private', so no shared cache holds a response it could not purge. Either way the router.response_cache.cache_tag_header.overflows metric counts it.",
+              "default": "truncate"
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        },
+        "required": ["enabled"]
+      },
+      "then": {
+        "required": ["storage"]
       }
     },
     "cache_warmup": {
@@ -3061,6 +3852,11 @@
           "type": "integer",
           "description": "The number of cache warmup items to process per second. Higher numbers decrease the time to warm up the cache but increase the load on the system.",
           "default": 50
+        },
+        "item_delay": {
+          "type": "string",
+          "description": "A fixed delay applied after each cache warmup item is processed, per worker. Use to further smooth load during warmup. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'. Defaults to 0s (no delay).",
+          "default": "0s"
         },
         "timeout": {
           "type": "string",
@@ -3236,7 +4032,7 @@
             },
             "depth": {
               "type": "object",
-              "description": "The configuration for adding a max depth limit for query (how many nested levels you can have in a query). This limit prevents infinite querying, and also limits the size of the data returned. If the limit is 0, this limit isn't applied.",
+              "description": "The configuration for adding a max depth limit for query (how many nested levels you can have in a query). This limit prevents infinite querying, and also limits the size of the data returned.",
               "additionalProperties": false,
               "properties": {
                 "enabled": {
@@ -3246,7 +4042,7 @@
                 },
                 "limit": {
                   "type": "integer",
-                  "description": "The depth limit for query. If the limit is 0, this limit isn't applied.",
+                  "description": "The depth limit for query. A limit of 0 is enforced when enabled. Set enabled to false to disable this limit.",
                   "default": 0,
                   "minimum": 0
                 },
@@ -3269,7 +4065,7 @@
                 },
                 "limit": {
                   "type": "integer",
-                  "description": "The field limit for query. If the limit is 0, this limit isn't applied.",
+                  "description": "The field limit for query. A limit of 0 is enforced when enabled. Set enabled to false to disable this limit.",
                   "default": 0,
                   "minimum": 0
                 },
@@ -3292,7 +4088,7 @@
                 },
                 "limit": {
                   "type": "integer",
-                  "description": "The root field limit for query. If the limit is 0, this limit isn't applied.",
+                  "description": "The root field limit for query. A limit of 0 is enforced when enabled. Set enabled to false to disable this limit.",
                   "default": 0,
                   "minimum": 0
                 },
@@ -3315,7 +4111,7 @@
                 },
                 "limit": {
                   "type": "integer",
-                  "description": "The root field alias limit for query. If the limit is 0, this limit isn't applied.",
+                  "description": "The root field alias limit for query. A limit of 0 disallows root field aliases when enabled. Set enabled to false to disable this limit.",
                   "default": 0,
                   "minimum": 0
                 },
@@ -3385,6 +4181,11 @@
             "expose_headers": {
               "type": "boolean",
               "description": "Enable costs response headers for estimated and actuals operation costs."
+            },
+            "ignore_implementing_type_weights": {
+              "type": "boolean",
+              "default": false,
+              "description": "When enabled, ignores @cost weights from implementing types on abstract (interface/union) fields that have no weight of their own. Emulates Apollo's cost behavior."
             }
           }
         },
@@ -3407,7 +4208,7 @@
             },
             "limit": {
               "type": "integer",
-              "description": "The depth limit for query. If the limit is 0, this limit isn't applied.",
+              "description": "The depth limit for query. A limit of 0 is enforced when enabled. Set enabled to false to disable this limit.",
               "default": 0,
               "minimum": 0
             },
@@ -3441,6 +4242,19 @@
               "minimum": 0
             }
           }
+        },
+        "normalization_limits": {
+          "type": "object",
+          "description": "The configuration to enforce limits on normalized operations. Operations above the limits are rejected before they are validated and planned.",
+          "additionalProperties": false,
+          "properties": {
+            "max_selections": {
+              "type": "integer",
+              "description": "The maximum number of selections a GraphQL document may hold while its fragment spreads are expanded. The count covers the whole document: the selections as sent, fragment definitions included, plus the copies and inline fragment wrappers added for every fragment spread. It applies to every operation, whether or not it uses fragments. Set to 0 to disable.",
+              "default": 10000,
+              "minimum": 0
+            }
+          }
         }
       }
     },
@@ -3449,6 +4263,46 @@
       "description": "The configuration for the engine. The engine is used to execute the GraphQL queries, mutations and subscriptions. Only modify this if you know what you are doing.",
       "additionalProperties": false,
       "properties": {
+        "validate_inline_arguments": {
+          "type": "object",
+          "description": "Detects, and optionally rejects, operations that carry hardcoded inline argument values instead of variables.",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["off", "permissive", "strict"],
+              "default": "off",
+              "description": "Controls the policy: 'off' disables it; 'permissive' detects and records inline arguments but still executes the operation; 'strict' rejects operations that use inline argument values."
+            },
+            "enforce_http_status_code": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599,
+              "default": 400,
+              "description": "HTTP status code returned when an operation is rejected in enforce mode."
+            },
+            "error_code": {
+              "type": "string",
+              "default": "INLINE_ARGUMENT_VALUES_NOT_ALLOWED",
+              "description": "The extensions.code emitted on rejection."
+            },
+            "error_message": {
+              "type": "string",
+              "default": "Inline argument values are not allowed. Use variables instead.",
+              "description": "The human-readable error/hint message surfaced to the client."
+            },
+            "include_persisted_operations": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, applies the policy to persisted operations as well. Persisted operations are exempt by default."
+            },
+            "return_in_response_extensions": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, reports detected inline arguments back to the client under extensions.inlineArguments of the GraphQL response. Applies only in non-enforcing mode."
+            }
+          }
+        },
         "debug": {
           "type": "object",
           "description": "The debug configuration. The debug configuration is used to enable the debug mode for the engine.",
@@ -3528,6 +4382,11 @@
               "type": "boolean",
               "default": false,
               "description": "Always skip the loader. This will return no data but only render response extensions, e.g. to expose the query plan."
+            },
+            "synchronous_cache_writes": {
+              "type": "boolean",
+              "default": false,
+              "description": "Wait for the asynchronous operation-cache writes of a request to be applied before resolving the response, so that subsequent requests deterministically hit the caches. Intended for testing."
             }
           }
         },
@@ -3554,7 +4413,12 @@
         "enable_request_tracing": {
           "type": "boolean",
           "default": true,
-          "description": "Enable the advanced request tracing. See https://cosmo-docs.wundergraph.com/router/advanced-request-tracing-art for more information."
+          "description": "Capability gate for Advanced Request Tracing (ART). When false, ART is disabled regardless of headers, query parameters, or authentication."
+        },
+        "force_unauthenticated_request_tracing": {
+          "type": "boolean",
+          "default": false,
+          "description": "UNSAFE — DO NOT ENABLE IN PRODUCTION. Bypasses the authorization gate for Advanced Request Tracing (ART) when dev_mode is false. If false (default), ART request options require a valid WG request token. If true, ART request options are allowed without request-token authentication; this exposes internal subgraph URLs, request and response payloads, propagated headers (which may include auth tokens or API keys), and full query plans to any client that can reach the router. See https://cosmo-docs.wundergraph.com/router/advanced-request-tracing-art."
         },
         "enable_execution_plan_cache_response_header": {
           "type": "boolean",
@@ -3569,7 +4433,22 @@
         },
         "enable_net_poll": {
           "type": "boolean",
-          "description": "Enables the more efficient poll implementation for all WebSocket implementations (client, server) of the router. This is only available on Linux and MacOS. On Windows or when the host system is limited, the default synchronous implementation is used.",
+          "deprecated": true,
+          "deprecationMessage": "This option has no effect. Remove it from your configuration."
+        },
+        "enable_multi_fetch": {
+          "type": "boolean",
+          "description": "Merges entity fetches to the same subgraph that execute in the same wave into a single batched request with aliased _entities fields. Merging reduces the number of subgraph requests. Set to false to send one request per entity fetch.",
+          "default": true
+        },
+        "enable_schedule_fetches": {
+          "type": "boolean",
+          "description": "Uses the dependency-aware fetch scheduler, which organizes fetches into component-split, chain-inlined execution trees instead of the legacy wave-based structure. Set to false to fall back to the wave-based structure.",
+          "default": true
+        },
+        "enable_grpc_wire_encoding": {
+          "type": "boolean",
+          "description": "Encodes gRPC request messages directly to the protobuf wire format. This is faster and uses less memory, because the router does not build dynamic protobuf messages for each request. Set to false to build request messages with protoreflect instead. Use this only as a fallback if a gRPC subgraph receives an incorrect request with wire encoding.",
           "default": true
         },
         "websocket_client_write_timeout": {
@@ -3593,13 +4472,13 @@
         "websocket_server_poll_timeout": {
           "type": "string",
           "format": "go-duration",
-          "description": "The poll timeout for the server-side WebSocket net poller. The timeout is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.",
-          "default": "1s"
+          "deprecated": true,
+          "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
         "websocket_server_conn_buffer_size": {
           "type": "integer",
-          "default": 128,
-          "description": "The buffer size for the server-side WebSocket net poller. Determines how many connections can be handled in one poll loop."
+          "deprecated": true,
+          "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
         "websocket_client_ping_interval": {
           "type": "string",
@@ -3728,6 +4607,17 @@
           "default": "30s",
           "description": "The maximum time a subscription fetch can take before it is considered timed out. The period is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'."
         },
+        "sse_server_write_timeout": {
+          "type": "string",
+          "format": "go-duration",
+          "default": "10s",
+          "description": "The maximum time for one SSE write and flush to a client. If a write takes longer, the router closes that subscription so it does not block other subscriptions on the same trigger. Set 0s to disable the timeout."
+        },
+        "enable_defer": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enables support for the @defer directive, allowing clients to defer parts of a query so that the initial response is returned faster and deferred fields are streamed incrementally."
+        },
         "validate_required_external_fields": {
           "type": "boolean",
           "default": false,
@@ -3737,6 +4627,11 @@
           "type": "boolean",
           "default": false,
           "description": "Relaxes nullability validation for field selection merging when enclosing types are non-overlapping concrete object types. When enabled, fields with differing nullability (e.g. String! vs String) in inline fragments on different union member types will not cause validation errors."
+        },
+        "allow_string_literals_for_enums": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enables a deliberate deviation from the GraphQL specification that accepts a string literal where an enum value is expected, as long as the string content matches one of the enum's values (e.g. f(arg: \"VALUE1\") for enum SomeEnum { VALUE1 }). When disabled, only enum literals are valid inline values for enum types."
         }
       }
     },
@@ -3808,6 +4703,31 @@
           "type": "boolean",
           "default": false,
           "description": "Propagate Subgraph HTTP status codes. If the value is true (default: false), Subgraph HTTP response status codes will be propagated to the client in the extensions statusCode field."
+        }
+      }
+    },
+    "subgraph_extension_propagation": {
+      "type": "object",
+      "description": "Configuration for forwarding the response 'extensions' object from subgraphs to the client. Allows controlling which extension fields are propagated and how conflicts between subgraphs are resolved.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable forwarding of subgraph response extensions to the client."
+        },
+        "allowed_extension_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The extension fields that are allowed to be propagated from subgraphs to the client. If left empty, all extension fields will be forwarded."
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["first_write", "last_write"],
+          "default": "first_write",
+          "description": "The conflict resolution algorithm when multiple subgraphs return the same extension field. 'first_write' propagates the first response that wrote the field; 'last_write' propagates the last."
         }
       }
     },
@@ -3937,6 +4857,53 @@
               "type": "string",
               "default": "cosmo-registry.wundergraph.com",
               "description": "The URL of the plugin registry."
+            },
+            "insecure": {
+              "type": "boolean",
+              "default": false,
+              "description": "If true, the plugin registry is accessed over plaintext HTTP without authentication. Intended for local development against an unauthenticated registry; never enable in production."
+            }
+          }
+        }
+      }
+    },
+    "graphql_over_http": {
+      "type": "object",
+      "description": "Configures how the router follows the GraphQL over HTTP spec.",
+      "additionalProperties": false,
+      "properties": {
+        "status_codes": {
+          "type": "string",
+          "enum": ["legacy", "September2026"],
+          "default": "legacy",
+          "description": "The status codes used for request errors. 'legacy' (default) returns 200 for most request errors. 'September2026' returns the 4xx status codes of the GraphQL over HTTP spec, September 2026 edition, for example 403 for blocked operations and 422 for invalid variables. Some clients treat non-2xx responses as network errors, so check your clients before using 'September2026'."
+        }
+      }
+    },
+    "backwards_compatibility": {
+      "type": "object",
+      "description": "Options that restore behavior of older router versions. Each option gives up a guarantee of the current behavior, so enable one only while migrating away from what it supports.",
+      "additionalProperties": false,
+      "properties": {
+        "persisted_operations": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allow_mismatched_sha256_ids": {
+              "type": "boolean",
+              "default": false,
+              "description": "Serve published operations whose ID looks like a SHA256 hash (64 lowercase hexadecimal characters) but isn't the SHA256 hash of their body, as routers before 0.355.0 did. Such an ID is ambiguous: a request whose query hashes to it can execute a different operation than the published one, and with APQ enabled it can register that query under the ID. Republish the operations with matching IDs and disable this option."
+            }
+          }
+        },
+        "variables_validation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allow_int64_values": {
+              "type": "boolean",
+              "default": false,
+              "description": "Accept values of variables of type Int in the signed 64-bit range instead of the signed 32-bit range required by the GraphQL specification, as routers before 0.365.0 did. Non-integer values are still rejected. Subgraphs that follow the specification reject such values. Move fields that need 64-bit values to a custom scalar and disable this option."
             }
           }
         }
@@ -3961,6 +4928,28 @@
         "subrequest_http_error": {
           "type": "object",
           "description": "Prepends an additional error when subgraph HTTP response code is non-2XX, similar to Apollo Router.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "skip_null_variables_error": {
+          "type": "object",
+          "description": "Skips the error when a null variable is supplied, similar to Apollo Router.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "cache_control_any_public": {
+          "type": "object",
+          "description": "Merges cache control as public when any fetch is public, unless one is private, similar to Apollo Router. By default, every fetch must be public.",
           "additionalProperties": false,
           "properties": {
             "enabled": {
@@ -4159,6 +5148,50 @@
           }
         }
       ]
+    },
+    "response_cache_subgraph_all": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the response cache does for every subgraph without an entry of its own.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Cache subgraph responses. Set to false to cache only the subgraphs whose entry under 'subgraphs' enables it.",
+          "default": true
+        },
+        "fallback_ttl": {
+          "type": "string",
+          "format": "go-duration",
+          "description": "How long a response is kept when its Cache-Control header contains public, must-revalidate, proxy-revalidate, stale-if-error or stale-while-revalidate without max-age or s-maxage. The stale directives require valid durations. An explicit s-maxage takes precedence over max-age, and both override this fallback. No-store, no-cache, invalid durations or a zero selected lifetime prevent caching; private follows the same lifetime rules but is only stored when a private_id resolves. Missing, empty or unrecognized-only Cache-Control headers never use this fallback. Set to 0s to require an explicit lifetime. The period is specified as a string with a number and a unit, e.g. 30s, 5m, 1h.",
+          "default": "30s",
+          "pattern": "^[^-]"
+        },
+        "private_id": {
+          "type": "string",
+          "description": "An expression, evaluated per request, that yields the id of the private context the request belongs to, such as a user or a tenant, e.g. request.auth.claims.sub or request.header.Get('X-User-Id'). A subgraph response whose Cache-Control header contains private is then cached under a key partitioned by that id, so each context is served its own entry and requests sharing an id share it. When the expression yields nothing, for example an anonymous request, private responses are not cached. Public responses are unaffected. The expression must evaluate to a string; see https://expr-lang.org/docs/language-definition for the syntax."
+        }
+      }
+    },
+    "response_cache_subgraph_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the response cache does for one subgraph. Explicit: no key is defaulted or inherited from 'all'.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Cache this subgraph's responses. Omitted means false."
+        },
+        "fallback_ttl": {
+          "type": "string",
+          "format": "go-duration",
+          "description": "How long a response of this subgraph is kept when its Cache-Control header asks for caching without a max-age or s-maxage, under the same rules as 'all.fallback_ttl'. Required when 'enabled' is true. Set to 0s to require an explicit lifetime. The period is specified as a string with a number and a unit, e.g. 30s, 5m, 1h.",
+          "pattern": "^[^-]"
+        },
+        "private_id": {
+          "type": "string",
+          "description": "An expression yielding the id of the private context a request belongs to, under the same rules as 'all.private_id', for this subgraph alone. Omitted means this subgraph's private responses are not cached, whatever 'all' names."
+        }
+      }
     },
     "traffic_shaping_subgraph_request_rule": {
       "type": "object",
@@ -4440,6 +5473,40 @@
       },
       "required": ["name", "expression"]
     },
+    "remove_header_rule": {
+      "type": "object",
+      "description": "The configuration for removing headers. This is used to remove headers from the requests forwarded to the subgraphs.",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "remove",
+          "description": "The 'remove' operation is used to remove the named or matching headers that previous rules added to the subgraph request."
+        },
+        "matching": {
+          "type": "string",
+          "examples": ["(?i)^X-Internal-.*"],
+          "description": "The matching rule for the header. The matching rule is a regular expression that is used to match the header. Can't be used with 'named'."
+        },
+        "negate_match": {
+          "type": "boolean",
+          "examples": ["true"],
+          "description": "If set to true, the result of the 'matching' regex will be inverted. This is useful for simulating negative lookahead behavior, which is not natively supported."
+        },
+        "named": {
+          "type": "string",
+          "examples": ["X-Test-Header"],
+          "description": "The name of the header to remove. Use the canonical version e.g. X-Test-Header. Can't be used with 'matching'."
+        }
+      },
+      "dependentRequired": {
+        "negate_match": ["matching"]
+      },
+      "not": {
+        "required": ["named", "matching"]
+      },
+      "required": ["op"]
+    },
     "set_header_rule": {
       "type": "object",
       "description": "The configuration for setting headers. This is used to set specific headers in requests or responses.",
@@ -4453,6 +5520,87 @@
         "name": {
           "type": "string",
           "examples": ["X-API-Key"],
+          "description": "The name of the header to set."
+        },
+        "value": {
+          "type": "string",
+          "examples": ["My-Secret-Value"],
+          "description": "The value to set for the header. This can include environment variables."
+        },
+        "expression": {
+          "type": "string",
+          "description": "The template expression to evaluate. The expression must return a string value."
+        },
+        "value_from": {
+          "type": "object",
+          "description": "DEPRECATED: Use expression instead. The configuration for the value from. The value from is used to extract a value from a request context and propagate it to subgraphs. This is currently only valid in requests",
+          "additionalProperties": false,
+          "required": ["context_field"],
+          "properties": {
+            "context_field": {
+              "type": "string",
+              "description": "The field name of the context from which to extract the value. The value is only extracted when a context is available otherwise the default value is used.",
+              "enum": ["operation_name"]
+            }
+          }
+        },
+        "from_file": {
+          "type": "object",
+          "description": "Source the header value from a file's contents. The file is loaded into memory and refreshed at refresh_interval, so request-time reads do not touch disk. Currently only valid in requests.",
+          "additionalProperties": false,
+          "required": ["path", "refresh_interval"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "examples": ["/etc/secrets/api.key"],
+              "description": "Absolute path to the file whose contents become the header value. Trailing whitespace is trimmed."
+            },
+            "refresh_interval": {
+              "type": "string",
+              "format": "go-duration",
+              "duration": {
+                "minimum": "100ms"
+              },
+              "default": "1m",
+              "description": "Determines how often the file is checked for changes and re-read into memory. The minimum value is 100ms."
+            },
+            "prefix": {
+              "type": "string",
+              "examples": ["Bearer "],
+              "description": "A static value prepended to the file's contents, e.g. 'Bearer ' when the file holds a raw token. Include any separator, such as a trailing space, in the prefix."
+            }
+          }
+        }
+      },
+      "required": ["op", "name"],
+      "oneOf": [
+        {
+          "required": ["value"]
+        },
+        {
+          "required": ["expression"]
+        },
+        {
+          "required": ["value_from"]
+        },
+        {
+          "required": ["from_file"]
+        }
+      ]
+    },
+    "set_response_header_rule": {
+      "type": "object",
+      "description": "The configuration for setting response headers. This is used to set specific headers in responses. Unlike the request variant, 'from_file' is not allowed here.",
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "set",
+          "description": "The 'set' operation is used to set a specific header value."
+        },
+        "name": {
+          "type": "string",
+          "examples": ["X-Custom-Header"],
           "description": "The name of the header to set."
         },
         "value": {

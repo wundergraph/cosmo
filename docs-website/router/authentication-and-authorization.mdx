@@ -38,6 +38,8 @@ In the current router version, the configuration and behavior of authentication 
           audiences:
             - http://aud1
             - http://aud2
+          issuers:
+            - https://example2.com/
         - symmetric_algorithm: HS256
           secret: <your_secret>
           header_key_id: some-key-id
@@ -58,6 +60,35 @@ The router configuration facilitates the setup of multiple JWKS (JSON Web Key Se
 Use `scope_claim` when your provider stores authorization scopes in a claim other than `scope`, such as `scp` or `roles`.
 
 For more information on the attributes, visit the auth configuration parameter section page [here](/router/configuration#authentication).
+
+### Configuring JWT validation error handling
+
+`authentication.jwt.on_error` accepts only `reject` (default) and `continue`. Other values prevent the router from starting.
+
+With `reject`, invalid credentials return HTTP `401 Unauthorized`. For WebSocket initial-payload authentication, the router sends an error message and closes the connection.
+
+Use `continue` for HTTP and WebSocket authentication when a custom module or subgraph validates opaque OAuth tokens.
+
+```yaml
+authentication:
+  jwt:
+    jwks:
+      - url: https://example.com/.well-known/jwks.json
+    on_error: continue
+
+authorization:
+  require_authentication: false
+```
+
+With `continue`, the router ignores invalid tokens, unsupported header prefixes, and empty tokens. The original credential remains available to custom modules and [configured header forwarding](/router/proxy-capabilities/subgraph-request-header-operations).
+
+<Warning>
+  Your module or downstream service must validate the credential before allowing protected operations.
+</Warning>
+
+With `authorization.require_authentication: true`, the router still rejects unauthenticated requests. Fields protected by `@authenticated` or `@requiresScopes` also keep their authorization checks.
+
+This option does not ignore custom authenticator errors, malformed WebSocket payloads, or startup errors. MCP OAuth is unaffected.
 
 ### Disabling Authentication for Introspection Operations
 
@@ -141,6 +172,21 @@ By default, requests without authentication information are allowed. Only reques
 This causes requests without authorization information to produce a `401 Unauthorized`
 
 Authentication information is also available to custom modules. See [Access Authenticated Information](/router/custom-modules#access-authentication-information).
+
+### Pre-fetch field authorization
+
+By default, fields protected by [@authenticated](/federation/directives/authenticated) or [@requiresScopes](/federation/directives/requiresscopes) are authorized after the subgraph fetch and filtered out of the response. This means the router may fetch data the client is not authorized to see, only to remove it afterwards.
+
+With pre-fetch field authorization enabled, the router authorizes all protected fields of an operation in a single batch before any subgraph fetch runs. Since the decisions are scope-based and independent of the returned data, the router can skip fetches for fields the client is not allowed to access instead of fetching and then filtering them.
+
+<CodeGroup>
+  ```yaml config.yaml
+  authorization:
+    enable_pre_fetch_field_authorization: true
+  ```
+</CodeGroup>
+
+The authorization outcome is the same as the default behavior. Unauthorized fields are still nulled (or the operation is rejected when `reject_operation_if_unauthorized` is set), and the `missingScopes` response extension is unchanged.
 
 ### Forwarding authentication headers
 

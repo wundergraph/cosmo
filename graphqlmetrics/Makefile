@@ -15,9 +15,12 @@ new-migration:
 migrate:
 	dbmate -d "./migrations" up
 
+.PHONY: lint lint-fix
 lint:
-	go vet ./...
-	staticcheck ./...
+	golangci-lint run
+
+lint-fix:
+	golangci-lint run --fix
 
 VERSION?=dev
 build:

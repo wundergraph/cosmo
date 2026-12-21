@@ -1,16 +1,16 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   AcceptOrDeclineInvitationRequest,
   AcceptOrDeclineInvitationResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { OrganizationInvitationRepository } from '../../repositories/OrganizationInvitationRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { UserRepository } from '../../repositories/UserRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function acceptOrDeclineInvitation(
   opts: RouterOptions,
@@ -94,7 +94,7 @@ export function acceptOrDeclineInvitation(
         auditableType: 'organization',
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
     } else {
       await orgInvitationRepo.removeInvite({ organizationId: req.organizationId, userId: user.id });
@@ -109,7 +109,7 @@ export function acceptOrDeclineInvitation(
         auditableType: 'organization',
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
     }
 

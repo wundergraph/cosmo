@@ -1,16 +1,21 @@
-import { PlainMessage } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import { buildASTSchema } from '@wundergraph/composition';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+
 import {
   CompositionError,
   CompositionWarning,
-  GraphPruningIssue,
-  LintIssue,
+  GraphPruningIssueSchema,
+  LintIssueSchema,
   LintSeverity,
   ProposalSubgraph,
-  SchemaChange,
+  SchemaChangeSchema,
   VCSContext,
+  type GraphPruningIssue,
+  type LintIssue,
+  type SchemaChange,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+
 import { joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
 import { and, eq, ilike, inArray, or, SQL, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -34,12 +39,14 @@ import {
   NamespaceDTO,
   SchemaGraphPruningIssues,
   SchemaLintIssues,
+  SubgraphDTO,
+  PlainMessage,
 } from '../../types/index.js';
 import { ClickHouseClient } from '../clickhouse/index.js';
 import { CheckSubgraph, Composer } from '../composition/composer.js';
 import { DeserializedComposedGraph } from '../composition/composeGraphs.pool.js';
 import { buildSchema } from '../composition/composition.js';
-import { getDiffBetweenGraphs, SchemaDiff } from '../composition/schemaCheck.js';
+import { changesNeedClientSchemaDiff, getDiffBetweenGraphs, SchemaDiff } from '../composition/schemaCheck.js';
 import {
   collectOperationUsageStats,
   InspectorOperationResult,
@@ -55,7 +62,6 @@ import {
 } from '../util.js';
 import { OrganizationWebhookService } from '../webhooks/OrganizationWebhookService.js';
 import { BlobStorage } from '../blobstorage/index.js';
-import { defaultRetentionLimitInDays } from '../constants.js';
 import { traced } from '../tracing.js';
 import { FederatedGraphConfig, FederatedGraphRepository } from './FederatedGraphRepository.js';
 import { OrganizationRepository } from './OrganizationRepository.js';
@@ -172,6 +178,7 @@ export class SchemaCheckRepository {
     schemaCheckId: string;
     schemaCheckFederatedGraphId: string;
     changes: SchemaDiff[];
+    featureFlagId: string | null;
   }) {
     if (data.changes.length === 0) {
       return [];
@@ -198,6 +205,7 @@ export class SchemaCheckRepository {
         insertedChanges.map((change) => ({
           schemaCheckFederatedGraphId: data.schemaCheckFederatedGraphId,
           schemaCheckChangeActionId: change.id,
+          featureFlagId: data.featureFlagId,
         })),
       );
 
@@ -212,6 +220,7 @@ export class SchemaCheckRepository {
       changeMessage: string | null;
       path: string | null;
       isBreaking: boolean;
+      featureFlagName: string;
     }>
   > {
     const changes = await this.db
@@ -221,6 +230,8 @@ export class SchemaCheckRepository {
         changeMessage: schema.schemaCheckChangeAction.changeMessage,
         path: schema.schemaCheckChangeAction.path,
         isBreaking: schema.schemaCheckChangeAction.isBreaking,
+        featureFlagId: schema.schemaCheckFederatedGraphChanges.featureFlagId,
+        featureFlagName: schema.featureFlags.name,
       })
       .from(schema.schemaCheckFederatedGraphChanges)
       .innerJoin(
@@ -231,6 +242,7 @@ export class SchemaCheckRepository {
         schema.schemaCheckFederatedGraphs,
         eq(schema.schemaCheckFederatedGraphChanges.schemaCheckFederatedGraphId, schema.schemaCheckFederatedGraphs.id),
       )
+      .leftJoin(schema.featureFlags, eq(schema.featureFlags.id, schema.schemaCheckFederatedGraphChanges.featureFlagId))
       .where(
         and(
           eq(schema.schemaCheckFederatedGraphs.checkId, data.schemaCheckId),
@@ -244,6 +256,7 @@ export class SchemaCheckRepository {
       changeMessage: change.changeMessage,
       path: change.path,
       isBreaking: change.isBreaking || false,
+      featureFlagName: change.featureFlagName ?? '',
     }));
   }
 
@@ -554,6 +567,7 @@ export class SchemaCheckRepository {
             clientSchema: composition.federatedClientSchema,
             compositionErrors: composition.errors?.map((e) => e.toString()).join('\n'),
             compositionWarnings: composition.warnings?.map((w) => w.toString()).join('\n'),
+            featureFlagId: composition.featureFlagId || null,
           })),
         )
         .execute();
@@ -598,6 +612,7 @@ export class SchemaCheckRepository {
       isNew: boolean;
       namespaceId: string;
       labels?: Label[];
+      isFeatureSubgraph?: boolean;
     };
   }) {
     const schemaCheckSubgraph = await this.db
@@ -605,6 +620,7 @@ export class SchemaCheckRepository {
       .values({
         ...data,
         labels: data.isNew && data.labels ? normalizeLabels(data.labels).map((l) => joinLabel(l)) : undefined,
+        isFeatureSubgraph: data.isFeatureSubgraph ?? false,
       })
       .returning();
     return schemaCheckSubgraph[0].id;
@@ -624,6 +640,7 @@ export class SchemaCheckRepository {
         subgraphName: schema.schemaCheckSubgraphs.subgraphName,
         isDeleted: schema.schemaCheckSubgraphs.isDeleted,
         isNew: schema.schemaCheckSubgraphs.isNew,
+        isFeatureSubgraph: schema.schemaCheckSubgraphs.isFeatureSubgraph,
         labels: schema.schemaCheckSubgraphs.labels,
       })
       .from(schema.schemaCheckFederatedGraphs)
@@ -651,8 +668,53 @@ export class SchemaCheckRepository {
       subgraphName: subgraph.subgraphName,
       isDeleted: subgraph.isDeleted,
       isNew: subgraph.isNew,
+      isFeatureSubgraph: subgraph.isFeatureSubgraph,
       labels: subgraph.labels ? subgraph.labels.map((l) => splitLabel(l)) : [],
     }));
+  }
+
+  /**
+   * Returns `null` for every checked subgraph that did not exist when the check ran.
+   */
+  public async getCheckedSubgraphTargets({
+    checkId,
+  }: {
+    checkId: string;
+  }): Promise<({ targetId: string; namespaceId: string } | null)[]> {
+    const checkedSubgraphs = await this.db
+      .select({
+        isNew: schema.schemaCheckSubgraphs.isNew,
+        targetId: schema.targets.id,
+        namespaceId: schema.targets.namespaceId,
+      })
+      .from(schema.schemaCheckSubgraphs)
+      .leftJoin(schema.subgraphs, eq(schema.subgraphs.id, schema.schemaCheckSubgraphs.subgraphId))
+      .leftJoin(schema.targets, eq(schema.targets.id, schema.subgraphs.targetId))
+      .where(eq(schema.schemaCheckSubgraphs.schemaCheckId, checkId));
+
+    return checkedSubgraphs.map(({ isNew, targetId, namespaceId }) =>
+      !isNew && targetId && namespaceId ? { targetId, namespaceId } : null,
+    );
+  }
+
+  public getBreakingChangesOfOperation({ checkId, operationHash }: { checkId: string; operationHash: string }) {
+    return this.db
+      .selectDistinct({
+        changeType: schema.schemaCheckChangeAction.changeType,
+        path: schema.schemaCheckChangeAction.path,
+      })
+      .from(schema.schemaCheckChangeActionOperationUsage)
+      .innerJoin(
+        schema.schemaCheckChangeAction,
+        eq(schema.schemaCheckChangeAction.id, schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId),
+      )
+      .where(
+        and(
+          eq(schema.schemaCheckChangeAction.schemaCheckId, checkId),
+          eq(schema.schemaCheckChangeAction.isBreaking, true),
+          eq(schema.schemaCheckChangeActionOperationUsage.hash, operationHash),
+        ),
+      );
   }
 
   public getProposedSchemaOfCheckedSubgraph({
@@ -759,19 +821,18 @@ export class SchemaCheckRepository {
     const checkSubgraphs: Map<string, ExtendedCheckSubgraph> = new Map();
     const fedGraphIdToCheckFedGraphId = new Map<string, string>();
 
-    const changeRetention = await orgRepo.getFeature({
+    const changeRetention = await orgRepo.getEffectiveFeature({
       organizationId,
       featureId: 'breaking-change-retention',
     });
-    const ignoreExternalKeys =
-      (
-        await orgRepo.getFeature({
-          organizationId,
-          featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
-        })
-      )?.enabled ?? false;
+    const ignoreExternalKeys = (
+      await orgRepo.getEffectiveFeature({
+        organizationId,
+        featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
+      })
+    ).enabled;
 
-    const limit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+    const limit = changeRetention.limit;
 
     const schemaCheckID = await this.create({
       proposedSubgraphSchemaSDL: '',
@@ -787,17 +848,12 @@ export class SchemaCheckRepository {
       baseSubgraphName: string;
     }[] = [];
 
+    // Record every checked subgraph before linking the check to a federated graph. Check approvers can only find the
+    // check through a federated graph, so they always see the complete set of subgraphs, even if the check stops early.
+    const recordedSubgraphs = [];
     for (const s of subgraphs) {
       const subgraph = await subgraphRepo.byName(s.name, namespace.name);
       const newSchemaSDL = s.isDeleted ? '' : s.schemaSDL;
-
-      const graphs = await fedGraphRepo.bySubgraphLabels({
-        labels: subgraph?.labels || s.labels,
-        namespaceId: namespace.id,
-      });
-
-      const routerCompatibilityVersion = getFederatedGraphRouterCompatibilityVersion(graphs);
-
       const schemaCheckSubgraphId = await this.createSchemaCheckSubgraph({
         data: {
           schemaCheckId: schemaCheckID,
@@ -808,8 +864,19 @@ export class SchemaCheckRepository {
           isNew: !subgraph,
           namespaceId: namespace.id,
           labels: subgraph ? undefined : s.labels,
+          isFeatureSubgraph: subgraph?.isFeatureSubgraph ?? false,
         },
       });
+      recordedSubgraphs.push({ s, subgraph, newSchemaSDL, schemaCheckSubgraphId });
+    }
+
+    for (const { s, subgraph, newSchemaSDL, schemaCheckSubgraphId } of recordedSubgraphs) {
+      const graphs = await fedGraphRepo.bySubgraphLabels({
+        labels: subgraph?.labels || s.labels,
+        namespaceId: namespace.id,
+      });
+
+      const routerCompatibilityVersion = getFederatedGraphRouterCompatibilityVersion(graphs);
 
       if (subgraph) {
         const linkedSubgraph = await subgraphRepo.getLinkedSubgraph({ sourceSubgraphId: subgraph.id });
@@ -959,7 +1026,7 @@ export class SchemaCheckRepository {
       });
     }
 
-    let proposalMatchMessage: string | undefined;
+    let proposalMatchMessage = '';
     for (const [subgraphName, checkSubgraph] of checkSubgraphs.entries()) {
       const {
         subgraph,
@@ -990,7 +1057,7 @@ export class SchemaCheckRepository {
 
           if (matches.length === 0) {
             if (proposalConfig.checkSeverityLevel === 'warn') {
-              proposalMatchMessage += `The subgraph ${subgraphName}'s schema does not match to this subgraph's schema in any approved proposal.\n`;
+              proposalMatchMessage += `The subgraph ${subgraphName}'s schema does not match to this subgraph's schema in any approved or draft proposals.\n`;
             } else {
               await this.update({
                 schemaCheckID,
@@ -1004,7 +1071,7 @@ export class SchemaCheckRepository {
               return {
                 response: {
                   code: EnumStatusCode.ERR_SCHEMA_MISMATCH_WITH_APPROVED_PROPOSAL,
-                  details: `The subgraph ${subgraphName}'s schema does not match to this subgraph's schema in any approved proposal.`,
+                  details: `The subgraph ${subgraphName}'s schema does not match to this subgraph's schema in any approved or draft proposals.`,
                 },
                 breakingChanges: [],
                 nonBreakingChanges: [],
@@ -1016,7 +1083,7 @@ export class SchemaCheckRepository {
                 graphPruneWarnings: [],
                 graphPruneErrors: [],
                 compositionWarnings: [],
-                proposalMatchMessage: `The subgraph ${subgraphName}'s schema does not match to this subgraph's schema in any approved proposal.`,
+                proposalMatchMessage: `The subgraph ${subgraphName}'s schema does not match to this subgraph's schema in any approved or draft proposals.`,
               };
             }
           }
@@ -1072,57 +1139,51 @@ export class SchemaCheckRepository {
       }
 
       breakingChanges.push(
-        ...schemaChanges.breakingChanges.map(
-          (c) =>
-            new SchemaChange({
-              ...c,
-              subgraphName,
-            }),
+        ...schemaChanges.breakingChanges.map((c) =>
+          create(SchemaChangeSchema, {
+            ...c,
+            subgraphName,
+          }),
         ),
       );
       nonBreakingChanges.push(
-        ...schemaChanges.nonBreakingChanges.map(
-          (c) =>
-            new SchemaChange({
-              ...c,
-              subgraphName,
-            }),
+        ...schemaChanges.nonBreakingChanges.map((c) =>
+          create(SchemaChangeSchema, {
+            ...c,
+            subgraphName,
+          }),
         ),
       );
       lintErrors.push(
-        ...lintIssues.errors.map(
-          (e) =>
-            new LintIssue({
-              ...e,
-              subgraphName,
-            }),
+        ...lintIssues.errors.map((e) =>
+          create(LintIssueSchema, {
+            ...e,
+            subgraphName,
+          }),
         ),
       );
       lintWarnings.push(
-        ...lintIssues.warnings.map(
-          (w) =>
-            new LintIssue({
-              ...w,
-              subgraphName,
-            }),
+        ...lintIssues.warnings.map((w) =>
+          create(LintIssueSchema, {
+            ...w,
+            subgraphName,
+          }),
         ),
       );
       graphPruneErrors.push(
-        ...graphPruningIssues.errors.map(
-          (e) =>
-            new GraphPruningIssue({
-              ...e,
-              subgraphName,
-            }),
+        ...graphPruningIssues.errors.map((e) =>
+          create(GraphPruningIssueSchema, {
+            ...e,
+            subgraphName,
+          }),
         ),
       );
       graphPruneWarnings.push(
-        ...graphPruningIssues.warnings.map(
-          (w) =>
-            new GraphPruningIssue({
-              ...w,
-              subgraphName,
-            }),
+        ...graphPruningIssues.warnings.map((w) =>
+          create(GraphPruningIssueSchema, {
+            ...w,
+            subgraphName,
+          }),
         ),
       );
 
@@ -1136,13 +1197,93 @@ export class SchemaCheckRepository {
       });
     }
 
+    // Build a per-federated-graph base composition plan. Proposals never include feature
+    // subgraphs, so each fed graph gets a single base-only entry. For each fed graph, swap the
+    // proposed SDL into existing matching subgraphs and append synthetic DTOs for new ones whose
+    // labels match.
+    const subgraphsToComposeByFedGraphId = new Map<
+      string,
+      Array<{
+        subgraphs: SubgraphDTO[];
+        isFeatureFlagComposition: boolean;
+        featureFlagName: string;
+        featureFlagId: string;
+        checkSubgraphIds: string[];
+      }>
+    >();
+
+    for (const graph of federatedGraphs.filter((g) => !g.contract)) {
+      const subgraphsOfFedGraph = await subgraphRepo.listByFederatedGraph({
+        federatedGraphTargetId: graph.targetId,
+      });
+
+      const subgraphsToSend: SubgraphDTO[] = [];
+      const checkSubgraphIds: string[] = [];
+
+      for (const s of subgraphsOfFedGraph) {
+        const inputSubgraph = checkSubgraphs.get(s.name);
+        if (inputSubgraph) {
+          checkSubgraphIds.push(inputSubgraph.checkSubgraphId);
+          if (inputSubgraph.newSchemaSDL === '') {
+            continue;
+          }
+          subgraphsToSend.push({ ...s, schemaSDL: inputSubgraph.newSchemaSDL });
+        } else if (s.schemaSDL !== '') {
+          subgraphsToSend.push(s);
+        }
+      }
+
+      // Handle new subgraphs (not yet present in this fed graph).
+      for (const [subgraphName, inputSubgraph] of checkSubgraphs.entries()) {
+        if (inputSubgraph.subgraph || inputSubgraph.newSchemaSDL === '') {
+          continue;
+        }
+        const fedGraphsOfNewSubgraphs = await fedGraphRepo.bySubgraphLabels({
+          labels: inputSubgraph.labels || [],
+          namespaceId: graph.namespaceId,
+          excludeContracts: true,
+        });
+        if (!fedGraphsOfNewSubgraphs.some((fg) => fg.id === graph.id)) {
+          continue;
+        }
+        checkSubgraphIds.push(inputSubgraph.checkSubgraphId);
+        subgraphsToSend.push({
+          id: '',
+          name: subgraphName,
+          targetId: '',
+          routingUrl: '',
+          schemaSDL: inputSubgraph.newSchemaSDL,
+          schemaVersionId: '',
+          isFeatureSubgraph: false,
+          subscriptionUrl: '',
+          subscriptionProtocol: 'ws',
+          namespace: graph.namespace,
+          namespaceId: graph.namespaceId,
+          type: 'standard',
+          labels: inputSubgraph.labels || [],
+          lastUpdatedAt: '',
+          isEventDrivenGraph: false,
+        } as SubgraphDTO);
+      }
+
+      subgraphsToComposeByFedGraphId.set(graph.id, [
+        {
+          subgraphs: subgraphsToSend,
+          isFeatureFlagComposition: false,
+          featureFlagName: '',
+          featureFlagId: '',
+          checkSubgraphIds,
+        },
+      ]);
+    }
+
     const { composedGraphs } = await composer.composeWithProposedSchemas({
       compositionOptions: {
         disableResolvabilityValidation: false,
         ignoreExternalKeys,
       },
-      inputSubgraphs: checkSubgraphs,
       graphs: federatedGraphs.filter((g) => !g.contract),
+      subgraphsToComposeByFedGraphId,
     });
 
     await this.createSchemaCheckCompositions({
@@ -1152,30 +1293,13 @@ export class SchemaCheckRepository {
 
     let hasClientTraffic = false;
 
-    // Detect if any subgraph changes involve field or type additions, modifications, or deletions
-    // on interfaces and objects, as these are the only changes that can affect the composed federated schema
-    const fieldChangeTypes = new Set([
-      'FIELD_ADDED',
-      'FIELD_REMOVED',
-      'FIELD_TYPE_CHANGED',
-      'TYPE_ADDED',
-      'TYPE_REMOVED',
-    ]);
-    let hasFieldChanges = false;
+    const needsClientSchemaDiff = [...checkSubgraphs.values()].some((checkSubgraph) => {
+      const isNewSubgraph = !checkSubgraph.subgraph?.schemaSDL;
+      return isNewSubgraph || changesNeedClientSchemaDiff(checkSubgraph.schemaChanges);
+    });
     // Collect all subgraph-level breaking changes (path + message) to avoid duplicating in federated graph changes
     const subgraphBreakingChangeKeys = new Set<string>();
     for (const checkSubgraph of checkSubgraphs.values()) {
-      // For new subgraphs (no existing schema), always perform federated diff since any field could affect composed schema
-      if (!checkSubgraph.subgraph?.schemaSDL) {
-        hasFieldChanges = true;
-      }
-      const allSubgraphChanges = [
-        ...checkSubgraph.schemaChanges.breakingChanges,
-        ...checkSubgraph.schemaChanges.nonBreakingChanges,
-      ];
-      if (allSubgraphChanges.some((change) => fieldChangeTypes.has(change.changeType))) {
-        hasFieldChanges = true;
-      }
       // Collect breaking change keys (path + message combination)
       for (const change of checkSubgraph.schemaChanges.breakingChanges) {
         const key = `${change.path ?? ''}::${change.message ?? ''}`;
@@ -1183,16 +1307,17 @@ export class SchemaCheckRepository {
       }
     }
 
-    const composedSchemaBreakingChanges: Array<SchemaDiff & { federatedGraphName: string }> = [];
+    const composedSchemaBreakingChanges: Array<SchemaDiff & { federatedGraphName: string; featureFlag: string }> = [];
     const routerCompatibilityVersion = getFederatedGraphRouterCompatibilityVersion(federatedGraphs);
 
     for (const composition of composedGraphs) {
+      const compositionFeatureFlagName = composition.featureFlagName ?? '';
       for (const error of composition.errors) {
         compositionErrors.push({
           message: error.message,
           federatedGraphName: composition.name,
           namespace: composition.namespace,
-          featureFlag: '',
+          featureFlag: compositionFeatureFlagName,
         });
       }
 
@@ -1201,7 +1326,7 @@ export class SchemaCheckRepository {
           message: warning.message,
           federatedGraphName: composition.name,
           namespace: composition.namespace,
-          featureFlag: '',
+          featureFlag: compositionFeatureFlagName,
         });
       }
 
@@ -1209,7 +1334,7 @@ export class SchemaCheckRepository {
       let fedGraphInspectorChanges: InspectorSchemaChange[] = [];
       let storedFedGraphBreakingChanges: SchemaCheckChangeAction[] = [];
 
-      if (hasFieldChanges && composition.errors.length === 0 && composition.federatedClientSchema) {
+      if (needsClientSchemaDiff && composition.errors.length === 0 && composition.federatedClientSchema) {
         // Get the old client schema for this federated graph
         const oldSchemaVersion = await fedGraphRepo.getLatestValidSchemaVersion({
           targetId: composition.targetID,
@@ -1239,6 +1364,7 @@ export class SchemaCheckRepository {
                   schemaCheckId: schemaCheckID,
                   schemaCheckFederatedGraphId,
                   changes: uniqueFedGraphBreakingChanges,
+                  featureFlagId: composition.featureFlagId || null,
                 });
 
                 // Convert federated graph changes to inspector changes
@@ -1253,6 +1379,7 @@ export class SchemaCheckRepository {
                 composedSchemaBreakingChanges.push({
                   ...change,
                   federatedGraphName: composition.name,
+                  featureFlag: compositionFeatureFlagName,
                 });
               }
             }
@@ -1372,8 +1499,8 @@ export class SchemaCheckRepository {
           check.lintIssues.warnings.push(...sceLintIssues.filter((issue) => issue.severity === LintSeverity.warn));
           check.lintIssues.errors.push(...sceLintIssues.filter((issue) => issue.severity === LintSeverity.error));
 
-          lintWarnings.push(...sceLintWarnings.map((issue) => new LintIssue({ ...issue, subgraphName })));
-          lintErrors.push(...sceLintErrors.map((issue) => new LintIssue({ ...issue, subgraphName })));
+          lintWarnings.push(...sceLintWarnings.map((issue) => create(LintIssueSchema, { ...issue, subgraphName })));
+          lintErrors.push(...sceLintErrors.map((issue) => create(LintIssueSchema, { ...issue, subgraphName })));
 
           // Then, we need to add the overwritten lint issues
           await schemaLintRepo.addSchemaCheckLintIssues({
@@ -1416,7 +1543,7 @@ export class SchemaCheckRepository {
         continue;
       }
 
-      let targetLimit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+      let targetLimit = changeRetention.limit;
       targetLimit = clamp(targetNamespace?.checksTimeframeInDays ?? targetLimit, 1, targetLimit);
 
       const baseCheckSubgraph = checkSubgraphs.get(linkedSubgraph.baseSubgraphName);
@@ -1482,7 +1609,7 @@ export class SchemaCheckRepository {
       graphPruneErrors,
       compositionWarnings,
       operationUsageStats: collectOperationUsageStats(inspectedOperations),
-      proposalMatchMessage,
+      proposalMatchMessage: proposalMatchMessage || undefined,
       isLinkedTrafficCheckFailed,
       isLinkedPruningCheckFailed,
     };

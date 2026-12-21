@@ -6,6 +6,13 @@ on:
       - "composition/**/*"
       - "shared/**/*"
       - ".github/workflows/composition-ci.yaml"
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/mise/**'
+      - '.github/actions/node/**'
+      - '.github/actions/go/**'
+      - '.mise/locks/**'
+      - 'package.json'
 
 concurrency:
   group: ${{github.workflow}}-${{github.head_ref}}

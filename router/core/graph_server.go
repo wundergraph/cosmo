@@ -4,19 +4,22 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/cloudflare/backoff"
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/golang-jwt/jwt/v5"
@@ -26,11 +29,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	oteltrace "go.opentelemetry.io/otel/trace"
-	"go.uber.org/atomic"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"golang.org/x/exp/maps"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc"
 
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/common"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
@@ -59,12 +61,14 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/statistics"
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 )
 
 const (
 	featureFlagHeader = "X-Feature-Flag"
 	featureFlagCookie = "feature_flag"
+	providerTimeout   = 5 * time.Second
 )
 
 type (
@@ -92,9 +96,6 @@ type (
 		baseOtelAttributes      []attribute.KeyValue
 		baseRouterConfigVersion string
 		mux                     *chi.Mux
-		// inFlightRequests is used to track the number of requests currently being processed
-		// does not include websocket (hijacked) connections.
-		inFlightRequests *atomic.Uint64
 		// graphMuxList contains all graph muxes of this graph server.
 		// It's keyed by mux name (feature flag name or empty string for base graph).
 		graphMuxList            map[string]*graphMux
@@ -104,8 +105,6 @@ type (
 		prometheusEngineMetrics *rmetric.EngineMetrics
 		connectionMetrics       *rmetric.ConnectionMetrics
 		instanceData            InstanceData
-		pubSubProviders         []datasource.Provider
-		traceDialer             *TraceDialer
 		connector               *grpcconnector.Connector
 		circuitBreakerManager   *circuit.Manager
 		headerPropagation       *HeaderPropagation
@@ -120,6 +119,8 @@ type BuildGraphMuxOptions struct {
 	ConfigSubgraphs       []*nodev1.Subgraph
 	RoutingUrlGroupings   map[string]map[string]bool
 	ReloadPersistentState *ReloadPersistentState
+	defaultClientTLS      *tls.Config
+	perSubgraphTLS        map[string]*tls.Config
 }
 
 func (b BuildGraphMuxOptions) IsBaseGraph() bool {
@@ -130,9 +131,12 @@ func (b BuildGraphMuxOptions) IsBaseGraph() bool {
 type buildMultiGraphHandlerOptions struct {
 	baseMux               *chi.Mux
 	featureFlagConfigs    map[string]*nodev1.FeatureFlagRouterExecutionConfig
+	hashes                map[string]routerconfig.HashInfo
 	reloadPersistentState *ReloadPersistentState
 	currentGraphMuxes     map[string]*graphMux
 	changes               *routerconfig.Changes
+	defaultClientTLS      *tls.Config
+	perSubgraphTLS        map[string]*tls.Config
 }
 
 // reusedGraphMux holds a graph mux from the previous server that the new server
@@ -145,7 +149,7 @@ type reusedGraphMux struct {
 }
 
 // newGraphServer creates a new server instance.
-func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig.Response, proxy ProxyFunc) (*graphServer, error) {
+func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig.Response, proxy ProxyFunc) (_ *graphServer, resErr error) {
 	/* Older versions of composition will not populate a compatibility version.
 	 * Currently, all "old" router execution configurations are compatible as there have been no breaking
 	 * changes.
@@ -156,16 +160,29 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 		return nil, fmt.Errorf(`the compatibility version "%s" is not compatible with this router version`, response.Config.CompatibilityVersion)
 	}
 
-	isConnStoreEnabled := r.metricConfig.OpenTelemetry.ConnectionStats || r.metricConfig.Prometheus.ConnectionStats
-	var traceDialer *TraceDialer
-	if isConnStoreEnabled {
-		traceDialer = NewTraceDialer()
-	}
+	// Nil unless ConnectionStats is on. Owned by the router, not by this server:
+	// muxes reused across a reload keep the transports they were built with.
+	traceDialer := r.connectionTraceDialer()
 
-	// Build subgraph client TLS configs (mTLS for outbound subgraph connections)
-	defaultClientTLS, perSubgraphTLS, err := buildSubgraphTLSConfigs(r.logger, &r.subgraphTLSConfiguration)
-	if err != nil {
-		return nil, fmt.Errorf("could not build subgraph client TLS config: %w", err)
+	// Watched TLS configs share reload callbacks. Otherwise, preserve file reloading
+	// on graph rebuilds without accumulating registrations in the router.
+	defaultClientTLS, perSubgraphTLS := r.tls.defaultClientTLS, r.tls.perSubgraphTLS
+	defaultGRPCClientTLS, perSubgraphGRPCTLS := r.tls.defaultGRPCClientTLS, r.tls.perSubgraphGRPCTLS
+	if !r.tls.settings.Watch {
+		var (
+			reloaders certReloaders
+			err       error
+		)
+
+		defaultClientTLS, perSubgraphTLS, err = buildSubgraphHTTPTLSConfigs(&reloaders, r.logger, &r.tls.settings.Client)
+		if err != nil {
+			return nil, fmt.Errorf("could not build subgraph client TLS config: %w", err)
+		}
+
+		defaultGRPCClientTLS, perSubgraphGRPCTLS, err = buildSubgraphGRPCTLSConfigs(&reloaders, r.logger, &r.tls.settings.ClientGRPC)
+		if err != nil {
+			return nil, fmt.Errorf("could not build gRPC subgraph client TLS config: %w", err)
+		}
 	}
 
 	// Base transport
@@ -201,9 +218,7 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 		baseTransport:           baseTransport,
 		subgraphTransports:      subgraphTransports,
 		playgroundHandler:       r.playgroundHandler,
-		traceDialer:             traceDialer,
 		baseRouterConfigVersion: response.Config.GetVersion(),
-		inFlightRequests:        &atomic.Uint64{},
 		graphMuxList:            make(map[string]*graphMux, 1),
 		instanceData: InstanceData{
 			HostName:      r.hostName,
@@ -212,6 +227,16 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 		storageProviders:  &r.storageProviders,
 		headerPropagation: r.headerPropagation,
 	}
+
+	defer func() {
+		if resErr == nil {
+			return
+		}
+		// Shutdown the graph server to clean up resources
+		if err := s.Shutdown(routerCtx); err != nil {
+			s.logger.Error("Failed to shut down graph server during failed-build cleanup", zap.Error(err))
+		}
+	}()
 
 	baseOtelAttributes := []attribute.KeyValue{
 		otel.WgRouterVersion.String(Version),
@@ -248,20 +273,12 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 		}
 	}
 
-	if isConnStoreEnabled {
-		connStore, err := rmetric.NewConnectionMetricStore(
-			s.logger,
-			nil,
-			s.otlpMeterProvider,
-			s.promMeterProvider,
-			s.metricConfig,
-			s.traceDialer.connectionPoolStats,
-		)
-		if err != nil {
-			return nil, err
-		}
-		s.connectionMetrics = connStore
+	// Created here so the transports above have seeded the max connection counts.
+	connStore, err := r.connectionMetricStore(routerCtx, traceDialer)
+	if err != nil {
+		return nil, err
 	}
+	s.connectionMetrics = connStore
 
 	if err := s.setupEngineStatistics(mappedMetricAttributes); err != nil {
 		return nil, fmt.Errorf("failed to setup engine statistics: %w", err)
@@ -330,26 +347,34 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 
 	if needNewBaseGraphMux {
 		// build new base grap mux
-		s.logger.Debug("Will build a new base graph mux for new graph server")
+		s.logger.With(
+			zap.String("old_execution_config_hash", response.Hashes[""].OldHash), // empty on router boot
+			zap.String("new_execution_config_hash", response.Hashes[""].NewHash),
+		).Debug("Will build a new base graph mux for new graph server")
+
 		gm, err = s.buildGraphMux(BuildGraphMuxOptions{
 			RouterConfigVersion:   s.baseRouterConfigVersion,
 			EngineConfig:          response.Config.GetEngineConfig(),
 			ConfigSubgraphs:       response.Config.GetSubgraphs(),
 			RoutingUrlGroupings:   routingUrlGroupings,
 			ReloadPersistentState: r.reloadPersistentState,
+			defaultClientTLS:      defaultGRPCClientTLS,
+			perSubgraphTLS:        perSubgraphGRPCTLS,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to build base mux: %w", err)
 		}
 	} else {
-		s.logger.Debug("Will reuse old base graph mux for new graph server")
+		s.logger.With(zap.String("execution_config_hash", response.Hashes[""].NewHash)).
+			Debug("Will reuse old base graph mux for new graph server")
+
 		gm = mux
 		reusedMuxes = append(reusedMuxes, reusedGraphMux{key: "", mux: mux})
 	}
 
 	featureFlagConfigMap := response.Config.FeatureFlagConfigs.GetConfigByFeatureFlagName()
 	if len(featureFlagConfigMap) > 0 {
-		s.logger.Info("Feature flags enabled", zap.Strings("flags", maps.Keys(featureFlagConfigMap)))
+		s.logger.Info("Feature flags enabled", zap.Strings("flags", slices.Sorted(maps.Keys(featureFlagConfigMap))))
 	}
 
 	multiGraphHandler, ffReusedMuxes, err := s.buildMultiGraphHandler(buildMultiGraphHandlerOptions{
@@ -358,6 +383,9 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 		reloadPersistentState: r.reloadPersistentState,
 		currentGraphMuxes:     currentMuxes,
 		changes:               response.Changes,
+		hashes:                response.Hashes,
+		defaultClientTLS:      defaultGRPCClientTLS,
+		perSubgraphTLS:        perSubgraphGRPCTLS,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to build feature flag handler: %w", err)
@@ -560,8 +588,10 @@ func (s *graphServer) buildMultiGraphHandler(
 			if !hasChanged && !wasAdded {
 				oldGraphMux, exists := opts.currentGraphMuxes[featureFlagName]
 				if exists {
-					s.logger.Debug("will reuse feature flag mux for new graph server",
-						zap.String("flag", featureFlagName))
+					s.logger.Debug("Will reuse feature flag mux for new graph server",
+						zap.String("flag", featureFlagName),
+						zap.String("execution_config_hash", opts.hashes[featureFlagName].NewHash),
+					)
 					featureFlagToMux[featureFlagName] = oldGraphMux.mux
 					reused = append(reused, reusedGraphMux{key: featureFlagName, mux: oldGraphMux})
 					continue
@@ -569,8 +599,11 @@ func (s *graphServer) buildMultiGraphHandler(
 			}
 		}
 
-		s.logger.Debug("will create a new feature flag mux for new graph server",
-			zap.String("flag", featureFlagName))
+		s.logger.Debug("Will create a new feature flag mux for new graph server",
+			zap.String("flag", featureFlagName),
+			zap.String("old_execution_config_hash", opts.hashes[featureFlagName].OldHash), // empty on router boot
+			zap.String("new_execution_config_hash", opts.hashes[featureFlagName].NewHash),
+		)
 
 		gm, err := s.buildGraphMux(BuildGraphMuxOptions{
 			FeatureFlagName:       featureFlagName,
@@ -578,12 +611,16 @@ func (s *graphServer) buildMultiGraphHandler(
 			EngineConfig:          executionConfig.GetEngineConfig(),
 			ConfigSubgraphs:       executionConfig.Subgraphs,
 			ReloadPersistentState: opts.reloadPersistentState,
+			defaultClientTLS:      opts.defaultClientTLS,
+			perSubgraphTLS:        opts.perSubgraphTLS,
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to build mux for feature flag '%s': %w", featureFlagName, err)
 		}
 		featureFlagToMux[featureFlagName] = gm.mux
 	}
+
+	baseMux := opts.baseMux // Capture only baseMux so the closure does not hold the whole opts struct
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Extract the feature flag and run the corresponding mux
@@ -604,7 +641,7 @@ func (s *graphServer) buildMultiGraphHandler(
 			return
 		}
 
-		opts.baseMux.ServeHTTP(w, r)
+		baseMux.ServeHTTP(w, r)
 	}, reused, nil
 }
 
@@ -619,6 +656,7 @@ func (s *graphServer) setupEngineStatistics(baseAttributes []attribute.KeyValue)
 		s.otlpMeterProvider,
 		s.engineStats,
 		&s.metricConfig.OpenTelemetry.EngineStats,
+		s.metricConfig.OpenTelemetry.ResolverStats,
 	)
 	if err != nil {
 		return err
@@ -630,6 +668,7 @@ func (s *graphServer) setupEngineStatistics(baseAttributes []attribute.KeyValue)
 		s.promMeterProvider,
 		s.engineStats,
 		&s.metricConfig.Prometheus.EngineStats,
+		s.metricConfig.Prometheus.ResolverStats,
 	)
 	if err != nil {
 		return err
@@ -642,18 +681,18 @@ type graphMux struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mux    *chi.Mux
-	reused atomic.Bool
+	mux       *chi.Mux
+	reused    atomic.Bool
+	finalized atomic.Bool
 
-	planCache                   *ristretto.Cache[uint64, *planWithMetaData]
-	planFallbackCache           *slowplancache.Cache[*planWithMetaData]
-	persistedOperationCache     *ristretto.Cache[uint64, NormalizationCacheEntry]
-	normalizationCache          *ristretto.Cache[uint64, NormalizationCacheEntry]
-	complexityCalculationCache  *ristretto.Cache[uint64, ComplexityCacheEntry]
-	variablesNormalizationCache *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
-	remapVariablesCache         *ristretto.Cache[uint64, RemapVariablesCacheEntry]
-	validationCache             *ristretto.Cache[uint64, bool]
-	operationHashCache          *ristretto.Cache[uint64, string]
+	// inFlightRequests tracks the number of requests currently being processed
+	// by this mux. Does not include subscriptions or websocket (hijacked)
+	// connections. A reused mux keeps serving under the next graph server, so
+	// the count belongs to the mux and is only drained by the server that
+	// tears the mux down.
+	inFlightRequests atomic.Int64
+
+	caches *OperationCaches
 
 	accessLogsFileLogger      *logging.BufferedLogger
 	metricStore               rmetric.Store
@@ -661,193 +700,11 @@ type graphMux struct {
 	otelCacheMetrics          *rmetric.CacheMetrics
 	streamMetricStore         rmetric.StreamMetricStore
 	prometheusMetricsExporter *graphqlmetrics.PrometheusMetricsExporter
-}
 
-// buildOperationCaches creates the caches for the graph mux.
-// The caches are created based on the engine configuration.
-func (s *graphMux) buildOperationCaches(srv *graphServer) (computeSha256 bool, err error) {
-	// We create a new execution plan cache for each operation planner which is coupled to
-	// the specific engine configuration. This is necessary because otherwise we would return invalid plans.
-	//
-	// when an execution plan was generated, which can be quite expensive, we want to cache it
-	// this means that we can hash the input and cache the generated plan
-	// the next time we get the same input, we can just return the cached plan
-	// the engine is smart enough to first do normalization and then hash the input
-	// this means that we can cache the normalized input and don't have to worry about
-	// different inputs that would generate the same execution plan
+	pubSubProviders          []datasource.Provider
+	skipUnavailableProviders bool
 
-	if srv.engineExecutionConfiguration.ExecutionPlanCacheSize > 0 {
-		planCacheConfig := &ristretto.Config[uint64, *planWithMetaData]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.ExecutionPlanCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.ExecutionPlanCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-		}
-		if srv.cacheWarmup != nil && srv.cacheWarmup.Enabled && srv.cacheWarmup.InMemoryFallback {
-			planCacheConfig.OnEvict = func(item *ristretto.Item[*planWithMetaData]) {
-				// This could be called before planFallbackCache is set, but it's not a problem
-				// because there is a nil guard inside, as well as items should not really be evicted
-				// on startup
-				s.planFallbackCache.Set(item.Key, item.Value, item.Value.planningDuration)
-			}
-		}
-		s.planCache, err = ristretto.NewCache[uint64, *planWithMetaData](planCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create planner cache: %w", err)
-		}
-	}
-
-	if srv.engineExecutionConfiguration.EnablePersistedOperationsCache || srv.automaticPersistedQueriesConfig.Enabled {
-		cacheSize := int64(1024)
-		persistedOperationCacheConfig := &ristretto.Config[uint64, NormalizationCacheEntry]{
-			MaxCost:            cacheSize,
-			NumCounters:        cacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-			Metrics:            true,
-		}
-
-		s.persistedOperationCache, _ = ristretto.NewCache[uint64, NormalizationCacheEntry](persistedOperationCacheConfig)
-	}
-
-	if srv.engineExecutionConfiguration.EnableNormalizationCache && srv.engineExecutionConfiguration.NormalizationCacheSize > 0 {
-		normalizationCacheConfig := &ristretto.Config[uint64, NormalizationCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-		}
-		s.normalizationCache, err = ristretto.NewCache[uint64, NormalizationCacheEntry](normalizationCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create normalization cache: %w", err)
-		}
-
-		variablesNormalizationCacheConfig := &ristretto.Config[uint64, VariablesNormalizationCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-		}
-		s.variablesNormalizationCache, err = ristretto.NewCache[uint64, VariablesNormalizationCacheEntry](variablesNormalizationCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create variables normalization cache: %w", err)
-		}
-
-		remapVariablesCacheConfig := &ristretto.Config[uint64, RemapVariablesCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-		}
-		s.remapVariablesCache, err = ristretto.NewCache[uint64, RemapVariablesCacheEntry](remapVariablesCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create remap variables cache: %w", err)
-		}
-	}
-
-	if srv.engineExecutionConfiguration.EnableValidationCache && srv.engineExecutionConfiguration.ValidationCacheSize > 0 {
-		validationCacheConfig := &ristretto.Config[uint64, bool]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.ValidationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.ValidationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-		}
-		s.validationCache, err = ristretto.NewCache[uint64, bool](validationCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create validation cache: %w", err)
-		}
-	}
-
-	if srv.securityConfiguration.ComplexityCalculationCache != nil && srv.securityConfiguration.ComplexityCalculationCache.Enabled && srv.securityConfiguration.ComplexityCalculationCache.CacheSize > 0 {
-		complexityCalculationCacheConfig := &ristretto.Config[uint64, ComplexityCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.securityConfiguration.ComplexityCalculationCache.CacheSize,
-			NumCounters:        srv.securityConfiguration.ComplexityCalculationCache.CacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-		}
-		s.complexityCalculationCache, err = ristretto.NewCache[uint64, ComplexityCacheEntry](complexityCalculationCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create query depth cache: %w", err)
-		}
-	}
-
-	// Currently, we only support custom attributes from the context for OTLP metrics
-	if !computeSha256 && len(srv.metricConfig.Attributes) > 0 {
-		for _, customAttribute := range srv.metricConfig.Attributes {
-			if customAttribute.ValueFrom != nil && customAttribute.ValueFrom.ContextField == ContextFieldOperationSha256 {
-				computeSha256 = true
-				break
-			}
-		}
-	}
-
-	if !computeSha256 && srv.accessLogsConfig != nil {
-		for _, customAttribute := range append(srv.accessLogsConfig.Attributes, srv.accessLogsConfig.SubgraphAttributes...) {
-			if customAttribute.ValueFrom != nil && customAttribute.ValueFrom.ContextField == ContextFieldOperationSha256 {
-				computeSha256 = true
-				break
-			}
-		}
-	}
-
-	if srv.persistedOperationsConfig.Safelist.Enabled || srv.persistedOperationsConfig.LogUnknown {
-		// In these case, we'll want to compute the sha256 for every operation, in order to check that the operation
-		// is present in the Persisted Operation cache
-		computeSha256 = true
-	}
-
-	// Prometheus schema field usage metrics can use sha256, so we need to ensure it is computed
-	if srv.metricConfig.Prometheus.PromSchemaFieldUsage.Enabled && srv.metricConfig.Prometheus.PromSchemaFieldUsage.IncludeOperationSha {
-		computeSha256 = true
-	}
-
-	if computeSha256 {
-		operationHashCacheConfig := &ristretto.Config[uint64, string]{
-			MaxCost:            srv.engineExecutionConfiguration.OperationHashCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.OperationHashCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-		}
-		s.operationHashCache, err = ristretto.NewCache[uint64, string](operationHashCacheConfig)
-		if err != nil {
-			return computeSha256, fmt.Errorf("failed to create operation hash cache: %w", err)
-		}
-	}
-
-	return computeSha256, nil
-}
-
-// waitForCaches blocks until all pending ristretto async writes have been applied.
-// This ensures that items stored during one warmup pass are visible to the next pass.
-func (s *graphMux) waitForCaches() {
-	if s.planCache != nil {
-		s.planCache.Wait()
-	}
-	if s.persistedOperationCache != nil {
-		s.persistedOperationCache.Wait()
-	}
-	if s.normalizationCache != nil {
-		s.normalizationCache.Wait()
-	}
-	if s.variablesNormalizationCache != nil {
-		s.variablesNormalizationCache.Wait()
-	}
-	if s.remapVariablesCache != nil {
-		s.remapVariablesCache.Wait()
-	}
-	if s.validationCache != nil {
-		s.validationCache.Wait()
-	}
-	if s.operationHashCache != nil {
-		s.operationHashCache.Wait()
-	}
+	logger *zap.Logger
 }
 
 // configureCacheMetrics sets up the cache metrics for this mux if enabled in the config.
@@ -878,32 +735,32 @@ func (s *graphMux) configureCacheMetrics(srv *graphServer, baseOtelAttributes []
 
 	var metricInfos []rmetric.CacheMetricInfo
 
-	if s.planCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("plan", srv.engineExecutionConfiguration.ExecutionPlanCacheSize, s.planCache.Metrics))
+	if s.caches.Plan != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("plan", srv.engineExecutionConfiguration.ExecutionPlanCacheSize, s.caches.Plan.Metrics))
 	}
 
-	if s.normalizationCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("query_normalization", srv.engineExecutionConfiguration.NormalizationCacheSize, s.normalizationCache.Metrics))
+	if s.caches.Normalization != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("query_normalization", srv.engineExecutionConfiguration.NormalizationCacheSize, s.caches.Normalization.Metrics))
 	}
 
-	if s.variablesNormalizationCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("variables_normalization", srv.engineExecutionConfiguration.NormalizationCacheSize, s.variablesNormalizationCache.Metrics))
+	if s.caches.VariablesNormalization != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("variables_normalization", srv.engineExecutionConfiguration.NormalizationCacheSize, s.caches.VariablesNormalization.Metrics))
 	}
 
-	if s.remapVariablesCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("remap_variables", srv.engineExecutionConfiguration.NormalizationCacheSize, s.remapVariablesCache.Metrics))
+	if s.caches.RemapVariables != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("remap_variables", srv.engineExecutionConfiguration.NormalizationCacheSize, s.caches.RemapVariables.Metrics))
 	}
 
-	if s.persistedOperationCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("persisted_query_normalization", 1024, s.persistedOperationCache.Metrics))
+	if s.caches.PersistedOperation != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("persisted_query_normalization", 1024, s.caches.PersistedOperation.Metrics))
 	}
 
-	if s.validationCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("validation", srv.engineExecutionConfiguration.ValidationCacheSize, s.validationCache.Metrics))
+	if s.caches.Validation != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("validation", srv.engineExecutionConfiguration.ValidationCacheSize, s.caches.Validation.Metrics))
 	}
 
-	if s.operationHashCache != nil {
-		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("query_hash", srv.engineExecutionConfiguration.OperationHashCacheSize, s.operationHashCache.Metrics))
+	if s.caches.OperationHash != nil {
+		metricInfos = append(metricInfos, rmetric.NewCacheMetricInfo("query_hash", srv.engineExecutionConfiguration.OperationHashCacheSize, s.caches.OperationHash.Metrics))
 	}
 
 	if s.otelCacheMetrics != nil {
@@ -921,19 +778,36 @@ func (s *graphMux) configureCacheMetrics(srv *graphServer, baseOtelAttributes []
 	return nil
 }
 
+// addPubsubProviders appends providers to s. Currently not thread-safe.
+func (s *graphMux) addPubsubProviders(providers []datasource.Provider) {
+	s.pubSubProviders = append(s.pubSubProviders, providers...)
+}
+
+// startPubsubProviders starts all pubsub providers of s.
+func (s *graphMux) startPubsubProviders(ctx context.Context) error {
+	return providersActionWithTimeout(ctx, s.pubSubProviders, func(ctx context.Context, provider datasource.Provider) error {
+		return provider.Startup(ctx)
+	}, providerTimeout, "pubsub provider startup timed out", s.logger, s.skipUnavailableProviders)
+}
+
+// stopPubsubProviders stops all pubsub providers of s.
+func (s *graphMux) stopPubsubProviders(ctx context.Context) error {
+	return providersActionWithTimeout(ctx, s.pubSubProviders, func(ctx context.Context, provider datasource.Provider) error {
+		return provider.Shutdown(ctx)
+	}, providerTimeout, "pubsub provider shutdown timed out", s.logger, s.skipUnavailableProviders)
+}
+
 func (s *graphMux) Shutdown(ctx context.Context) error {
+	// Make sure we do not shutdown the mux multiple times
+	if !s.finalized.CompareAndSwap(false, true) {
+		return nil
+	}
+
 	// cancel the graph muxes context to close its resources like websocket connections, resolvers, etc.
 	s.cancel()
 
-	s.planCache.Close()
-	s.planFallbackCache.Close()
-	s.persistedOperationCache.Close()
-	s.normalizationCache.Close()
-	s.variablesNormalizationCache.Close()
-	s.remapVariablesCache.Close()
-	s.complexityCalculationCache.Close()
-	s.validationCache.Close()
-	s.operationHashCache.Close()
+	// Operations still being prepared keep the caches open until they are done.
+	s.caches.Close()
 
 	var err error
 
@@ -961,16 +835,15 @@ func (s *graphMux) Shutdown(ctx context.Context) error {
 		}
 	}
 
-	if s.streamMetricStore != nil {
-		if aErr := s.streamMetricStore.Shutdown(ctx); aErr != nil {
-			err = errors.Join(err, aErr)
-		}
-	}
-
 	if s.prometheusMetricsExporter != nil {
 		if aErr := s.prometheusMetricsExporter.Shutdown(ctx); aErr != nil {
 			err = errors.Join(err, aErr)
 		}
+	}
+
+	pErr := s.stopPubsubProviders(ctx)
+	if pErr != nil {
+		err = errors.Join(err, pErr)
 	}
 
 	if err != nil {
@@ -985,15 +858,38 @@ func (s *graphMux) Shutdown(ctx context.Context) error {
 // The mux is appended internally to the graph server's list of muxes to clean up later when the server is swapped.
 func (s *graphServer) buildGraphMux(
 	opts BuildGraphMuxOptions,
-) (*graphMux, error) {
+) (_ *graphMux, resErr error) {
+	caches, computeSha256, err := buildOperationCaches(s)
+	if err != nil {
+		return nil, err
+	}
+
 	graphMuxCtx, graphMuxCancel := context.WithCancel(s.routerCtx)
 
 	gm := &graphMux{
-		ctx:               graphMuxCtx,
-		cancel:            graphMuxCancel,
-		metricStore:       rmetric.NewNoopMetrics(),
-		streamMetricStore: rmetric.NewNoopStreamMetricStore(),
+		ctx:                      graphMuxCtx,
+		cancel:                   graphMuxCancel,
+		metricStore:              rmetric.NewNoopMetrics(),
+		streamMetricStore:        rmetric.NewNoopStreamMetricStore(),
+		skipUnavailableProviders: s.eventsConfig.SkipUnavailableProviders,
+		logger:                   s.logger,
+		caches:                   caches,
 	}
+
+	// A failed mux isn't in s.graphMuxList yet (added on success below), so the graph
+	// server's Shutdown won't see it. Clean it up here to avoid leaking its callbacks,
+	// context and caches.
+	defer func() {
+		if resErr == nil {
+			return
+		}
+
+		cleanupCtx, cancel := context.WithTimeout(s.routerCtx, time.Second*30)
+		defer cancel()
+		if cErr := gm.Shutdown(cleanupCtx); cErr != nil {
+			s.logger.Error("Failed to clean up partially-built graph mux after build error", zap.Error(cErr))
+		}
+	}()
 
 	httpRouter := chi.NewRouter()
 
@@ -1049,10 +945,12 @@ func (s *graphServer) buildGraphMux(
 		// but in this case we use the same metric store
 		otlpOpts := rmetric.MetricOpts{
 			EnableCircuitBreaker: s.metricConfig.OpenTelemetry.Enabled,
+			ResolverStats:        s.metricConfig.OpenTelemetry.ResolverStats,
 			CostStats:            s.metricConfig.OpenTelemetry.CostStats,
 		}
 		promOpts := rmetric.MetricOpts{
 			EnableCircuitBreaker: s.metricConfig.Prometheus.Enabled,
+			ResolverStats:        s.metricConfig.Prometheus.ResolverStats,
 			CostStats:            s.metricConfig.Prometheus.CostStats,
 		}
 
@@ -1116,11 +1014,6 @@ func (s *graphServer) buildGraphMux(
 		return nil, err
 	}
 
-	computeSha256, err := gm.buildOperationCaches(s)
-	if err != nil {
-		return nil, err
-	}
-
 	if err = gm.configureCacheMetrics(s, baseMetricAttributes); err != nil {
 		return nil, err
 	}
@@ -1172,18 +1065,25 @@ func (s *graphServer) buildGraphMux(
 	// Currently, we only support custom attributes from the context for OTLP metrics
 	b := buildAttributesMap(s.metricConfig.Attributes)
 
+	resolved := make([]routerconfig.Subgraph, len(subgraphs))
+	for i, sg := range subgraphs {
+		resolved[i] = routerconfig.Subgraph{ID: sg.Id, Name: sg.Name, RoutingURL: sg.UrlString}
+	}
+	executionConfig := routerconfig.NewExecutionConfig(
+		opts.EngineConfig.GetGraphqlSchema(), opts.EngineConfig.GetGraphqlClientSchema(), resolved)
+
 	// Enrich the request context with the subgraph information which is required for custom modules and tracing
 	subgraphResolver := NewSubgraphResolver(subgraphs)
 	httpRouter.Use(func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r = r.WithContext(withSubgraphResolver(r.Context(), subgraphResolver))
-
 			requestLogger := s.logger.With(logging.WithRequestID(middleware.GetReqID(r.Context())))
 			// If this is a batched request attach id to the logger
 			if batchedOperationId, ok := r.Context().Value(BatchedOperationId{}).(string); ok {
 				requestLogger = requestLogger.With(logging.WithBatchedRequestOperationID(batchedOperationId))
 			}
 			reqContext := buildRequestContext(requestContextOptions{
+				executionConfig:               executionConfig,
+				subgraphResolver:              subgraphResolver,
 				operationContext:              nil,
 				requestLogger:                 requestLogger,
 				metricSetAttributes:           b,
@@ -1197,7 +1097,9 @@ func (s *graphServer) buildGraphMux(
 				r:                             r,
 			})
 
-			r = r.WithContext(withRequestContext(r.Context(), reqContext))
+			ctx := withRequestContext(withSubgraphResolver(r.Context(), subgraphResolver), reqContext)
+			r = r.WithContext(ctx)
+			reqContext.request = r
 
 			// For debugging purposes, we can validate from what version of the config the request is coming from
 			if s.setConfigVersionHeader {
@@ -1305,6 +1207,11 @@ func (s *graphServer) buildGraphMux(
 			return nil, fmt.Errorf("failed building router access log expressions: %w", err)
 		}
 
+		filter, err := requestlogger.NewFilter(s.accessLogsConfig.Filter, exprManager)
+		if err != nil {
+			return nil, fmt.Errorf("failed building router access log filter: %w", err)
+		}
+
 		accessLogAttributes := requestlogger.CleanupExpressionAttributes(s.accessLogsConfig.Attributes)
 
 		requestLoggerOpts := []requestlogger.Option{
@@ -1316,6 +1223,16 @@ func (s *graphServer) buildGraphMux(
 			requestlogger.WithLogLevelHandler(LogLevelHandler),
 			requestlogger.WithFieldsHandler(RouterAccessLogsFieldHandler),
 			requestlogger.WithIgnoreQueryParamsList(s.accessLogsConfig.IgnoreQueryParamsList),
+		}
+
+		if filter != nil {
+			requestLoggerOpts = append(requestLoggerOpts, requestlogger.WithFilter(func(r *http.Request, fields []zap.Field) bool {
+				var ctx *expr.Context
+				if reqContext := getRequestContext(r.Context()); reqContext != nil {
+					ctx = accessLogExpressionContext(reqContext)
+				}
+				return filter.ShouldLog(s.accessLogsConfig.Logger, ctx, "request", fields)
+			}))
 		}
 
 		var ipAnonConfig *requestlogger.IPAnonymizationConfig
@@ -1339,11 +1256,17 @@ func (s *graphServer) buildGraphMux(
 				return nil, fmt.Errorf("failed building router access log expressions: %w", err)
 			}
 
+			subgraphFilter, err := requestlogger.NewFilter(s.accessLogsConfig.SubgraphFilter, exprManager)
+			if err != nil {
+				return nil, fmt.Errorf("failed building subgraph access log filter: %w", err)
+			}
+
 			subgraphAttributes := requestlogger.CleanupExpressionAttributes(s.accessLogsConfig.SubgraphAttributes)
 
 			subgraphAccessLogger = requestlogger.NewSubgraphAccessLogger(
 				s.accessLogsConfig.Logger,
 				requestlogger.SubgraphOptions{
+					Filter:                subgraphFilter,
 					IPAnonymizationConfig: ipAnonConfig,
 					FieldsHandler:         SubgraphAccessLogsFieldHandler,
 					Fields:                baseLogFields,
@@ -1370,12 +1293,13 @@ func (s *graphServer) buildGraphMux(
 	}
 
 	routerEngineConfig := &RouterEngineConfiguration{
-		Execution:                s.engineExecutionConfiguration,
-		Headers:                  s.headerRules,
-		Events:                   s.eventsConfig,
-		SubgraphErrorPropagation: s.subgraphErrorPropagation,
-		StreamMetricStore:        gm.streamMetricStore,
-		CostControl:              s.securityConfiguration.CostControl,
+		Execution:                    s.engineExecutionConfiguration,
+		Headers:                      s.headerRules,
+		Events:                       s.eventsConfig,
+		SubgraphErrorPropagation:     s.subgraphErrorPropagation,
+		SubgraphExtensionPropagation: s.subgraphExtensionPropagation,
+		StreamMetricStore:            gm.streamMetricStore,
+		CostControl:                  s.securityConfiguration.CostControl,
 	}
 
 	// map[string]*http.Transport cannot be coerced into map[string]http.RoundTripper, unfortunately
@@ -1384,7 +1308,15 @@ func (s *graphServer) buildGraphMux(
 		subgraphTippers[subgraph] = subgraphTransport
 	}
 
-	if err := s.setupConnector(s.graphServerCtx, opts.EngineConfig, opts.ConfigSubgraphs, telemetryAttExpressions, tracingAttExpressions); err != nil {
+	err = s.setupConnector(s.graphServerCtx, setupConnectorOpts{
+		config:                        opts.EngineConfig,
+		configSubgraphs:               opts.ConfigSubgraphs,
+		telemetryAttributeExpressions: telemetryAttExpressions,
+		tracingAttributeExpressions:   tracingAttExpressions,
+		defaultClientTLS:              opts.defaultClientTLS,
+		perSubgraphTLS:                opts.perSubgraphTLS,
+	})
+	if err != nil {
 		return nil, fmt.Errorf("failed to setup plugin host: %w", err)
 	}
 
@@ -1453,42 +1385,54 @@ func (s *graphServer) buildGraphMux(
 		return nil, fmt.Errorf("failed to build plan configuration: %w", err)
 	}
 
-	s.pubSubProviders = providers
-	if pubSubStartupErr := s.startupPubSubProviders(s.graphServerCtx); pubSubStartupErr != nil {
-		return nil, pubSubStartupErr
+	if s.engineStats != nil && executor.Resolver != nil {
+		s.engineStats.RegisterResolver(executor.Resolver)
+		context.AfterFunc(graphMuxCtx, func() {
+			s.engineStats.UnregisterResolver(executor.Resolver)
+		})
 	}
 
-	operationProcessor := NewOperationProcessor(OperationProcessorOptions{
+	gm.addPubsubProviders(providers)
+	pErr := gm.startPubsubProviders(s.graphServerCtx)
+	if pErr != nil {
+		return nil, pErr
+	}
+
+	operationProcessor, err := NewOperationProcessor(OperationProcessorOptions{
 		Executor:                            executor,
 		MaxOperationSizeInBytes:             int64(s.routerTrafficConfig.MaxRequestBodyBytes),
 		PersistedOperationClient:            s.persistedOperationClient,
 		AutomaticPersistedOperationCacheTtl: s.automaticPersistedQueriesConfig.Cache.TTL,
 		EnablePersistedOperationsCache:      s.engineExecutionConfiguration.EnablePersistedOperationsCache,
-		PersistedOpsNormalizationCache:      gm.persistedOperationCache,
-		NormalizationCache:                  gm.normalizationCache,
-		VariablesNormalizationCache:         gm.variablesNormalizationCache,
-		RemapVariablesCache:                 gm.remapVariablesCache,
-		ValidationCache:                     gm.validationCache,
-		QueryDepthCache:                     gm.complexityCalculationCache,
-		OperationHashCache:                  gm.operationHashCache,
 		ParseKitPoolSize:                    s.engineExecutionConfiguration.ParseKitPoolSize,
 		IntrospectionEnabled:                s.introspection,
 		ParserTokenizerLimits: astparser.TokenizerLimits{
 			MaxDepth:  s.securityConfiguration.ParserLimits.ApproximateDepthLimit,
 			MaxFields: s.securityConfiguration.ParserLimits.TotalFieldsLimit,
 		},
+		NormalizationLimits: astnormalization.Limits{
+			MaxSelections: s.securityConfiguration.NormalizationLimits.MaxSelections,
+		},
 		OperationNameLengthLimit:                               s.securityConfiguration.OperationNameLengthLimit,
 		ApolloCompatibilityFlags:                               s.apolloCompatibilityFlags,
 		ApolloRouterCompatibilityFlags:                         s.apolloRouterCompatibilityFlags,
 		DisableExposingVariablesContentOnValidationError:       s.engineExecutionConfiguration.DisableExposingVariablesContentOnValidationError,
+		AllowInt64VariableValues:                               s.backwardsCompatibility.VariablesValidation.AllowInt64Values,
 		RelaxSubgraphOperationFieldSelectionMergingNullability: s.engineExecutionConfiguration.RelaxSubgraphOperationFieldSelectionMergingNullability,
+		AllowStringLiteralsForEnums:                            s.engineExecutionConfiguration.AllowStringLiteralsForEnums,
+		EnableDefer:                                            s.engineExecutionConfiguration.EnableDefer,
 		ComplexityLimits:                                       s.securityConfiguration.ComplexityLimits,
 		CostControl:                                            s.securityConfiguration.CostControl,
+		ValidateInlineArguments:                                s.engineExecutionConfiguration.ValidateInlineArguments,
+		Caches:                                                 gm.caches,
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	if opts.ReloadPersistentState.inMemoryPlanCacheFallback.IsEnabled() {
 		var err error
-		gm.planFallbackCache, err = slowplancache.New[*planWithMetaData](
+		gm.caches.PlanFallback, err = slowplancache.New[*planWithMetaData](
 			int(s.engineExecutionConfiguration.SlowPlanCacheSize),
 			s.engineExecutionConfiguration.SlowPlanCacheThreshold,
 		)
@@ -1497,13 +1441,11 @@ func (s *graphServer) buildGraphMux(
 		}
 	}
 
-	operationPlanner := NewOperationPlanner(executor, gm.planCache, gm.planFallbackCache, s.planningDurationOverride)
+	operationPlanner := NewOperationPlanner(executor, gm.caches.Plan, gm.caches.PlanFallback, s.planningDurationOverride)
 
 	// We support the MCP only on the base graph. Feature flags are not supported yet.
-	if opts.IsBaseGraph() && s.mcpServer != nil {
-		if mErr := s.mcpServer.Reload(executor.ClientSchema, opts.EngineConfig.FieldConfigurations); mErr != nil {
-			return nil, fmt.Errorf("failed to reload MCP server: %w", mErr)
-		}
+	if opts.IsBaseGraph() && s.mcpHost != nil {
+		s.mcpHost.Reload(executor.ClientSchema, opts.EngineConfig.FieldConfigurations, opts.RouterConfigVersion)
 	}
 
 	if s.cacheWarmup != nil && s.cacheWarmup.Enabled {
@@ -1521,7 +1463,12 @@ func (s *graphServer) buildGraphMux(
 			Processor:      processor,
 			Workers:        s.cacheWarmup.Workers,
 			ItemsPerSecond: s.cacheWarmup.ItemsPerSecond,
+			ItemDelay:      s.cacheWarmup.ItemDelay,
 			Timeout:        s.cacheWarmup.Timeout,
+		}
+
+		if err := warmupConfig.Validate(); err != nil {
+			return nil, err
 		}
 
 		warmupConfig.AfterOperation = func(item *CacheWarmupOperationPlanResult) {
@@ -1556,7 +1503,7 @@ func (s *graphServer) buildGraphMux(
 			// We first utilize the existing cache (if it was already set, i.e., not on the first start) to create a list of queries
 			// and then reset the plan cache to the new plan cache for this start afterwards.
 			warmupConfig.Source = NewPlanSource(opts.ReloadPersistentState.inMemoryPlanCacheFallback.getPlanCacheForFF(opts.FeatureFlagName))
-			opts.ReloadPersistentState.inMemoryPlanCacheFallback.setPlanCacheForFF(opts.FeatureFlagName, gm.planFallbackCache)
+			opts.ReloadPersistentState.inMemoryPlanCacheFallback.setPlanCacheForFF(opts.FeatureFlagName, gm.caches.PlanFallback)
 		case s.cacheWarmup.Source.CdnSource.Enabled:
 			if s.graphApiToken == "" {
 				return nil, fmt.Errorf("graph token is required for cache warmup in order to communicate with the CDN")
@@ -1566,7 +1513,7 @@ func (s *graphServer) buildGraphMux(
 			// This is useful for when an issue occurs with the CDN when retrieving the required manifest
 			if s.cacheWarmup.InMemoryFallback {
 				warmupConfig.FallbackSource = NewPlanSource(opts.ReloadPersistentState.inMemoryPlanCacheFallback.getPlanCacheForFF(opts.FeatureFlagName))
-				opts.ReloadPersistentState.inMemoryPlanCacheFallback.setPlanCacheForFF(opts.FeatureFlagName, gm.planFallbackCache)
+				opts.ReloadPersistentState.inMemoryPlanCacheFallback.setPlanCacheForFF(opts.FeatureFlagName, gm.caches.PlanFallback)
 			}
 			cdnSource, err := NewCDNSource(s.cdnConfig.URL, s.graphApiToken, s.logger)
 			if err != nil {
@@ -1584,10 +1531,10 @@ func (s *graphServer) buildGraphMux(
 		}
 	}
 
-	// Flush all ristretto async writes so that items cached during the warmup pass above
+	// Flush all pending cache writes so that items cached during the warmup pass above
 	// are visible to the manifest warmup below. This ensures overlapping operations hit
 	// the plan cache instead of being planned again.
-	gm.waitForCaches()
+	gm.caches.Wait()
 
 	// Prewarm all persisted operations from the PQL manifest so that the first request is served from cache.
 	// This runs sequentially after the cache warmup above — the plan cache handles dedup naturally.
@@ -1627,33 +1574,35 @@ func (s *graphServer) buildGraphMux(
 				Workers:        manifestWarmup.Workers,
 				ItemsPerSecond: manifestWarmup.ItemsPerSecond,
 				Timeout:        manifestWarmup.Timeout,
-				Source:         NewManifestWarmupSource(pqlStore),
+				Source:         NewManifestWarmupSource(s.persistedOperationClient),
 				AfterOperation: manifestAfterOperation,
 			}
+
+			// Subscribe before the warmup so a manifest the poller loads during it
+			// is re-warmed, and a load from before this graph mux is not. Every mux
+			// subscribes, and the subscription ends with the mux.
+			manifestUpdates := pqlStore.Subscribe(graphMuxCtx)
 
 			err = WarmupCaches(graphMuxCtx, manifestWarmupConfig)
 			if err != nil {
 				s.logger.Error("Failed to warmup PQL manifest operations", zap.Error(err))
 			}
 
-			// Re-warm when the manifest is updated by the poller.
-			// The store handles coalescing — if a re-warm is already running or pending,
-			// new signals are dropped. The worker always reads the latest manifest.
-			pqlStore.SetOnUpdate(func() {
-				rewarmConfig := &CacheWarmupConfig{
-					Log:            s.logger,
-					Processor:      manifestProcessor,
-					Workers:        manifestWarmup.Workers,
-					ItemsPerSecond: manifestWarmup.ItemsPerSecond,
-					Timeout:        manifestWarmup.Timeout,
-					Source:         NewManifestWarmupSource(pqlStore),
-					AfterOperation: manifestAfterOperation,
+			// Re-warm when the poller loads a new manifest. The store coalesces
+			// signals that arrive while a re-warm is running, and the source always
+			// reads the latest manifest. The loop ends with this graph mux.
+			go func() {
+				for {
+					select {
+					case <-graphMuxCtx.Done():
+						return
+					case <-manifestUpdates:
+						if rewarmErr := WarmupCaches(graphMuxCtx, manifestWarmupConfig); rewarmErr != nil {
+							s.logger.Error("Failed to re-warm PQL manifest operations after update", zap.Error(rewarmErr))
+						}
+					}
 				}
-
-				if rewarmErr := WarmupCaches(graphMuxCtx, rewarmConfig); rewarmErr != nil {
-					s.logger.Error("Failed to re-warm PQL manifest operations after update", zap.Error(rewarmErr))
-				}
-			})
+			}()
 		}
 	}
 
@@ -1664,6 +1613,7 @@ func (s *graphServer) buildGraphMux(
 
 	if s.authorization != nil {
 		authorizerOptions.RejectOperationIfUnauthorized = s.authorization.RejectOperationIfUnauthorized
+		authorizerOptions.EnablePreFetchFieldAuthorization = s.authorization.EnablePreFetchFieldAuthorization
 	}
 
 	loaderHooks := NewEngineRequestHooks(
@@ -1675,20 +1625,38 @@ func (s *graphServer) buildGraphMux(
 		metricAttExpressions,
 		exprManager.VisitorManager.IsSubgraphResponseBodyUsedInExpressions(),
 		s.headerPropagation,
+		s.responseCache != nil,
+		s.responseCacheMetrics,
 	)
 
 	handlerOpts := HandlerOptions{
 		Executor:                        executor,
 		Log:                             s.logger,
 		EnableCacheResponseHeaders:      s.engineExecutionConfiguration.Debug.EnableCacheResponseHeaders,
-		EnableResponseHeaderPropagation: s.headerRules != nil,
+		EnableResponseHeaderPropagation: s.headerPropagation.HasResponseRules(),
 		EnableCostResponseHeaders:       s.securityConfiguration.CostControl != nil && s.securityConfiguration.CostControl.ExposeHeaders,
 		EngineStats:                     s.engineStats,
+		MetricStore:                     gm.metricStore,
 		TracerProvider:                  s.tracerProvider,
 		Authorizer:                      NewCosmoAuthorizer(authorizerOptions),
 		SubgraphErrorPropagation:        s.subgraphErrorPropagation,
 		EngineLoaderHooks:               loaderHooks,
+		SubscriptionOnEndHandlers:       s.subscriptionHooks.onEnd.handlers,
 		HeaderPropagation:               s.headerPropagation,
+		SSEServerWriteTimeout:           s.engineExecutionConfiguration.SSEServerWriteTimeout,
+	}
+
+	if s.responseCache != nil {
+		handlerOpts.ResponseCache = s.responseCache
+		handlerOpts.ResponseCacheMetrics = s.responseCacheMetrics
+		handlerOpts.ResponseCacheInvalidation = s.responseCacheConfig.Invalidation
+		handlerOpts.ResponseCacheTagHeader = s.responseCacheConfig.TagHeader
+
+		// Compiled with this mux's manager so what the expressions use is recorded.
+		handlerOpts.ResponseCacheSettings, err = NewResponseCacheSettings(s.responseCacheConfig, exprManager, opts.ConfigSubgraphs, s.logger)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if s.redisClient != nil {
@@ -1739,6 +1707,11 @@ func (s *graphServer) buildGraphMux(
 		return nil, fmt.Errorf("failed to create operation blocker: %w", err)
 	}
 
+	var waitForCacheWrites func()
+	if s.engineExecutionConfiguration.Debug.SynchronousCacheWrites {
+		waitForCacheWrites = gm.caches.Wait
+	}
+
 	graphqlPreHandler := NewPreHandler(&PreHandlerOptions{
 		Logger:                                 s.logger,
 		Executor:                               executor,
@@ -1749,6 +1722,7 @@ func (s *graphServer) buildGraphMux(
 		OperationBlocker:                       operationBlocker,
 		RouterPublicKey:                        s.publicKey,
 		EnableRequestTracing:                   s.engineExecutionConfiguration.EnableRequestTracing,
+		ForceUnauthenticatedRequestTracing:     s.engineExecutionConfiguration.ForceUnauthenticatedRequestTracing,
 		DevelopmentMode:                        s.developmentMode,
 		TracerProvider:                         s.tracerProvider,
 		FlushTelemetryAfterResponse:            s.awsLambda,
@@ -1776,6 +1750,8 @@ func (s *graphServer) buildGraphMux(
 		HeaderPropagation:                      s.headerPropagation,
 		OperationContentAttributes:             s.traceConfig.OperationContentAttributes,
 		SpanNameFormatter:                      s.spanNameFormatter,
+		WaitForCacheWrites:                     waitForCacheWrites,
+		GraphQLOverHTTPStatusCodes:             s.graphqlOverHTTP.StatusCodes,
 	})
 
 	if s.webSocketConfiguration != nil && s.webSocketConfiguration.Enabled {
@@ -1791,9 +1767,6 @@ func (s *graphServer) buildGraphMux(
 			Stats:                     s.engineStats,
 			ReadTimeout:               s.engineExecutionConfiguration.WebSocketServerReadTimeout,
 			WriteTimeout:              s.engineExecutionConfiguration.WebSocketServerWriteTimeout,
-			EnableNetPoll:             s.engineExecutionConfiguration.EnableNetPoll,
-			NetPollTimeout:            s.engineExecutionConfiguration.WebSocketServerPollTimeout,
-			NetPollConnBufferSize:     s.engineExecutionConfiguration.WebSocketServerConnBufferSize,
 			WebSocketConfiguration:    s.webSocketConfiguration,
 			ClientHeader:              s.clientHeader,
 			DisableVariablesRemapping: s.engineExecutionConfiguration.DisableVariablesRemapping,
@@ -1819,11 +1792,11 @@ func (s *graphServer) buildGraphMux(
 
 				// We don't want to count any type of subscriptions e.g. SSE as in-flight requests because they are long-lived
 				if requestContext != nil && requestContext.operation != nil && requestContext.operation.opType != OperationTypeSubscription {
-					s.inFlightRequests.Add(1)
+					gm.inFlightRequests.Add(1)
 
 					// Counting like this is safe because according to the go http.ServeHTTP documentation
 					// the requests is guaranteed to be finished when ServeHTTP returns
-					defer s.inFlightRequests.Sub(1)
+					defer gm.inFlightRequests.Add(-1)
 				}
 
 				handler.ServeHTTP(w, r)
@@ -1848,16 +1821,19 @@ func (s *graphServer) buildGraphMux(
 	return gm, nil
 }
 
-func (s *graphServer) setupConnector(
-	ctx context.Context,
-	config *nodev1.EngineConfiguration,
-	configSubgraphs []*nodev1.Subgraph,
-	telemetryAttributeExpressions *attributeExpressions,
-	tracingAttributeExpressions *attributeExpressions,
-) error {
+type setupConnectorOpts struct {
+	config                        *nodev1.EngineConfiguration
+	configSubgraphs               []*nodev1.Subgraph
+	telemetryAttributeExpressions *attributeExpressions
+	tracingAttributeExpressions   *attributeExpressions
+	defaultClientTLS              *tls.Config
+	perSubgraphTLS                map[string]*tls.Config
+}
+
+func (s *graphServer) setupConnector(ctx context.Context, opts setupConnectorOpts) error {
 	s.connector = grpcconnector.NewConnector()
 
-	for _, dsConfig := range config.DatasourceConfigurations {
+	for _, dsConfig := range opts.config.DatasourceConfigurations {
 		grpcConfig := dsConfig.GetCustomGraphql().GetGrpc()
 		if grpcConfig == nil {
 			continue
@@ -1865,7 +1841,7 @@ func (s *graphServer) setupConnector(
 
 		var sg *nodev1.Subgraph
 
-		for _, subgraph := range configSubgraphs {
+		for _, subgraph := range opts.configSubgraphs {
 			if subgraph.Id == dsConfig.Id {
 				sg = subgraph
 				break
@@ -1878,9 +1854,26 @@ func (s *graphServer) setupConnector(
 
 		pluginConfig := grpcConfig.GetPlugin()
 		if pluginConfig == nil {
+			// Resolve per-subgraph gRPC TLS config, falling back to the default.
+			var grpcTLS *tls.Config
+			if sgTLS, ok := opts.perSubgraphTLS[sg.Name]; ok {
+				grpcTLS = sgTLS
+			} else {
+				grpcTLS = opts.defaultClientTLS
+			}
+
+			// The circuits are shared with the HTTP subgraphs and are looked up by subgraph name on every call
+			var unaryInterceptors []grpc.UnaryClientInterceptor
+			if s.circuitBreakerManager != nil {
+				unaryInterceptors = append(unaryInterceptors, circuit.NewUnaryClientInterceptor(sg.Name, s.circuitBreakerManager, s.logger))
+			}
+
 			remoteProvider, err := grpcremote.NewRemoteGRPCProvider(grpcremote.RemoteGRPCProviderConfig{
-				Logger:   s.logger,
-				Endpoint: sg.RoutingUrl,
+				Logger:            s.logger,
+				Endpoint:          sg.RoutingUrl,
+				TLSConfig:         grpcTLS,
+				Propagator:        s.compositePropagator,
+				UnaryInterceptors: unaryInterceptors,
 			})
 			if err != nil {
 				return fmt.Errorf("failed to create standalone plugin for subgraph %s: %w", dsConfig.Id, err)
@@ -1909,8 +1902,8 @@ func (s *graphServer) setupConnector(
 		tracer := s.tracerProvider.Tracer("wundergraph/cosmo/router/engine/grpc", oteltrace.WithInstrumentationVersion("0.0.1"))
 
 		getTraceAttributes := CreateGRPCTraceGetter(
-			telemetryAttributeExpressions,
-			tracingAttributeExpressions,
+			opts.telemetryAttributeExpressions,
+			opts.tracingAttributeExpressions,
 			s.spanNameFormatter,
 		)
 
@@ -1925,9 +1918,11 @@ func (s *graphServer) setupConnector(
 				Logger:             s.logger,
 				ImageRef:           ref,
 				RegistryToken:      s.graphApiToken,
+				RegistryInsecure:   s.plugins.Registry.Insecure,
 				StartupConfig:      startupConfig,
 				Tracer:             tracer,
 				GetTraceAttributes: getTraceAttributes,
+				DialOptions:        s.grpcPluginDialOptions,
 			})
 			if err != nil {
 				return fmt.Errorf("failed to create grpc oci plugin for subgraph %s: %w", dsConfig.Id, err)
@@ -1950,6 +1945,7 @@ func (s *graphServer) setupConnector(
 				StartupConfig:      startupConfig,
 				Tracer:             tracer,
 				GetTraceAttributes: getTraceAttributes,
+				DialOptions:        s.grpcPluginDialOptions,
 			})
 			if err != nil {
 				return fmt.Errorf("failed to create grpc plugin for subgraph %s: %w", dsConfig.Id, err)
@@ -2013,6 +2009,24 @@ func newGRPCStartupParams(traceConfig *rtrace.Config, ipAnonymization *IPAnonymi
 	return startupConfig
 }
 
+// inFlightOwnedRequests sums the in-flight requests of the muxes this server
+// will actually shut down. Muxes flagged as reused are inherited by the next
+// server and keep serving new traffic, so their in-flight requests are not
+// this server's to wait for.
+func (s *graphServer) inFlightOwnedRequests() int64 {
+	s.graphMuxListLock.Lock()
+	defer s.graphMuxListLock.Unlock()
+
+	var n int64
+	for _, gm := range s.graphMuxList {
+		if gm.reused.Load() {
+			continue
+		}
+		n += gm.inFlightRequests.Load()
+	}
+	return n
+}
+
 // wait waits for all in-flight requests to finish. Similar to http.Server.Shutdown we wait in intervals + jitter
 // to make the shutdown process more efficient.
 func (s *graphServer) wait(ctx context.Context) error {
@@ -2022,7 +2036,7 @@ func (s *graphServer) wait(ctx context.Context) error {
 	defer timer.Stop()
 
 	for {
-		if s.inFlightRequests.Load() == 0 {
+		if s.inFlightOwnedRequests() == 0 {
 			return nil
 		}
 		select {
@@ -2032,6 +2046,38 @@ func (s *graphServer) wait(ctx context.Context) error {
 			timer.Reset(b.Duration())
 		}
 	}
+}
+
+// metricsFlushTimeout bounds the single, central flush of the shared meter
+// providers during graph server shutdown.
+const metricsFlushTimeout = 30 * time.Second
+
+// flushMeterProviders flushes the OTLP and Prometheus meter providers once. These
+// providers are shared by every metric store (request, connection, stream,
+// engine, runtime), so a single flush drains all of their metrics.
+func (s *graphServer) flushMeterProviders(ctx context.Context) error {
+	wg := &sync.WaitGroup{}
+
+	var otlpErr error
+	var promErr error
+
+	if s.otlpMeterProvider != nil {
+		wg.Go(func() {
+			if err := s.otlpMeterProvider.ForceFlush(ctx); err != nil {
+				otlpErr = errors.Join(otlpErr, fmt.Errorf("failed to flush otlp metrics: %w", err))
+			}
+		})
+	}
+	if s.promMeterProvider != nil {
+		wg.Go(func() {
+			if err := s.promMeterProvider.ForceFlush(ctx); err != nil {
+				promErr = errors.Join(promErr, fmt.Errorf("failed to flush prometheus metrics: %w", err))
+			}
+		})
+	}
+	wg.Wait()
+
+	return errors.Join(otlpErr, promErr)
 }
 
 // Shutdown gracefully shutdown the server and waits for all in-flight requests to finish.
@@ -2059,6 +2105,16 @@ func (s *graphServer) Shutdown(ctx context.Context) error {
 		zap.String("config_version", s.baseRouterConfigVersion),
 	)
 
+	// Flush the meter providers exactly once, with their own timeout,
+	// before tearing down the individual metric stores.
+	// As all the stores share the same meter providers, we only need to flush once
+	// before initiating the shutdown of the individual stores.
+	flushCtx, flushCancel := context.WithTimeout(ctx, metricsFlushTimeout)
+	if err := s.flushMeterProviders(flushCtx); err != nil {
+		finalErr = errors.Join(finalErr, fmt.Errorf("failed to flush metrics: %w", err))
+	}
+	flushCancel()
+
 	// Ensure that we don't wait indefinitely for shutdown
 	if s.routerGracePeriod > 0 {
 		newCtx, cancel := context.WithTimeout(ctx, s.routerGracePeriod)
@@ -2070,12 +2126,6 @@ func (s *graphServer) Shutdown(ctx context.Context) error {
 	if s.runtimeMetrics != nil {
 		if err := s.runtimeMetrics.Shutdown(); err != nil {
 			finalErr = errors.Join(finalErr, err)
-		}
-	}
-
-	if s.connectionMetrics != nil {
-		if aErr := s.connectionMetrics.Shutdown(ctx); aErr != nil {
-			finalErr = errors.Join(finalErr, aErr)
 		}
 	}
 
@@ -2108,15 +2158,15 @@ func (s *graphServer) Shutdown(ctx context.Context) error {
 		}
 	}
 
+	// Reused mux handlers still reference the server that built them. Release
+	// its mux map and routing handlers so they do not retain replaced muxes.
+	clear(s.graphMuxList)
+	s.mux = nil
+
 	// Close idle connections on base and subgraph transports
 	s.baseTransport.CloseIdleConnections()
 	for _, subgraphTransport := range s.subgraphTransports {
 		subgraphTransport.CloseIdleConnections()
-	}
-
-	// Shutdown pubsub providers
-	if err := s.shutdownPubSubProviders(ctx); err != nil {
-		finalErr = errors.Join(finalErr, err)
 	}
 
 	if s.connector != nil {
@@ -2129,50 +2179,46 @@ func (s *graphServer) Shutdown(ctx context.Context) error {
 	return finalErr
 }
 
-// startupPubSubProviders starts all pubsub providers
-// It returns an error if any of the providers fail to start
-// or if some providers takes to long to start
-func (s *graphServer) startupPubSubProviders(ctx context.Context) error {
-	// Default timeout for pubsub provider startup
-	const defaultStartupTimeout = 5 * time.Second
-
-	return s.providersActionWithTimeout(ctx, func(ctx context.Context, provider datasource.Provider) error {
-		return provider.Startup(ctx)
-	}, defaultStartupTimeout, "pubsub provider startup timed out")
-}
-
-// shutdownPubSubProviders shuts down all pubsub providers
-// It returns an error if any of the providers fail to shutdown
-// or if some providers takes to long to shutdown
-func (s *graphServer) shutdownPubSubProviders(ctx context.Context) error {
-	// Default timeout for pubsub provider shutdown
-	const defaultShutdownTimeout = 5 * time.Second
-
-	return s.providersActionWithTimeout(ctx, func(ctx context.Context, provider datasource.Provider) error {
-		return provider.Shutdown(ctx)
-	}, defaultShutdownTimeout, "pubsub provider shutdown timed out")
-}
-
-func (s *graphServer) providersActionWithTimeout(ctx context.Context, action func(ctx context.Context, provider datasource.Provider) error, timeout time.Duration, timeoutMessage string) error {
-	cancellableCtx, cancel := context.WithCancel(ctx)
+func providersActionWithTimeout(
+	ctx context.Context,
+	providers []datasource.Provider,
+	action func(ctx context.Context, provider datasource.Provider) error,
+	timeout time.Duration,
+	timeoutMessage string,
+	l *zap.Logger,
+	continueOnError bool,
+) error {
+	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-
 	providersGroup := new(errgroup.Group)
-	for _, provider := range s.pubSubProviders {
+	for _, provider := range providers {
 		providersGroup.Go(func() error {
 			actionDone := make(chan error, 1)
+
 			go func() {
-				actionDone <- action(cancellableCtx, provider)
+				actionDone <- action(timeoutCtx, provider)
 			}()
+
+			var err error
 			select {
-			case err := <-actionDone:
-				return err
-			case <-timer.C:
-				return errors.New(timeoutMessage)
+			case err = <-actionDone:
+			case <-timeoutCtx.Done():
+				err = errors.New(timeoutMessage)
 			}
+
+			if err == nil || !continueOnError {
+				return err
+			}
+
+			if l != nil {
+				l.Warn("EDFS provider could not be started at startup; the router will keep running and the fields backed by this provider are temporarily unavailable. An unreachable broker reconnects and recovers automatically without a restart; see the error for the cause",
+					zap.String("provider_id", provider.ID()),
+					zap.String("provider_type", provider.TypeID()),
+					zap.Error(err),
+				)
+			}
+			return nil
 		})
 	}
 

@@ -1,15 +1,53 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/common"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
+	"github.com/wundergraph/cosmo/router/pkg/otel/otelconfig"
+	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
+	"go.opentelemetry.io/otel"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
+
+func TestSetupTelemetryMetricsOnlyErrorHandler(t *testing.T) {
+	// Don't run in parallel: telemetry setup changes OTEL globals.
+	previousHandler := otel.GetErrorHandler()
+	previousMeterProvider := otel.GetMeterProvider()
+	t.Cleanup(func() {
+		otel.SetErrorHandler(previousHandler)
+		otel.SetMeterProvider(previousMeterProvider)
+	})
+
+	logCore, logs := observer.New(zap.ErrorLevel)
+	r := &Router{Config: Config{
+		logger:               zap.New(logCore),
+		traceConfig:          &rtrace.Config{Enabled: false},
+		metricConfig:         &rmetric.Config{OpenTelemetry: rmetric.OpenTelemetry{Enabled: true}},
+		graphqlMetricsConfig: &GraphQLMetricsConfig{},
+	}}
+	require.NoError(t, r.setupTelemetry(t.Context()))
+	t.Cleanup(func() {
+		require.NoError(t, r.otlpMeterProvider.Shutdown(context.Background()))
+	})
+
+	exportErr := errors.New("metrics export failed")
+	otel.Handle(exportErr)
+	require.Equal(t, 1, logs.Len())
+	entry := logs.All()[0]
+	assert.Equal(t, "otel error", entry.Message)
+	assert.Equal(t, exportErr.Error(), entry.ContextMap()["error"])
+}
 
 func TestOverrideURLConfig(t *testing.T) {
 	options := []Option{
@@ -19,7 +57,7 @@ func TestOverrideURLConfig(t *testing.T) {
 			},
 		}),
 	}
-	router, err := NewRouter(options...)
+	router, err := NewRouter(t.Context(), options...)
 	assert.Nil(t, err)
 
 	routerConfig := &nodev1.RouterConfig{
@@ -83,7 +121,7 @@ func TestApqAndSafelistErrors(t *testing.T) {
 			},
 		}),
 	}
-	_, err := NewRouter(options...)
+	_, err := NewRouter(t.Context(), options...)
 	assert.NotNil(t, err)
 	assert.Contains(t, err.Error(), "automatic persisted queries and safelist cannot be enabled at the same time (as APQ would permit queries that are not in the safelist)")
 }
@@ -101,7 +139,7 @@ func TestOverridesConfig(t *testing.T) {
 			},
 		}),
 	}
-	router, err := NewRouter(options...)
+	router, err := NewRouter(t.Context(), options...)
 	assert.Nil(t, err)
 
 	routerConfig := &nodev1.RouterConfig{
@@ -174,7 +212,7 @@ func TestOverridesPriority(t *testing.T) {
 			},
 		}),
 	}
-	router, err := NewRouter(options...)
+	router, err := NewRouter(t.Context(), options...)
 	assert.Nil(t, err)
 
 	routerConfig := &nodev1.RouterConfig{
@@ -240,7 +278,7 @@ func TestTrafficShapingRules(t *testing.T) {
 		options := []Option{
 			WithSubgraphTransportOptions(NewSubgraphTransportOptions(config)),
 		}
-		router, err := NewRouter(options...)
+		router, err := NewRouter(t.Context(), options...)
 		assert.Nil(t, err)
 
 		// Assert that configs are properly loaded from defaults when empty
@@ -287,7 +325,7 @@ func TestTrafficShapingRules(t *testing.T) {
 			WithSubgraphTransportOptions(NewSubgraphTransportOptions(config)),
 		}
 
-		router, err := NewRouter(options...)
+		router, err := NewRouter(t.Context(), options...)
 		assert.Nil(t, err)
 
 		// Assert that configs are properly loaded over defaults when populated
@@ -317,7 +355,7 @@ func TestTrafficShapingRules(t *testing.T) {
 		options := []Option{
 			WithSubgraphTransportOptions(NewSubgraphTransportOptions(config)),
 		}
-		router, err := NewRouter(options...)
+		router, err := NewRouter(t.Context(), options...)
 		assert.Nil(t, err)
 
 		// Loads the populated value
@@ -362,7 +400,7 @@ func TestTrafficShapingRules(t *testing.T) {
 		options := []Option{
 			WithSubgraphTransportOptions(NewSubgraphTransportOptions(config)),
 		}
-		router, err := NewRouter(options...)
+		router, err := NewRouter(t.Context(), options...)
 		assert.Nil(t, err)
 
 		// Assert that configs are loaded for real, zero and absent values.
@@ -406,4 +444,43 @@ func TestNewTransportRequestOptions(t *testing.T) {
 	// The rest of the values are set to the defaults
 	assert.Equal(t, defaults.MaxIdleConns, transportCfg.MaxIdleConns)
 	assert.Equal(t, defaults.MaxIdleConnsPerHost, transportCfg.MaxIdleConnsPerHost)
+}
+
+func TestApplyCosmoCloudTraceSamplingLimit(t *testing.T) {
+	t.Parallel()
+
+	core, logs := observer.New(zap.WarnLevel)
+	traceConfig := &rtrace.Config{
+		Sampler: 1,
+		Exporters: []*rtrace.ExporterConfig{
+			{Endpoint: "https://otel-collector.example.com"},
+			{Endpoint: otelconfig.DefaultEndpoint()},
+			{Endpoint: otelconfig.DefaultEndpoint(), Exporter: otelconfig.ExporterOTLPGRPC},
+			{Endpoint: otelconfig.DefaultEndpoint(), SamplingRate: new(0.05)},
+			{Endpoint: otelconfig.DefaultEndpoint(), Disabled: true},
+		},
+	}
+	applyCosmoCloudTraceSamplingLimit(zap.New(core), traceConfig, 0.1)
+
+	assert.Equal(t, 1.0, traceConfig.Sampler)
+	assert.Nil(t, traceConfig.Exporters[0].SamplingRate)
+	assert.Nil(t, traceConfig.Exporters[4].SamplingRate)
+	// Every Cosmo Cloud exporter above the limit is lowered to it, and lower rates are kept.
+	for i, want := range map[int]float64{1: 0.1, 2: 0.1, 3: 0.05} {
+		require.NotNil(t, traceConfig.Exporters[i].SamplingRate)
+		assert.Equal(t, want, *traceConfig.Exporters[i].SamplingRate)
+	}
+	assert.Equal(t, 2, logs.Len())
+
+	// With a global rate below the limit, the exporter rate is still lowered for the traces sampled
+	// upstream, without a warning.
+	traceConfig = &rtrace.Config{
+		Sampler:   0.05,
+		Exporters: []*rtrace.ExporterConfig{{Endpoint: otelconfig.DefaultEndpoint()}},
+	}
+	applyCosmoCloudTraceSamplingLimit(zap.New(core), traceConfig, 0.1)
+
+	require.NotNil(t, traceConfig.Exporters[0].SamplingRate)
+	assert.Equal(t, 0.1, *traceConfig.Exporters[0].SamplingRate)
+	assert.Equal(t, 2, logs.Len())
 }

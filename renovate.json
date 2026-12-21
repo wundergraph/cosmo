@@ -1,0 +1,137 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "mergeConfidence:age-confidence-badges",
+    "schedule:weekly",
+    "group:reactMonorepo",
+    "group:react",
+    "group:nextjsMonorepo",
+    "group:vitestMonorepo",
+    "group:radix-ui-primitivesMonorepo",
+    "group:tiptapMonorepo",
+    "group:graphiqlMonorepo",
+    "group:parcelMonorepo",
+    "group:lerna-liteMonorepo",
+    "group:commitlintMonorepo"
+  ],
+  "addLabels": ["dependencies"],
+  "vulnerabilityAlerts": {
+    "addLabels": ["security"]
+  },
+  "minimumReleaseAgePackageManagerSync": true,
+  "postUpdateOptions": ["gomodTidyAll"],
+  "packageRules": [
+    {
+      "groupName": "Protobuf-ES runtime and generator",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@bufbuild/protobuf", "@bufbuild/protoc-gen-es"]
+    },
+    {
+      "groupName": "Connect RPC transports",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": [
+        "@connectrpc/connect",
+        "@connectrpc/connect-fastify",
+        "@connectrpc/connect-node",
+        "@connectrpc/connect-web"
+      ]
+    },
+    {
+      "groupName": "Connect Query runtime and generator",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@connectrpc/connect-query", "@connectrpc/protoc-gen-connect-query"]
+    },
+    {
+      "groupName": "Drizzle ORM and migration tooling",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"]
+    },
+    {
+      "groupName": "Sentry for Node.js",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["@sentry/node", "@sentry/node-native", "@sentry/profiling-node"]
+    },
+    {
+      "description": "Sibling modules use local replace directives, so never bump their pseudo-versions",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/wundergraph/cosmo/**"],
+      "enabled": false
+    },
+    {
+      "description": "graphql-go-tools is bumped by hand together with router changes",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/wundergraph/graphql-go-tools/**"],
+      "enabled": false
+    },
+    {
+      "description": "The go directive is a minimum version. Bump it by hand.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "enabled": false
+    },
+    {
+      "description": "The Go plugin template must use the Go minor version of its go directive. Bump it by hand with that directive.",
+      "matchFileNames": ["cli/src/commands/router/commands/plugin/templates/**"],
+      "enabled": false
+    },
+    {
+      "description": "CI, the release binaries and the Docker images must build with the same Go version",
+      "groupName": "Go toolchain",
+      "matchManagers": ["mise", "dockerfile"],
+      "matchDepNames": ["go", "golang"]
+    },
+    {
+      "groupName": "OpenTelemetry Go and contrib",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["go.opentelemetry.io/**"]
+    },
+    {
+      "groupName": "Go extended standard library",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["golang.org/x/**"]
+    },
+    {
+      "description": "Code from protoc-gen-go needs a protobuf runtime of the same version or later",
+      "groupName": "gRPC and Protobuf for Go",
+      "matchManagers": ["gomod", "mise"],
+      "matchDepNames": [
+        "google.golang.org/grpc",
+        "google.golang.org/protobuf",
+        "google.golang.org/genproto/**",
+        "protoc-gen-go"
+      ]
+    },
+    {
+      "description": "Code from the connect-go generator needs a connect runtime of the same version or later",
+      "groupName": "Connect for Go",
+      "matchManagers": ["gomod", "mise"],
+      "matchDepNames": ["connectrpc.com/connect", "/connectrpc/connect-go$/"]
+    },
+    {
+      "groupName": "NATS client and server",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/nats-io/**"]
+    },
+    {
+      "groupName": "franz-go Kafka client",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/twmb/franz-go", "github.com/twmb/franz-go/**"]
+    },
+    {
+      "groupName": "Go editor tools",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["/gopls$/", "/go-delve/delve$/"]
+    },
+    {
+      "groupName": "Helm chart tooling",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["helm/mise.toml"]
+    },
+    {
+      "groupName": "Terraform tooling",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["infrastructure/mise.toml"]
+    }
+  ]
+}

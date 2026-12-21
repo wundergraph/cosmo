@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -11,6 +10,7 @@ import { NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { SubgraphCheckExtensionsRepository } from '../../repositories/SubgraphCheckExtensionsRepository.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getSubgraphCheckExtensionsConfig(
   opts: RouterOptions,
@@ -26,12 +26,12 @@ export function getSubgraphCheckExtensionsConfig(
     const organizationRepo = new OrganizationRepository(logger, opts.db);
     const namespaceRepo = new NamespaceRepository(opts.db, authContext.organizationId);
 
-    const subgraphCheckExtensionsFeature = await organizationRepo.getFeature({
+    const subgraphCheckExtensionsFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'subgraph-check-extensions',
     });
 
-    if (!subgraphCheckExtensionsFeature?.enabled) {
+    if (!subgraphCheckExtensionsFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,

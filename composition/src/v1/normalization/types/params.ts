@@ -1,9 +1,15 @@
-import { type DirectiveName, type FieldName, type SubgraphName } from '../../../types/types';
-import { type CompositeOutputData, type InputObjectDefinitionData } from '../../../schema-building/types/types';
-import { type ConstDirectiveNode, type DocumentNode } from 'graphql';
+import { type DirectiveName, type FieldName, type SubgraphName, type TypeName } from '../../../types/types';
+import {
+  type CompositeOutputData,
+  type FieldData,
+  type InputObjectDefinitionData,
+  type UnionDefinitionData,
+} from '../../../schema-building/types/types';
+import { type ConstDirectiveNode, type DocumentNode, type Kind } from 'graphql';
 import type { Subgraph } from '../../../subgraph/types';
 import type { CompositionOptions } from '../../../types/params';
 import type { Graph } from '../../../resolvability-graph/graph';
+import { type DirectiveDefinitionData } from '../../../directive-definition-data/types/types';
 
 export type ValidateOneOfDirectiveParams = {
   data: InputObjectDefinitionData;
@@ -22,6 +28,8 @@ export type HandleNonExternalConditionalFieldParams = {
   directiveCoords: string;
   directiveName: DirectiveName;
   fieldSet: string;
+  parentData: CompositeOutputData | UnionDefinitionData;
+  selection: string;
 };
 
 export type BatchNormalizeParams = {
@@ -46,4 +54,25 @@ export type NormalizeSubgraphFromStringParams = {
   noLocation: boolean;
   sdlString: string;
   options?: CompositionOptions;
+};
+
+export type GetFieldSetParentParams = {
+  fieldName: FieldName;
+  fieldSet: string;
+  isProvides: boolean;
+  parentData: CompositeOutputData;
+  parentTypeName: TypeName;
+};
+
+export type IsAnyImplementationFieldExternalParams = {
+  fieldCoordsPath: Array<string>;
+  fieldPath: Array<FieldName>;
+  fieldName: FieldName;
+  interfaceTypeName: TypeName;
+  isProvides: boolean;
+};
+
+export type ValidateArgumentParams = {
+  data: DirectiveDefinitionData | FieldData;
+  parentKind: Kind;
 };

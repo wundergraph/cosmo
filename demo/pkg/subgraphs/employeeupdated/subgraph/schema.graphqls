@@ -3,7 +3,7 @@ directive @edfs__natsPublish(subject: String!, providerId: String! = "default") 
 directive @edfs__natsSubscribe(subjects: [String!]!, providerId: String! = "default", streamConfiguration: edfs__NatsStreamConfiguration) on FIELD_DEFINITION
 directive @openfed__subscriptionFilter(condition: openfed__SubscriptionFilterCondition!) on FIELD_DEFINITION
 directive @edfs__kafkaPublish(topic: String!, providerId: String! = "default") on FIELD_DEFINITION
-directive @edfs__kafkaSubscribe(topics: [String!]!, providerId: String! = "default") on FIELD_DEFINITION
+directive @edfs__kafkaSubscribe(topics: [String!]!, providerId: String! = "default", deliveryGuarantees: cosmoStreams__DeliveryGuarantees) on FIELD_DEFINITION
 directive @edfs__redisPublish(channel: String!, providerId: String! = "default") on FIELD_DEFINITION
 directive @edfs__redisSubscribe(channels: [String!]!, providerId: String! = "default") on FIELD_DEFINITION
 
@@ -41,6 +41,8 @@ type Mutation {
 type Subscription {
     employeeUpdated(employeeID: Int!): Employee! @edfs__natsSubscribe(subjects: ["employeeUpdated.{{ args.employeeID }}"])
     employeeUpdatedMyKafka(employeeID: Int!): Employee! @edfs__kafkaSubscribe(topics: ["employeeUpdated", "employeeUpdatedTwo"], providerId: "my-kafka")
+    employeeUpdatedMyKafkaCursors(employeeID: Int!): Employee! @edfs__kafkaSubscribe(topics: ["employeeUpdated", "employeeUpdatedTwo"], providerId: "my-kafka", deliveryGuarantees: { mode: CURSOR })
+    employeeUpdatedMyKafkaCursorsTwo(employeeID: Int!): Employee! @edfs__kafkaSubscribe(topics: ["employeeUpdated", "employeeUpdatedTwo"], providerId: "my-kafka", deliveryGuarantees: { mode: CURSOR })
     employeeUpdatedMyNats(id: Int!): Employee! @edfs__natsSubscribe(subjects: ["employeeUpdatedMyNats.{{ args.id }}", "employeeUpdatedMyNatsTwo.{{ args.id }}"], providerId: "my-nats")
     employeeUpdatedNatsStream(id: Int!): Employee! @edfs__natsSubscribe(subjects: ["employeeUpdated.{{ args.id }}"], streamConfiguration: { consumerName: "consumerName", streamName: "streamName"})
     employeeUpdatedMyRedis(id: Int!): Employee! @edfs__redisSubscribe(channels: ["employeeUpdatedMyRedis.{{ args.id }}"], providerId: "my-redis")
@@ -65,6 +67,12 @@ type Subscription {
     filteredEmployeeUpdatedMyRedis(ids: [ID!]!): Employee!
         @edfs__redisSubscribe(channels: ["employeeUpdatedMyRedis"], providerId: "my-redis")
         @openfed__subscriptionFilter(condition: { IN: { fieldPath: "id", values: ["{{ args.ids }}"] } })
+    filteredEmployeeEventUnionMyKafka(tag: String!): EmployeeEvent!
+        @edfs__kafkaSubscribe(topics: ["employeeUpdated", "employeeUpdatedTwo"], providerId: "my-kafka")
+        @openfed__subscriptionFilter(condition: { IN: { fieldPath: "tag", values: ["{{ args.tag }}"] } })
+    filteredEmployeeChangeInterfaceMyKafka(tag: String!): EmployeeChange!
+        @edfs__kafkaSubscribe(topics: ["employeeUpdated", "employeeUpdatedTwo"], providerId: "my-kafka")
+        @openfed__subscriptionFilter(condition: { IN: { fieldPath: "tag", values: ["{{ args.tag }}"] } })
 }
 
 input KafkaInput {
@@ -75,6 +83,33 @@ type Employee @key(fields: "id", resolvable: false) {
   id: Int! @external
 }
 
+type EmployeeUpdated @key(fields: "id tag", resolvable: false) {
+    id: Int! @external
+    tag: String! @external
+}
+
+type EmployeeDeleted @key(fields: "id tag", resolvable: false) {
+    id: Int! @external
+    tag: String! @external
+}
+
+union EmployeeEvent = EmployeeUpdated | EmployeeDeleted
+
+interface EmployeeChange {
+    id: Int!
+    tag: String!
+}
+
+type EmployeeChanged implements EmployeeChange @key(fields: "id tag", resolvable: false) {
+    id: Int! @external
+    tag: String! @external
+}
+
+type EmployeeRemoved implements EmployeeChange @key(fields: "id tag", resolvable: false) {
+    id: Int! @external
+    tag: String! @external
+}
+
 type edfs__PublishResult {
     success: Boolean!
 }
@@ -83,4 +118,13 @@ input edfs__NatsStreamConfiguration {
     consumerInactiveThreshold: Int! = 30
     consumerName: String!
     streamName: String!
+}
+
+enum cosmoStreams__DeliveryGuaranteeMode {
+    OFF
+    CURSOR
+}
+
+input cosmoStreams__DeliveryGuarantees {
+    mode: cosmoStreams__DeliveryGuaranteeMode! = OFF
 }

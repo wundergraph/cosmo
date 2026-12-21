@@ -25,13 +25,13 @@ import { docsBaseURL } from '@/lib/constants';
 const GroupsToolbar = () => {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const queryKey = createConnectQueryKey(getOrganizationGroups);
+  const queryKey = createConnectQueryKey({ schema: getOrganizationGroups, cardinality: undefined });
 
   return (
     <Toolbar className="w-auto">
       <CreateGroupDialog
         onGroupCreated={async (group) => {
-          await queryClient.refetchQueries({ queryKey, exact: true });
+          await queryClient.refetchQueries({ queryKey });
           await router.replace({
             pathname: router.pathname,
             query: {

@@ -11,8 +11,14 @@ import {
   type AuthorizationData,
   type EntityData,
   type EntityInterfaceFederationData,
+  type EnumDefinitionData,
+  type EnumValueData,
   type InputObjectDefinitionData,
   type FederatedDirectivesData,
+  type FieldData,
+  type InputValueData,
+  type ObjectDefinitionData,
+  type ParentDefinitionData,
 } from '../../../schema-building/types/types';
 import type { ConstDirectiveNode, InputValueDefinitionNode } from 'graphql';
 import type { InternalSubgraph, Subgraph } from '../../../subgraph/types';
@@ -68,7 +74,33 @@ export type FederationFactoryParams = {
   options?: CompositionOptions;
 };
 
+export type HandleIncompatibleSharedEnumParams = {
+  enumData: EnumDefinitionData;
+  inconsistentValueDatas: Array<EnumValueData>;
+};
+
 export type UpsertDirectiveArgumentDataParams = {
   argumentDataByName: Map<ArgumentName, DirectiveArgumentData>;
   incomingData: DirectiveArgumentData;
+};
+
+export type UpsertEnumUsageParams = {
+  coords: string;
+  data: DirectiveArgumentData | FieldData | InputValueData;
+};
+
+export type MergeSubscriptionFilterTargetResultParams = {
+  directiveNode: ConstDirectiveNode;
+  abstractTypeData: ParentDefinitionData;
+  targets: Array<ObjectDefinitionData>;
+  directiveSubgraphName: SubgraphName;
+};
+
+export type ValidateSubscriptionFilterAndGenerateConfigurationParams = {
+  directiveNode: ConstDirectiveNode;
+  objectData: ObjectDefinitionData;
+  fieldPath: string;
+  fieldName: FieldName;
+  parentTypeName: TypeName;
+  directiveSubgraphName: SubgraphName;
 };

@@ -27,7 +27,6 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/introspection_datasource"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/postprocess"
-	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/operationreport"
 )
 
@@ -40,16 +39,23 @@ func (e *PlannerOperationValidationError) Error() string {
 }
 
 type PlanGenerator struct {
-	planConfiguration *plan.Configuration
-	clientDefinition  *ast.Document
-	definition        *ast.Document
+	planConfiguration    *plan.Configuration
+	clientDefinition     *ast.Document
+	definition           *ast.Document
+	postprocessorOptions []postprocess.ProcessorOption
+}
+
+type PlanGeneratorOptions struct {
+	EnableMultiFetch      bool
+	EnableScheduleFetches bool
 }
 
 type Planner struct {
-	planner            *plan.Planner
-	definition         *ast.Document
-	clientDefinition   *ast.Document
-	operationValidator *astvalidation.OperationValidator
+	planner              *plan.Planner
+	definition           *ast.Document
+	clientDefinition     *ast.Document
+	operationValidator   *astvalidation.OperationValidator
+	postprocessorOptions []postprocess.ProcessorOption
 }
 
 type OperationTimes struct {
@@ -80,44 +86,103 @@ const (
 	PlanOutputFormatJSON  PlanOutputFormat = "json"
 )
 
-func NewPlanner(planConfiguration *plan.Configuration, definition *ast.Document, clientDefinition *ast.Document) (*Planner, error) {
+func NewPlanner(planConfiguration *plan.Configuration, definition *ast.Document, clientDefinition *ast.Document, postprocessorOptions ...postprocess.ProcessorOption) (*Planner, error) {
 	planner, err := plan.NewPlanner(*planConfiguration)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create planner: %w", err)
 	}
 
 	return &Planner{
-		planner:          planner,
-		definition:       definition,
-		clientDefinition: clientDefinition,
+		planner:              planner,
+		definition:           definition,
+		clientDefinition:     clientDefinition,
+		postprocessorOptions: postprocessorOptions,
 	}, nil
 }
 
-// PlanOperation creates a query plan from an operation file in a pretty-printed text or JSON format
+// PlannedOperation is the outcome of planning one operation file.
+type PlannedOperation struct {
+	// Plan is the query plan in the requested output format.
+	Plan    string
+	Timings OperationTimes
+	// Measurements is populated for reports after successful preparation.
+	Measurements *OperationMeasurements
+}
+
+// OperationMeasurements describes the normalized operation used for batch planning.
+type OperationMeasurements struct {
+	Complexity ComplexityCacheEntry
+	// SkipIncludeVariableNames lists distinct variables in reachable @skip and @include directives.
+	SkipIncludeVariableNames []string
+}
+
+type PlanReportOptions struct {
+	// Measure enables report measurements.
+	Measure bool
+}
+
+// PlanOperation creates a query plan without collecting report measurements.
 func (pl *Planner) PlanOperation(operationFilePath string, outputFormat PlanOutputFormat) (string, OperationTimes, error) {
-	operation, opTimes, err := pl.ParseAndPrepareOperation(operationFilePath)
+	planned, err := pl.PlanOperationWithOptions(operationFilePath, outputFormat, PlanReportOptions{})
+	return planned.Plan, planned.Timings, err
+}
+
+// PlanAndMeasureOperation also measures the prepared operation, including when planning fails.
+func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputFormat PlanOutputFormat) (PlannedOperation, error) {
+	return pl.PlanOperationWithOptions(operationFilePath, outputFormat, PlanReportOptions{Measure: true})
+}
+
+// PlanOperationWithOptions creates a query plan and collects the requested report measurements.
+func (pl *Planner) PlanOperationWithOptions(operationFilePath string, outputFormat PlanOutputFormat, options PlanReportOptions) (PlannedOperation, error) {
+	var planned PlannedOperation
+
+	start := time.Now()
+	operation, err := pl.parseOperation(operationFilePath)
+	planned.Timings.ParseTime = time.Since(start)
 	if err != nil {
-		return "", opTimes, err
+		return planned, &PlannerOperationValidationError{err: err}
 	}
 
-	rawPlan, opTimes2, err := pl.PlanPreparedOperation(operation)
-	opTimes = opTimes.Merge(opTimes2)
+	var variableNames []string
+	if options.Measure {
+		// Preparation inlines fragments and can remove their directives.
+		variableNames = skipIncludeVariableNames(operation)
+	}
+
+	operation, prepareTimes, err := pl.PrepareOperation(operation)
+	planned.Timings = planned.Timings.Merge(prepareTimes)
 	if err != nil {
-		return "", opTimes, fmt.Errorf("failed to plan operation: %w", err)
+		return planned, err
+	}
+
+	if options.Measure {
+		complexity, err := pl.estimateComplexity(operation)
+		if err != nil {
+			return planned, err
+		}
+		planned.Measurements = &OperationMeasurements{Complexity: complexity, SkipIncludeVariableNames: variableNames}
+	}
+
+	rawPlan, planTimes, err := pl.PlanPreparedOperation(operation)
+	planned.Timings = planned.Timings.Merge(planTimes)
+	if err != nil {
+		return planned, fmt.Errorf("failed to plan operation: %w", err)
 	}
 
 	switch outputFormat {
 	case PlanOutputFormatText:
-		return rawPlan.PrettyPrint(), opTimes, nil
+		planned.Plan = rawPlan.PrettyPrint()
+		return planned, nil
 	case PlanOutputFormatJSON:
-		marshal, err := json.Marshal(rawPlan)
+		marshal, err := rawPlan.Marshal()
 		if err != nil {
-			return "", opTimes, fmt.Errorf("failed to marshal raw plan: %w", err)
+			return planned, fmt.Errorf("failed to marshal raw plan: %w", err)
 		}
-		return string(marshal), opTimes, nil
+		planned.Plan = string(marshal)
+		return planned, nil
 	}
 
-	return "", opTimes, fmt.Errorf("invalid outputFormat specified: %q", outputFormat)
+	return planned, fmt.Errorf("invalid outputFormat specified: %q", outputFormat)
 }
 
 // ParseAndPrepareOperation parses, normalizes and validates the operation
@@ -148,6 +213,9 @@ func (pl *Planner) PrepareOperation(operation *ast.Document) (*ast.Document, Ope
 	opTimes := OperationTimes{}
 
 	start := time.Now()
+	// Normalize WITHOUT variable extraction first, so schema validation still sees the
+	// original inline argument literals. Extraction serializes them into JSON variables,
+	// erasing their GraphQL type and hiding invalid-type literals.
 	err := pl.normalizeOperation(operation, operationName)
 	opTimes.NormalizeTime = time.Since(start)
 	if err != nil {
@@ -157,6 +225,14 @@ func (pl *Planner) PrepareOperation(operation *ast.Document) (*ast.Document, Ope
 	start = time.Now()
 	err = pl.validateOperation(operation)
 	opTimes.ValidateTime = time.Since(start)
+	if err != nil {
+		return nil, opTimes, &PlannerOperationValidationError{err: err}
+	}
+
+	// Extract and remap variables only after validation has passed.
+	start = time.Now()
+	err = pl.extractAndRemapVariables(operation, operationName)
+	opTimes.NormalizeTime += time.Since(start)
 	if err != nil {
 		return nil, opTimes, &PlannerOperationValidationError{err: err}
 	}
@@ -175,28 +251,88 @@ func (pl *Planner) normalizeOperation(operation *ast.Document, operationName []b
 
 	normalizer := astnormalization.NewWithOpts(
 		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
-		astnormalization.WithExtractVariables(),
 		astnormalization.WithRemoveFragmentDefinitions(),
 		astnormalization.WithInlineFragmentSpreads(),
 		astnormalization.WithRemoveUnusedVariables(),
 		astnormalization.WithIgnoreSkipInclude(),
+		astnormalization.WithEnableDefer(),
+		astnormalization.WithPrevalidationRules(
+			astvalidation.DeferStreamOnValidOperations(),
+			astvalidation.DeferStreamHaveUniqueLabels(),
+			astvalidation.DirectivesAreInValidLocations(),
+			astvalidation.StreamAppliedToListFieldsOnly()),
 	)
 	normalizer.NormalizeNamedOperation(operation, pl.definition, operationName, &report)
 	if report.HasErrors() {
-		return report
-	}
-
-	remapper := astnormalization.NewVariablesMapper()
-	remapper.NormalizeOperation(operation, pl.definition, &report)
-	if report.HasErrors() {
-		return report
+		return &report
 	}
 
 	return nil
 }
 
+// extractAndRemapVariables extracts inline argument values into variables and remaps
+// variable names. It runs after validateOperation so that schema validation observes the
+// original inline literals rather than the JSON variables they would be serialized into.
+func (pl *Planner) extractAndRemapVariables(operation *ast.Document, operationName []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic during variable extraction: %v", r)
+		}
+	}()
+
+	report := operationreport.Report{}
+
+	normalizer := astnormalization.NewWithOpts(
+		astnormalization.WithExtractVariables(),
+	)
+	normalizer.NormalizeNamedOperation(operation, pl.definition, operationName, &report)
+	if report.HasErrors() {
+		return &report
+	}
+
+	remapper := astnormalization.NewVariablesMapper()
+	remapper.NormalizeOperation(operation, pl.definition, &report)
+	if report.HasErrors() {
+		return &report
+	}
+
+	return nil
+}
+
+type PlanWrapper struct {
+	Plan plan.Plan
+}
+
+func (p *PlanWrapper) PrettyPrint() string {
+	switch p := p.Plan.(type) {
+	case *plan.SynchronousResponsePlan:
+
+		return p.Response.Fetches.QueryPlan().PrettyPrint()
+	case *plan.SubscriptionResponsePlan:
+		return p.Response.Response.Fetches.QueryPlan().PrettyPrint()
+	case *plan.DeferResponsePlan:
+		return p.Response.QueryPlanString()
+	}
+
+	return ""
+}
+
+func (p *PlanWrapper) Marshal() ([]byte, error) {
+	switch p := p.Plan.(type) {
+	case *plan.SynchronousResponsePlan:
+
+		return json.Marshal(p.Response.Fetches.QueryPlan())
+	case *plan.SubscriptionResponsePlan:
+		return json.Marshal(p.Response.Response.Fetches.QueryPlan())
+	case *plan.DeferResponsePlan:
+		return nil, errors.New("defer marshal unsupported yet")
+	}
+
+	return nil, nil
+}
+
 // PlanPreparedOperation creates a query plan from a normalized and validated operation
-func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *resolve.FetchTreeQueryPlanNode, opTimes OperationTimes, err error) {
+func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *PlanWrapper, opTimes OperationTimes, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic during plan generation: %v", r)
@@ -219,19 +355,24 @@ func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *res
 		return nil, opTimes, errors.New(report.Error())
 	}
 
-	post := postprocess.NewProcessor()
+	post := postprocess.NewProcessor(pl.postprocessorOptions...)
 	post.Process(preparedPlan)
 	// measure postprocessing time as part of planning time
 	opTimes.PlanTime = time.Since(start)
 
-	switch p := preparedPlan.(type) {
-	case *plan.SynchronousResponsePlan:
-		return p.Response.Fetches.QueryPlan(), opTimes, nil
-	case *plan.SubscriptionResponsePlan:
-		return p.Response.Response.Fetches.QueryPlan(), opTimes, nil
-	}
+	return &PlanWrapper{preparedPlan}, opTimes, nil
+}
 
-	return &resolve.FetchTreeQueryPlanNode{}, opTimes, nil
+// estimateComplexity measures a normalized and validated operation the way the router does
+// for security.complexity_limits, with ignore_introspection left at its default.
+func (pl *Planner) estimateComplexity(operation *ast.Document) (complexity ComplexityCacheEntry, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic during complexity estimation: %v", r)
+		}
+	}()
+
+	return estimateOperationComplexity(operation, pl.clientDefinition, false), nil
 }
 
 func (pl *Planner) validateOperation(operation *ast.Document) (err error) {
@@ -246,7 +387,7 @@ func (pl *Planner) validateOperation(operation *ast.Document) (err error) {
 	report := operationreport.Report{}
 	pl.operationValidator.Validate(operation, pl.clientDefinition, &report)
 	if report.HasErrors() {
-		return report
+		return &report
 	}
 
 	return nil
@@ -266,7 +407,7 @@ func (pl *Planner) parseOperation(operationFilePath string) (*ast.Document, erro
 	return &doc, nil
 }
 
-func NewPlanGenerator(configFilePath string, logger *zap.Logger, maxDataSourceCollectorsConcurrency uint) (*PlanGenerator, error) {
+func NewPlanGenerator(configFilePath string, logger *zap.Logger, opts PlanGeneratorOptions) (*PlanGenerator, error) {
 	pg := &PlanGenerator{}
 	routerConfig, err := pg.buildRouterConfig(configFilePath)
 	if err != nil {
@@ -276,7 +417,7 @@ func NewPlanGenerator(configFilePath string, logger *zap.Logger, maxDataSourceCo
 	if err := pg.loadConfiguration(
 		routerConfig,
 		logger,
-		maxDataSourceCollectorsConcurrency,
+		opts,
 	); err != nil {
 		return nil, err
 	}
@@ -284,9 +425,9 @@ func NewPlanGenerator(configFilePath string, logger *zap.Logger, maxDataSourceCo
 	return pg, nil
 }
 
-func NewPlanGeneratorFromConfig(config *nodev1.RouterConfig, logger *zap.Logger, maxDataSourceCollectorsConcurrency uint) (*PlanGenerator, error) {
+func NewPlanGeneratorFromConfig(config *nodev1.RouterConfig, logger *zap.Logger, opts PlanGeneratorOptions) (*PlanGenerator, error) {
 	pg := &PlanGenerator{}
-	if err := pg.loadConfiguration(config, logger, maxDataSourceCollectorsConcurrency); err != nil {
+	if err := pg.loadConfiguration(config, logger, opts); err != nil {
 		return nil, err
 	}
 
@@ -294,7 +435,7 @@ func NewPlanGeneratorFromConfig(config *nodev1.RouterConfig, logger *zap.Logger,
 }
 
 func (pg *PlanGenerator) GetPlanner() (*Planner, error) {
-	return NewPlanner(pg.planConfiguration, pg.definition, pg.clientDefinition)
+	return NewPlanner(pg.planConfiguration, pg.definition, pg.clientDefinition, pg.postprocessorOptions...)
 }
 
 func (pg *PlanGenerator) buildRouterConfig(configFilePath string) (*nodev1.RouterConfig, error) {
@@ -306,9 +447,19 @@ func (pg *PlanGenerator) buildRouterConfig(configFilePath string) (*nodev1.Route
 	return routerConfig, nil
 }
 
-func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, logger *zap.Logger, maxDataSourceCollectorsConcurrency uint) error {
+func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, logger *zap.Logger, opts PlanGeneratorOptions) error {
 	routerEngineConfig := RouterEngineConfiguration{
 		StreamMetricStore: metric.NewNoopStreamMetricStore(),
+	}
+	// EnableMultiFetch has to be known at planning time, the planner records the subgraph
+	// operation artifacts the postprocessor's multi-fetch merge stage consumes.
+	routerEngineConfig.Execution.EnableMultiFetch = opts.EnableMultiFetch
+
+	if opts.EnableMultiFetch {
+		pg.postprocessorOptions = append(pg.postprocessorOptions, postprocess.EnableMultiFetch())
+	}
+	if opts.EnableScheduleFetches {
+		pg.postprocessorOptions = append(pg.postprocessorOptions, postprocess.EnableScheduleFetches())
 	}
 	natSources := map[string]*nats.ProviderAdapter{}
 	kafkaSources := map[string]*kafka.ProviderAdapter{}
@@ -370,8 +521,6 @@ func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, lo
 		DatasourceVisitor:             false,
 	}
 
-	planConfig.MaxDataSourceCollectorsConcurrency = maxDataSourceCollectorsConcurrency
-
 	if logger != nil {
 		planConfig.Logger = log.NewZapLogger(logger, log.DebugLevel)
 	}
@@ -380,7 +529,7 @@ func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, lo
 	// this is the GraphQL Schema that we will expose from our API
 	definition, report := astparser.ParseGraphqlDocumentString(routerConfig.EngineConfig.GraphqlSchema)
 	if report.HasErrors() {
-		return fmt.Errorf("failed to parse graphql schema from engine config: %w", report)
+		return fmt.Errorf("failed to parse graphql schema from engine config: %w", &report)
 	}
 
 	// we need to merge the base schema, it contains the __schema and __type queries
@@ -394,7 +543,7 @@ func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, lo
 	if clientSchemaStr := routerConfig.GetEngineConfig().GetGraphqlClientSchema(); clientSchemaStr != "" {
 		clientSchema, report := astparser.ParseGraphqlDocumentString(clientSchemaStr)
 		if report.HasErrors() {
-			return fmt.Errorf("failed to parse graphql client schema from engine config: %w", report)
+			return fmt.Errorf("failed to parse graphql client schema from engine config: %w", &report)
 		}
 		err = asttransform.MergeDefinitionWithBaseSchema(&clientSchema)
 		if err != nil {

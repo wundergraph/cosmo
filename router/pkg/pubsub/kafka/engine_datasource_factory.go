@@ -20,11 +20,12 @@ const (
 )
 
 type EngineDataSourceFactory struct {
-	fieldName  string
-	eventType  EventType
-	topics     []string
-	providerId string
-	logger     *zap.Logger
+	fieldName             string
+	eventType             EventType
+	topics                []string
+	providerId            string
+	deliveryGuaranteeMode datasource.DeliveryGuaranteeMode
+	logger                *zap.Logger
 
 	KafkaAdapter datasource.Adapter
 }
@@ -64,7 +65,7 @@ func (c *EngineDataSourceFactory) ResolveDataSourceInput(eventData []byte) (stri
 }
 
 func (c *EngineDataSourceFactory) ResolveDataSourceSubscription() (datasource.SubscriptionDataSource, error) {
-	uniqueRequestIdFn := func(ctx *resolve.Context, input []byte, xxh *xxhash.Digest) error {
+	triggerHashInputFn := func(input []byte, xxh *xxhash.Digest) error {
 		val, _, _, err := jsonparser.Get(input, "topics")
 		if err != nil {
 			return err
@@ -89,15 +90,16 @@ func (c *EngineDataSourceFactory) ResolveDataSourceSubscription() (datasource.Su
 	}
 
 	return datasource.NewPubSubSubscriptionDataSource[*SubscriptionEventConfiguration](
-		c.KafkaAdapter, uniqueRequestIdFn, c.logger, eventCreateFn,
+		c.KafkaAdapter, triggerHashInputFn, c.logger, eventCreateFn,
 	), nil
 }
 
 func (c *EngineDataSourceFactory) ResolveDataSourceSubscriptionInput() (string, error) {
 	evtCfg := SubscriptionEventConfiguration{
-		Provider:  c.providerId,
-		Topics:    c.topics,
-		FieldName: c.fieldName,
+		Provider:      c.providerId,
+		Topics:        c.topics,
+		FieldName:     c.fieldName,
+		GuaranteeMode: c.deliveryGuaranteeMode,
 	}
 	object, err := json.Marshal(evtCfg)
 	if err != nil {

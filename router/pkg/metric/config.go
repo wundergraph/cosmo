@@ -10,6 +10,7 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/otel/otelconfig"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/exemplar"
 )
 
 // DefaultServerName Default resource name.
@@ -18,12 +19,36 @@ const DefaultServerName = "cosmo-router"
 // DefaultCardinalityLimit is the hard limit on the number of metric streams that can be collected for a single instrument.
 const DefaultCardinalityLimit = 2000
 
+type ExemplarFilter string
+
+const (
+	ExemplarFilterTraceBased ExemplarFilter = "trace_based"
+	ExemplarFilterAlwaysOff  ExemplarFilter = "always_off"
+	ExemplarFilterAlwaysOn   ExemplarFilter = "always_on"
+)
+
+func (e ExemplarFilter) toOtelExemplarFilter() exemplar.Filter {
+	switch e {
+	case ExemplarFilterTraceBased:
+		return exemplar.TraceBasedFilter
+	case ExemplarFilterAlwaysOff:
+		return exemplar.AlwaysOffFilter
+	case ExemplarFilterAlwaysOn:
+		return exemplar.AlwaysOnFilter
+	default:
+		return exemplar.AlwaysOffFilter
+	}
+}
+
 type PrometheusConfig struct {
 	Enabled         bool
 	ConnectionStats bool
+	NetworkStats    bool
+	ResolverStats   bool
 	ListenAddr      string
 	Path            string
 	GraphqlCache    bool
+	ResponseCache   bool
 	EngineStats     EngineStatsConfig
 	CircuitBreaker  bool
 	CostStats       config.CostStats
@@ -38,6 +63,7 @@ type PrometheusConfig struct {
 	// Prometheus schema field usage configuration
 	PromSchemaFieldUsage PrometheusSchemaFieldUsage
 	Streams              bool
+	ExemplarFilter       ExemplarFilter
 }
 
 type PrometheusSchemaFieldUsage struct {
@@ -88,8 +114,11 @@ type LogExporterConfig struct {
 type OpenTelemetry struct {
 	Enabled         bool
 	ConnectionStats bool
+	NetworkStats    bool
+	ResolverStats   bool
 	RouterRuntime   bool
 	GraphqlCache    bool
+	ResponseCache   bool
 	CircuitBreaker  bool
 	CostStats       config.CostStats
 	EngineStats     EngineStatsConfig
@@ -99,9 +128,10 @@ type OpenTelemetry struct {
 	// Metric labels to exclude from the OTLP exporter.
 	ExcludeMetricLabels []*regexp.Regexp
 	// TestReader is used for testing purposes. If set, the reader will be used instead of the configured exporters.
-	TestReader  sdkmetric.Reader
-	Streams     bool
-	LogExporter LogExporterConfig
+	TestReader     sdkmetric.Reader
+	Streams        bool
+	LogExporter    LogExporterConfig
+	ExemplarFilter ExemplarFilter
 }
 
 func GetDefaultExporter(cfg *Config) *OpenTelemetryExporter {
@@ -170,7 +200,7 @@ func DefaultConfig(serviceVersion string) *Config {
 				{
 					Disabled: false,
 					Endpoint: "http://localhost:4318",
-					Exporter: otelconfig.ExporterOLTPHTTP,
+					Exporter: otelconfig.ExporterOTLPHTTP,
 					HTTPPath: otelconfig.DefaultMetricsPath,
 				},
 			},

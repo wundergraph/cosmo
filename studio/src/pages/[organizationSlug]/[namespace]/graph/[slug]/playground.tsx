@@ -1,13 +1,14 @@
 import { useApplyParams } from '@/components/analytics/use-apply-params';
-import { CodeViewer } from '@/components/code-viewer';
+import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { getGraphLayout, GraphContext, GraphPageLayout } from '@/components/layout/graph-layout';
 import { PageHeader } from '@/components/layout/head';
-import {
-  attachPlaygroundAPI,
-  CustomScripts,
-  detachPlaygroundAPI,
-  PreFlightScript,
-} from '@/components/playground/custom-scripts';
+import { attachPlaygroundAPI, CustomScripts, detachPlaygroundAPI } from '@/components/playground/custom-scripts';
+import { CopyOperation } from '@/components/playground/copy-operation';
+import { DefaultHeadersDialog } from '@/components/playground/default-headers/default-headers-dialog';
+import { GraphCollectionsProvider } from '@/components/playground/graph-collections/graph-collections-provider';
+import { collectionDeepLinkParams } from '@/lib/graph-collections';
+import { collectionsPlugin } from '@/components/playground/graph-collections/collections-panel';
+import { SaveOperationControl } from '@/components/playground/graph-collections/save-operation-control';
 import { PlanView } from '@/components/playground/plan-view';
 import { SharePlaygroundModal } from '@/components/playground/share-playground-modal';
 import { TraceContext, TraceView } from '@/components/playground/trace-view';
@@ -15,16 +16,7 @@ import { PlaygroundContext, PlaygroundView, QueryPlan, TabsState } from '@/compo
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
+import { Loader } from '@/components/ui/loader';
 import {
   Select,
   SelectContent,
@@ -37,100 +29,44 @@ import {
 } from '@/components/ui/select';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/components/ui/use-toast';
-import { SubmitHandler, useZodForm } from '@/hooks/use-form';
 import { useHydratePlaygroundStateFromUrl } from '@/hooks/use-hydrate-playground-state-from-url';
 import { useLocalStorage } from '@/hooks/use-local-storage';
 import { PLAYGROUND_DEFAULT_HEADERS_TEMPLATE, PLAYGROUND_DEFAULT_QUERY_TEMPLATE } from '@/lib/constants';
 import { NextPageWithLayout } from '@/lib/page';
+import { effectiveDefaultHeadersString, substituteHeadersFromEnv, validateHeaders } from '@/lib/playground-headers';
+import { CONFIG_TYPE_LABELS, ConfigType, isSchemaLoading, selectSchemaSdl, toConfigType } from '@/lib/schema-loading';
 import { parseSchema } from '@/lib/schema-helpers';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery } from '@connectrpc/connect-query';
 import { explorerPlugin } from '@graphiql/plugin-explorer';
 import { createGraphiQLFetcher } from '@graphiql/toolkit';
-import { SparklesIcon } from '@heroicons/react/24/outline';
+import { CosmoGraphiqlStorage } from '@/components/playground/graphiql-storage';
 import { Component2Icon, ExclamationTriangleIcon, MobileIcon } from '@radix-ui/react-icons';
 import { TooltipContent, TooltipTrigger } from '@radix-ui/react-tooltip';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
-  getClients,
   getFeatureFlagsInLatestCompositionByFederatedGraph,
   getFederatedGraphSDLByName,
+  getPlaygroundDefaultHeaders,
   getSubgraphSDLFromLatestComposition,
-  publishPersistedOperations,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform-PlatformService_connectquery';
-import {
-  PersistedOperation,
-  PublishedOperationStatus,
-  GetFeatureFlagsInLatestCompositionByFederatedGraphResponse,
-} from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import { GetFeatureFlagsInLatestCompositionByFederatedGraphResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { sentenceCase } from 'change-case';
-import crypto from 'crypto';
 import { GraphiQL } from 'graphiql';
 import { GraphQLSchema, parse, validate } from 'graphql';
 import { useTheme } from 'next-themes';
-import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
-import { createContext, PropsWithChildren, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, Fragment, PropsWithChildren, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaNetworkWired } from 'react-icons/fa';
-import { FiSave } from 'react-icons/fi';
 import { LuLayoutDashboard } from 'react-icons/lu';
 import { MdOutlineFeaturedPlayList } from 'react-icons/md';
-import { PiBracketsCurly, PiDevices, PiGraphLight } from 'react-icons/pi';
+import { PiBracketsCurly, PiGraphLight } from 'react-icons/pi';
 import { TbDevicesCheck } from 'react-icons/tb';
 import { useDebounce } from 'use-debounce';
 import { z } from 'zod';
-
-const validateHeaders = (headers: Record<string, string>) => {
-  for (const headersKey in headers) {
-    if (!/^[\^`\-\w!#$%&'*+.|~]+$/.test(headersKey)) {
-      throw new TypeError(`Header name must be a valid HTTP token [${headersKey}]`);
-    }
-  }
-};
-
-const substituteHeadersFromEnv = (headers: Record<string, string>, graphId: string) => {
-  const env = JSON.parse(localStorage.getItem('playground:env') || '{}');
-  const graphEnv: Record<string, any> | undefined = env[graphId];
-
-  if (!graphEnv) {
-    return headers;
-  }
-
-  const storedHeaders: Record<string, any> = {};
-
-  Object.entries(graphEnv).forEach(([key, value]) => {
-    if (value === 'true' || value === 'false') {
-      storedHeaders[key] = value === 'true';
-    } else if (!isNaN(value as any) && value !== '') {
-      storedHeaders[key] = Number(value);
-    } else {
-      storedHeaders[key] = value;
-    }
-  });
-
-  for (const key in headers) {
-    let value = headers[key];
-    const placeholderRegex = /{\s*{\s*(\w+)\s*}\s*}/g;
-
-    if (typeof value !== 'string') {
-      continue;
-    }
-
-    value = value.replace(placeholderRegex, (match, p1) => {
-      if (storedHeaders[p1] !== undefined) {
-        return storedHeaders[p1];
-      } else {
-        console.warn(`No value found for placeholder: ${p1}`);
-        return match;
-      }
-    });
-
-    headers[key] = value;
-  }
-
-  return headers;
-};
+import { groupFeatureSubgraphsByFlag, useFeatureSubgraphSchema } from '@/hooks/use-feature-subgraph-schema';
+import { SchemaNotFound } from '@/components/schema/schema-not-found';
 
 const executeScript = async (code: string | undefined, graphId: string) => {
   if (!code) {
@@ -287,209 +223,6 @@ const graphiQLFetch = async (
   }
 };
 
-const FormSchema = z.object({
-  clientId: z.string().optional(),
-  clientName: z.string().trim().min(1, 'The name cannot be empty'),
-});
-
-type Input = z.infer<typeof FormSchema>;
-
-const PersistOperation = () => {
-  const router = useRouter();
-  const slug = router.query.slug as string;
-  const namespace = router.query.namespace as string;
-
-  const { query } = useContext(TraceContext);
-
-  const [isOpen, setIsOpen] = useState(false);
-
-  const [isNew, setIsNew] = useState(false);
-
-  const { toast } = useToast();
-
-  const { mutate, isPending } = useMutation(publishPersistedOperations, {
-    onSuccess(data) {
-      if (data.response?.code !== EnumStatusCode.OK) {
-        toast({
-          variant: 'destructive',
-          title: 'Could not save operation',
-          description: data.response?.details ?? 'Please try again',
-        });
-        return;
-      }
-
-      if (data.operations.length > 0 && data.operations[0].status === PublishedOperationStatus.CONFLICT) {
-        toast({
-          variant: 'destructive',
-          title: 'Could not save operation',
-          description: 'There were conflicts detected while saving',
-        });
-        return;
-      }
-
-      toast({
-        title: 'Operation persisted successfully',
-      });
-
-      setIsOpen(false);
-    },
-  });
-
-  const { data, refetch } = useQuery(getClients, {
-    fedGraphName: slug,
-    namespace,
-  });
-
-  useEffect(() => {
-    if (isOpen) {
-      refetch();
-    }
-  }, [isOpen, refetch]);
-
-  const form = useZodForm<Input>({
-    schema: FormSchema,
-  });
-
-  const onSubmit: SubmitHandler<Input> = (formData) => {
-    const clientName = formData.clientId
-      ? data?.clients.find((c) => c.id === formData.clientId)?.name
-      : formData.clientName;
-
-    if (!query) {
-      toast({
-        description: 'Please save a valid query',
-      });
-      return;
-    }
-
-    if (!clientName) {
-      toast({
-        description: 'Please use a valid client name',
-      });
-      return;
-    }
-
-    const operations = [
-      new PersistedOperation({
-        id: crypto.createHash('sha256').update(query).digest('hex'),
-        contents: query,
-      }),
-    ];
-
-    mutate({
-      fedGraphName: slug,
-      clientName,
-      operations,
-      namespace,
-    });
-  };
-
-  if (!query) return null;
-
-  return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <Tooltip delayDuration={100}>
-        <TooltipTrigger asChild>
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="graphiql-toolbar-button">
-              <FiSave className="graphiql-toolbar-icon" />
-            </Button>
-          </DialogTrigger>
-        </TooltipTrigger>
-        <TooltipContent className="rounded-md border bg-background px-2 py-1">Persist Operation</TooltipContent>
-      </Tooltip>
-      <DialogContent className="grid max-w-4xl grid-cols-5 items-start divide-x">
-        <div className="scrollbar-custom col-span-3 h-full max-h-[450px] overflow-auto">
-          <CodeViewer code={query} />
-        </div>
-        <div className="col-span-2 flex h-full w-full flex-col pl-4">
-          <DialogHeader>
-            <DialogTitle>Persist Operation</DialogTitle>
-            <DialogDescription>Save query to persisted operations</DialogDescription>
-          </DialogHeader>
-          <div className="mt-4 flex-1">
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="flex h-full flex-col gap-y-6">
-                <FormField
-                  control={form.control}
-                  name="clientId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Client</FormLabel>
-                      <Select
-                        onValueChange={(val) => {
-                          if (!val) {
-                            setIsNew(true);
-                            form.setValue('clientName', '');
-                          } else {
-                            setIsNew(false);
-                            form.setValue('clientName', data?.clients.find((c) => c.id === val)?.name ?? '');
-                          }
-
-                          field.onChange(val);
-                        }}
-                        defaultValue={field.value}
-                      >
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select a client" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="">
-                            <span className="flex items-center gap-x-2">
-                              <SparklesIcon className="h-4 w-4" /> Create New
-                            </span>
-                          </SelectItem>
-                          {data?.clients?.map((c) => {
-                            return (
-                              <SelectItem key={c.id} value={c.id}>
-                                <span className="flex items-center gap-x-2">
-                                  <PiDevices className="h-4 w-4" /> {c.name}
-                                </span>
-                              </SelectItem>
-                            );
-                          })}
-                        </SelectContent>
-                      </Select>
-
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                {isNew && (
-                  <FormField
-                    control={form.control}
-                    name="clientName"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Enter name</FormLabel>
-                        <FormControl>
-                          <Input placeholder="Enter new client name" {...field} />
-                        </FormControl>
-
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
-                <Button
-                  isLoading={isPending}
-                  disabled={!form.formState.isValid}
-                  className="mt-auto w-full"
-                  type="submit"
-                >
-                  Save
-                </Button>
-              </form>
-            </Form>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
 const ResponseToolbar = () => {
   const { view, setView } = useContext(PlaygroundContext);
 
@@ -615,39 +348,94 @@ const ToggleClientValidation = () => {
   );
 };
 
-const ConfigSelect = () => {
-  const router = useRouter();
+type ConfigSelection = { load: string; type: ConfigType; featureFlag?: string };
 
+/** A feature subgraph can belong to more than one flag, so `load` alone does not identify it. */
+const configSelectionValue = (selection: ConfigSelection) => JSON.stringify(selection);
+
+const parseConfigSelection = (value: string): ConfigSelection => {
+  const { load, type, featureFlag } = JSON.parse(value) as Record<string, string | undefined>;
+  return {
+    load: load ?? '',
+    type: toConfigType(type),
+    featureFlag,
+  };
+};
+
+const ConfigSelect = () => {
   const graphContext = useContext(GraphContext);
   const subgraphs = graphContext?.subgraphs;
-  const compositionFlagsData = useCompositionFlags();
+  const { data: compositionFlagsData, isLoading: isLoadingCompositionFlags } = useCompositionFlags();
   const featureFlags = compositionFlagsData?.featureFlags ?? [];
+  const featureSubgraphsByFlag = useMemo(
+    () => groupFeatureSubgraphsByFlag(compositionFlagsData?.featureSubgraphs ?? []),
+    [compositionFlagsData?.featureSubgraphs],
+  );
 
-  const selected = (router.query.load as string) || graphContext?.graph?.id || '';
-  const type = (router.query.type as string) || 'graph';
+  const [selected] = useQueryState('load', parseAsString.withDefault(graphContext?.graph?.id || ''));
+  const [type] = useQueryState('type');
+  const configType = toConfigType(type);
+  const [activeFeatureFlag] = useQueryState('featureFlag', parseAsString.withDefault(''));
 
   const applyParams = useApplyParams();
 
+  const currentValue = configSelectionValue({
+    load: selected,
+    type: configType,
+    featureFlag: configType === 'featureSubgraph' ? activeFeatureFlag : undefined,
+  });
+
+  const selectedName = useMemo(() => {
+    switch (configType) {
+      case 'graph': {
+        return graphContext?.graph?.name;
+      }
+      case 'featureFlag': {
+        return featureFlags.find((featureFlag) => featureFlag.id === selected)?.name;
+      }
+      case 'featureSubgraph': {
+        const featureFlag = featureFlags.find(({ name }) => name === activeFeatureFlag);
+        return (featureSubgraphsByFlag[featureFlag?.id ?? ''] ?? []).find(({ id }) => id === selected)?.name;
+      }
+      case 'subgraph': {
+        return subgraphs?.find((subgraph) => subgraph.id === selected)?.name;
+      }
+    }
+  }, [
+    configType,
+    graphContext?.graph?.name,
+    featureFlags,
+    featureSubgraphsByFlag,
+    subgraphs,
+    selected,
+    activeFeatureFlag,
+  ]);
+
+  const selectedLabel = selectedName ?? (isLoadingCompositionFlags ? '' : 'Unavailable');
+
   return (
     <div className="ml-1 flex items-center gap-x-2 pl-3">
-      <span className="text-sm text-muted-foreground">
-        Querying {type === 'featureFlag' ? 'Feature flag' : type === 'subgraph' ? 'Subgraph' : 'Graph'} :
-      </span>
+      <span className="text-sm text-muted-foreground">Querying {CONFIG_TYPE_LABELS[configType]} :</span>
       <Select
-        value={`{ "load": "${selected}", "type": "${type}" }`}
+        value={currentValue}
         onValueChange={(value) => {
-          applyParams(JSON.parse(value));
+          const selection = parseConfigSelection(value);
+          applyParams({
+            load: selection.load,
+            type: selection.type,
+            featureFlag: selection.featureFlag ?? null,
+          });
         }}
       >
         <SelectTrigger className="ml-1 mr-4 flex h-8 w-auto gap-x-2 border-0 bg-transparent pl-3 pr-1 shadow-none data-[state=open]:bg-accent data-[state=open]:text-accent-foreground hover:bg-accent hover:text-accent-foreground focus:ring-0 md:ml-0">
-          <SelectValue />
+          <SelectValue aria-label={selectedLabel}>{selectedLabel}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
             <SelectLabel className="mb-1 flex flex-row items-center justify-start gap-x-1 text-[0.7rem] uppercase tracking-wider">
               <PiGraphLight className="h-3 w-3" /> Graph
             </SelectLabel>
-            <SelectItem value={`{ "load": "${graphContext?.graph?.id ?? ''}", "type": "graph" }`}>
+            <SelectItem value={configSelectionValue({ load: graphContext?.graph?.id ?? '', type: 'graph' })}>
               {graphContext?.graph?.name}
             </SelectItem>
           </SelectGroup>
@@ -659,10 +447,25 @@ const ConfigSelect = () => {
                 <SelectLabel className="mb-1 flex flex-row items-center justify-start gap-x-1 text-[0.7rem] uppercase tracking-wider">
                   <MdOutlineFeaturedPlayList className="h-3 w-3" /> Feature Flags
                 </SelectLabel>
-                {featureFlags.map(({ name, id }) => (
-                  <SelectItem key={id} value={`{ "load": "${id}", "type": "featureFlag" }`}>
-                    {name}
-                  </SelectItem>
+                {featureFlags.map((featureFlag) => (
+                  <Fragment key={featureFlag.id}>
+                    <SelectItem value={configSelectionValue({ load: featureFlag.id, type: 'featureFlag' })}>
+                      {featureFlag.name}
+                    </SelectItem>
+                    {(featureSubgraphsByFlag[featureFlag.id] ?? []).map((featureSubgraph) => (
+                      <SelectItem
+                        key={`${featureFlag.id}:${featureSubgraph.id}`}
+                        className="pl-8"
+                        value={configSelectionValue({
+                          load: featureSubgraph.id,
+                          type: 'featureSubgraph',
+                          featureFlag: featureFlag.name,
+                        })}
+                      >
+                        {featureSubgraph.name}
+                      </SelectItem>
+                    ))}
+                  </Fragment>
                 ))}
               </SelectGroup>
             </>
@@ -675,7 +478,7 @@ const ConfigSelect = () => {
                   <Component2Icon className="h-3 w-3" /> Subgraphs
                 </SelectLabel>
                 {subgraphs.map(({ name, id }) => (
-                  <SelectItem key={id} value={`{ "load": "${id}", "type": "subgraph" }`}>
+                  <SelectItem key={id} value={configSelectionValue({ load: id, type: 'subgraph' })}>
                     {name}
                   </SelectItem>
                 ))}
@@ -692,21 +495,21 @@ const PlaygroundPortal = () => {
   const responseToolbar = document.getElementById('response-toolbar');
   const artDiv = document.getElementById('art-visualization');
   const plannerDiv = document.getElementById('planner-visualization');
-  const saveDiv = document.getElementById('save-button');
   const toggleClientValidation = document.getElementById('toggle-client-validation');
   const scriptsSection = document.getElementById('scripts-section');
-  const preFlightScriptSection = document.getElementById('pre-flight-script-section');
+  const defaultHeadersSection = document.getElementById('default-headers-section');
   const shareButton = document.getElementById('share-button');
+  const copyButton = document.getElementById('copy-button');
 
   if (
     !responseToolbar ||
     !artDiv ||
     !plannerDiv ||
-    !saveDiv ||
     !toggleClientValidation ||
     !scriptsSection ||
     !shareButton ||
-    !preFlightScriptSection
+    !copyButton ||
+    !defaultHeadersSection
   ) {
     return null;
   }
@@ -716,35 +519,56 @@ const PlaygroundPortal = () => {
       {createPortal(<ResponseToolbar />, responseToolbar)}
       {createPortal(<PlanView />, plannerDiv)}
       {createPortal(<TraceView />, artDiv)}
-      {createPortal(<PersistOperation />, saveDiv)}
       {createPortal(<ToggleClientValidation />, toggleClientValidation)}
       {createPortal(<CustomScripts />, scriptsSection)}
-      {createPortal(<PreFlightScript />, preFlightScriptSection)}
       {createPortal(<SharePlaygroundModal />, shareButton)}
+      {createPortal(<CopyOperation />, copyButton)}
+      {createPortal(<DefaultHeadersDialog />, defaultHeadersSection)}
     </>
   );
 };
 
 const PlaygroundPage: NextPageWithLayout = () => {
-  const router = useRouter();
-  const operation = router.query.operation as string;
-  const variables = router.query.variables as string;
+  const [operation] = useQueryState('operation');
+  const [variables] = useQueryState('variables');
 
   const graphContext = useContext(GraphContext);
 
-  const loadSchemaGraphId = (router.query.load as string) || graphContext?.graph?.id || '';
-  const type = (router.query.type as string) || 'graph';
+  const [loadSchemaGraphId] = useQueryState('load', parseAsString.withDefault(graphContext?.graph?.id || ''));
+  const [type] = useQueryState('type');
+  const configType = toConfigType(type);
+  const [activeFeatureFlag] = useQueryState('featureFlag', parseAsString.withDefault(''));
 
-  const compositionFlagsData = useCompositionFlags();
+  const { data: compositionFlagsData, isLoading: isLoadingCompositionFlags } = useCompositionFlags();
 
-  const { data, isLoading: isLoadingGraphSchema } = useQuery(getFederatedGraphSDLByName, {
-    name: graphContext?.graph?.name,
-    namespace: graphContext?.graph?.namespace,
-    featureFlagName:
-      type === 'featureFlag'
-        ? (compositionFlagsData?.featureFlags ?? []).find((f) => f.id === loadSchemaGraphId)?.name
-        : undefined,
-  });
+  const {
+    featureSubgraph: activeFeatureSubgraph,
+    sdl: featureSubgraphSdl,
+    isLoading: isLoadingFeatureSubgraphSchema,
+  } = useFeatureSubgraphSchema(
+    compositionFlagsData,
+    configType === 'featureSubgraph'
+      ? { featureFlagName: activeFeatureFlag, subgraphId: loadSchemaGraphId }
+      : undefined,
+  );
+
+  const { data, isLoading: isLoadingGraphSchema } = useQuery(
+    getFederatedGraphSDLByName,
+    {
+      name: graphContext?.graph?.name,
+      namespace: graphContext?.graph?.namespace,
+      featureFlagName:
+        configType === 'featureFlag'
+          ? (compositionFlagsData?.featureFlags ?? []).find((f) => f.id === loadSchemaGraphId)?.name
+          : undefined,
+    },
+    {
+      // A subgraph or feature subgraph selection shows its own schema, so this response, the
+      // largest on the page, would only be fetched and discarded. A flag selection waits for the
+      // flag list, without which featureFlagName is undefined and the base graph answers instead.
+      enabled: configType === 'graph' || (configType === 'featureFlag' && !isLoadingCompositionFlags),
+    },
+  );
 
   const { data: subgraphData, isLoading: isLoadingSubgraphSchema } = useQuery(
     getSubgraphSDLFromLatestComposition,
@@ -754,15 +578,53 @@ const PlaygroundPage: NextPageWithLayout = () => {
       namespace: graphContext?.graph?.namespace,
     },
     {
-      enabled: !!loadSchemaGraphId && loadSchemaGraphId !== graphContext?.graph?.id && type === 'subgraph',
+      enabled: !!loadSchemaGraphId && loadSchemaGraphId !== graphContext?.graph?.id && configType === 'subgraph',
     },
   );
 
-  const isLoading = isLoadingGraphSchema || isLoadingSubgraphSchema;
+  const isLoading = isSchemaLoading({
+    isLoadingGraphSchema,
+    isLoadingSubgraphSchema,
+    isLoadingFeatureSubgraphSchema,
+    isLoadingCompositionFlags,
+    isFeatureSubgraphSelected: configType === 'featureSubgraph',
+  });
+
+  const { data: defaultHeadersData, isLoading: isLoadingDefaultHeaders } = useQuery(
+    getPlaygroundDefaultHeaders,
+    {
+      federatedGraphName: graphContext?.graph?.name,
+      namespace: graphContext?.graph?.namespace,
+    },
+    {
+      enabled: !!graphContext?.graph?.name,
+      retry: 1,
+      // These change only when someone edits them in the dialog (which
+      // refetches explicitly); no need to re-fetch on every window focus.
+      staleTime: 5 * 60 * 1000,
+    },
+  );
+
+  const effectiveDefaultHeaders = useMemo(() => {
+    return effectiveDefaultHeadersString(
+      (defaultHeadersData?.graphHeaders ?? []).map((h) => ({ key: h.key, value: h.value })),
+      (defaultHeadersData?.personalHeaders ?? []).map((h) => ({ key: h.key, value: h.value })),
+    );
+  }, [defaultHeadersData]);
+
+  // A flag that left the latest composition leaves the selection unresolvable. The endpoint is
+  // unknown too, so there is nothing for GraphiQL to introspect and it would fail silently.
+  const isUnresolvedFeatureSubgraph = configType === 'featureSubgraph' && !isLoading && !activeFeatureSubgraph;
 
   const schema = useMemo(() => {
-    return parseSchema(subgraphData?.sdl || data?.clientSchema)?.ast ?? null;
-  }, [data?.clientSchema, subgraphData?.sdl]);
+    const sdl = selectSchemaSdl(configType, {
+      featureSubgraph: featureSubgraphSdl,
+      subgraph: subgraphData?.sdl,
+      graph: data?.clientSchema,
+    });
+
+    return parseSchema(sdl)?.ast ?? null;
+  }, [configType, data?.clientSchema, featureSubgraphSdl, subgraphData?.sdl]);
 
   const [query, setQuery] = useState<string | undefined>(operation ? decodeURIComponent(operation) : undefined);
 
@@ -780,6 +642,10 @@ const PlaygroundPage: NextPageWithLayout = () => {
   });
   const [tempHeaders, setTempHeaders] = useState<any>();
 
+  const graphId = graphContext?.graph?.id ?? 'unknown';
+
+  const graphiqlStorage = useMemo(() => new CosmoGraphiqlStorage(graphId), [graphId]);
+
   useEffect(() => {
     if (!storedHeaders || tempHeaders) {
       return;
@@ -794,7 +660,31 @@ const PlaygroundPage: NextPageWithLayout = () => {
     setStoredHeaders(tempHeaders);
   }, [setStoredHeaders, tempHeaders]);
 
-  const [headers, setHeaders] = useState(PLAYGROUND_DEFAULT_HEADERS_TEMPLATE);
+  // What GraphiQL will restore into the header editor, or null on a first visit.
+  // Guarded because this page server-renders and localStorage is client-only.
+  const persistedHeaders = useMemo(
+    () => (typeof window === 'undefined' ? null : graphiqlStorage.getItem('graphiql:headers')),
+    [graphiqlStorage],
+  );
+
+  // `headers` mirrors GraphiQL's header editor for the two consumers below that are not
+  // GraphiQL (the query plan request and TraceContext). GraphiQL never reports the
+  // editor's initial value - its change handler is attached after construction - so the
+  // mirror has to be seeded rather than waited for.
+  const [headers, setHeaders] = useState<string>(() => persistedHeaders ?? effectiveDefaultHeaders);
+
+  // The defaults query is usually still in flight on the first render, so the seed above
+  // falls back to the built-in template. Adopt the real defaults once they resolve, but
+  // only on a first visit and only while untouched: a restored tab and anything the user
+  // has typed both take precedence over a default.
+  useEffect(() => {
+    if (persistedHeaders !== null) {
+      return;
+    }
+
+    setHeaders((current) => (current === PLAYGROUND_DEFAULT_HEADERS_TEMPLATE ? effectiveDefaultHeaders : current));
+  }, [persistedHeaders, effectiveDefaultHeaders]);
+
   const [response, setResponse] = useState<string>('');
 
   const [plan, setPlan] = useState<QueryPlan | undefined>(undefined);
@@ -812,7 +702,20 @@ const PlaygroundPage: NextPageWithLayout = () => {
     tabs: [],
   });
 
+  const plugins = useMemo(() => [collectionsPlugin, explorerPlugin({ showAttribution: false })], []);
+
+  const [visiblePlugin, setVisiblePlugin] = useState<string | undefined>(undefined);
+
+  const [{ collectionId: linkedCollection, operationId: linkedOperation }] = useQueryStates(collectionDeepLinkParams);
+
+  useEffect(() => {
+    if ((linkedCollection || linkedOperation) && !visiblePlugin) {
+      setVisiblePlugin('Collections');
+    }
+  }, [linkedCollection, linkedOperation, visiblePlugin]);
+
   const [isHydrated, setIsHydrated] = useState(false);
+  const shouldPassEditorStateProps = !!operation;
   useHydratePlaygroundStateFromUrl(
     tabsState,
     setQuery,
@@ -824,6 +727,10 @@ const PlaygroundPage: NextPageWithLayout = () => {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (isLoadingDefaultHeaders) {
+      return;
+    }
+
     const responseToolbar = document.getElementById('response-toolbar');
     if (responseToolbar && isMounted) {
       return;
@@ -840,6 +747,16 @@ const PlaygroundPage: NextPageWithLayout = () => {
         div.className = 'flex items-center justify-center mx-2';
         header.append(div);
       }
+    }
+
+    const editors = document.getElementsByClassName('graphiql-editors')[0] as any as HTMLDivElement;
+
+    const defaultHeadersSection = document.getElementById('default-headers-section') ?? document.createElement('div');
+
+    if (editors && !defaultHeadersSection.isConnected) {
+      defaultHeadersSection.id = 'default-headers-section';
+      defaultHeadersSection.className = 'invisible';
+      editors.appendChild(defaultHeadersSection);
     }
 
     const editorToolsTabBar = document.getElementsByClassName('graphiql-editor-tools')[0] as any as HTMLDivElement;
@@ -859,13 +776,21 @@ const PlaygroundPage: NextPageWithLayout = () => {
       scriptsSection.id = 'scripts-section';
       scriptsSection.className = 'graphiql-editor hidden';
 
+      // childNodes[1] is the Headers tab; the default headers row belongs to it alone.
+      const HEADERS_TAB_INDEX = 1;
+
       tabs.forEach((e, index) =>
         e.addEventListener('click', () => {
           (e as HTMLButtonElement).className = 'graphiql-un-styled active';
           (sections[index] as HTMLDivElement).className = 'graphiql-editor';
           scriptsSection.className = 'graphiql-editor hidden';
+          defaultHeadersSection.className = index === HEADERS_TAB_INDEX ? '' : 'invisible';
         }),
       );
+
+      if ((tabs[HEADERS_TAB_INDEX] as HTMLButtonElement).classList.contains('active')) {
+        defaultHeadersSection.className = '';
+      }
 
       scriptsButton.onclick = (e) => {
         (tabs[0] as HTMLButtonElement).className = 'graphiql-un-styled';
@@ -873,6 +798,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
         (sections[0] as HTMLDivElement).className = 'graphiql-editor hidden';
         (sections[1] as HTMLDivElement).className = 'graphiql-editor hidden';
         scriptsSection.className = 'graphiql-editor';
+        defaultHeadersSection.className = 'invisible';
 
         scriptsButton.className = 'graphiql-un-styled active';
       };
@@ -885,14 +811,6 @@ const PlaygroundPage: NextPageWithLayout = () => {
 
       editorToolsTabBar.insertBefore(scriptsButton, editorToolsTabBar.childNodes[2]);
       editorToolsSection.appendChild(scriptsSection);
-    }
-
-    const editors = document.getElementsByClassName('graphiql-editors')[0] as any as HTMLDivElement;
-
-    if (editors) {
-      const preFlightScriptSection = document.createElement('div');
-      preFlightScriptSection.id = 'pre-flight-script-section';
-      editors.appendChild(preFlightScriptSection);
     }
 
     const responseSection = document.getElementsByClassName('graphiql-response')[0];
@@ -919,9 +837,16 @@ const PlaygroundPage: NextPageWithLayout = () => {
     const toolbar = document.getElementsByClassName('graphiql-toolbar')[0] as any as HTMLDivElement;
 
     if (toolbar) {
-      const saveButton = document.createElement('div');
-      saveButton.id = 'save-button';
-      toolbar.append(saveButton);
+      // graphiql's own copy button is hidden via css and replaced by this one, which can also copy the curl request
+      const graphiqlCopyButton = toolbar.querySelector('[aria-label^="Copy query"]');
+      const copyButton = document.createElement('div');
+      copyButton.id = 'copy-button';
+
+      if (graphiqlCopyButton) {
+        toolbar.insertBefore(copyButton, graphiqlCopyButton);
+      } else {
+        toolbar.append(copyButton);
+      }
 
       const toggleClientValidation = document.createElement('div');
       toggleClientValidation.id = 'toggle-client-validation';
@@ -954,9 +879,16 @@ const PlaygroundPage: NextPageWithLayout = () => {
   }, [query, isGraphiqlRendered]);
 
   const { routingUrl, subscriptionUrl } = useMemo(() => {
-    if (!loadSchemaGraphId || type === 'graph' || type === 'featureFlag') {
+    if (!loadSchemaGraphId || configType === 'graph' || configType === 'featureFlag') {
       const url = graphContext?.graph?.routingURL ?? '';
       return { routingUrl: url, subscriptionUrl: url.replace('http', 'ws') };
+    }
+
+    if (configType === 'featureSubgraph') {
+      return {
+        routingUrl: activeFeatureSubgraph?.routingUrl ?? '',
+        subscriptionUrl: activeFeatureSubgraph?.subscriptionUrl ?? '',
+      };
     }
 
     const subgraph = graphContext?.subgraphs?.find((s) => s.id === loadSchemaGraphId);
@@ -968,7 +900,15 @@ const PlaygroundPage: NextPageWithLayout = () => {
       routingUrl: subgraph.routingURL,
       subscriptionUrl: subgraph.subscriptionUrl,
     };
-  }, [graphContext?.graph?.routingURL, graphContext?.subgraphs, loadSchemaGraphId, type]);
+  }, [activeFeatureSubgraph, graphContext?.graph?.routingURL, graphContext?.subgraphs, loadSchemaGraphId, configType]);
+
+  const featureFlagName = useMemo(() => {
+    if (configType !== 'featureFlag') {
+      return undefined;
+    }
+
+    return (compositionFlagsData?.featureFlags ?? []).find((f) => f.id === loadSchemaGraphId)?.name;
+  }, [compositionFlagsData?.featureFlags, loadSchemaGraphId, configType]);
 
   const [status, setStatus] = useState<number>();
   const [statusText, setStatusText] = useState<string>();
@@ -992,9 +932,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
           args[0] as URL,
           args[1] as RequestInit,
           graphContext?.graph?.id || '',
-          type === 'featureFlag'
-            ? (compositionFlagsData?.featureFlags ?? []).find((f) => f.id === loadSchemaGraphId)?.name
-            : undefined,
+          featureFlagName,
         ),
     });
   }, [
@@ -1002,11 +940,9 @@ const PlaygroundPage: NextPageWithLayout = () => {
     subscriptionUrl,
     graphContext?.graphRequestToken,
     graphContext?.graph?.id,
-    compositionFlagsData?.featureFlags,
+    featureFlagName,
     schema,
     clientValidationEnabled,
-    type,
-    loadSchemaGraphId,
   ]);
 
   const [debouncedQuery] = useDebounce(query, 300);
@@ -1047,7 +983,7 @@ const PlaygroundPage: NextPageWithLayout = () => {
         requestHeaders = substituteHeadersFromEnv(requestHeaders, graphContext?.graph?.id);
         validateHeaders(requestHeaders);
 
-        if (type === 'featureFlag') {
+        if (configType === 'featureFlag') {
           const featureFlag = (compositionFlagsData?.featureFlags ?? []).find((f) => f.id === loadSchemaGraphId);
           if (featureFlag) {
             requestHeaders['X-Feature-Flag'] = featureFlag.name;
@@ -1086,26 +1022,12 @@ const PlaygroundPage: NextPageWithLayout = () => {
     loadSchemaGraphId,
     routingUrl,
     schema,
-    type,
+    configType,
     view,
   ]);
 
-  const { theme } = useTheme();
-
-  useEffect(() => {
-    if (theme === 'light') {
-      document.body.classList.add('graphiql-light');
-      document.body.classList.remove('graphiql-dark');
-    } else {
-      document.body.classList.add('graphiql-dark');
-      document.body.classList.remove('graphiql-light');
-    }
-
-    return () => {
-      document.body.classList.remove('graphiql-dark');
-      document.body.classList.remove('graphiql-light');
-    };
-  }, [theme]);
+  const { resolvedTheme } = useTheme();
+  const playgroundTheme = resolvedTheme === 'light' || resolvedTheme === 'dark' ? resolvedTheme : undefined;
 
   if (!graphContext?.graph) return null;
 
@@ -1120,6 +1042,8 @@ const PlaygroundPage: NextPageWithLayout = () => {
         setView,
         isHydrated,
         setIsHydrated,
+        routingUrl,
+        featureFlagName,
       }}
     >
       <TraceContext.Provider
@@ -1134,28 +1058,48 @@ const PlaygroundPage: NextPageWithLayout = () => {
           setClientValidationEnabled,
         }}
       >
-        <div className="hidden h-full flex-1 pl-2.5 md:flex">
-          <GraphiQL
-            shouldPersistHeaders
-            showPersistHeadersSettings={false}
-            fetcher={fetcher}
-            query={query}
-            variables={updatedVariables}
-            onEditQuery={setQuery}
-            headers={headers === PLAYGROUND_DEFAULT_HEADERS_TEMPLATE ? undefined : headers}
-            defaultHeaders={PLAYGROUND_DEFAULT_HEADERS_TEMPLATE}
-            onEditHeaders={setHeaders}
-            plugins={[
-              explorerPlugin({
-                showAttribution: false,
-              }),
-            ]}
-            // null stops introspection and undefined forces introspection if schema is null
-            schema={isLoading ? null : (schema ?? undefined)}
-            onTabChange={setTabsState}
-          />
-          {isMounted && <PlaygroundPortal />}
-        </div>
+        {/* Sits above GraphiQL so both the Collections plugin panel and the
+            toolbar's save control (each rendered inside GraphiQL) share one
+            set of tab-to-operation bindings. */}
+        <GraphCollectionsProvider graphId={graphId} tabsState={tabsState}>
+          <div className="hidden h-full flex-1 md:flex">
+            {isLoadingDefaultHeaders || !playgroundTheme ? (
+              <Loader fullscreen />
+            ) : isUnresolvedFeatureSubgraph ? (
+              <SchemaNotFound featureFlagName={activeFeatureFlag} />
+            ) : (
+              <>
+                <GraphiQL
+                  key={graphId}
+                  forcedTheme={playgroundTheme}
+                  shouldPersistHeaders
+                  showPersistHeadersSettings={false}
+                  fetcher={fetcher}
+                  query={shouldPassEditorStateProps ? query : undefined}
+                  variables={shouldPassEditorStateProps || variables ? updatedVariables : undefined}
+                  onEditQuery={setQuery}
+                  headers={headers === PLAYGROUND_DEFAULT_HEADERS_TEMPLATE ? undefined : headers}
+                  defaultHeaders={effectiveDefaultHeaders}
+                  onEditHeaders={setHeaders}
+                  visiblePlugin={visiblePlugin}
+                  plugins={plugins}
+                  // Rendered inside GraphiQL's own React tree, unlike the DOM
+                  // portals below, so it can reach the editor and tab APIs.
+                  toolbar={{ additionalComponent: SaveOperationControl }}
+                  // null stops introspection and undefined forces introspection if schema is null
+                  schema={isLoading ? null : (schema ?? undefined)}
+                  storage={graphiqlStorage}
+                  onTabChange={setTabsState}
+                  // When GraphiQL falls back to introspection, this makes it ask for deprecated input
+                  // fields and arguments. They are excluded by default, so an input object with only
+                  // deprecated fields would come back empty and fail schema building.
+                  inputValueDeprecation
+                />
+                {isMounted && <PlaygroundPortal />}
+              </>
+            )}
+          </div>
+        </GraphCollectionsProvider>
         <div className="flex flex-1 items-center justify-center md:hidden">
           <Alert className="m-8">
             <MobileIcon className="h-4 w-4" />
@@ -1170,9 +1114,12 @@ const PlaygroundPage: NextPageWithLayout = () => {
   );
 };
 
-const CompositionFlagsContext = createContext<GetFeatureFlagsInLatestCompositionByFederatedGraphResponse | undefined>(
-  undefined,
-);
+interface CompositionFlags {
+  data?: GetFeatureFlagsInLatestCompositionByFederatedGraphResponse;
+  isLoading: boolean;
+}
+
+const CompositionFlagsContext = createContext<CompositionFlags>({ isLoading: false });
 
 function useCompositionFlags() {
   return useContext(CompositionFlagsContext);
@@ -1180,7 +1127,7 @@ function useCompositionFlags() {
 
 const CompositionFlagsProvider = ({ children }: PropsWithChildren) => {
   const graphContext = useContext(GraphContext);
-  const { data: compositionFlagsData } = useQuery(
+  const { data, isLoading } = useQuery(
     getFeatureFlagsInLatestCompositionByFederatedGraph,
     {
       federatedGraphName: graphContext?.graph?.name,
@@ -1191,7 +1138,9 @@ const CompositionFlagsProvider = ({ children }: PropsWithChildren) => {
     },
   );
 
-  return <CompositionFlagsContext.Provider value={compositionFlagsData}>{children}</CompositionFlagsContext.Provider>;
+  const value = useMemo(() => ({ data, isLoading }), [data, isLoading]);
+
+  return <CompositionFlagsContext.Provider value={value}>{children}</CompositionFlagsContext.Provider>;
 };
 
 PlaygroundPage.getLayout = (page: ReactNode) => {

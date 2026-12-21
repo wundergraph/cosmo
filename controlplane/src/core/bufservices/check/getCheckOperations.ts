@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
@@ -12,6 +11,7 @@ import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { clamp, enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
+import type { PlainMessage } from '../../../types/index.js';
 
 export function getCheckOperations(
   opts: RouterOptions,
@@ -33,6 +33,8 @@ export function getCheckOperations(
 
     if (!graph) {
       return {
+        canOverrideCheckChanges: false,
+        canIgnoreOperations: false,
         response: {
           code: EnumStatusCode.ERR_NOT_FOUND,
           details: 'Requested graph does not exist',
@@ -66,6 +68,8 @@ export function getCheckOperations(
 
     if (!check || !checkDetails) {
       return {
+        canOverrideCheckChanges: false,
+        canIgnoreOperations: false,
         response: {
           code: EnumStatusCode.ERR_NOT_FOUND,
           details: 'Requested check not found',
@@ -114,7 +118,11 @@ export function getCheckOperations(
         ignoreAllOverrides,
       });
 
+    const checkedSubgraphTargets = await schemaCheckRepo.getCheckedSubgraphTargets({ checkId: check.id });
+
     return {
+      canOverrideCheckChanges: authContext.rbac.canOverrideCheckChanges(graph, checkedSubgraphTargets),
+      canIgnoreOperations: authContext.rbac.canManageOverrides(graph),
       response: {
         code: EnumStatusCode.OK,
       },

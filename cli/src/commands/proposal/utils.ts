@@ -1,10 +1,49 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { create } from '@bufbuild/protobuf';
 import { program } from 'commander';
 import pc from 'picocolors';
 import { resolve } from 'pathe';
-import { Label } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import { LabelSchema } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
+import type { Label } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { splitLabel } from '@wundergraph/cosmo-shared';
+import type { Client } from '../../core/client/client.js';
+import { getBaseHeaders } from '../../core/config.js';
+
+export const getProposalsByFederatedGraph = ({
+  client,
+  federatedGraphName,
+  namespace,
+  proposalName,
+  startDate,
+  endDate,
+  limit,
+  offset,
+}: {
+  client: Client;
+  federatedGraphName: string;
+  namespace?: string;
+  proposalName?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+  offset?: number;
+}) => {
+  return client.platform.getProposalsByFederatedGraph(
+    {
+      federatedGraphName,
+      namespace,
+      proposalName,
+      startDate,
+      endDate,
+      limit,
+      offset,
+    },
+    {
+      headers: getBaseHeaders(),
+    },
+  );
+};
 
 // Define interfaces for parsing parameters
 interface SubgraphParams {
@@ -82,7 +121,7 @@ export const processProposalSubgraphs = async ({
       if (part.startsWith('labels:')) {
         const labelsStr = part.slice('labels:'.length);
         const labelStrings = labelsStr.trim().split(' ');
-        labels = labelStrings.map((label: string) => new Label(splitLabel(label)));
+        labels = labelStrings.map((label: string) => create(LabelSchema, splitLabel(label)));
       } else {
         const [key, value] = part.split(':');
         if (key && value) {

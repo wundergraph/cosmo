@@ -1,7 +1,6 @@
 {
   "name": "@wundergraph/protographic",
-  "version": "0.23.4",
-  "module": "src/index.ts",
+  "version": "0.25.7",
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -45,6 +44,6 @@
     "@wundergraph/cosmo-connect": "workspace:*",
     "graphql": "catalog:",
     "lodash-es": "catalog:",
-    "protobufjs": "^7.5.5"
+    "protobufjs": "^7.6.0"
   }
 }

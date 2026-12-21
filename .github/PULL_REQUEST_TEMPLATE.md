@@ -11,11 +11,11 @@ Please ensure your PR title follows the Conventional Commits specification, usin
 
 Examples of good PR titles:
 
-- 💥feat!: change implementation in an non-backward compatible way
-- ✨feat(auth): add support for OAuth2 login
-- 🐞fix(router): add support for custom metrics
-- 📚docs(README): update installation instructions
-- 🧹chore(deps): bump dependencies to latest versions
+- feat!: change implementation in an non-backward compatible way
+- feat(auth): add support for OAuth2 login
+- fix(router): add support for custom metrics
+- docs(README): update installation instructions
+- chore(deps): bump dependencies to latest versions
 -->
 
 @coderabbitai summary
@@ -25,6 +25,7 @@ Examples of good PR titles:
 - [ ] I have discussed my proposed changes in an issue and have received approval to proceed.
 - [ ] I have followed the coding standards of the project.
 - [ ] Tests or benchmarks have been added or updated.
+- [ ] If applicable, I have provided instructions for reviewers for [manually validating my changes](https://github.com/wundergraph/cosmo/blob/main/CONTRIBUTING.md#pull-requests-conventions).
 - [ ] Documentation has been updated on [https://github.com/wundergraph/docs-website](https://github.com/wundergraph/docs-website).
 - [ ] I have read the [Contributors Guide](https://github.com/wundergraph/cosmo/blob/main/CONTRIBUTING.md).
 

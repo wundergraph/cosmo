@@ -11,7 +11,6 @@ import {
   INTERFACE,
   invalidDirectiveError,
   invalidInlineFragmentTypeConditionErrorMessage,
-  invalidInlineFragmentTypeErrorMessage,
   invalidProvidesOrRequiresDirectivesError,
   invalidSelectionOnUnionErrorMessage,
   invalidSelectionSetDefinitionErrorMessage,
@@ -46,6 +45,7 @@ import {
   SCHEMA_QUERY_DEFINITION,
 } from '../utils/utils';
 import {
+  createSubgraph,
   federateSubgraphsSuccess,
   normalizeString,
   normalizeSubgraphFailure,
@@ -383,7 +383,8 @@ describe('openfed_FieldSet tests', () => {
       expect(errors).toHaveLength(1);
       expect(errors[0]).toStrictEqual(
         invalidProvidesOrRequiresDirectivesError(REQUIRES, [
-          ` On field "Entity.age":\n -` + invalidInlineFragmentTypeErrorMessage('... on I { name }', [], 'I', 'Entity'),
+          ` On field "Entity.age":\n -` +
+            invalidInlineFragmentTypeConditionErrorMessage('... on I { name }', [], 'I', OBJECT, 'Entity', INTERFACE),
         ]),
       );
       expect(warnings).toHaveLength(0);
@@ -479,6 +480,7 @@ describe('openfed_FieldSet tests', () => {
               OBJECT,
               INTERFACE,
               'I',
+              OBJECT,
             ),
         ]),
       );
@@ -539,6 +541,7 @@ describe('openfed_FieldSet tests', () => {
               'AnotherObject',
               UNION,
               'U',
+              OBJECT,
             ),
         ]),
       );
@@ -745,16 +748,15 @@ describe('openfed_FieldSet tests', () => {
         nonExternalConditionalFieldWarning('Entity.name', naaaa.name, 'Entity.__typename', '__typename', REQUIRES),
       );
       expect(schemaToSortedNormalizedString(schema)).toBe(
-        normalizeString(
-          KEY_DIRECTIVE +
-            REQUIRES_DIRECTIVE +
-            `
+        normalizeString(`
+          ${KEY_DIRECTIVE}
+          ${REQUIRES_DIRECTIVE}
           type Entity @key(fields: "id") {
             id: ID!
             name: String! @requires(fields: "__typename")
-          }` +
-            OPENFED_FIELD_SET,
-        ),
+          }
+          ${OPENFED_FIELD_SET}
+        `),
       );
       expect(configurationDataByTypeName).toStrictEqual(
         new Map<TypeName, ConfigurationData>([
@@ -1224,6 +1226,322 @@ describe('openfed_FieldSet tests', () => {
               STRING_SCALAR,
               kindToNodeType(Kind.SCALAR_TYPE_DEFINITION),
             ),
+        ]),
+      );
+    });
+
+    test('that __typename is valid on a Union', () => {
+      const a = createSubgraph(
+        'a',
+        `
+        type Entity @key(fields: "id") @shareable {
+          id: ID!
+          name: String! @requires(fields: "union { __typename }")
+          union: Union! @external
+        }
+        
+        type Object @shareable {
+          id: ID!
+        }
+        
+        type Query {
+          entities: [Entity!]!
+        }
+        
+        union Union = Object
+        `,
+      );
+      const b = createSubgraph(
+        'b',
+        `
+        type Entity @key(fields: "id") @shareable {
+          id: ID!
+          union: Union!
+        }
+        
+        type Object @shareable {
+          id: ID!
+        }
+        
+        union Union = Object
+        `,
+      );
+      const { federatedGraphClientSchema, federatedGraphSchema, subgraphConfigBySubgraphName, warnings } =
+        federateSubgraphsSuccess([a, b], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(warnings).toHaveLength(0);
+      expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(
+        normalizeString(
+          `
+          ${SCHEMA_QUERY_DEFINITION}
+          
+        type Entity {
+          id: ID!
+          name: String!
+          union: Union!
+        }
+        
+        type Object {
+          id: ID!
+        }
+        
+        type Query {
+          entities: [Entity!]!
+        }
+        
+        union Union = Object
+          `,
+        ),
+      );
+      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+        normalizeString(
+          `
+          ${SCHEMA_QUERY_DEFINITION}
+          
+        type Entity {
+          id: ID!
+          name: String!
+          union: Union!
+        }
+        
+        type Object {
+          id: ID!
+        }
+        
+        type Query {
+          entities: [Entity!]!
+        }
+        
+        union Union = Object
+          `,
+        ),
+      );
+      const aConfig = subgraphConfigBySubgraphName.get(a.name);
+      expect(aConfig).toBeDefined();
+      expect(aConfig!.configurationDataByTypeName).toStrictEqual(
+        new Map<TypeName, ConfigurationData>([
+          [
+            'Entity',
+            {
+              externalFieldNames: new Set<FieldName>(['union']),
+              fieldNames: new Set<FieldName>(['id', 'name']),
+              isRootNode: true,
+              keys: [
+                {
+                  fieldName: '',
+                  selectionSet: 'id',
+                },
+              ],
+              requires: [
+                {
+                  fieldName: 'name',
+                  selectionSet: 'union { __typename }',
+                },
+              ],
+              typeName: 'Entity',
+            },
+          ],
+          [
+            'Object',
+            {
+              fieldNames: new Set<FieldName>(['id']),
+              isRootNode: false,
+              typeName: 'Object',
+            },
+          ],
+          [
+            QUERY,
+            {
+              fieldNames: new Set<FieldName>(['entities']),
+              isRootNode: true,
+              typeName: QUERY,
+            },
+          ],
+        ]),
+      );
+      const bConfig = subgraphConfigBySubgraphName.get(b.name);
+      expect(bConfig).toBeDefined();
+      expect(bConfig!.configurationDataByTypeName).toStrictEqual(
+        new Map<TypeName, ConfigurationData>([
+          [
+            'Entity',
+            {
+              fieldNames: new Set<FieldName>(['id', 'union']),
+              isRootNode: true,
+              keys: [
+                {
+                  fieldName: '',
+                  selectionSet: 'id',
+                },
+              ],
+              typeName: 'Entity',
+            },
+          ],
+          [
+            'Object',
+            {
+              fieldNames: new Set<FieldName>(['id']),
+              isRootNode: false,
+              typeName: 'Object',
+            },
+          ],
+        ]),
+      );
+    });
+
+    test('that __typename is valid on a Union with another selection', () => {
+      const a = createSubgraph(
+        'a',
+        `
+        type Entity @key(fields: "id") @shareable {
+          id: ID!
+          name: String! @requires(fields: "union { __typename ... on Object { id } }")
+          union: Union! @external
+        }
+        
+        type Object @shareable {
+          id: ID!
+        }
+        
+        type Query {
+          entities: [Entity!]!
+        }
+        
+        union Union = Object
+        `,
+      );
+      const b = createSubgraph(
+        'b',
+        `
+        type Entity @key(fields: "id") @shareable {
+          id: ID!
+          union: Union!
+        }
+        
+        type Object @shareable {
+          id: ID!
+        }
+        
+        union Union = Object
+        `,
+      );
+      const { federatedGraphClientSchema, federatedGraphSchema, subgraphConfigBySubgraphName, warnings } =
+        federateSubgraphsSuccess([a, b], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(warnings).toHaveLength(0);
+      expect(schemaToSortedNormalizedString(federatedGraphClientSchema)).toBe(
+        normalizeString(
+          `
+          ${SCHEMA_QUERY_DEFINITION}
+          
+        type Entity {
+          id: ID!
+          name: String!
+          union: Union!
+        }
+        
+        type Object {
+          id: ID!
+        }
+        
+        type Query {
+          entities: [Entity!]!
+        }
+        
+        union Union = Object
+          `,
+        ),
+      );
+      expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+        normalizeString(
+          `
+          ${SCHEMA_QUERY_DEFINITION}
+          
+        type Entity {
+          id: ID!
+          name: String!
+          union: Union!
+        }
+        
+        type Object {
+          id: ID!
+        }
+        
+        type Query {
+          entities: [Entity!]!
+        }
+        
+        union Union = Object
+          `,
+        ),
+      );
+      const aConfig = subgraphConfigBySubgraphName.get(a.name);
+      expect(aConfig).toBeDefined();
+      expect(aConfig!.configurationDataByTypeName).toStrictEqual(
+        new Map<TypeName, ConfigurationData>([
+          [
+            'Entity',
+            {
+              externalFieldNames: new Set<FieldName>(['union']),
+              fieldNames: new Set<FieldName>(['id', 'name']),
+              isRootNode: true,
+              keys: [
+                {
+                  fieldName: '',
+                  selectionSet: 'id',
+                },
+              ],
+              requires: [
+                {
+                  fieldName: 'name',
+                  selectionSet: 'union { __typename ... on Object { id } }',
+                },
+              ],
+              typeName: 'Entity',
+            },
+          ],
+          [
+            'Object',
+            {
+              fieldNames: new Set<FieldName>(['id']),
+              isRootNode: false,
+              typeName: 'Object',
+            },
+          ],
+          [
+            QUERY,
+            {
+              fieldNames: new Set<FieldName>(['entities']),
+              isRootNode: true,
+              typeName: QUERY,
+            },
+          ],
+        ]),
+      );
+      const bConfig = subgraphConfigBySubgraphName.get(b.name);
+      expect(bConfig).toBeDefined();
+      expect(bConfig!.configurationDataByTypeName).toStrictEqual(
+        new Map<TypeName, ConfigurationData>([
+          [
+            'Entity',
+            {
+              fieldNames: new Set<FieldName>(['id', 'union']),
+              isRootNode: true,
+              keys: [
+                {
+                  fieldName: '',
+                  selectionSet: 'id',
+                },
+              ],
+              typeName: 'Entity',
+            },
+          ],
+          [
+            'Object',
+            {
+              fieldNames: new Set<FieldName>(['id']),
+              isRootNode: false,
+              typeName: 'Object',
+            },
+          ],
         ]),
       );
     });

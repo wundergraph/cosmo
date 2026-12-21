@@ -1,18 +1,19 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   CreateFeatureFlagRequest,
   CreateFeatureFlagResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { PlainMessage } from '../../../types/index.js';
+import { UnauthorizedError } from '../../errors/errors.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FeatureFlagRepository } from '../../repositories/FeatureFlagRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError, isValidLabels } from '../../util.js';
-import { UnauthorizedError } from '../../errors/errors.js';
 import { CompositionService } from '../../services/CompositionService.js';
+import { flushMapperIntoResponse, RouterConfigMapperUpdater } from '../../services/RouterConfigMapperUpdater.js';
+import { enrichLogger, getLogger, handleError, isValidLabels } from '../../util.js';
 
 export function createFeatureFlag(
   opts: RouterOptions,
@@ -52,22 +53,20 @@ export function createFeatureFlag(
       throw new UnauthorizedError();
     }
 
-    const feature = await orgRepo.getFeature({
+    const { limit: featureFlagLimit } = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'feature-flags',
     });
 
-    const limit = feature?.limit === -1 ? undefined : feature?.limit;
-
-    if (limit !== undefined && limit !== null) {
+    if (featureFlagLimit !== undefined) {
       const count = await featureFlagRepo.count(authContext.organizationId);
-      if (count >= limit) {
+      if (count >= featureFlagLimit) {
         return {
           response: {
             code: EnumStatusCode.ERR_LIMIT_REACHED,
             details:
               `The organization "${authContext.organizationSlug}" has already reached its limit of` +
-              ` ${limit} feature flag${limit === 1 ? '' : 's'}.`,
+              ` ${featureFlagLimit} feature flag${featureFlagLimit === 1 ? '' : 's'}.`,
           },
           compositionErrors: [],
           deploymentErrors: [],
@@ -153,7 +152,7 @@ export function createFeatureFlag(
       auditableDisplayName: featureFlag.name,
       apiKeyName: authContext.apiKeyName,
       actorDisplayName: authContext.userDisplayName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: namespace.id,
       targetNamespaceDisplayName: namespace.name,
     });
@@ -188,6 +187,14 @@ export function createFeatureFlag(
       };
     }
 
+    const mapperUpdater = new RouterConfigMapperUpdater(
+      opts.db,
+      opts.lockAdapter,
+      authContext.organizationId,
+      logger,
+      opts.blobStorage,
+    );
+
     const { deploymentErrors, compositionErrors, compositionWarnings } = await opts.db.transaction((tx) => {
       const compositionService = new CompositionService(
         tx,
@@ -198,6 +205,7 @@ export function createFeatureFlag(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
+        mapperUpdater,
       );
 
       return compositionService.composeAndDeployFeatureFlag({
@@ -206,7 +214,7 @@ export function createFeatureFlag(
       });
     });
 
-    return {
+    return flushMapperIntoResponse(mapperUpdater, {
       response: {
         code:
           compositionErrors.length > 0
@@ -218,6 +226,6 @@ export function createFeatureFlag(
       compositionErrors,
       deploymentErrors,
       compositionWarnings,
-    };
+    });
   });
 }

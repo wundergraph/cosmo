@@ -1,7 +1,9 @@
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { create } from '@bufbuild/protobuf';
 import {
-  GraphPruningConfig,
-  GraphPruningIssue,
+  CheckSubgraphSchemaResponse,
+  GraphPruningConfigSchema,
+  GraphPruningIssueSchema,
   LintSeverity,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { joinLabel } from '@wundergraph/cosmo-shared';
@@ -11,7 +13,7 @@ import { ClickHouseClient } from '../src/core/clickhouse/index.js';
 import { NamespaceRepository } from '../src/core/repositories/NamespaceRepository.js';
 import { SubgraphRepository } from '../src/core/repositories/SubgraphRepository.js';
 import { TestUser, afterAllSetup, beforeAllSetup, genID, genUniqueLabel } from '../src/core/test-util.js';
-import { SetupTest } from './test-util.js';
+import { SetupTest, createFederatedGraph, createThenPublishSubgraph } from './test-util.js';
 
 let dbname = '';
 
@@ -153,17 +155,17 @@ describe('Graph Pruning Tests', (ctx) => {
     expect(getNamespaceGraphPruningConfigResponse.configs).toStrictEqual([]);
 
     const graphPruningConfigs = [
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'UNUSED_FIELDS',
         severityLevel: LintSeverity.error,
         gracePeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'DEPRECATED_FIELDS',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'REQUIRE_DEPRECATION_BEFORE_DELETION',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
@@ -203,17 +205,17 @@ describe('Graph Pruning Tests', (ctx) => {
     authenticator.changeUser(TestUser.viewerTimCompanyA);
 
     const graphPruningConfigs = [
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'UNUSED_FIELDS',
         severityLevel: LintSeverity.error,
         gracePeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'DEPRECATED_FIELDS',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'REQUIRE_DEPRECATION_BEFORE_DELETION',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
@@ -247,7 +249,7 @@ describe('Graph Pruning Tests', (ctx) => {
     });
     expect(createFederatedGraphResp.response?.code).toBe(EnumStatusCode.OK);
 
-    let resp = await client.createFederatedSubgraph({
+    const resp = await client.createFederatedSubgraph({
       name: subgraphName,
       namespace: 'default',
       labels: [label],
@@ -256,13 +258,13 @@ describe('Graph Pruning Tests', (ctx) => {
 
     expect(resp.response?.code).toBe(EnumStatusCode.OK);
 
-    resp = await client.publishFederatedSubgraph({
+    const publishResp = await client.publishFederatedSubgraph({
       name: subgraphName,
       namespace: 'default',
       schema: initSchema,
     });
 
-    expect(resp.response?.code).toBe(EnumStatusCode.OK);
+    expect(publishResp.response?.code).toBe(EnumStatusCode.OK);
 
     const response = await client.enableGraphPruning({
       enableGraphPruning: true,
@@ -271,19 +273,19 @@ describe('Graph Pruning Tests', (ctx) => {
     expect(response.response?.code).toBe(EnumStatusCode.OK);
 
     const graphPruningConfigs = [
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'UNUSED_FIELDS',
         severityLevel: LintSeverity.error,
         gracePeriodInDays: 7,
         schemaUsageCheckPeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'DEPRECATED_FIELDS',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
         schemaUsageCheckPeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'REQUIRE_DEPRECATION_BEFORE_DELETION',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
@@ -316,26 +318,7 @@ describe('Graph Pruning Tests', (ctx) => {
           lastSeen: Date.now() / 1000,
         },
       ])
-      .mockResolvedValueOnce([
-        {
-          name: 'a',
-          typeName: 'Hello',
-        },
-      ])
-      .mockResolvedValueOnce([
-        {
-          name: 'hello',
-          typeName: 'Query',
-        },
-        {
-          name: 'name',
-          typeName: 'Hello',
-        },
-        {
-          name: 'age',
-          typeName: 'Hello',
-        },
-      ]);
+      .mockResolvedValueOnce([{ path: 'Query.hello' }, { path: 'Hello.name' }, { path: 'Hello.age' }]);
 
     const checkResp = await client.checkSubgraphSchema({
       subgraphName,
@@ -346,7 +329,7 @@ describe('Graph Pruning Tests', (ctx) => {
     expect(checkResp.breakingChanges.length).toBe(2);
     expect(checkResp.graphPruneErrors).toHaveLength(1);
     expect(checkResp.graphPruneErrors).toEqual([
-      new GraphPruningIssue({
+      create(GraphPruningIssueSchema, {
         federatedGraphName,
         fieldPath: 'Hello.a',
         graphPruningRuleType: 'UNUSED_FIELDS',
@@ -362,7 +345,7 @@ describe('Graph Pruning Tests', (ctx) => {
     ]);
     expect(checkResp.graphPruneWarnings).toHaveLength(2);
     expect(checkResp.graphPruneWarnings).toEqual([
-      new GraphPruningIssue({
+      create(GraphPruningIssueSchema, {
         federatedGraphName,
         fieldPath: 'Hello.a',
         graphPruningRuleType: 'DEPRECATED_FIELDS',
@@ -376,7 +359,7 @@ describe('Graph Pruning Tests', (ctx) => {
           'Field a of type Hello was deprecated, is no longer in use, and is now safe for removal following the expiration of the grace period.',
         severity: LintSeverity.warn,
       }),
-      new GraphPruningIssue({
+      create(GraphPruningIssueSchema, {
         federatedGraphName,
         fieldPath: 'Hello.removedField',
         graphPruningRuleType: 'REQUIRE_DEPRECATION_BEFORE_DELETION',
@@ -408,7 +391,7 @@ describe('Graph Pruning Tests', (ctx) => {
     });
     expect(createFederatedGraphResp.response?.code).toBe(EnumStatusCode.OK);
 
-    let resp = await client.createFederatedSubgraph({
+    const resp = await client.createFederatedSubgraph({
       name: subgraphName,
       namespace: 'default',
       labels: [label],
@@ -417,13 +400,13 @@ describe('Graph Pruning Tests', (ctx) => {
 
     expect(resp.response?.code).toBe(EnumStatusCode.OK);
 
-    resp = await client.publishFederatedSubgraph({
+    const initPublishResp = await client.publishFederatedSubgraph({
       name: subgraphName,
       namespace: 'default',
       schema: initSchema,
     });
 
-    expect(resp.response?.code).toBe(EnumStatusCode.OK);
+    expect(initPublishResp.response?.code).toBe(EnumStatusCode.OK);
     const response = await client.enableGraphPruning({
       enableGraphPruning: true,
       namespace: 'default',
@@ -431,17 +414,17 @@ describe('Graph Pruning Tests', (ctx) => {
     expect(response.response?.code).toBe(EnumStatusCode.OK);
 
     const graphPruningConfigs = [
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'UNUSED_FIELDS',
         severityLevel: LintSeverity.error,
         gracePeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'DEPRECATED_FIELDS',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
       }),
-      new GraphPruningConfig({
+      create(GraphPruningConfigSchema, {
         ruleName: 'REQUIRE_DEPRECATION_BEFORE_DELETION',
         severityLevel: LintSeverity.warn,
         gracePeriodInDays: 7,
@@ -540,5 +523,100 @@ describe('Graph Pruning Tests', (ctx) => {
     expect(graceFields).toHaveLength(1);
     expect(graceFields[0].path).toBe('Hello.b');
     expect(graceFields[0].isDeprecated).toBe(true);
+  });
+
+  describe('large schemas', () => {
+    const unusedField = 'field0';
+    const deprecatedField = 'field1';
+    const fieldNames = Array.from({ length: 5000 }, (_, i) => `field${i}`);
+    const largeSchema = `type Query {\n  big: Big!\n}\n\ntype Big {\n${fieldNames
+      .map((n) => (n === deprecatedField ? `  ${n}: String @deprecated\n` : `  ${n}: String\n`))
+      .join('')}}\n`;
+
+    let checkResp: CheckSubgraphSchemaResponse;
+    let federatedGraphId: string | undefined;
+    let usageQueryParams: unknown[];
+
+    beforeAll(async () => {
+      const { client, server } = await SetupTest({
+        dbname,
+        setupBilling: { plan: 'launch@1' },
+        chClient: new ClickHouseClient(),
+      });
+
+      try {
+        const federatedGraphName = genID('fedGraph');
+        const subgraphName = genID('subgraph1');
+        const label = genUniqueLabel();
+
+        await createFederatedGraph(client, federatedGraphName, 'default', [joinLabel(label)], 'http://localhost:8081');
+        await createThenPublishSubgraph(client, subgraphName, 'default', largeSchema, [label], 'http://localhost:8080');
+        await client.enableGraphPruning({ enableGraphPruning: true, namespace: 'default' });
+        await client.configureNamespaceGraphPruningConfig({
+          namespace: 'default',
+          configs: [
+            create(GraphPruningConfigSchema, {
+              ruleName: 'UNUSED_FIELDS',
+              severityLevel: LintSeverity.warn,
+              gracePeriodInDays: 7,
+              schemaUsageCheckPeriodInDays: 7,
+            }),
+            create(GraphPruningConfigSchema, {
+              ruleName: 'DEPRECATED_FIELDS',
+              severityLevel: LintSeverity.warn,
+              gracePeriodInDays: 7,
+              schemaUsageCheckPeriodInDays: 7,
+            }),
+          ],
+        });
+
+        const queryPromise = ClickHouseClient.prototype.queryPromise as Mock;
+        queryPromise.mockClear();
+        queryPromise.mockImplementation((query: string) =>
+          Promise.resolve(
+            query.includes('gql_metrics_schema_usage')
+              ? ['Query.big', ...fieldNames.filter((name) => name !== unusedField).map((name) => `Big.${name}`)].map(
+                  (path) => ({ path }),
+                )
+              : [],
+          ),
+        );
+
+        checkResp = await client.checkSubgraphSchema({
+          subgraphName,
+          namespace: 'default',
+          schema: Buffer.from(largeSchema),
+        });
+        usageQueryParams = queryPromise.mock.calls
+          .filter(([query]) => (query as string).includes('gql_metrics_schema_usage'))
+          .map(([, params]) => params);
+        queryPromise.mockReset();
+
+        const graphResp = await client.getFederatedGraphByName({ name: federatedGraphName, namespace: 'default' });
+        federatedGraphId = graphResp.graph?.id;
+      } finally {
+        await server.close();
+      }
+    });
+
+    test('Should report the fields missing from the used fields as unused', () => {
+      expect(
+        checkResp.graphPruneWarnings.filter((w) => w.graphPruningRuleType === 'UNUSED_FIELDS').map((w) => w.fieldPath),
+      ).toEqual([`Big.${unusedField}`]);
+    });
+
+    test('Should report deprecated fields present in the used fields as still in use', () => {
+      expect(
+        checkResp.graphPruneWarnings
+          .filter((w) => w.graphPruningRuleType === 'DEPRECATED_FIELDS')
+          .map((w) => w.message),
+      ).toEqual([
+        `Field ${deprecatedField} of type Big was deprecated, but is still in use despite the expiration of the grace period.`,
+      ]);
+    });
+
+    test('Should query the used fields once per federated graph for all rules', () => {
+      expect(usageQueryParams).toEqual([expect.objectContaining({ federatedGraphId })]);
+    });
   });
 });

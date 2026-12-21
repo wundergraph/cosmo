@@ -1,5 +1,11 @@
-import { PlainMessage } from '@bufbuild/protobuf';
-import { EventMeta, OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
+import { create } from '@bufbuild/protobuf';
+import * as Sentry from '@sentry/node';
+import {
+  EventMeta,
+  GraphSchemaUpdatedMetaSchema,
+  OrganizationEventName,
+  ProposalStateUpdatedMetaSchema,
+} from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import axios, { AxiosError, AxiosInstance, AxiosResponse } from 'axios';
 import axiosRetry, { exponentialDelay } from 'axios-retry';
 import { eq } from 'drizzle-orm';
@@ -32,27 +38,77 @@ import { InspectorOperationResult } from '../services/SchemaUsageTrafficInspecto
 import { traced } from '../tracing.js';
 import { makeWebhookRequest } from './utils.js';
 
-const subgraphCheckExtensionSchema = z.object({
-  errors: z.array(z.string()).optional(),
-  lintIssues: z
-    .record(
-      z.string(),
-      z.array(
-        z.object({
-          lintRuleType: z.string().trim(),
-          severity: z.nativeEnum(LintSeverity),
-          message: z.string().trim(),
-          issueLocation: z.object({
-            line: z.number().int().positive(),
-            column: z.number().int().positive(),
-            endLine: z.number().int().positive().optional(),
-            endColumn: z.number().int().positive().optional(),
-          }),
-        }),
-      ),
-    )
-    .optional(),
+const lintIssueSchema = z.object({
+  lintRuleType: z.string().trim(),
+  severity: z.enum(LintSeverity),
+  message: z.string().trim(),
+  issueLocation: z.object({
+    line: z.number().int().positive(),
+    column: z.number().int().positive(),
+    endLine: z.number().int().positive().optional(),
+    endColumn: z.number().int().positive().optional(),
+  }),
 });
+
+/** Schema for check-extension error messages and lint issues. */
+const subgraphCheckExtensionSchema = z
+  .object({
+    errors: z.array(z.unknown()).optional(),
+    lintIssues: z.record(z.string(), z.unknown()).optional(),
+  })
+  // Validate entries individually and stop at the first schema mismatch
+  // to avoid accumulating errors for the entire collection.
+  .transform((response, ctx) => {
+    const reject = (error: z.ZodError, path: (string | number)[]) => {
+      for (const issue of error.issues) {
+        ctx.addIssue({ ...issue, path: [...path, ...issue.path] });
+      }
+      return z.NEVER;
+    };
+    const result: {
+      errors?: string[];
+      lintIssues?: Record<string, LintIssueResponse[]>;
+    } = {};
+
+    // Validate error messages.
+    if (response.errors !== undefined) {
+      const errorMessageSchema = z.string();
+      result.errors = [];
+      for (const [index, entry] of response.errors.entries()) {
+        const parsed = errorMessageSchema.safeParse(entry);
+        // Reject the entire response on a schema mismatch.
+        if (!parsed.success) {
+          return reject(parsed.error, ['errors', index]);
+        }
+        result.errors.push(parsed.data);
+      }
+    }
+
+    // Validate lint issues for each subgraph.
+    if (response.lintIssues !== undefined) {
+      const collectionSchema = z.array(z.unknown());
+      const subgraphs: [string, LintIssueResponse[]][] = [];
+      for (const [name, entries] of Object.entries(response.lintIssues)) {
+        const array = collectionSchema.safeParse(entries);
+        // Reject the entire response on a schema mismatch.
+        if (!array.success) {
+          return reject(array.error, ['lintIssues', name]);
+        }
+        const findings: LintIssueResponse[] = [];
+        for (const [index, entry] of array.data.entries()) {
+          const parsed = lintIssueSchema.safeParse(entry);
+          // Reject the entire response on a schema mismatch.
+          if (!parsed.success) {
+            return reject(parsed.error, ['lintIssues', name, index]);
+          }
+          findings.push(parsed.data);
+        }
+        subgraphs.push([name, findings]);
+      }
+      result.lintIssues = Object.fromEntries(subgraphs);
+    }
+    return result;
+  });
 
 export interface FederatedGraphSchemaUpdate {
   eventName: OrganizationEventName.FEDERATED_GRAPH_SCHEMA_UPDATED;
@@ -112,13 +168,14 @@ export interface ProposalStateUpdated {
 
 type OrganizationEventData = FederatedGraphSchemaUpdate | MonographSchemaUpdate | ProposalStateUpdated;
 
+type LintIssueResponse = z.infer<typeof lintIssueSchema>;
 export type SubgraphCheckExtensionResponse = z.infer<typeof subgraphCheckExtensionSchema>;
 
 type Config = {
   url?: string;
   key?: string;
   allowedUserEvents?: string[];
-  meta: PlainMessage<EventMeta>['meta'];
+  meta: EventMeta['meta'];
   type: 'webhook' | 'slack';
 };
 
@@ -199,33 +256,33 @@ export class OrganizationWebhookService {
     });
 
     for (const config of orgConfigs) {
-      let meta: PlainMessage<EventMeta>['meta'];
+      let meta: Config['meta'];
 
       switch (eventName) {
         case OrganizationEventName.FEDERATED_GRAPH_SCHEMA_UPDATED: {
           meta = {
             case: 'federatedGraphSchemaUpdated',
-            value: {
+            value: create(GraphSchemaUpdatedMetaSchema, {
               graphIds: config.webhookGraphSchemaUpdate.map((wu) => wu.federatedGraphId),
-            },
+            }),
           };
           break;
         }
         case OrganizationEventName.MONOGRAPH_SCHEMA_UPDATED: {
           meta = {
             case: 'monographSchemaUpdated',
-            value: {
+            value: create(GraphSchemaUpdatedMetaSchema, {
               graphIds: config.webhookGraphSchemaUpdate.map((wu) => wu.federatedGraphId),
-            },
+            }),
           };
           break;
         }
         case OrganizationEventName.PROPOSAL_STATE_UPDATED: {
           meta = {
             case: 'proposalStateUpdated',
-            value: {
+            value: create(ProposalStateUpdatedMetaSchema, {
               graphIds: config.webhookProposalStateUpdate.map((wu) => wu.federatedGraphId),
-            },
+            }),
           };
           break;
         }
@@ -291,11 +348,7 @@ export class OrganizationWebhookService {
         return config.meta.value.graphIds?.includes(eventData.payload.monograph.id);
       }
       case OrganizationEventName.PROPOSAL_STATE_UPDATED: {
-        if (
-          config.meta.case !== 'proposalStateUpdated' ||
-          config.meta.value.graphIds?.length === 0 ||
-          config.type === 'slack'
-        ) {
+        if (config.meta.case !== 'proposalStateUpdated' || config.meta.value.graphIds?.length === 0) {
           return false;
         }
 
@@ -461,6 +514,38 @@ export class OrganizationWebhookService {
           }
         }
         return tempData;
+      }
+      case OrganizationEventName.PROPOSAL_STATE_UPDATED: {
+        const proposal = eventData.payload.proposal;
+        const graph = eventData.payload.federated_graph;
+
+        const linkToGraph = `${process.env.WEB_BASE_URL}/${eventData.payload.organization.slug}/${graph.namespace}/graph/${graph.name}`;
+        const linkToProposal = `${linkToGraph}/proposals/${proposal.id}`;
+        return {
+          blocks: [
+            {
+              type: 'section',
+              text: {
+                type: 'mrkdwn',
+                text: `🚀 The state of the proposal *<${linkToProposal} | ${proposal.name}>* in namespace *${graph.namespace}* has changed to *${proposal.state}*`,
+              },
+            },
+          ],
+          attachments: [
+            {
+              color: '#fafafa',
+              blocks: [
+                {
+                  type: 'section',
+                  text: {
+                    type: 'mrkdwn',
+                    text: `Click <${linkToProposal} | here> for more details.`,
+                  },
+                },
+              ],
+            },
+          ],
+        };
       }
       default: {
         return { blocks: [], attachments: [] };
@@ -634,12 +719,12 @@ export class OrganizationWebhookService {
     // Even when the subgraph check extensions are enabled for the namespace, make sure that the organization have
     // access to this feature
     const orgRepo = new OrganizationRepository(this.logger, this.db);
-    const sceFeature = await orgRepo.getFeature({
+    const sceFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'subgraph-check-extensions',
     });
 
-    if (!sceFeature?.enabled) {
+    if (!sceFeature.enabled) {
       // The organization doesn't have access to this feature, we don't need to execute the webhook
       return undefined;
     }
@@ -739,7 +824,7 @@ export class OrganizationWebhookService {
       requestHeaders: {},
     };
 
-    const response = await this.#sendWebhookRequest<SubgraphCheckExtensionResponse>(
+    const response = await this.#sendWebhookRequest<unknown>(
       sceConfig.endpoint,
       sceConfig.secretKey,
       payload,
@@ -779,7 +864,14 @@ export class OrganizationWebhookService {
         }
       } else {
         overwriteErrorMessage = true;
-        deliveryInfo.errorMessage = `Check extension returned an invalid response: ${parsedResponse.error.message}.`;
+        deliveryInfo.errorMessage = `Check extension returned an invalid response:\n${z.prettifyError(parsedResponse.error)}`;
+        Sentry.captureException(new Error(deliveryInfo.errorMessage), {
+          extra: {
+            organizationId: this.organizationId,
+            schemaCheckId: input.schemaCheckID,
+            webhookDeliveryId: deliveryInfo.id,
+          },
+        });
       }
     }
 

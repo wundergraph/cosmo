@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,8 +12,12 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"github.com/sebdah/goldie/v2"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 func TestTokenNotRequiredWhenPassingStaticConfig(t *testing.T) {
@@ -26,6 +31,231 @@ router_config_path: "config.json"
 	_, err := LoadConfig([]string{f})
 
 	require.NoError(t, err)
+}
+
+func TestDrainPeriod(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unset drain period is derived from shutdown delay and grace period", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+shutdown_delay: 60s
+grace_period: 20s
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Nil(t, cfg.Config.DrainPeriod)
+		require.Equal(t, 40*time.Second, cfg.Config.EffectiveDrainPeriod())
+	})
+
+	t.Run("explicit zero disables the drain", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+drain_period: 0s
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.NotNil(t, cfg.Config.DrainPeriod)
+		require.Zero(t, cfg.Config.EffectiveDrainPeriod())
+	})
+
+	t.Run("explicit drain period that fits the shutdown delay", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+shutdown_delay: 60s
+grace_period: 30s
+drain_period: 10s
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, 10*time.Second, cfg.Config.EffectiveDrainPeriod())
+	})
+
+	t.Run("explicit drain period that exceeds the shutdown delay", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+shutdown_delay: 60s
+grace_period: 30s
+drain_period: 31s
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "drain_period (31s) + grace_period (30s) must not exceed shutdown_delay (1m0s)")
+	})
+
+	t.Run("grace period at or above the shutdown delay leaves no drain", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+shutdown_delay: 15s
+grace_period: 30s
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Zero(t, cfg.Config.EffectiveDrainPeriod())
+	})
+}
+
+func TestDrainPeriodFromEnv(t *testing.T) {
+	t.Setenv("DRAIN_PERIOD", "5s")
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+	cfg, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+	require.Equal(t, 5*time.Second, cfg.Config.EffectiveDrainPeriod())
+}
+
+func TestGraphQLOverHTTPStatusCodesFromEnv(t *testing.T) {
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+
+	t.Run("loads a valid value", func(t *testing.T) {
+		t.Setenv("GRAPHQL_OVER_HTTP_STATUS_CODES", "September2026")
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, GraphQLOverHTTPStatusCodesSeptember2026, cfg.Config.GraphQLOverHTTP.StatusCodes)
+	})
+
+	t.Run("falls back to legacy for an empty value", func(t *testing.T) {
+		t.Setenv("GRAPHQL_OVER_HTTP_STATUS_CODES", "")
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, GraphQLOverHTTPStatusCodesLegacy, cfg.Config.GraphQLOverHTTP.StatusCodes)
+	})
+
+	t.Run("fails for an invalid value", func(t *testing.T) {
+		t.Setenv("GRAPHQL_OVER_HTTP_STATUS_CODES", "september2026")
+
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, `graphql_over_http.status_codes must be "legacy" or "September2026", got "september2026"`)
+	})
+}
+
+func TestRouterTrafficTimeouts(t *testing.T) {
+	t.Run("defaults keep the 60s read timeout", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, 60*time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+		require.Zero(t, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+		require.Zero(t, cfg.Config.TrafficShaping.Router.IdleTimeout)
+		require.Zero(t, cfg.Config.TrafficShaping.Router.WriteTimeout)
+	})
+
+	t.Run("from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+
+traffic_shaping:
+  router:
+    request_read_timeout: 30s
+    request_header_read_timeout: 5s
+    idle_timeout: 2m
+    write_timeout: 3m
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, 30*time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+		require.Equal(t, 5*time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+		require.Equal(t, 2*time.Minute, cfg.Config.TrafficShaping.Router.IdleTimeout)
+		require.Equal(t, 3*time.Minute, cfg.Config.TrafficShaping.Router.WriteTimeout)
+	})
+
+	t.Run("read timeout below minimum is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+
+traffic_shaping:
+  router:
+    request_read_timeout: 0s
+`)
+		_, err := LoadConfig([]string{f})
+		var js *jsonschema.ValidationError
+		require.ErrorAs(t, err, &js)
+		require.Equal(t, "at '/traffic_shaping/router/request_read_timeout': duration must be greater or equal than 1s", js.Causes[0].Error())
+	})
+}
+
+func TestRouterTrafficTimeoutsFromEnv(t *testing.T) {
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_READ_TIMEOUT", "20s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_HEADER_READ_TIMEOUT", "3s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_IDLE_TIMEOUT", "45s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_WRITE_TIMEOUT", "50s")
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+	cfg, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+	require.Equal(t, 20*time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+	require.Equal(t, 3*time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+	require.Equal(t, 45*time.Second, cfg.Config.TrafficShaping.Router.IdleTimeout)
+	require.Equal(t, 50*time.Second, cfg.Config.TrafficShaping.Router.WriteTimeout)
+}
+
+// Environment variables don't go through the JSON schema validation, so negative durations are
+// loaded as-is. The HTTP server guards against them, see TestNewServer_NegativeTimeoutsFromEnv in
+// router/core.
+func TestRouterTrafficTimeoutsFromEnvAreNotValidated(t *testing.T) {
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_READ_TIMEOUT", "-1s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_HEADER_READ_TIMEOUT", "-1s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_IDLE_TIMEOUT", "-1s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_WRITE_TIMEOUT", "-1s")
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+	cfg, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.IdleTimeout)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.WriteTimeout)
 }
 
 func TestCustomBytesExtension(t *testing.T) {
@@ -122,6 +352,357 @@ poll_interval: 11s
 	require.NoError(t, err)
 
 	require.Equal(t, time.Second*11, cfg.Config.PollInterval)
+}
+
+func TestForceUnauthenticatedRequestTracingConfigLoading(t *testing.T) {
+	t.Run("defaults to false", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.False(t, cfg.Config.EngineExecutionConfiguration.ForceUnauthenticatedRequestTracing)
+	})
+
+	t.Run("can be enabled from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+engine:
+  force_unauthenticated_request_tracing: true
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.True(t, cfg.Config.EngineExecutionConfiguration.ForceUnauthenticatedRequestTracing)
+	})
+
+	t.Run("yaml value takes precedence over env", func(t *testing.T) {
+		t.Setenv("ENGINE_FORCE_UNAUTHENTICATED_REQUEST_TRACING", "false")
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+engine:
+  force_unauthenticated_request_tracing: true
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.True(t, cfg.Config.EngineExecutionConfiguration.ForceUnauthenticatedRequestTracing)
+	})
+}
+
+func TestMetricAttributeExpressionConfigLoading(t *testing.T) {
+	t.Parallel()
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+telemetry:
+  metrics:
+    attributes:
+      - key: "cache"
+        value_from:
+          expression: "subgraph.response.cache.status"
+`)
+
+	cfg, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+	require.Len(t, cfg.Config.Telemetry.Metrics.Attributes, 1)
+	attr := cfg.Config.Telemetry.Metrics.Attributes[0]
+	require.Equal(t, "subgraph.response.cache.status", attr.ValueFrom.Expression)
+}
+
+func TestEventsSkipUnavailableProvidersConfigLoading(t *testing.T) {
+	t.Run("defaults to true", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.True(t, cfg.Config.Events.SkipUnavailableProviders)
+	})
+
+	t.Run("can be disabled from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+events:
+  skip_unavailable_providers: false
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.False(t, cfg.Config.Events.SkipUnavailableProviders)
+	})
+
+	t.Run("can be disabled from env", func(t *testing.T) {
+		t.Setenv("EVENTS_SKIP_UNAVAILABLE_PROVIDERS", "false")
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.False(t, cfg.Config.Events.SkipUnavailableProviders)
+	})
+}
+
+func TestEventsCursorResumeConfigLoading(t *testing.T) {
+	t.Parallel()
+
+	const secret32 = "0123456789abcdef0123456789abcdef"
+
+	load := func(t *testing.T, cursorResume string) (*LoadResult, error) {
+		t.Helper()
+
+		content := `
+version: "1"
+
+graph:
+  token: "token"
+`
+		if cursorResume != "" {
+			content += `
+events:
+  delivery_guarantees:
+    cursor_resume:
+` + cursorResume
+		}
+		return LoadConfig([]string{createTempFileFromFixture(t, content)})
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("omitted block applies the defaults and has no keys", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, "")
+			require.NoError(t, err)
+
+			cursorResume := res.Config.Events.DeliveryGuarantees.CursorResume
+			require.Equal(t, "sub", cursorResume.IdentityClaim)
+			require.Equal(t, 3*time.Hour, cursorResume.MaxResumeWindow)
+			require.Empty(t, cursorResume.Keys)
+		})
+
+		t.Run("minimal key", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, `
+      keys:
+        - id: 1
+          secret: "`+secret32+`"
+`)
+			require.NoError(t, err)
+
+			keys := res.Config.Events.DeliveryGuarantees.CursorResume.Keys
+			require.Len(t, keys, 1)
+			require.Equal(t, uint8(1), keys[0].ID)
+			require.Equal(t, secret32, keys[0].Secret)
+			require.True(t, keys[0].ExpiresAt.IsZero())
+		})
+
+		t.Run("expires_at as RFC 3339 timestamp", func(t *testing.T) {
+			t.Parallel()
+
+			cases := map[string]time.Time{
+				"2026-12-31T00:00:00Z":      time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+				"2026-12-31T02:00:00+02:00": time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+			}
+			for value, expected := range cases {
+				t.Run(value, func(t *testing.T) {
+					t.Parallel()
+
+					res, err := load(t, `
+      keys:
+        - id: 1
+          secret: "`+secret32+`"
+          expires_at: `+value+`
+`)
+					require.NoError(t, err)
+
+					keys := res.Config.Events.DeliveryGuarantees.CursorResume.Keys
+					require.Len(t, keys, 1)
+					require.True(t, expected.Equal(keys[0].ExpiresAt), "expected %s, got %s", expected, keys[0].ExpiresAt)
+				})
+			}
+		})
+
+		t.Run("multiple keys keep their order", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, `
+      keys:
+        - id: 2
+          secret: "`+secret32+`"
+        - id: 1
+          secret: "another-`+secret32+`"
+`)
+			require.NoError(t, err)
+
+			keys := res.Config.Events.DeliveryGuarantees.CursorResume.Keys
+			require.Len(t, keys, 2)
+			require.Equal(t, uint8(2), keys[0].ID)
+			require.Equal(t, secret32, keys[0].Secret)
+			require.Equal(t, uint8(1), keys[1].ID)
+			require.Equal(t, "another-"+secret32, keys[1].Secret)
+		})
+
+		t.Run("custom identity_claim", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, `
+      identity_claim: "https://example.com/user_id"
+`)
+			require.NoError(t, err)
+			require.Equal(t, "https://example.com/user_id", res.Config.Events.DeliveryGuarantees.CursorResume.IdentityClaim)
+		})
+	})
+
+	t.Run("invalid", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name         string
+			cursorResume string
+			errContains  string
+		}{
+			{
+				name: "key without id",
+				cursorResume: `
+      keys:
+        - secret: "` + secret32 + `"
+`,
+				errContains: "missing property 'id'",
+			},
+			{
+				name: "key without secret",
+				cursorResume: `
+      keys:
+        - id: 1
+`,
+				errContains: "missing property 'secret'",
+			},
+			{
+				name: "key id below 0",
+				cursorResume: `
+      keys:
+        - id: -1
+          secret: "` + secret32 + `"
+`,
+				errContains: "cannot unmarshal -1 into Go value of type uint8",
+			},
+			{
+				name: "key id above 255",
+				cursorResume: `
+      keys:
+        - id: 256
+          secret: "` + secret32 + `"
+`,
+				errContains: "cannot unmarshal 256 into Go value of type uint8",
+			},
+			{
+				name: "secret one character short of 32",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32[:31] + `"
+`,
+				errContains: "/keys/0/secret': minLength: got 31, want 32",
+			},
+			{
+				name: "empty secret",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: ""
+`,
+				errContains: "/keys/0/secret': minLength: got 0, want 32",
+			},
+			{
+				name: "empty identity_claim",
+				cursorResume: `
+      identity_claim: ""
+`,
+				errContains: "/cursor_resume/identity_claim': minLength: got 0, want 1",
+			},
+			{
+				name: "expires_at date without time",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32 + `"
+          expires_at: "2026-12-31"
+`,
+				errContains: "/keys/0/expires_at': '2026-12-31' is not valid date-time",
+			},
+			{
+				name: "expires_at in a non RFC 3339 format",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32 + `"
+          expires_at: "31.12.2026"
+`,
+				errContains: "/keys/0/expires_at': '31.12.2026' is not valid date-time",
+			},
+			{
+				name: "expires_at is not a timestamp",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32 + `"
+          expires_at: "tomorrow"
+`,
+				errContains: "/keys/0/expires_at': 'tomorrow' is not valid date-time",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := load(t, tc.cursorResume)
+				require.Error(t, err)
+				require.ErrorContains(t, err, tc.errContains)
+			})
+		}
+	})
 }
 
 // Confirms https://github.com/caarlos0/env/issues/354 is fixed
@@ -275,6 +856,61 @@ telemetry:
 	})
 }
 
+func TestRemoveHeaderRuleNamedMatchingMutuallyExclusive(t *testing.T) {
+	t.Parallel()
+
+	t.Run("only named is valid", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: '1'
+
+headers:
+  all:
+    request:
+      - op: 'remove'
+        named: 'X-Internal-Token'
+`)
+		_, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+	})
+
+	t.Run("only matching is valid", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: '1'
+
+headers:
+  subgraphs:
+    products:
+      request:
+        - op: 'remove'
+          matching: '(?i)^X-Internal-.*'
+`)
+		_, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+	})
+
+	t.Run("both named and matching is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: '1'
+
+headers:
+  all:
+    request:
+      - op: 'remove'
+        named: 'X-Internal-Token'
+        matching: '(?i)^X-Internal-.*'
+`)
+		_, err := LoadConfig([]string{f})
+		require.Error(t, err)
+		require.ErrorContains(t, err, "headers")
+	})
+}
+
 func TestLogLevels(t *testing.T) {
 	t.Parallel()
 
@@ -375,6 +1011,25 @@ telemetry:
 	require.Equal(t, "at '/telemetry/tracing/exporters/0/export_timeout': duration must be less or equal than 2m0s", js.Causes[0].Error())
 }
 
+func TestTracingExporterSamplingRate(t *testing.T) {
+	t.Parallel()
+
+	for _, rate := range []string{"-0.1", "1.5"} {
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+telemetry:
+  tracing:
+    exporters:
+      - endpoint: https://otel-collector.example.com
+        sampling_rate: `+rate+`
+`)
+		_, err := LoadConfig([]string{f})
+		assert.ErrorContains(t, err, "/telemetry/tracing/exporters/0/sampling_rate", rate)
+	}
+}
+
 func TestLoadFullConfig(t *testing.T) {
 	t.Parallel()
 
@@ -413,6 +1068,18 @@ graph:
 	)
 
 	g.AssertJson(t, "config_defaults", cfg.Config)
+}
+
+func TestJWTOnErrorRejectsInvalidYAML(t *testing.T) {
+	t.Parallel()
+	cases := []string{"unknown", "42"}
+	for _, value := range cases {
+		t.Run(value, func(t *testing.T) {
+			var cfg JWTAuthenticationConfiguration
+			err := yaml.Unmarshal([]byte("on_error: "+value), &cfg)
+			require.ErrorContains(t, err, "authentication.jwt.on_error")
+		})
+	}
 }
 
 func TestOverrides(t *testing.T) {
@@ -593,6 +1260,86 @@ execution_config:
 		js := &jsonschema.ValidationError{}
 		require.NoError(t, err, &js)
 	})
+
+	t.Run("storage config with fallback storage", func(t *testing.T) {
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+storage_providers:
+  s3:
+    - id: "s3"
+      endpoint: "localhost:10000"
+      bucket: "cosmo"
+      access_key: "Pj6opX3288YukriGCzIr"
+      secret_key: "WNMg9X4fzMva18henO6XLX4qRHEArwYdT7Yt84w9"
+      secure: false
+  cdn:
+    - url: https://cosmo-cdn.wundergraph.com
+      id: cdn
+
+execution_config:
+  storage:
+    provider_id: cdn
+    object_path: "5ef73d80-cae4-4d0e-98a7-1e9fa922c1a4/92c25b45-a75b-4954-b8f6-6592a9b203eb/routerconfigs/latest.json"
+  fallback_storage:
+    enabled: true
+    provider_id: s3
+    object_path: "5ef73d80-cae4-4d0e-98a7-1e9fa922c1a4/92c25b45-a75b-4954-b8f6-6592a9b203eb/routerconfigs/latest.json"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, "cdn", cfg.Config.ExecutionConfig.Storage.ProviderID)
+		require.True(t, cfg.Config.ExecutionConfig.FallbackStorage.Enabled)
+		require.Equal(t, "s3", cfg.Config.ExecutionConfig.FallbackStorage.ProviderID)
+	})
+
+	t.Run("cdn storage config without object_path", func(t *testing.T) {
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+storage_providers:
+  cdn:
+    - url: https://cosmo-cdn.wundergraph.com
+      id: cdn
+
+execution_config:
+  storage:
+    provider_id: cdn
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, "cdn", cfg.Config.ExecutionConfig.Storage.ProviderID)
+		require.Empty(t, cfg.Config.ExecutionConfig.Storage.ObjectPath)
+	})
+
+	t.Run("fallback storage without primary storage config", func(t *testing.T) {
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+storage_providers:
+  s3:
+    - id: "s3"
+      endpoint: "localhost:10000"
+      bucket: "cosmo"
+      access_key: "Pj6opX3288YukriGCzIr"
+      secret_key: "WNMg9X4fzMva18henO6XLX4qRHEArwYdT7Yt84w9"
+      secure: false
+
+execution_config:
+  fallback_storage:
+    enabled: true
+    provider_id: s3
+    object_path: "5ef73d80-cae4-4d0e-98a7-1e9fa922c1a4/92c25b45-a75b-4954-b8f6-6592a9b203eb/routerconfigs/latest.json"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Empty(t, cfg.Config.ExecutionConfig.Storage.ProviderID)
+		require.True(t, cfg.Config.ExecutionConfig.FallbackStorage.Enabled)
+		require.Equal(t, "s3", cfg.Config.ExecutionConfig.FallbackStorage.ProviderID)
+	})
 }
 
 func TestS3StorageProviderFromEnv(t *testing.T) {
@@ -717,33 +1464,28 @@ version: "1"
 	require.Equal(t, "/data/backups", fsTwo.Path)
 }
 
+// schemaErrors returns the flat list of jsonschema validation errors as
+// "keywordLocation instanceLocation: message" strings. Property lists are
+// sorted because the validator emits them in map order.
+func schemaErrors(t *testing.T, err error) []string {
+	t.Helper()
+
+	var js *jsonschema.ValidationError
+	require.ErrorAs(t, err, &js)
+
+	printer := message.NewPrinter(language.English)
+	var out []string
+	for _, u := range js.BasicOutput().Errors {
+		if ap, ok := u.Error.Kind.(*kind.AdditionalProperties); ok {
+			slices.Sort(ap.Properties)
+		}
+		out = append(out, fmt.Sprintf("%s %s: %s", u.KeywordLocation, u.InstanceLocation, u.Error.Kind.LocalizedString(printer)))
+	}
+	return out
+}
+
 func TestInvalidExecutionConfig(t *testing.T) {
 	t.Parallel()
-
-	t.Run("no object_path", func(t *testing.T) {
-
-		f := createTempFileFromFixture(t, `
-version: "1"
-
-storage_providers:
-  s3:
-    - id: "s3"
-      endpoint: "localhost:10000"
-      bucket: "cosmo"
-      access_key: "Pj6opX3288YukriGCzIr"
-      secret_key: "WNMg9X4fzMva18henO6XLX4qRHEArwYdT7Yt84w9"
-      secure: false
-
-execution_config:
-  storage:
-    provider_id: s3
-    # Missing object_path
-`)
-		_, err := LoadConfig([]string{f})
-		var js *jsonschema.ValidationError
-		require.ErrorAs(t, err, &js)
-		require.Equal(t, "at '/execution_config': oneOf failed, none matched\n- at '/execution_config': additional properties 'storage' not allowed\n- at '/execution_config/storage': missing property 'object_path'\n- at '/execution_config': additional properties 'storage' not allowed", js.Causes[0].Error())
-	})
 
 	t.Run("too low watch interval", func(t *testing.T) {
 
@@ -758,9 +1500,12 @@ execution_config:
 `)
 
 		_, err := LoadConfig([]string{f})
-		var js *jsonschema.ValidationError
-		require.ErrorAs(t, err, &js)
-		require.Equal(t, "at '/execution_config': oneOf failed, none matched\n- at '/execution_config/file/watch_interval': duration must be greater or equal than 100ms\n- at '/execution_config': additional properties 'file' not allowed\n- at '/execution_config': additional properties 'file' not allowed", js.Causes[0].Error())
+		require.Equal(t, []string{
+			"/properties/execution_config/oneOf /execution_config: oneOf failed, none matched",
+			"/properties/execution_config/oneOf/0/properties/file/properties/watch_interval/duration /execution_config/file/watch_interval: duration must be greater or equal than 100ms",
+			"/properties/execution_config/oneOf/1/additionalProperties /execution_config: additional properties 'file' not allowed",
+			"/properties/execution_config/oneOf/2/additionalProperties /execution_config: additional properties 'file' not allowed",
+		}, schemaErrors(t, err))
 	})
 
 	t.Run("watch interval with watch disabled", func(t *testing.T) {
@@ -775,9 +1520,12 @@ execution_config:
     watch_interval: "1s"
 `)
 		_, err := LoadConfig([]string{f})
-		var js *jsonschema.ValidationError
-		require.ErrorAs(t, err, &js)
-		require.Equal(t, "at '/execution_config': oneOf failed, none matched\n- at '/execution_config/file/watch': value must be true\n- at '/execution_config': additional properties 'file' not allowed\n- at '/execution_config': additional properties 'file' not allowed", js.Causes[0].Error())
+		require.Equal(t, []string{
+			"/properties/execution_config/oneOf /execution_config: oneOf failed, none matched",
+			"/properties/execution_config/oneOf/0/properties/file/dependentSchemas/watch_interval/properties/watch/const /execution_config/file/watch: value must be true",
+			"/properties/execution_config/oneOf/1/additionalProperties /execution_config: additional properties 'file' not allowed",
+			"/properties/execution_config/oneOf/2/additionalProperties /execution_config: additional properties 'file' not allowed",
+		}, schemaErrors(t, err))
 	})
 }
 
@@ -818,11 +1566,12 @@ execution_config:
     object_path: "5ef73d80-cae4-4d0e-98a7-1e9fa922c1a4/92c25b45-a75b-4954-b8f6-6592a9b203eb/routerconfigs/latest.json"
 `)
 	_, err := LoadConfig([]string{f})
-	var js *jsonschema.ValidationError
-	require.ErrorAs(t, err, &js)
-	require.True(t,
-		js.Causes[0].Error() == "at '/execution_config': oneOf failed, none matched\n- at '/execution_config': additional properties 'storage' not allowed\n- at '/execution_config': additional properties 'file' not allowed\n- at '/execution_config': additional properties 'file', 'storage' not allowed" || js.Causes[0].Error() == "at '/execution_config': oneOf failed, none matched\n- at '/execution_config': additional properties 'storage' not allowed\n- at '/execution_config': additional properties 'file' not allowed\n- at '/execution_config': additional properties 'storage', 'file' not allowed",
-	)
+	require.Equal(t, []string{
+		"/properties/execution_config/oneOf /execution_config: oneOf failed, none matched",
+		"/properties/execution_config/oneOf/0/additionalProperties /execution_config: additional properties 'storage' not allowed",
+		"/properties/execution_config/oneOf/1/additionalProperties /execution_config: additional properties 'file' not allowed",
+		"/properties/execution_config/oneOf/2/additionalProperties /execution_config: additional properties 'file', 'storage' not allowed",
+	}, schemaErrors(t, err))
 }
 
 func TestClientHeaderConfig(t *testing.T) {
@@ -997,6 +1746,32 @@ version: "1"
 	require.True(t, c.Config.Telemetry.Metrics.OTLP.EngineStats.Subscriptions)
 }
 
+func TestPrefixedTelemetryCategoryConfig(t *testing.T) {
+	f := createTempFileFromFixture(t, `
+version: "1"
+`)
+	c, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+
+	require.False(t, c.Config.Telemetry.Metrics.Prometheus.Network.Enabled)
+	require.False(t, c.Config.Telemetry.Metrics.Prometheus.Resolver.Enabled)
+	require.False(t, c.Config.Telemetry.Metrics.OTLP.Network.Enabled)
+	require.False(t, c.Config.Telemetry.Metrics.OTLP.Resolver.Enabled)
+
+	t.Setenv("PROMETHEUS_NETWORK_ENABLED", "true")
+	t.Setenv("PROMETHEUS_RESOLVER_ENABLED", "true")
+	t.Setenv("METRICS_OTLP_NETWORK_ENABLED", "true")
+	t.Setenv("METRICS_OTLP_RESOLVER_ENABLED", "true")
+
+	c, err = LoadConfig([]string{f})
+	require.NoError(t, err)
+
+	require.True(t, c.Config.Telemetry.Metrics.Prometheus.Network.Enabled)
+	require.True(t, c.Config.Telemetry.Metrics.Prometheus.Resolver.Enabled)
+	require.True(t, c.Config.Telemetry.Metrics.OTLP.Network.Enabled)
+	require.True(t, c.Config.Telemetry.Metrics.OTLP.Resolver.Enabled)
+}
+
 func TestMatchAndNegateMatch(t *testing.T) {
 	t.Parallel()
 
@@ -1148,6 +1923,9 @@ func TestConfigMerging(t *testing.T) {
 			ReadinessCheckPath: "/readiness",
 			SubgraphErrorPropagation: SubgraphErrorPropagationConfiguration{
 				Mode: "wrapped",
+			},
+			GraphQLOverHTTP: GraphQLOverHTTPConfiguration{
+				StatusCodes: GraphQLOverHTTPStatusCodesLegacy,
 			},
 			ExecutionConfig: ExecutionConfig{
 				File: ExecutionConfigFile{
@@ -2176,5 +2954,877 @@ persisted_operations:
 		require.ErrorAs(t, err, &js)
 		require.Equal(t, []string{"persisted_operations", "manifest", "poll_jitter"}, js.Causes[0].InstanceLocation)
 		require.Equal(t, "at '/persisted_operations/manifest/poll_jitter': duration must be greater or equal than 1s", js.Causes[0].Error())
+	})
+}
+
+func TestMCPServerConfig(t *testing.T) {
+	t.Run("reads discover instructions from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  server:
+    discover:
+      instructions: "Use the search tools before executing operations."
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, "Use the search tools before executing operations.", cfg.Config.MCP.Server.Discover.Instructions)
+	})
+
+	t.Run("leaves discover instructions empty when unset", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Empty(t, cfg.Config.MCP.Server.Discover.Instructions)
+	})
+
+	t.Run("reads discover instructions from env", func(t *testing.T) {
+		t.Setenv("MCP_SERVER_DISCOVER_INSTRUCTIONS", "Env-provided guidance.")
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, "Env-provided guidance.", cfg.Config.MCP.Server.Discover.Instructions)
+	})
+
+	t.Run("reads the server version from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  server:
+    version: "1.4.0"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, "1.4.0", cfg.Config.MCP.Server.Version)
+	})
+
+	t.Run("reads the server title and description from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  server:
+    title: "My Commerce API"
+    description: "Query products, orders and customers."
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, "My Commerce API", cfg.Config.MCP.Server.Title)
+		require.Equal(t, "Query products, orders and customers.", cfg.Config.MCP.Server.Description)
+	})
+
+	t.Run("rejects a manifest poll interval below one second", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  storage:
+    provider_id: mcp
+    object_path: manifest.json
+    poll_interval: 500ms
+`)
+		_, err := LoadConfig([]string{f})
+
+		var js *jsonschema.ValidationError
+		require.ErrorAs(t, err, &js)
+		require.Equal(t, "at '/mcp/storage/poll_interval': duration must be greater or equal than 1s", js.Causes[0].Error())
+	})
+}
+
+func TestMCPOAuthAuthorizationServerURLs(t *testing.T) {
+	t.Run("reads multiple authorization server urls from yaml", func(t *testing.T) {
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  server:
+    base_url: "https://router.example.com"
+  oauth:
+    enabled: true
+    jwks:
+      - url: "https://auth-a.example.com/.well-known/jwks.json"
+    authorization_server_urls:
+      - "https://auth-a.example.com"
+      - "https://auth-b.example.com"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, []string{
+			"https://auth-a.example.com",
+			"https://auth-b.example.com",
+		}, cfg.Config.MCP.OAuth.AuthorizationServerURLs)
+	})
+
+	t.Run("reads multiple authorization server urls from the environment", func(t *testing.T) {
+		t.Setenv("MCP_OAUTH_AUTHORIZATION_SERVER_URLS", "https://auth-a.example.com,https://auth-b.example.com")
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  server:
+    base_url: "https://router.example.com"
+  oauth:
+    enabled: true
+    jwks:
+      - url: "https://auth-a.example.com/.well-known/jwks.json"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, []string{
+			"https://auth-a.example.com",
+			"https://auth-b.example.com",
+		}, cfg.Config.MCP.OAuth.AuthorizationServerURLs)
+	})
+
+	t.Run("keeps the single authorization server url working", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  server:
+    base_url: "https://router.example.com"
+  oauth:
+    enabled: true
+    jwks:
+      - url: "https://auth-a.example.com/.well-known/jwks.json"
+    authorization_server_url: "https://auth-a.example.com"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, "https://auth-a.example.com", cfg.Config.MCP.OAuth.AuthorizationServerURL)
+		require.Equal(t, []string{"https://auth-a.example.com"}, cfg.Config.MCP.OAuth.AuthorizationServers())
+	})
+}
+
+func TestMCPOAuthAuthorizationServersAccessor(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		config   MCPOAuthConfiguration
+		expected []string
+	}{
+		{
+			name:     "empty config returns nil",
+			config:   MCPOAuthConfiguration{},
+			expected: nil,
+		},
+		{
+			name: "single url only",
+			config: MCPOAuthConfiguration{
+				AuthorizationServerURL: "https://auth-a.example.com",
+			},
+			expected: []string{"https://auth-a.example.com"},
+		},
+		{
+			name: "multiple urls only",
+			config: MCPOAuthConfiguration{
+				AuthorizationServerURLs: []string{"https://auth-a.example.com", "https://auth-b.example.com"},
+			},
+			expected: []string{"https://auth-a.example.com", "https://auth-b.example.com"},
+		},
+		{
+			name: "single url comes first and duplicates are removed",
+			config: MCPOAuthConfiguration{
+				AuthorizationServerURL:  "https://auth-a.example.com",
+				AuthorizationServerURLs: []string{"https://auth-b.example.com", "https://auth-a.example.com"},
+			},
+			expected: []string{"https://auth-a.example.com", "https://auth-b.example.com"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, tc.expected, tc.config.AuthorizationServers())
+		})
+	}
+}
+
+func TestResponseCacheStorageConfig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the storage provider defaults to redis", func(t *testing.T) {
+		t.Parallel()
+
+		// The default is the one of the two that must never be arrived at by
+		// accident: caching in memory means a cache per replica, so it is only
+		// ever reached by naming it.
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+storage_providers:
+  redis:
+    - id: my_redis
+      urls:
+        - "redis://localhost:6379"
+
+response_cache:
+  enabled: true
+  storage:
+    provider_id: my_redis
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, ResponseCacheStorageProviderRedis, cfg.Config.ResponseCache.Storage.Provider)
+		require.Equal(t, int64(10000), cfg.Config.ResponseCache.Storage.MaxEntries)
+	})
+
+	t.Run("the memory provider needs no provider_id", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+  storage:
+    provider: memory
+    max_entries: 2048
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, ResponseCacheStorageProviderMemory, cfg.Config.ResponseCache.Storage.Provider)
+		require.Equal(t, int64(2048), cfg.Config.ResponseCache.Storage.MaxEntries)
+	})
+
+	t.Run("enabling the cache requires a storage block", func(t *testing.T) {
+		t.Parallel()
+
+		// Turning the cache on without saying where entries go has no reading
+		// that is safe to guess at: the provider defaults to redis, which cannot
+		// work without a provider_id, so the whole block has to be demanded
+		// rather than half of it defaulted.
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache'")
+		require.ErrorContains(t, err, "missing property 'storage'")
+	})
+
+	t.Run("a disabled cache needs no storage block", func(t *testing.T) {
+		t.Parallel()
+
+		// The storage requirement hangs off enabled, so the block a user leaves
+		// behind while the cache is off must still load.
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: false
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.False(t, cfg.Config.ResponseCache.Enabled)
+	})
+
+	t.Run("the redis provider requires a provider_id", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+  storage:
+    provider: redis
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache/storage'")
+		require.ErrorContains(t, err, "missing property 'provider_id'")
+	})
+
+	t.Run("an unnamed provider requires a provider_id", func(t *testing.T) {
+		t.Parallel()
+
+		// An absent provider is redis, so leaving both out has to be refused
+		// rather than quietly caching in memory.
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+  storage:
+    max_entries: 2048
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache/storage'")
+		require.ErrorContains(t, err, "missing property 'provider_id'")
+	})
+
+	t.Run("an unknown storage provider is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+  storage:
+    provider: memcached
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache/storage/provider'")
+	})
+
+	t.Run("max_entries must be positive", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+  storage:
+    provider: memory
+    max_entries: 0
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache/storage/max_entries'")
+	})
+
+	t.Run("max_entries is capped", func(t *testing.T) {
+		t.Parallel()
+
+		// Mirrors the in memory adapter's own limit. The adapter stays the
+		// enforcement; this is here so the yaml path fails with a precise message
+		// instead of at startup.
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+response_cache:
+  enabled: true
+  storage:
+    provider: memory
+    max_entries: 200000
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache/storage/max_entries'")
+	})
+
+}
+
+// TestLoadResponseCacheStorageCfgFromEnvars asserts the RESPONSE_CACHE_ + STORAGE_
+// envPrefix pair composes down to the leaf env names, which is the only way to
+// reach the storage configuration without a yaml file.
+func TestLoadResponseCacheStorageCfgFromEnvars(t *testing.T) {
+	t.Setenv("RESPONSE_CACHE_ENABLED", "true")
+	t.Setenv("RESPONSE_CACHE_STORAGE_PROVIDER", "memory")
+	t.Setenv("RESPONSE_CACHE_STORAGE_MAX_ENTRIES", "4096")
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+`)
+
+	cfg, err := LoadConfig([]string{f})
+
+	require.NoError(t, err)
+	require.True(t, cfg.Config.ResponseCache.Enabled)
+	require.Equal(t, ResponseCacheStorageProviderMemory, cfg.Config.ResponseCache.Storage.Provider)
+	require.Equal(t, int64(4096), cfg.Config.ResponseCache.Storage.MaxEntries)
+}
+
+// TestResponseCacheSubgraphConfig covers the all/subgraphs split: a subgraphs
+// entry never passes through env parsing, so it is explicit, and nothing under
+// all leaks into it.
+func TestResponseCacheSubgraphConfig(t *testing.T) {
+	t.Run("explicit zero survives loading from YAML and env", func(t *testing.T) {
+		cases := []struct{ env, all string }{
+			{"0s", "{}"},
+			{"30s", "{fallback_ttl: 0s}"},
+		}
+
+		for _, tc := range cases {
+			t.Setenv("RESPONSE_CACHE_ALL_FALLBACK_TTL", tc.env)
+			f := createTempFileFromFixture(t, `version: "1"
+response_cache:
+  all: `+tc.all+`
+  subgraphs:
+    mood: {enabled: true, fallback_ttl: 0s}
+    employees: {enabled: true}
+`)
+			cfg, err := LoadConfig([]string{f})
+			require.NoError(t, err)
+			assert.Equal(t, new(time.Duration), cfg.Config.ResponseCache.All.FallbackTTL)
+			assert.Equal(t, new(time.Duration), cfg.Config.ResponseCache.Subgraphs["mood"].FallbackTTL)
+			assert.Nil(t, cfg.Config.ResponseCache.Subgraphs["employees"].FallbackTTL)
+		}
+	})
+
+	t.Run("a map entry is explicit, nothing is defaulted or taken from all", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  all:
+    fallback_ttl: 2m
+    private_id: "request.auth.claims.sub"
+  subgraphs:
+    products:
+      fallback_ttl: 5m
+    inventory:
+      enabled: false
+    reviews:
+      enabled: true
+      fallback_ttl: 10s
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		rc := cfg.Config.ResponseCache
+		assert.True(t, rc.All.Enabled)
+		assert.Equal(t, new(2*time.Minute), rc.All.FallbackTTL)
+
+		products := rc.Subgraphs["products"]
+		assert.False(t, products.Enabled, "a fallback_ttl alone does not enable an entry")
+		assert.Equal(t, new(5*time.Minute), products.FallbackTTL)
+		assert.Empty(t, products.PrivateID, "nothing is inherited from all")
+
+		inventory := rc.Subgraphs["inventory"]
+		assert.False(t, inventory.Enabled)
+		assert.Nil(t, inventory.FallbackTTL, "no default, and not all's 2m")
+
+		reviews := rc.Subgraphs["reviews"]
+		assert.True(t, reviews.Enabled)
+		assert.Equal(t, new(10*time.Second), reviews.FallbackTTL)
+
+	})
+
+	t.Run("an all block that omits a key keeps the env value", func(t *testing.T) {
+		t.Setenv("RESPONSE_CACHE_ALL_FALLBACK_TTL", "5m")
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  all:
+    private_id: "request.auth.claims.sub"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		assert.Equal(t, new(5*time.Minute), cfg.Config.ResponseCache.All.FallbackTTL)
+		assert.Equal(t, "request.auth.claims.sub", cfg.Config.ResponseCache.All.PrivateID)
+	})
+
+	t.Run("all is reachable from env", func(t *testing.T) {
+		t.Setenv("RESPONSE_CACHE_ALL_ENABLED", "false")
+		t.Setenv("RESPONSE_CACHE_ALL_PRIVATE_ID", "request.header.Get('X-User-Id')")
+		f := createTempFileFromFixture(t, `
+version: "1"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.False(t, cfg.Config.ResponseCache.All.Enabled)
+		require.Equal(t, "request.header.Get('X-User-Id')", cfg.Config.ResponseCache.All.PrivateID)
+	})
+
+	t.Run("a top level fallback_ttl is refused", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  fallback_ttl: 30s
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache'")
+	})
+
+	t.Run("sub-second fallback TTLs are accepted", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  all:
+    fallback_ttl: 0.5s
+  subgraphs:
+    products:
+      enabled: true
+      fallback_ttl: 1ns
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		assert.Equal(t, new(500*time.Millisecond), cfg.Config.ResponseCache.All.FallbackTTL)
+		assert.Equal(t, new(time.Nanosecond), cfg.Config.ResponseCache.Subgraphs["products"].FallbackTTL)
+	})
+
+	t.Run("negative fallback TTLs are rejected", func(t *testing.T) {
+		cases := []struct{ settings, path string }{
+			{"all: {fallback_ttl: -1ns}", "/response_cache/all/fallback_ttl"},
+			{"subgraphs: {products: {fallback_ttl: -1ns}}", "/response_cache/subgraphs/products/fallback_ttl"},
+		}
+
+		for _, tc := range cases {
+			f := createTempFileFromFixture(t, `version: "1"
+response_cache:
+  `+tc.settings)
+			_, err := LoadConfig([]string{f})
+			assert.ErrorContains(t, err, tc.path)
+		}
+	})
+
+	t.Run("an unknown key in a subgraph entry is refused", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  subgraphs:
+    products:
+      ttl: 5m
+`)
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, "at '/response_cache/subgraphs/products'")
+	})
+}
+
+func TestSplitConfigPollerFetchRetry(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, SplitConfigFetchRetry{
+			MaxAttempts: 3,
+			Interval:    100 * time.Millisecond,
+			MaxDuration: 2 * time.Second,
+		}, cfg.Config.SplitConfigPoller.FetchRetry)
+	})
+
+	t.Run("from yaml", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+split_config_poller:
+  fetch_retry:
+    max_attempts: 5
+    interval: 250ms
+    max_duration: 1s
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, SplitConfigFetchRetry{
+			MaxAttempts: 5,
+			Interval:    250 * time.Millisecond,
+			MaxDuration: time.Second,
+		}, cfg.Config.SplitConfigPoller.FetchRetry)
+	})
+
+	t.Run("from env", func(t *testing.T) {
+		t.Setenv("SPLIT_CONFIG_POLLER_FETCH_RETRY_MAX_ATTEMPTS", "7")
+		t.Setenv("SPLIT_CONFIG_POLLER_FETCH_RETRY_INTERVAL", "50ms")
+		t.Setenv("SPLIT_CONFIG_POLLER_FETCH_RETRY_MAX_DURATION", "3s")
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+`)
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+
+		require.Equal(t, SplitConfigFetchRetry{
+			MaxAttempts: 7,
+			Interval:    50 * time.Millisecond,
+			MaxDuration: 3 * time.Second,
+		}, cfg.Config.SplitConfigPoller.FetchRetry)
+	})
+
+	t.Run("max_attempts below 1 is rejected", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+split_config_poller:
+  fetch_retry:
+    max_attempts: 0
+`)
+
+		_, err := LoadConfig([]string{f})
+
+		var js *jsonschema.ValidationError
+		require.ErrorAs(t, err, &js)
+		require.Equal(t, []string{"split_config_poller", "fetch_retry", "max_attempts"}, js.Causes[0].InstanceLocation)
+	})
+
+	t.Run("interval below 1ms is rejected", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+split_config_poller:
+  fetch_retry:
+    interval: 0s
+`)
+
+		_, err := LoadConfig([]string{f})
+
+		var js *jsonschema.ValidationError
+		require.ErrorAs(t, err, &js)
+		require.Equal(t, []string{"split_config_poller", "fetch_retry", "interval"}, js.Causes[0].InstanceLocation)
+	})
+}
+
+func TestAccessLogFiltersConfig(t *testing.T) {
+	t.Run("yaml", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+access_logs:
+  enabled: true
+  router:
+    filter: "log.status >= 400"
+  subgraphs:
+    enabled: true
+    filter: "subgraph.name == 'products'"
+`)
+		c, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, "log.status >= 400", c.Config.AccessLogs.Router.Filter)
+		require.Equal(t, "subgraph.name == 'products'", c.Config.AccessLogs.Subgraphs.Filter)
+	})
+	t.Run("environment", func(t *testing.T) {
+		t.Setenv("ACCESS_LOGS_ROUTER_FILTER", "request.error != nil")
+		t.Setenv("ACCESS_LOGS_SUBGRAPH_FILTER", "subgraph.request.error != nil")
+		f := createTempFileFromFixture(t, `version: "1"`)
+		c, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, "request.error != nil", c.Config.AccessLogs.Router.Filter)
+		require.Equal(t, "subgraph.request.error != nil", c.Config.AccessLogs.Subgraphs.Filter)
+	})
+	t.Run("non string rejected", func(t *testing.T) {
+		f := createTempFileFromFixture(t, `
+version: "1"
+access_logs:
+  router:
+    filter: false
+`)
+		_, err := LoadConfig([]string{f})
+		require.Error(t, err)
+	})
+}
+
+func TestResponseCacheTagHeaderConfig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tiers default to every tier and overflow to truncate", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  cache_tag_header:
+    enabled: true
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, []string{"subgraph", "type", "cache_tag"}, cfg.Config.ResponseCache.TagHeader.Tiers)
+		require.Equal(t, ResponseCacheTagHeaderOverflowTruncate, cfg.Config.ResponseCache.TagHeader.OnOverflow)
+	})
+
+	t.Run("tiers replace the default", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  cache_tag_header:
+    enabled: true
+    tiers: [cache_tag]
+    on_overflow: private
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, []string{"cache_tag"}, cfg.Config.ResponseCache.TagHeader.Tiers)
+		require.Equal(t, ResponseCacheTagHeaderOverflowPrivate, cfg.Config.ResponseCache.TagHeader.OnOverflow)
+	})
+
+	for name, fragment := range map[string]string{
+		"an unknown tier":     "tiers: [entity]",
+		"no tiers":            "tiers: []",
+		"a repeated tier":     "tiers: [type, type]",
+		"an unknown overflow": "on_overflow: drop",
+	} {
+		t.Run(name+" fails validation", func(t *testing.T) {
+			t.Parallel()
+
+			f := createTempFileFromFixture(t, `
+version: "1"
+response_cache:
+  cache_tag_header:
+    enabled: true
+    `+fragment+`
+`)
+			_, err := LoadConfig([]string{f})
+			require.ErrorContains(t, err, "/response_cache/cache_tag_header/")
+		})
+	}
+}
+
+func TestMCPServers(t *testing.T) {
+	t.Parallel()
+
+	load := func(t *testing.T, servers string) (*LoadResult, error) {
+		t.Helper()
+		return LoadConfig([]string{createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  servers:
+`+servers)})
+	}
+
+	rejected := map[string]string{
+		"rejects a server name that contains a slash":         "    support/admin: {}",
+		"rejects a server option that only the top level has": "    support:\n      graph_name: helpdesk",
+	}
+	for name, servers := range rejected {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := load(t, servers)
+			var js *jsonschema.ValidationError
+			require.ErrorAs(t, err, &js)
+		})
+	}
+}
+
+func TestMCPServersByPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns the top-level options on /mcp when servers has no entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := MCPConfiguration{GraphName: "mygraph", Storage: MCPStorageConfig{ProviderID: "ops"}}
+
+		require.Equal(t, map[string]MCPConfiguration{"/mcp": cfg}, cfg.ServersByPath())
+	})
+
+	t.Run("returns each server on /mcp/<name> next to the top-level options on /mcp when servers has entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := MCPConfiguration{
+			Storage: MCPStorageConfig{ProviderID: "ops"},
+			Servers: map[string]MCPServerEntry{"support": {}, "billing": {}},
+		}
+		servers := cfg.ServersByPath()
+
+		require.Len(t, servers, 3)
+		require.Equal(t, cfg, servers["/mcp"])
+		require.Contains(t, servers, "/mcp/support")
+		require.Contains(t, servers, "/mcp/billing")
+	})
+
+	t.Run("returns no server on /mcp when servers only is set", func(t *testing.T) {
+		t.Parallel()
+
+		servers := MCPConfiguration{
+			ServersOnly: true,
+			Servers:     map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()
+
+		require.Len(t, servers, 1)
+		require.Contains(t, servers, "/mcp/support")
+	})
+
+	t.Run("replaces the top-level value of each option that a server has", func(t *testing.T) {
+		t.Parallel()
+
+		server := MCPConfiguration{
+			GraphName: "mygraph",
+			Storage:   MCPStorageConfig{ProviderID: "ops", ObjectPath: "manifest.json", PollInterval: 10 * time.Second},
+			OAuth:     MCPOAuthConfiguration{Enabled: true, MaxScopeCombinations: 2048},
+			Servers: map[string]MCPServerEntry{
+				"support": {Storage: MCPStorageConfig{ProviderID: "support-ops"}},
+			},
+		}.ServersByPath()["/mcp/support"]
+
+		require.Equal(t, "support", server.GraphName)
+		require.Equal(t, MCPStorageConfig{ProviderID: "support-ops", PollInterval: 10 * time.Second}, server.Storage)
+		require.Equal(t, MCPOAuthConfiguration{MaxScopeCombinations: 2048}, server.OAuth)
+	})
+
+	t.Run("keeps the top-level value of each option that a server does not have", func(t *testing.T) {
+		t.Parallel()
+
+		server := MCPConfiguration{
+			ExcludeMutations: true,
+			Session:          MCPSessionConfig{Stateless: true},
+			Server:           MCPServer{Title: "My Graph"},
+			Servers:          map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()["/mcp/support"]
+
+		require.True(t, server.ExcludeMutations)
+		require.True(t, server.Session.Stateless)
+		require.Equal(t, "My Graph", server.Server.Title)
 	})
 }

@@ -1,4 +1,3 @@
-import { PlainMessage } from '@bufbuild/protobuf';
 import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import pino from 'pino';
 import axios, { AxiosError, AxiosInstance } from 'axios';
@@ -18,6 +17,10 @@ interface User {
   utm_campaign?: string;
   utm_content?: string;
   utm_term?: string;
+  company_name?: string;
+  use_case?: string;
+  current_setup?: string;
+  marketing_opt_in?: boolean;
 }
 
 interface ApolloMigrate {
@@ -111,7 +114,7 @@ export class PlatformWebhookService implements IPlatformWebhookService {
 
 @traced
 export class MockPlatformWebhookService implements IPlatformWebhookService {
-  public sentEvents: Array<{ eventName: keyof EventMap; eventPayload: PlainMessage<any> }> = [];
+  public sentEvents: Array<{ eventName: keyof EventMap; eventPayload: any }> = [];
 
   send<T extends keyof EventMap>(eventName: T, eventPayload: EventMap[T]) {
     this.sentEvents.push({ eventName, eventPayload });
