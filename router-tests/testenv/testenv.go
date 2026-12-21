@@ -1395,7 +1395,6 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 	}
 
 	engineExecutionConfig := config.EngineExecutionConfiguration{
-		EnableNetPoll:                     false,
 		EnableSingleFlight:                true,
 		EnableInboundRequestDeduplication: false,
 		EnableRequestTracing:              true,
@@ -1410,11 +1409,9 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 			PrintQueryPlans:            false,
 			EnableCacheResponseHeaders: true,
 		},
-		WebSocketServerPollTimeout:    300 * time.Millisecond,
-		WebSocketServerConnBufferSize: 1,
-		WebSocketServerReadTimeout:    1 * time.Second,
-		WebSocketServerWriteTimeout:   2 * time.Second,
-		WebSocketClientWriteTimeout:   2 * time.Second,
+		WebSocketServerReadTimeout:  1 * time.Second,
+		WebSocketServerWriteTimeout: 2 * time.Second,
+		WebSocketClientWriteTimeout: 2 * time.Second,
 		// Avoid get in conflict with any test that doesn't expect to handle pings
 		WebSocketClientPingInterval:    30 * time.Second,
 		MaxConcurrentResolvers:         32,
@@ -1487,6 +1484,15 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 			Nats:  natsEventSources,
 			Kafka: kafkaEventSources,
 			Redis: redisEventSources,
+		},
+		// The demo schema has fields in cursor mode, which require a keyring.
+		DeliveryGuarantees: config.DeliveryGuaranteesConfiguration{
+			CursorResume: config.CursorResumeConfiguration{
+				IdentityClaim: "sub",
+				Keys: []config.CursorKeyConfiguration{
+					{ID: 1, Secret: "router-tests-cursor-secret-0123456789"},
+				},
+			},
 		},
 	}
 	if testConfig.ModifyEventsConfiguration != nil {
@@ -2541,6 +2547,9 @@ type GraphQLErrorExtensions struct {
 	StatusCode  int            `json:"statusCode"`
 	ServiceName string         `json:"serviceName"`
 	Errors      []GraphQLError `json:"errors"`
+	CosmoCursor *struct {
+		Supported []string `json:"supported"`
+	} `json:"cosmoCursor,omitempty"`
 }
 
 type GraphQLError struct {

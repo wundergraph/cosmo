@@ -4,6 +4,18 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.387.0](https://github.com/wundergraph/cosmo/compare/router@0.386.3...router@0.387.0) (2026-12-18)
+
+### Features
+
+* **router:** add cursor keyring config and client binding ([#3458](https://github.com/wundergraph/cosmo/issues/3458)) ([90b08d4](https://github.com/wundergraph/cosmo/commit/90b08d432d77f75ce12268154fa7b2d0160d30ea)) (@dkorittki)
+
+## [0.386.3](https://github.com/wundergraph/cosmo/compare/router@0.386.2...router@0.386.3) (2026-12-18)
+
+### Bug Fixes
+
+* start and end defer stream with newlines ([#3803](https://github.com/wundergraph/cosmo/issues/3803)) ([0d7372f](https://github.com/wundergraph/cosmo/commit/0d7372fcfc018ff415210e3f9474e2aa99c54835)) (@ysmolski)
+
 ## [0.386.2](https://github.com/wundergraph/cosmo/compare/router@0.386.1...router@0.386.2) (2026-12-17)
 
 ### Bug Fixes

@@ -515,8 +515,10 @@ type EngineExecutionConfiguration struct {
 	// Deprecated: EnableExecutionPlanCacheResponseHeader is deprecated, use EngineDebugConfiguration.EnableCacheResponseHeaders instead.
 	EnableExecutionPlanCacheResponseHeader bool `envDefault:"false" env:"ENGINE_ENABLE_EXECUTION_PLAN_CACHE_RESPONSE_HEADER" yaml:"enable_execution_plan_cache_response_header"`
 
-	MaxConcurrentResolvers int  `envDefault:"1024" env:"ENGINE_MAX_CONCURRENT_RESOLVERS" yaml:"max_concurrent_resolvers,omitempty"`
-	EnableNetPoll          bool `envDefault:"false" env:"ENGINE_ENABLE_NET_POLL" yaml:"enable_net_poll"`
+	MaxConcurrentResolvers int `envDefault:"1024" env:"ENGINE_MAX_CONCURRENT_RESOLVERS" yaml:"max_concurrent_resolvers,omitempty"`
+
+	// Deprecated: The router ignores this option and warns when it is set.
+	EnableNetPoll *bool `env:"ENGINE_ENABLE_NET_POLL" yaml:"enable_net_poll,omitempty"`
 
 	ExecutionPlanCacheSize                           int64         `envDefault:"1024" env:"ENGINE_EXECUTION_PLAN_CACHE_SIZE" yaml:"execution_plan_cache_size,omitempty"`
 	SlowPlanCacheSize                                int64         `envDefault:"300" env:"ENGINE_SLOW_PLAN_CACHE_SIZE" yaml:"slow_plan_cache_size,omitempty"`
@@ -553,10 +555,14 @@ type EngineExecutionConfiguration struct {
 	EnableGRPCWireEncoding bool `envDefault:"true" env:"ENGINE_ENABLE_GRPC_WIRE_ENCODING" yaml:"enable_grpc_wire_encoding"`
 
 	// Server-side WebSocket handler options (router accepting client connections)
-	WebSocketServerReadTimeout    time.Duration `envDefault:"5s" env:"ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT" yaml:"websocket_server_read_timeout,omitempty"`
-	WebSocketServerWriteTimeout   time.Duration `envDefault:"10s" env:"ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT" yaml:"websocket_server_write_timeout,omitempty"`
-	WebSocketServerPollTimeout    time.Duration `envDefault:"1s" env:"ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT" yaml:"websocket_server_poll_timeout,omitempty"`
-	WebSocketServerConnBufferSize int           `envDefault:"128" env:"ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE" yaml:"websocket_server_conn_buffer_size,omitempty"`
+	WebSocketServerReadTimeout  time.Duration `envDefault:"5s" env:"ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT" yaml:"websocket_server_read_timeout,omitempty"`
+	WebSocketServerWriteTimeout time.Duration `envDefault:"10s" env:"ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT" yaml:"websocket_server_write_timeout,omitempty"`
+
+	// Deprecated: The router ignores this option and warns when it is set.
+	WebSocketServerPollTimeout *time.Duration `env:"ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT" yaml:"websocket_server_poll_timeout,omitempty"`
+
+	// Deprecated: The router ignores this option and warns when it is set.
+	WebSocketServerConnBufferSize *int `env:"ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE" yaml:"websocket_server_conn_buffer_size,omitempty"`
 
 	// Subscription client options (router connecting to subgraphs)
 	WebSocketClientWriteTimeout time.Duration `envDefault:"10s" env:"ENGINE_WEBSOCKET_CLIENT_WRITE_TIMEOUT" yaml:"websocket_client_write_timeout,omitempty"`
@@ -950,8 +956,31 @@ type EventsConfiguration struct {
 	// connect keeps a resilient client that reconnects in the background, so the affected
 	// fields are only temporarily unavailable and recover without a restart once the broker
 	// becomes reachable again. The rest of the graph keeps serving traffic throughout.
-	SkipUnavailableProviders bool                        `yaml:"skip_unavailable_providers" envDefault:"true" env:"EVENTS_SKIP_UNAVAILABLE_PROVIDERS"`
-	Handlers                 StreamsHandlerConfiguration `yaml:"handlers,omitempty"`
+	SkipUnavailableProviders bool                            `yaml:"skip_unavailable_providers" envDefault:"true" env:"EVENTS_SKIP_UNAVAILABLE_PROVIDERS"`
+	Handlers                 StreamsHandlerConfiguration     `yaml:"handlers,omitempty"`
+	DeliveryGuarantees       DeliveryGuaranteesConfiguration `yaml:"delivery_guarantees,omitempty"`
+}
+
+// DeliveryGuaranteesConfiguration configures the delivery guarantees subscriptions can negotiate.
+// Which fields serve a guarantee is declared in the schema, not here.
+type DeliveryGuaranteesConfiguration struct {
+	CursorResume CursorResumeConfiguration `yaml:"cursor_resume,omitempty"`
+}
+
+type CursorResumeConfiguration struct {
+	// IdentityClaim is the claim of an authenticated request that cursors are bound to.
+	IdentityClaim string `yaml:"identity_claim,omitempty" envDefault:"sub"`
+	// Keys is the keyring cursors are signed with. The router signs with the key with the highest id.
+	Keys []CursorKeyConfiguration `yaml:"keys,omitempty"`
+	// MaxResumeWindow is how long after it was issued a cursor may still be resumed.
+	MaxResumeWindow time.Duration `yaml:"max_resume_window,omitempty" envDefault:"3h"`
+}
+
+type CursorKeyConfiguration struct {
+	ID     uint8  `yaml:"id"`
+	Secret string `yaml:"secret"`
+	// ExpiresAt stops the key from signing new cursors. It keeps verifying cursors for as long as it is configured.
+	ExpiresAt time.Time `yaml:"expires_at,omitempty"`
 }
 
 type StreamsHandlerConfiguration struct {

@@ -3,6 +3,7 @@ import {
   type CompositeOutputData,
   type FieldData,
   type InputObjectDefinitionData,
+  type UnionDefinitionData,
 } from '../../../schema-building/types/types';
 import { type ConstDirectiveNode, type DocumentNode, type Kind } from 'graphql';
 import type { Subgraph } from '../../../subgraph/types';
@@ -27,7 +28,7 @@ export type HandleNonExternalConditionalFieldParams = {
   directiveCoords: string;
   directiveName: DirectiveName;
   fieldSet: string;
-  parentData: CompositeOutputData;
+  parentData: CompositeOutputData | UnionDefinitionData;
   selection: string;
 };
 

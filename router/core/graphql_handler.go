@@ -551,7 +551,6 @@ func (h *GraphQLHandler) configureRateLimiting(ctx *resolve.Context, opType Oper
 
 // WriteError writes the error to the response writer. This function must be concurrency-safe.
 // @TODO This function should be refactored to be a helper function for websocket and http error writing
-// In the websocket case, we call this function concurrently as part of the polling loop. This is error-prone.
 // WriteError is used by the resolver's AsyncErrorWriter and by request-scoped
 // handlers. For subscription writers it emits a non-terminal error frame
 // (inlined into a next/data frame) so the subscription stays alive - the
