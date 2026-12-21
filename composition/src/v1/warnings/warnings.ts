@@ -35,7 +35,7 @@ export function coercedScopesArgumentWarning({
 export function emptyScopeAlternativeWarning(
   coords: string,
   subgraphName: SubgraphName,
-  directiveName: DirectiveName = REQUIRES_SCOPES,
+  directiveName: DirectiveName,
 ): Warning {
   return new Warning({
     message:
