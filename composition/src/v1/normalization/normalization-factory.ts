@@ -822,8 +822,10 @@ export class NormalizationFactory {
       });
       if (result.success) {
         requirements = result.scopes;
-      } else {
-        (isPolicy ? this.invalidORPoliciesCoords : this.invalidORScopesCoords).add(directiveCoords);
+      } else if (isPolicy) {
+        this.invalidORPoliciesCoords.add(directiveCoords);
+      } else if (isRequiresScopes) {
+        this.invalidORScopesCoords.add(directiveCoords);
       }
     }
     if (isCost) {
