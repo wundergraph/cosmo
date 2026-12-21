@@ -375,102 +375,169 @@ describe('Authorization directives tests', () => {
       expect(result.warnings).toHaveLength(0);
     });
 
-    describe.each([
-      { directive: REQUIRES_SCOPES, argument: SCOPES, scalar: 'openfed__Scope' },
-      { directive: POLICY, argument: POLICIES, scalar: 'federation__Policy' },
-    ] as const)('@$directive coercion', ({ directive, argument, scalar }) => {
-      const configurationKey = directive === POLICY ? 'requiredPolicies' : 'requiredScopes';
+    const scopeDirective = {
+      directive: REQUIRES_SCOPES,
+      argument: SCOPES,
+      scalar: 'openfed__Scope',
+      configurationKey: 'requiredScopes',
+    } as const;
+    const policyDirective = {
+      directive: POLICY,
+      argument: POLICIES,
+      scalar: 'federation__Policy',
+      configurationKey: 'requiredPolicies',
+    } as const;
+    type AuthorizationDirective = typeof scopeDirective | typeof policyDirective;
 
-      function expectCoercedAlternatives(input: string, expected: string) {
-        const subgraph = subgraphWithAuthorization(input, directive);
-        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
-          [subgraph],
-          ROUTER_COMPATIBILITY_VERSION_ONE,
-        );
-        expect(fieldConfigurations).toMatchObject([
-          { typeName: QUERY, fieldName: 'item', [configurationKey]: JSON.parse(expected) },
-        ]);
-        const coercionWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
-        expect(coercionWarnings).toHaveLength(1);
-        expect(coercionWarnings[0].subgraph.name).toBe('catalog');
-        expect(coercionWarnings[0].message).toContain(
-          `For the "@${directive}" directive on "Query.item" in subgraph "catalog"`,
-        );
-        expect(coercionWarnings[0].message).toContain(
-          `coerced the "${argument}" argument from ${input} to ${expected}.`,
-        );
-        expect(coercionWarnings[0].message).toContain(
-          'If you intended a different grouping, consider specifying it explicitly with nested lists.',
-        );
-      }
+    function expectCoercedAlternatives(
+      { directive, argument, configurationKey }: AuthorizationDirective,
+      input: string,
+      expected: string,
+    ) {
+      const subgraph = subgraphWithAuthorization(input, directive);
+      const { fieldConfigurations, warnings } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(fieldConfigurations).toMatchObject([
+        { typeName: QUERY, fieldName: 'item', [configurationKey]: JSON.parse(expected) },
+      ]);
+      const coercionWarnings = warnings.filter(({ message }) => message.includes('"Query.item"'));
+      expect(coercionWarnings).toHaveLength(1);
+      expect(coercionWarnings[0].subgraph.name).toBe('catalog');
+      expect(coercionWarnings[0].message).toContain(
+        `For the "@${directive}" directive on "Query.item" in subgraph "catalog"`,
+      );
+      expect(coercionWarnings[0].message).toContain(`coerced the "${argument}" argument from ${input} to ${expected}.`);
+      expect(coercionWarnings[0].message).toContain(
+        'If you intended a different grouping, consider specifying it explicitly with nested lists.',
+      );
+    }
 
+    function expectExplicitAlternatives({ directive, configurationKey }: AuthorizationDirective) {
+      const subgraph = subgraphWithAuthorization('[["a", "b"], ["c"]]', directive);
+      const { fieldConfigurations, warnings } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(fieldConfigurations[0]).toMatchObject({
+        typeName: 'Query',
+        fieldName: 'item',
+        [configurationKey]: [['a', 'b'], ['c']],
+      });
+      expect(warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
+    }
+
+    function expectInvalidAlternatives({ directive, argument, scalar }: AuthorizationDirective, input: string) {
+      const subgraph = subgraphWithAuthorization(input, directive);
+      const { errors, warnings } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(errors).toStrictEqual([
+        invalidDirectiveError(directive, 'Query.item', FIRST_ORDINAL, [
+          invalidArgumentValueErrorMessage(input, `@${directive}`, argument, `[[${scalar}!]!]!`),
+        ]),
+      ]);
+      expect(warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
+    }
+
+    describe('@requiresScopes coercion', () => {
       test('that a single string becomes one group', () => {
-        expectCoercedAlternatives('"a"', '[["a"]]');
+        expectCoercedAlternatives(scopeDirective, '"a"', '[["a"]]');
       });
 
       test('that a list with one string becomes one group', () => {
-        expectCoercedAlternatives('["a"]', '[["a"]]');
+        expectCoercedAlternatives(scopeDirective, '["a"]', '[["a"]]');
       });
 
       test('that two strings in a flat list become separate alternatives', () => {
-        expectCoercedAlternatives('["a", "b"]', '[["a"], ["b"]]');
+        expectCoercedAlternatives(scopeDirective, '["a", "b"]', '[["a"], ["b"]]');
       });
 
       test('that a string after an explicit group becomes the last alternative', () => {
-        expectCoercedAlternatives('[["a", "b"], "c"]', '[["a", "b"], ["c"]]');
+        expectCoercedAlternatives(scopeDirective, '[["a", "b"], "c"]', '[["a", "b"], ["c"]]');
       });
 
       test('that a string before an explicit group becomes the first alternative', () => {
-        expectCoercedAlternatives('["a", ["b", "c"]]', '[["a"], ["b", "c"]]');
+        expectCoercedAlternatives(scopeDirective, '["a", ["b", "c"]]', '[["a"], ["b", "c"]]');
       });
 
       test('that strings between and after explicit groups keep their positions and produce one warning', () => {
-        expectCoercedAlternatives('[["a"], ["b"], "c", ["d"], "e"]', '[["a"], ["b"], ["c"], ["d"], ["e"]]');
+        expectCoercedAlternatives(
+          scopeDirective,
+          '[["a"], ["b"], "c", ["d"], "e"]',
+          '[["a"], ["b"], ["c"], ["d"], ["e"]]',
+        );
       });
 
       test('that explicit groups stay unchanged without a coercion warning', () => {
-        const subgraph = subgraphWithAuthorization('[["a", "b"], ["c"]]', directive);
-        const { fieldConfigurations, warnings } = federateSubgraphsSuccess(
-          [subgraph],
-          ROUTER_COMPATIBILITY_VERSION_ONE,
-        );
-        expect(fieldConfigurations[0]).toMatchObject({
-          typeName: 'Query',
-          fieldName: 'item',
-          [configurationKey]: [['a', 'b'], ['c']],
-        });
-        expect(warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
+        expectExplicitAlternatives(scopeDirective);
       });
 
-      function expectInvalidAlternatives(input: string) {
-        const subgraph = subgraphWithAuthorization(input, directive);
-        const { errors, warnings } = normalizeSubgraphFailure(subgraph, ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(errors).toStrictEqual([
-          invalidDirectiveError(directive, 'Query.item', FIRST_ORDINAL, [
-            invalidArgumentValueErrorMessage(input, `@${directive}`, argument, `[[${scalar}!]!]!`),
-          ]),
-        ]);
-        expect(warnings.filter(({ message }) => message.includes('"Query.item"'))).toHaveLength(0);
-      }
-
       test('that normalization rejects a null directive argument', () => {
-        expectInvalidAlternatives('null');
+        expectInvalidAlternatives(scopeDirective, 'null');
       });
 
       test('that normalization rejects a number as the directive argument', () => {
-        expectInvalidAlternatives('1');
+        expectInvalidAlternatives(scopeDirective, '1');
       });
 
       test('that normalization rejects a null element in the outer list', () => {
-        expectInvalidAlternatives('["a", null]');
+        expectInvalidAlternatives(scopeDirective, '["a", null]');
       });
 
       test('that normalization rejects a number inside a group', () => {
-        expectInvalidAlternatives('[["a", 1]]');
+        expectInvalidAlternatives(scopeDirective, '[["a", 1]]');
       });
 
       test('that normalization rejects a third level of nested lists', () => {
-        expectInvalidAlternatives('[[["a"]]]');
+        expectInvalidAlternatives(scopeDirective, '[[["a"]]]');
+      });
+    });
+
+    describe('@policy coercion', () => {
+      test('that a single string becomes one group', () => {
+        expectCoercedAlternatives(policyDirective, '"a"', '[["a"]]');
+      });
+
+      test('that a list with one string becomes one group', () => {
+        expectCoercedAlternatives(policyDirective, '["a"]', '[["a"]]');
+      });
+
+      test('that two strings in a flat list become separate alternatives', () => {
+        expectCoercedAlternatives(policyDirective, '["a", "b"]', '[["a"], ["b"]]');
+      });
+
+      test('that a string after an explicit group becomes the last alternative', () => {
+        expectCoercedAlternatives(policyDirective, '[["a", "b"], "c"]', '[["a", "b"], ["c"]]');
+      });
+
+      test('that a string before an explicit group becomes the first alternative', () => {
+        expectCoercedAlternatives(policyDirective, '["a", ["b", "c"]]', '[["a"], ["b", "c"]]');
+      });
+
+      test('that strings between and after explicit groups keep their positions and produce one warning', () => {
+        expectCoercedAlternatives(
+          policyDirective,
+          '[["a"], ["b"], "c", ["d"], "e"]',
+          '[["a"], ["b"], ["c"], ["d"], ["e"]]',
+        );
+      });
+
+      test('that explicit groups stay unchanged without a coercion warning', () => {
+        expectExplicitAlternatives(policyDirective);
+      });
+
+      test('that normalization rejects a null directive argument', () => {
+        expectInvalidAlternatives(policyDirective, 'null');
+      });
+
+      test('that normalization rejects a number as the directive argument', () => {
+        expectInvalidAlternatives(policyDirective, '1');
+      });
+
+      test('that normalization rejects a null element in the outer list', () => {
+        expectInvalidAlternatives(policyDirective, '["a", null]');
+      });
+
+      test('that normalization rejects a number inside a group', () => {
+        expectInvalidAlternatives(policyDirective, '[["a", 1]]');
+      });
+
+      test('that normalization rejects a third level of nested lists', () => {
+        expectInvalidAlternatives(policyDirective, '[[["a"]]]');
       });
     });
 
@@ -2378,10 +2445,7 @@ describe('Authorization directives tests', () => {
         expectItemPolicyAlternatives(256, [expect.stringContaining('"Query.item" has 256 alternatives for @policy')]);
       });
 
-      test.each([
-        { field: 'status', returnType: 'Status!', definition: 'enum Status @policy(policies: [["type"]]) { ACTIVE }' },
-        { field: 'dates', returnType: '[Date!]!', definition: 'scalar Date @policy(policies: [["type"]])' },
-      ])('that Query.$field combines field and return type policies', ({ field, returnType, definition }) => {
+      function expectCombinedReturnTypePolicies(field: string, returnType: string, definition: string) {
         const catalog = createSubgraph(
           'catalog',
           `
@@ -2400,6 +2464,14 @@ describe('Authorization directives tests', () => {
           { typeName: QUERY, fieldName: field, requiredPolicies: [['type', 'field']] },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toContain(definition);
+      }
+
+      test('that Query.status combines field policies with policies on its enum return type', () => {
+        expectCombinedReturnTypePolicies('status', 'Status!', 'enum Status @policy(policies: [["type"]]) { ACTIVE }');
+      });
+
+      test('that Query.dates combines field policies with policies on its scalar list item type', () => {
+        expectCombinedReturnTypePolicies('dates', '[Date!]!', 'scalar Date @policy(policies: [["type"]])');
       });
 
       test('that a base graph rejects 272 alternatives inherited from @policy on return types', () => {
