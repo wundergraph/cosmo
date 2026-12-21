@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { type GraphQLInterfaceType, parse, valueFromASTUntyped } from 'graphql';
 import {
@@ -71,9 +71,9 @@ describe('Authorization configuration proto generation tests', () => {
       ],
     });
     const result = federateSubgraphs({ subgraphs: [roles], version: ROUTER_COMPATIBILITY_VERSION_ONE });
-    expect(result.success).toBe(true);
-    expect(getAuthorizationConfiguration(result as FederationSuccess, 'RoleType', 'title')).toStrictEqual(expected);
-    expectSupergraphToMatch(result as FederationSuccess, 'RoleType', 'title');
+    assert.isTrue(result.success, 'Failed to federate the base graph.');
+    expect(getAuthorizationConfiguration(result, 'RoleType', 'title')).toStrictEqual(expected);
+    expectSupergraphToMatch(result, 'RoleType', 'title');
     const contractResult = federateSubgraphsContract({
       contractTagOptions: { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
       subgraphs: [roles],
