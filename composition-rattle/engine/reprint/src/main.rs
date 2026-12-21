@@ -12,7 +12,12 @@ fn main() {
     let mut ast = Ast::new();
     let mut output = String::new();
     for source in input.split('\0') {
+        let (fields, members) = (ast.fields.len(), ast.members.len());
         match parse(source, &mut interner, &mut ast) {
+            Ok(_) if ast.fields[fields..].iter().chain(&ast.members[members..]).any(|member| member.of_type.too_deep) => {
+                // The syntax tree keeps 30 lists at most, so printing would leave some out.
+                output.push_str("Unsupported: a type has more than 30 lists.");
+            }
             Ok(span) => {
                 let mut printer = Printer::new(&ast, &interner);
                 printer.definitions(&ast.definitions[span.indices()]);

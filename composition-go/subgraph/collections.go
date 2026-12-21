@@ -111,7 +111,8 @@ func (m *SymMap[V]) Push(key syntax.Sym, value V) int {
 	m.keys = append(m.keys, key)
 	m.values = append(m.values, value)
 	count := len(m.keys)
-	if count > scanned && count*2 > len(m.slots) {
+	// Once there is an index it keeps growing, so that a probe always ends at an empty slot.
+	if (count > scanned || len(m.slots) != 0) && count*2 > len(m.slots) {
 		m.index()
 	} else if len(m.slots) != 0 {
 		m.occupy(count - 1)

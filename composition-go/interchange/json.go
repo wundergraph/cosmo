@@ -89,6 +89,15 @@ func (self *Reader) acceptWord(word string) bool {
 	return true
 }
 
+// Checks that nothing but space follows the value that was read.
+func (self *Reader) End() (string, bool) {
+	self.skipSpace()
+	if self.at < len(self.text) {
+		return self.fail("the end of the text"), false
+	}
+	return "", true
+}
+
 // The key of the next member of an object, or nothing at its end.
 // `is_first` tells whether the object was only just entered.
 func (self *Reader) NextKey(isFirst bool) (string, bool, string, bool) {
@@ -247,17 +256,20 @@ func (self *Reader) escape(output *[]byte) (string, bool) {
 		if !ok {
 			return failure, false
 		}
-		isPair := (0xD800 <= first && first < 0xDC00) && strings.HasPrefix(self.text[self.at:], "\\u")
-		var code uint32
-		if isPair {
+		code := first
+		if (0xD800 <= first && first < 0xDC00) && strings.HasPrefix(self.text[self.at:], "\\u") {
+			before := self.at
 			self.at += 2
 			second, failure, ok := self.codeUnit()
 			if !ok {
 				return failure, false
 			}
-			code = 0x10000 + ((first - 0xD800) << 10) + ((second - 0xDC00) & 0x3FF)
-		} else {
-			code = first
+			if 0xDC00 <= second && second < 0xE000 {
+				code = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)
+			} else {
+				// Not a pair: the second escape is read on its own.
+				self.at = before
+			}
 		}
 		// `char::from_u32` refuses surrogates and anything above U+10FFFF.
 		if (0xD800 <= code && code < 0xE000) || code > 0x10FFFF {
@@ -331,16 +343,46 @@ func (self *Reader) Skip() (string, bool) {
 			}
 		}
 	default:
-		start := self.at
-		for {
-			byte_ := self.byte_()
-			if !('0' <= byte_ && byte_ <= '9' || 'a' <= byte_ && byte_ <= 'z' || 'A' <= byte_ && byte_ <= 'Z' || byte_ == '+' || byte_ == '-' || byte_ == '.') {
-				break
+		if !(self.acceptWord("true") || self.acceptWord("false") || self.acceptWord("null")) {
+			if failure, ok := self.number(); !ok {
+				return failure, false
 			}
+		}
+	}
+	return "", true
+}
+
+func (self *Reader) digits() int {
+	start := self.at
+	for '0' <= self.byte_() && self.byte_() <= '9' {
+		self.at += 1
+	}
+	return self.at - start
+}
+
+// Steps over a number, as JSON writes them.
+func (self *Reader) number() (string, bool) {
+	if self.byte_() == '-' {
+		self.at += 1
+	}
+	leading := self.byte_()
+	count := self.digits()
+	if count == 0 || (leading == '0' && count > 1) {
+		return self.fail("a value"), false
+	}
+	if self.byte_() == '.' {
+		self.at += 1
+		if self.digits() == 0 {
+			return self.fail("a digit"), false
+		}
+	}
+	if self.byte_() == 'e' || self.byte_() == 'E' {
+		self.at += 1
+		if self.byte_() == '+' || self.byte_() == '-' {
 			self.at += 1
 		}
-		if self.at == start {
-			return self.fail("a value"), false
+		if self.digits() == 0 {
+			return self.fail("a digit"), false
 		}
 	}
 	return "", true
@@ -500,9 +542,14 @@ func (self *Writer) Boolean(value bool) {
 	}
 }
 
+// JSON has no infinite numbers, which are written as `null` like JavaScript does.
 func (self *Writer) Number(value float64) {
 	self.separate()
-	self.output = append(self.output, toString(value)...)
+	if math.IsInf(value, 0) || math.IsNaN(value) {
+		self.output = append(self.output, "null"...)
+	} else {
+		self.output = append(self.output, toString(value)...)
+	}
 }
 
 func (self *Writer) Null() {

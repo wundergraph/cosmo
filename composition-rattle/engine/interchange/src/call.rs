@@ -28,6 +28,7 @@ pub struct Contract {
 pub struct Call<'a> {
     pub kind: CallKind,
     pub subgraphs: Vec<SubgraphSource<'a>>,
+    /// The contract of a `Contract` call, and those of a `WithContracts` call.
     pub contracts: Vec<Contract>,
     pub ignore_external_keys: bool,
     pub disable_resolvability_validation: bool,
@@ -36,6 +37,7 @@ pub struct Call<'a> {
 pub fn read_call(text: &str) -> Read<Call<'_>> {
     let mut reader = Reader::new(text);
     let mut call = Call::default();
+    let mut contract: Option<Contract> = None;
     let mut is_first = true;
     while let Some(key) = reader.next_key(is_first)? {
         is_first = false;
@@ -54,10 +56,7 @@ pub fn read_call(text: &str) -> Read<Call<'_>> {
                     call.subgraphs.push(subgraph);
                 }
             }
-            "contract" => {
-                let contract = read_contract(&mut reader)?;
-                call.contracts.push(contract);
-            }
+            "contract" => contract = Some(read_contract(&mut reader)?),
             "contracts" => {
                 while reader.next_item(call.contracts.is_empty())? {
                     let contract = read_contract(&mut reader)?;
@@ -67,6 +66,15 @@ pub fn read_call(text: &str) -> Read<Call<'_>> {
             "options" => read_options(&mut reader, &mut call)?,
             _ => reader.skip()?,
         }
+    }
+    reader.end()?;
+    match call.kind {
+        CallKind::Normalize if call.subgraphs.is_empty() => return Err("A normalize call needs a subgraph.".to_string()),
+        CallKind::Contract => match contract {
+            Some(contract) => call.contracts = vec![contract],
+            None => return Err("A contract call needs a contract.".to_string()),
+        },
+        _ => {}
     }
     Ok(call)
 }

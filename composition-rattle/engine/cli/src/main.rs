@@ -151,6 +151,9 @@ fn run(line: String, writer: &mut Writer) {
     writer.end_line();
 }
 
+/// Longer lines are read too, but grow as they are read.
+const LONGEST_CALL: usize = 64 << 20;
+
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let Some(input) = arguments.get(1) else {
@@ -164,7 +167,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    // Room for the longest line possible, since growing would copy it.
+    // Room for the longest line possible, since growing would copy it, but no more than a call can be.
     let mut unread = calls.metadata().map_or(0, |metadata| metadata.len() as usize);
     let mut calls = BufReader::new(calls);
     let target: Box<dyn Write> = match arguments.get(2) {
@@ -173,7 +176,7 @@ fn main() {
     };
     let mut writer = Writer::new(target);
     loop {
-        let mut line: Vec<u8> = Vec::with_capacity(unread);
+        let mut line: Vec<u8> = Vec::with_capacity(unread.min(LONGEST_CALL));
         let length = calls.read_until(b'\n', &mut line).expect("the calls can be read");
         if length == 0 {
             break;

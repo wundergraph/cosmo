@@ -108,7 +108,8 @@ impl<V> SymMap<V> {
         self.keys.push(key);
         self.values.push(value);
         let count = self.keys.len();
-        if count > SCANNED && count * 2 > self.slots.len() {
+        // Once there is an index it keeps growing, so that a probe always ends at an empty slot.
+        if (count > SCANNED || !self.slots.is_empty()) && count * 2 > self.slots.len() {
             self.index();
         } else if !self.slots.is_empty() {
             self.occupy(count - 1);

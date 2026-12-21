@@ -73,6 +73,15 @@ impl<'a> Reader<'a> {
         true
     }
 
+    /// Checks that nothing but space follows the value that was read.
+    pub fn end(&mut self) -> Read<()> {
+        self.skip_space();
+        if self.at < self.text.len() {
+            return self.fail("the end of the text");
+        }
+        Ok(())
+    }
+
     /// The key of the next member of an object, or nothing at its end.
     /// `is_first` tells whether the object was only just entered.
     pub fn next_key(&mut self, is_first: bool) -> Read<Option<String>> {
@@ -195,14 +204,18 @@ impl<'a> Reader<'a> {
             b't' => '\t',
             b'u' => {
                 let first = self.code_unit()?;
-                let is_pair = (0xD800..0xDC00).contains(&first) && self.text[self.at..].starts_with("\\u");
-                let code = if is_pair {
+                let mut code = first;
+                if (0xD800..0xDC00).contains(&first) && self.text[self.at..].starts_with("\\u") {
+                    let before = self.at;
                     self.at += 2;
                     let second = self.code_unit()?;
-                    0x10000 + ((first - 0xD800) << 10) + (second.wrapping_sub(0xDC00) & 0x3FF)
-                } else {
-                    first
-                };
+                    if (0xDC00..0xE000).contains(&second) {
+                        code = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
+                    } else {
+                        // Not a pair: the second escape is read on its own.
+                        self.at = before;
+                    }
+                }
                 char::from_u32(code).unwrap_or('\u{fffd}')
             }
             _ => return self.fail("an escape"),
@@ -247,13 +260,45 @@ impl<'a> Reader<'a> {
                 }
             }
             _ => {
-                let start = self.at;
-                while matches!(self.byte(), b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' | b'+' | b'-' | b'.') {
-                    self.at += 1;
+                if !(self.accept_word("true") || self.accept_word("false") || self.accept_word("null")) {
+                    self.number()?;
                 }
-                if self.at == start {
-                    return self.fail("a value");
-                }
+            }
+        }
+        Ok(())
+    }
+
+    fn digits(&mut self) -> usize {
+        let start = self.at;
+        while self.byte().is_ascii_digit() {
+            self.at += 1;
+        }
+        self.at - start
+    }
+
+    /// Steps over a number, as JSON writes them.
+    fn number(&mut self) -> Read<()> {
+        if self.byte() == b'-' {
+            self.at += 1;
+        }
+        let leading = self.byte();
+        let count = self.digits();
+        if count == 0 || (leading == b'0' && count > 1) {
+            return self.fail("a value");
+        }
+        if self.byte() == b'.' {
+            self.at += 1;
+            if self.digits() == 0 {
+                return self.fail("a digit");
+            }
+        }
+        if matches!(self.byte(), b'e' | b'E') {
+            self.at += 1;
+            if matches!(self.byte(), b'+' | b'-') {
+                self.at += 1;
+            }
+            if self.digits() == 0 {
+                return self.fail("a digit");
             }
         }
         Ok(())
@@ -366,9 +411,14 @@ impl Writer {
         self.output.push_str(if value { "true" } else { "false" });
     }
 
+    /// JSON has no infinite numbers, which are written as `null` like JavaScript does.
     pub fn number(&mut self, value: f64) {
         self.separate();
-        self.output.push_str(&value.to_string());
+        if value.is_finite() {
+            self.output.push_str(&value.to_string());
+        } else {
+            self.output.push_str("null");
+        }
     }
 
     pub fn null(&mut self) {

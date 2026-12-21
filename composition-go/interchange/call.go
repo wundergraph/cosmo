@@ -24,8 +24,9 @@ type Contract struct {
 }
 
 type Call struct {
-	Kind                           CallKind
-	Subgraphs                      []SubgraphSource
+	Kind      CallKind
+	Subgraphs []SubgraphSource
+	// The contract of a `Contract` call, and those of a `WithContracts` call.
 	Contracts                      []Contract
 	IgnoreExternalKeys             bool
 	DisableResolvabilityValidation bool
@@ -34,6 +35,7 @@ type Call struct {
 func ReadCall(text string) (Call, string, bool) {
 	reader := NewReader(text)
 	call := Call{}
+	var contract *Contract
 	isFirst := true
 	for {
 		key, hasKey, failure, ok := reader.NextKey(isFirst)
@@ -76,11 +78,11 @@ func ReadCall(text string) (Call, string, bool) {
 				call.Subgraphs = append(call.Subgraphs, subgraph)
 			}
 		case "contract":
-			contract, failure, ok := readContract(&reader)
+			read, failure, ok := readContract(&reader)
 			if !ok {
 				return Call{}, failure, false
 			}
-			call.Contracts = append(call.Contracts, contract)
+			contract = &read
 		case "contracts":
 			for {
 				hasItem, failure, ok := reader.NextItem(len(call.Contracts) == 0)
@@ -105,6 +107,18 @@ func ReadCall(text string) (Call, string, bool) {
 				return Call{}, failure, false
 			}
 		}
+	}
+	if failure, ok := reader.End(); !ok {
+		return Call{}, failure, false
+	}
+	switch {
+	case call.Kind == CallKindNormalize && len(call.Subgraphs) == 0:
+		return Call{}, "A normalize call needs a subgraph.", false
+	case call.Kind == CallKindContract:
+		if contract == nil {
+			return Call{}, "A contract call needs a contract.", false
+		}
+		call.Contracts = []Contract{*contract}
 	}
 	return call, "", true
 }

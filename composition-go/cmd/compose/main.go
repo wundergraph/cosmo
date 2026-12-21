@@ -187,6 +187,9 @@ func readUntil(calls *bufio.Reader, delimiter byte, line *[]byte) int {
 	}
 }
 
+// Longer lines are read too, but grow as they are read.
+const longestCall = 64 << 20
+
 func main() {
 	arguments := os.Args
 	if len(arguments) < 2 {
@@ -199,7 +202,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", input, err)
 		os.Exit(2)
 	}
-	// Room for the longest line possible, since growing would copy it.
+	// Room for the longest line possible, since growing would copy it, but no more than a call can be.
 	unread := 0
 	if metadata, err := calls.Stat(); err == nil {
 		unread = int(metadata.Size())
@@ -217,7 +220,7 @@ func main() {
 	}
 	writer := interchange.NewWriter(bufio.NewWriter(target))
 	for {
-		line := make([]byte, 0, unread)
+		line := make([]byte, 0, min(unread, longestCall))
 		length := readUntil(reader, '\n', &line)
 		if length == 0 {
 			break

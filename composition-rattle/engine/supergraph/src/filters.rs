@@ -295,7 +295,7 @@ impl Check<'_, '_> {
 
     /// Follows a path of fields to a leaf.
     fn field_path(&self, value: Value, input_path: &str) -> Result<Vec<Sym>, String> {
-        let Value::String(text) = value else {
+        let (Value::String(text) | Value::Block(text)) = value else {
             let kind = value_kind_name(value);
             return Err(errors::invalid_input_field_type_error_message(input_path, "string", kind));
         };

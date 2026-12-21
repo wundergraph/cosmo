@@ -388,7 +388,7 @@ func (c *check) values(value syntax.Value, path string) ([]FilterValue, string, 
 
 // Follows a path of fields to a leaf.
 func (c *check) fieldPath(value syntax.Value, inputPath string) ([]syntax.Sym, string, bool) {
-	if value.Kind != syntax.ValueString {
+	if value.Kind != syntax.ValueString && value.Kind != syntax.ValueBlock {
 		kind := valueKindName(value)
 		return nil, messages.InvalidInputFieldTypeErrorMessage(inputPath, "string", kind), false
 	}
