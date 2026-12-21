@@ -185,6 +185,10 @@ impl Search {
             let other = self.reached.get(*other);
             if is_subset(other, set) {
                 unite(&mut self.covered, other);
+                // `covered` only grows, so the rest can't change the answer once it holds the set.
+                if is_subset(set, &self.covered) {
+                    return;
+                }
             }
         }
         if is_subset(set, &self.covered) {

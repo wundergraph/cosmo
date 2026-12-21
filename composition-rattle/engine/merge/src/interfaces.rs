@@ -22,6 +22,8 @@ struct MergedInterface {
 #[derive(Default)]
 pub struct EntityInterfaces {
     interfaces: SymMap<MergedInterface>,
+    /// By object, the entity interfaces that it implements anywhere, in the order of `interfaces`.
+    by_object: SymMap<Vec<Sym>>,
 }
 
 impl EntityInterfaces {
@@ -42,7 +44,16 @@ impl EntityInterfaces {
             }
         }
         let found = check(names, subgraphs, &interfaces);
-        if found.is_empty() { Ok(EntityInterfaces { interfaces }) } else { Err(found) }
+        if !found.is_empty() {
+            return Err(found);
+        }
+        let mut by_object: SymMap<Vec<Sym>> = SymMap::new();
+        for (index, interface) in interfaces.values().iter().enumerate() {
+            for object in interface.concrete_types.as_slice() {
+                by_object.entry(*object).push(interfaces.keys()[index]);
+            }
+        }
+        Ok(EntityInterfaces { interfaces, by_object })
     }
 
     pub fn contains(&self, name: Sym) -> bool {
@@ -54,14 +65,11 @@ impl EntityInterfaces {
     }
 
     /// The entity interfaces that an object implements anywhere.
-    pub fn interfaces_of(&self, object: Sym) -> Vec<Sym> {
-        let mut found = Vec::new();
-        for (index, interface) in self.interfaces.values().iter().enumerate() {
-            if interface.concrete_types.contains(object) {
-                found.push(self.interfaces.keys()[index]);
-            }
+    pub fn interfaces_of(&self, object: Sym) -> &[Sym] {
+        match self.by_object.get(object) {
+            Some(interfaces) => interfaces,
+            None => &[],
         }
-        found
     }
 }
 

@@ -16,7 +16,7 @@ from Rattle.reachability.crate.needs use
     close-loop-key-preserved-goal, close-returns-then-not-has_grown-goal, close-rounds-init-goal,
     impl-Search-follow-loop-way-preserved-goal, impl-Search-visit-returns-then-not-intersects-clause-stuck-goal,
     impl-Search-visit-loop-field-preserved-goal, impl-Search-visit-returns-clause-grows-goal,
-    impl-Search-visit-returns-clause-fine-goal, impl-Search-reach-known-16, impl-Search-visit-known-15,
+    impl-Search-visit-returns-clause-fine-goal, impl-Search-reach-known-20, impl-Search-visit-known-15,
     add_common-loop-subgraph-preserved-goal, add_common-returns-goal, read_objects-loop-object-preserved-goal,
     read_objects-loop-way-preserved-goal, read_objects-returns-goal, collect-loop-fact-preserved-goal,
     find_unresolvable-loop-root-init-goal, find_unresolvable-returns-then-not-check-goal,
@@ -25,7 +25,8 @@ from Rattle.reachability.crate.needs use
     impl-Search-check-visit-requires-clause-known-goal,
     impl-Search-check-returns-then-not-visit-clause-unresolvable-goal, impl-Search-check-loop-self-preserved-goal,
     impl-Search-check-returns-clause-resolvable-goal, impl-Search-reach-returns-clause-covers-goal,
-    impl-Search-reach-returns-clause-grows-goal, impl-Search-reach-returns-then-is_subset-clause-covers-goal
+    impl-Search-reach-returns-clause-grows-goal, impl-Search-reach-returns-then-is_subset-clause-covers-goal,
+    impl-Search-reach-returns-then-is_subset-2-clause-covers-goal
 from Rattle.reachability.crate.proofs.Collecting use IsCollecting, already_led, way_added
 from Rattle.reachability.crate.proofs.Finding use IsResolvable, all_empty, nothing_done
 from Rattle.reachability.crate.proofs.Reading use
@@ -113,15 +114,31 @@ close-returns-then-not-has_grown known = transport (λ i. IsClosure known.args.s
         inl there ↦ absurd (transport (λ i. Among key (done i)) there)
       | inr is ↦ is ]
 
+-- `covered` holds the set as soon as the loop has seen enough of the sets visited before.
 pub impl-Search-reach-returns-then-is_subset-clause-covers {𝓁} : impl-Search-reach-returns-then-is_subset-clause-covers-goal {𝓁}
 impl-Search-reach-returns-then-is_subset-clause-covers known =
+    transport (λ i. Covers (sym known.end-self i) known.args.node (λ subgraph. has known.args.set.now subgraph ≡ true))
+      (λ subgraph holds. from_covered subgraph
+        (transport (λ i. has (known.deref-then-is_subset.ensures.value i) subgraph ≡ true)
+          (known.is_subset-then-is_subset.ensures.value known.if-is_subset-then-is_subset.is subgraph holds)))
+  where
+    -- Each subgraph in `covered` is in a set visited before that holds only subgraphs of the new one:
+    -- one of those that the loop united before, or the one that it just united.
+    from_covered : (subgraph : ℕ) → has known.borrow-deref_mut-then-is_subset.new subgraph ≡ true
+        → (x : ℕ) × Among x (visited_at known.args.self.old known.args.node) × known.args.self.old.reached.at x subgraph ≡ true
+          × ((other : ℕ) → known.args.self.old.reached.at x other ≡ true → has known.args.set.now other ≡ true)
+    from_covered = grind (default_tactic)
+
+-- The loop went through every set visited before.
+pub impl-Search-reach-returns-then-is_subset-2-clause-covers {𝓁} : impl-Search-reach-returns-then-is_subset-2-clause-covers-goal {𝓁}
+impl-Search-reach-returns-then-is_subset-2-clause-covers known =
     transport (λ i. Covers (sym known.end-self i) known.args.node (λ subgraph. has known.args.set.now subgraph ≡ true))
       (λ subgraph holds. known.loop-other.invariant.1 subgraph
         (transport (λ i. has (known.deref-2.ensures.value i) subgraph ≡ true)
           (known.is_subset-2.ensures.value known.if-is_subset-2.is subgraph holds)))
 
 -- What both clauses need.
-reached_new {𝓁} : (known : impl-Search-reach-known-16 {𝓁})
+reached_new {𝓁} : (known : impl-Search-reach-known-20 {𝓁})
     → Grows (IsPlace known.args.node (has known.args.set.now)) known.args.self.old known.args.self.new
       × Covers known.args.self.new known.args.node (λ subgraph. has known.args.set.now subgraph ≡ true)
 reached_new known =

@@ -123,6 +123,7 @@ impl Merger<'_> {
             let mut found: Vec<FieldSetUse> = Vec::new();
             implicit_keys(self.ast, subgraph, &self.local_types, index, definition.name, keys, &mut found);
             for interface in self.interfaces.interfaces_of(definition.name) {
+                let interface = *interface;
                 if let Some(keys) = self.out.keys.get(interface) {
                     implicit_keys(self.ast, subgraph, &self.local_types, index, interface, keys, &mut found);
                 }
