@@ -2723,10 +2723,10 @@ export class FederationFactory {
     contribution: AuthorizationData,
   ) {
     for (const [fieldName, field] of concreteAuthData.fieldAuthDataByFieldName) {
-      if (
-        (!field.inheritedData.requiredScopes.length && !field.inheritedData.requiredPolicies.length) ||
-        !interfaceData.fieldDataByName.has(fieldName)
-      ) {
+      const hasInheritedRequirements =
+        field.inheritedData.requiredScopes.length > 0 || field.inheritedData.requiredPolicies.length > 0;
+      const isInterfaceField = interfaceData.fieldDataByName.has(fieldName);
+      if (!hasInheritedRequirements || !isInterfaceField) {
         continue;
       }
       const fieldRequirements = newFieldAuthorizationData(fieldName);
