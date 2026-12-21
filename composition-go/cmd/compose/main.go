@@ -176,6 +176,12 @@ func readUntil(calls *bufio.Reader, delimiter byte, line *[]byte) int {
 	read := 0
 	for {
 		chunk, err := calls.ReadSlice(delimiter)
+		// Doubles like a Rust `Vec`, where `append` would grow a long line by a quarter at a time.
+		if len(*line)+len(chunk) > cap(*line) {
+			grown := make([]byte, len(*line), max(2*cap(*line), len(*line)+len(chunk)))
+			copy(grown, *line)
+			*line = grown
+		}
 		*line = append(*line, chunk...)
 		read += len(chunk)
 		if err == nil || err == io.EOF {
@@ -187,8 +193,8 @@ func readUntil(calls *bufio.Reader, delimiter byte, line *[]byte) int {
 	}
 }
 
-// Longer lines are read too, but grow as they are read.
-const longestCall = 64 << 20
+// Longer lines grow as they are read.
+const lineRoom = 64 << 10
 
 func main() {
 	arguments := os.Args
@@ -202,7 +208,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", input, err)
 		os.Exit(2)
 	}
-	// Room for the longest line possible, since growing would copy it, but no more than a call can be.
+	// Room for most calls, so that a long one is copied only a few times as it grows.
 	unread := 0
 	if metadata, err := calls.Stat(); err == nil {
 		unread = int(metadata.Size())
@@ -220,7 +226,7 @@ func main() {
 	}
 	writer := interchange.NewWriter(bufio.NewWriter(target))
 	for {
-		line := make([]byte, 0, min(unread, longestCall))
+		line := make([]byte, 0, min(unread, lineRoom))
 		length := readUntil(reader, '\n', &line)
 		if length == 0 {
 			break
