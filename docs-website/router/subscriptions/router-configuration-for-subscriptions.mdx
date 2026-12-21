@@ -101,19 +101,14 @@ engine:
 
 ## Tuning the server-side WebSocket handler
 
-These options apply to the router's own WebSocket endpoint (the one clients connect to). They are separate from the upstream client options above.
+The router uses one goroutine per client WebSocket connection. The following timeouts apply only to connections from clients to the router.
 
 | Option | Env var | Default | Purpose |
 |-|-|-|-|
 | `websocket_server_read_timeout` | `ENGINE_WEBSOCKET_SERVER_READ_TIMEOUT` | `5s` | Read timeout for the server-side WebSocket handler. |
 | `websocket_server_write_timeout` | `ENGINE_WEBSOCKET_SERVER_WRITE_TIMEOUT` | `10s` | Write timeout for the server-side WebSocket handler. |
-| `websocket_server_poll_timeout` | `ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT` | `1s` | Timeout for the poll loop of the server-side WebSocket handler. |
-| `websocket_server_conn_buffer_size` | `ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE` | `128` | Buffer size for the poll buffer of the server-side WebSocket handler. Determines how many connections can be handled in one loop. |
-| `enable_net_poll` | `ENGINE_ENABLE_NET_POLL` | `false` | Enables manual netpoll for the server-side WebSocket handler on Linux and macOS. Can introduce head-of-line blocking across connections; use with care. Has no effect on upstream subgraph connections. |
 
-<Warning>
-  **Subject to change.** `enable_net_poll`, `websocket_server_poll_timeout`, and `websocket_server_conn_buffer_size` may be removed or changed in a future release without a standard deprecation cycle. Avoid depending on them.
-</Warning>
+The router still accepts `enable_net_poll`, `websocket_server_poll_timeout`, and `websocket_server_conn_buffer_size` for compatibility. It ignores these options and logs a warning for each one you set. Remove them and their [environment variables](/router/configuration#router-engine-configuration) from your deployment.
 
 <Note>
   If you are upgrading from an older release and your configuration sets `websocket_client_poll_timeout`, `websocket_client_read_timeout`, `websocket_client_conn_buffer_size`, or `websocket_client_frame_timeout`, see the [Subscriptions Overhaul migration guide](/router/subscriptions-migration).
