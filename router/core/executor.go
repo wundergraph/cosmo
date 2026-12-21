@@ -244,7 +244,6 @@ func (b *ExecutorConfigurationBuilder) buildPlannerConfiguration(ctx context.Con
 		b.subgraphTrippers,
 		b.pluginHost,
 		b.logger,
-		opts.RouterEngineConfig.Execution.EnableNetPoll,
 		opts.InstanceData,
 	), b.logger, b.subscriptionHooks)
 

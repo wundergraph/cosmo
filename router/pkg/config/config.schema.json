@@ -4433,8 +4433,8 @@
         },
         "enable_net_poll": {
           "type": "boolean",
-          "description": "Defaults to false, using a goroutine per server-side WebSocket connection. Setting true enables manual netpoll on Linux and macOS, falling back to goroutines if unavailable. Manual netpoll can introduce head-of-line blocking across connections and should be used with care. Does not affect upstream subgraph connections.",
-          "default": false
+          "deprecated": true,
+          "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
         "enable_multi_fetch": {
           "type": "boolean",
@@ -4472,13 +4472,13 @@
         "websocket_server_poll_timeout": {
           "type": "string",
           "format": "go-duration",
-          "description": "The poll timeout for the server-side WebSocket net poller. The timeout is specified as a string with a number and a unit, e.g. 10ms, 1s, 1m, 1h. The supported units are 'ms', 's', 'm', 'h'.",
-          "default": "1s"
+          "deprecated": true,
+          "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
         "websocket_server_conn_buffer_size": {
           "type": "integer",
-          "default": 128,
-          "description": "The buffer size for the server-side WebSocket net poller. Determines how many connections can be handled in one poll loop."
+          "deprecated": true,
+          "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
         "websocket_client_ping_interval": {
           "type": "string",
