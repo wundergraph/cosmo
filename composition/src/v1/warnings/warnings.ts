@@ -1,5 +1,5 @@
 import { Warning } from '../../warnings/types';
-import { QUOTATION_JOIN, REQUIRES_SCOPES } from '../../utils/string-constants';
+import { QUOTATION_JOIN } from '../../utils/string-constants';
 import type {
   CoercedScopesArgumentWarningParams,
   InconsistentCacheTagFormatsWarningParams,
@@ -45,11 +45,7 @@ export function emptyScopeAlternativeWarning(
   });
 }
 
-export function highScopeCountWarning(
-  fieldCoords: string,
-  count: number,
-  directiveName: DirectiveName = REQUIRES_SCOPES,
-): Warning {
+export function highScopeCountWarning(fieldCoords: string, count: number, directiveName: DirectiveName): Warning {
   return new Warning({
     message:
       `Field "${fieldCoords}" has ${count} alternatives for @${directiveName}. ` +
