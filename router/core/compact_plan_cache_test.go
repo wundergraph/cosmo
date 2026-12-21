@@ -56,7 +56,7 @@ func loadNormalizedFullQuery(t testing.TB, pg *PlanGenerator) string {
 func makeScaledFederatedQuery(repeats int) string {
 	var sb strings.Builder
 	sb.WriteString("query ScaledBig($empId: Int!, $team: Department!, $docProd: ProductName!) {\n")
-	for i := 0; i < repeats; i++ {
+	for i := range repeats {
 		sb.WriteString(fmt.Sprintf(`
   e_%d: employees {
     id
@@ -378,7 +378,7 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 		var live any
 		if compact {
 			plans := make([]*planWithMetaData, n)
-			for i := 0; i < n; i++ {
+			for i := range n {
 				oc := &operationContext{content: query, name: op, variables: astjson.MustParse(`{}`)}
 				p, err := planner.preparePlan(oc, operationPlannerOpts{operationContent: false, cacheable: true, trackUsage: trackUsage})
 				require.NoError(t, err)
@@ -387,7 +387,7 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 			live = plans
 		} else {
 			raw := make([]uncompactedHolder, n)
-			for i := 0; i < n; i++ {
+			for i := range n {
 				doc, pl, err := planner.planOperation(query, op, false)
 				require.NoError(t, err)
 				var tf []*graphqlschemausage.TypeFieldUsageInfo
@@ -409,7 +409,7 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 		cpuBefore := readGCMarkCPUTime()
 		tStart := time.Now()
 		const gcRounds = 15
-		for i := 0; i < gcRounds; i++ {
+		for range gcRounds {
 			runtime.GC()
 		}
 		wallElapsed := time.Since(tStart)

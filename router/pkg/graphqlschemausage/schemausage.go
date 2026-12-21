@@ -386,9 +386,8 @@ func (p *pathBuilder) key() string {
 // Subgraph Mapper (Shared Infrastructure)
 // ============================================
 
-// subgraphMapper maps field paths and variable names to their subgraph IDs.
+// subgraphMapper maps variable names to their subgraph IDs.
 type subgraphMapper struct {
-	fieldToSubgraphs    map[string][]string
 	variableToSubgraphs map[string][]string
 }
 

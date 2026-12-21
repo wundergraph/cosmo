@@ -96,17 +96,6 @@ func (c *CompactTypeFieldUsage) str(ref resolve.StrRef) string {
 	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 
-func (c *CompactTypeFieldUsage) strSlice(list resolve.ListRef) []string {
-	if list.Len == 0 {
-		return nil
-	}
-	out := make([]string, list.Len)
-	for i := uint32(0); i < list.Len; i++ {
-		out[i] = c.str(c.StrRefs[list.Off+i])
-	}
-	return out
-}
-
 // IntoGraphQLMetrics converts c into []*graphqlmetrics.TypeFieldUsageInfo using
 // a single backing slice for all string lists (3 allocations total regardless of
 // operation field count).
