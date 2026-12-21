@@ -175,13 +175,13 @@ var StopAfterServerCompleteIsIgnored = speedtrap.Scenario{
 
 		require.NoError(s, c.Send(`{"id":"1","type":"stop"}`))
 
-		// The router handles client messages in order, so once this stop for "2"
-		// is answered, the late stop for "1" has been handled too
 		require.NoError(s, b.Send(fmt.Sprintf(
 			`{"id":"%s","type":"next","payload":{"data":{"streamA":{"key":"live"}}}}`, subID2)))
 		msg = readSkippingKA(s, c)
 		ja.Assertf(msg, `{"id":"2","type":"data","payload":{"data":{"streamA":{"key":"live"}}}}`)
 
+		// The router handles client messages in order, so once this stop for "2"
+		// is answered, the late stop for "1" has been handled too
 		require.NoError(s, c.Send(`{"id":"2","type":"stop"}`))
 		msg = readSkippingKA(s, c)
 		ja.Assertf(msg, `{"id":"2","type":"complete"}`)

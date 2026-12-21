@@ -68,7 +68,10 @@ var SubscribeBeforeAckClosesSocket = speedtrap.Scenario{
 		code, _ := cf.CloseData()
 		require.Equal(s, ws.StatusCode(4401), code, "expected close code 4401, got %d", int(code))
 
-		// ReadControl skips messages, so check that none came before the close
+		// ReadControl skips messages. After Drop, Read returns one that arrived
+		// before the close frame, or fails at once instead of waiting for a server
+		// that keeps the TCP connection open.
+		require.NoError(s, c.Drop())
 		msg, err := c.Read()
 		require.Error(s, err, "server sent a message before the close frame: %s", msg)
 	},
