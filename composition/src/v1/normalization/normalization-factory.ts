@@ -815,6 +815,7 @@ export class NormalizationFactory {
         directiveCoords,
         directiveName,
         requirementNodes: this.#coerceAuthorizationArgument({
+          argumentName,
           value: argumentNode.value,
           directiveCoords,
           directiveName,
@@ -3143,6 +3144,7 @@ export class NormalizationFactory {
   }
 
   #coerceAuthorizationArgument({
+    argumentName,
     value,
     directiveCoords,
     directiveName,
@@ -3161,6 +3163,7 @@ export class NormalizationFactory {
     if (coerced) {
       this.warnings.push(
         coercedScopesArgumentWarning({
+          argumentName,
           coords: directiveCoords,
           directiveName,
           subgraphName: this.subgraphName,

@@ -1,5 +1,5 @@
 import { Warning } from '../../warnings/types';
-import { POLICIES, POLICY, QUOTATION_JOIN, REQUIRES_SCOPES, SCOPES } from '../../utils/string-constants';
+import { QUOTATION_JOIN, REQUIRES_SCOPES } from '../../utils/string-constants';
 import type {
   CoercedScopesArgumentWarningParams,
   InconsistentCacheTagFormatsWarningParams,
@@ -16,13 +16,13 @@ import { type DirectiveName, type SubgraphName } from '../../types/types';
 import { MAX_OR_SCOPES } from '../constants/constants';
 
 export function coercedScopesArgumentWarning({
+  argumentName,
   coords,
-  directiveName = REQUIRES_SCOPES,
+  directiveName,
   subgraphName,
   originalValue,
   coercedValue,
 }: CoercedScopesArgumentWarningParams): Warning {
-  const argumentName = directiveName === POLICY ? POLICIES : SCOPES;
   return new Warning({
     message:
       `For the "@${directiveName}" directive on "${coords}" in subgraph "${subgraphName}", composition coerced` +

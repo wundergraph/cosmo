@@ -1,4 +1,10 @@
-import { type DirectiveName, type FieldName, type SubgraphName, type TypeName } from '../../types/types';
+import {
+  type ArgumentName,
+  type DirectiveName,
+  type FieldName,
+  type SubgraphName,
+  type TypeName,
+} from '../../types/types';
 
 export type SingleSubgraphInputFieldOneOfWarningParams = {
   fieldName: FieldName;
@@ -38,8 +44,9 @@ export type UnsupportedDirectiveWarningParams = {
 };
 
 export type CoercedScopesArgumentWarningParams = {
+  argumentName: ArgumentName;
   coords: string;
-  directiveName?: DirectiveName;
+  directiveName: DirectiveName;
   subgraphName: SubgraphName;
   originalValue: string;
   coercedValue: string;

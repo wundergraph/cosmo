@@ -1,4 +1,10 @@
-import { type DirectiveName, type FieldName, type SubgraphName, type TypeName } from '../../../types/types';
+import {
+  type ArgumentName,
+  type DirectiveName,
+  type FieldName,
+  type SubgraphName,
+  type TypeName,
+} from '../../../types/types';
 import {
   type CompositeOutputData,
   type FieldData,
@@ -12,6 +18,7 @@ import type { Graph } from '../../../resolvability-graph/graph';
 import { type DirectiveDefinitionData } from '../../../directive-definition-data/types/types';
 
 export type CoerceAuthorizationArgumentParams = {
+  argumentName: ArgumentName;
   value: ConstValueNode;
   directiveCoords: string;
   directiveName: DirectiveName;
