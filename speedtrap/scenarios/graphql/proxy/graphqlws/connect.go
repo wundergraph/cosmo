@@ -51,7 +51,8 @@ var DuplicateConnectionInitClosesSocket = speedtrap.Scenario{
 // SubscribeBeforeAckClosesSocket verifies that sending a start message before
 // the connection is acknowledged closes the connection with 4401. This mirrors
 // graphql-transport-ws behavior rather than the reference server which processes
-// the subscription without a handshake. See PROTOCOL_AMENDMENTS.md.
+// the subscription without a handshake, and no other message is sent. See
+// PROTOCOL_AMENDMENTS.md.
 var SubscribeBeforeAckClosesSocket = speedtrap.Scenario{
 	Name: "subscribe before connection ack closes socket with 4401",
 	Run: func(s *speedtrap.S) {
@@ -66,6 +67,10 @@ var SubscribeBeforeAckClosesSocket = speedtrap.Scenario{
 		require.Equal(s, ws.OpClose, cf.OpCode)
 		code, _ := cf.CloseData()
 		require.Equal(s, ws.StatusCode(4401), code, "expected close code 4401, got %d", int(code))
+
+		// ReadControl skips messages, so check that none came before the close
+		msg, err := c.Read()
+		require.Error(s, err, "server sent a message before the close frame: %s", msg)
 	},
 }
 

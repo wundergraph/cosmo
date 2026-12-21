@@ -146,6 +146,48 @@ var StopCancelsSubscription = speedtrap.Scenario{
 	},
 }
 
+// StopAfterServerCompleteIsIgnored verifies that the server ignores a client
+// "stop" for an operation it has already completed, because the two messages can
+// cross in flight.
+var StopAfterServerCompleteIsIgnored = speedtrap.Scenario{
+	Name: "stop after server complete is ignored",
+	Run: func(s *speedtrap.S) {
+		ja := jsonassert.New(s)
+
+		c := clientHandshake(s)
+
+		// The second subscription keeps the upstream connection open and shows
+		// that the client connection still works after the late stop
+		require.NoError(s, c.Send(`{"id":"1","type":"start","payload":{"query":"subscription($key: String){streamA(key: $key){key}}","variables":{"key":"late"}}}`))
+		b := backendHandshake(s)
+		msg, err := b.Read()
+		require.NoError(s, err)
+		subID1 := extractID(msg)
+
+		require.NoError(s, c.Send(`{"id":"2","type":"start","payload":{"query":"subscription($key: String){streamA(key: $key){key}}","variables":{"key":"live"}}}`))
+		msg, err = b.Read()
+		require.NoError(s, err)
+		subID2 := extractID(msg)
+
+		require.NoError(s, b.Send(fmt.Sprintf(`{"id":"%s","type":"complete"}`, subID1)))
+		msg = readSkippingKA(s, c)
+		ja.Assertf(msg, `{"id":"1","type":"complete"}`)
+
+		require.NoError(s, c.Send(`{"id":"1","type":"stop"}`))
+
+		// The router handles client messages in order, so once this stop for "2"
+		// is answered, the late stop for "1" has been handled too
+		require.NoError(s, b.Send(fmt.Sprintf(
+			`{"id":"%s","type":"next","payload":{"data":{"streamA":{"key":"live"}}}}`, subID2)))
+		msg = readSkippingKA(s, c)
+		ja.Assertf(msg, `{"id":"2","type":"data","payload":{"data":{"streamA":{"key":"live"}}}}`)
+
+		require.NoError(s, c.Send(`{"id":"2","type":"stop"}`))
+		msg = readSkippingKA(s, c)
+		ja.Assertf(msg, `{"id":"2","type":"complete"}`)
+	},
+}
+
 // ServerErrorInDataPayload verifies that when the backend sends a terminal
 // error, the router delivers it to the legacy client as a "data" message with
 // errors in the payload followed by a "complete" frame. subscriptions-transport-ws

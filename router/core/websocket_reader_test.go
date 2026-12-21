@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wundergraph/cosmo/router/internal/wsproto"
 )
 
 // The tests below run in synctest bubbles: net.Pipe deadlines follow the bubble's
@@ -105,7 +107,9 @@ func TestWebsocketInitializationDeadline(t *testing.T) {
 					assert.Equal(t, ws.OpPong, pong.Header.OpCode)
 				}
 
-				assert.ErrorIs(t, <-result, os.ErrDeadlineExceeded)
+				err = <-result
+				assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
+				assert.Equal(t, wsproto.CloseKindInitTimeout, wsproto.CloseKindOf(err))
 				assert.Equal(t, timeout, time.Since(start), "frames before connection_init must not extend its deadline")
 			})
 		})
@@ -138,8 +142,35 @@ func TestWebsocketPartialMessageTimeout(t *testing.T) {
 
 				start := time.Now()
 				var msg json.RawMessage
-				assert.ErrorIs(t, conn.ReadJSON(&msg), os.ErrDeadlineExceeded)
+				err := conn.ReadJSON(&msg)
+				assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
+				assert.Equal(t, wsproto.CloseKindNormal, wsproto.CloseKindOf(err), "the initialisation timeout must not apply after initialization")
 				assert.Equal(t, timeout, time.Since(start))
+				assert.NoError(t, <-written)
+			})
+		})
+	}
+}
+
+func TestWebsocketMessageThatIsNotJSON(t *testing.T) {
+	t.Parallel()
+	for _, initialized := range []bool{false, true} {
+		t.Run(fmt.Sprintf("initialized %t", initialized), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				conn, client := websocketTestConnection(t, t.Context(), 5*time.Second)
+				if initialized {
+					conn.reader.MarkInitialized()
+				}
+				written := make(chan error, 1)
+				go func() {
+					_, err := client.Write(clientFrame(ws.OpText, true, "not json"))
+					written <- err
+				}()
+
+				var msg json.RawMessage
+				err := conn.ReadJSON(&msg)
+				assert.Equal(t, wsproto.CloseKindInvalidMessage, wsproto.CloseKindOf(err))
 				assert.NoError(t, <-written)
 			})
 		})
@@ -192,7 +223,7 @@ func TestWebsocketCloseInterruptsWriter(t *testing.T) {
 
 	result := make(chan error, 1)
 	go func() {
-		result <- conn.WriteText("blocked")
+		result <- conn.WriteJSON("blocked")
 	}()
 
 	// Consume only the header so the writer stays blocked on its payload.
