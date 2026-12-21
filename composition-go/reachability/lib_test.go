@@ -753,7 +753,8 @@ func collectCases(t *testing.T, check func(before, after *bitsets.Sets, facts []
 			}
 		}
 		facts := randomFacts(r, 4, g.count, r.IntN(10))
-		before := *sets
+		// A copy of its own, so that a change to a stored word shows.
+		before := cloneSets(sets, g.count)
 		ways := Collect(sets, facts, &candidates, sets.Empty())
 		check(&before, sets, facts, ways)
 	}

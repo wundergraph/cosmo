@@ -10,6 +10,10 @@ const read = (path) =>
     .split('\n')
     .map((line) => JSON.parse(line));
 const [calls, expected, actual] = [callsPath, expectedPath, actualPath].map(read);
+if (expected.length !== calls.length || actual.length !== calls.length) {
+  console.error(`${calls.length} calls, but ${expected.length} expected and ${actual.length} actual results`);
+  process.exit(2);
+}
 const PATH_ERROR = /^The field "([^"]+)" is unresolvable at the following path/;
 const isPathError = (error) => PATH_ERROR.test(error);
 const unresolvable = (errors) =>

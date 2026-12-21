@@ -66,7 +66,9 @@ If it rejects one, such a path exists.
 These facts are read by unverified code in `engine/resolvability/src/routes.rs`:
 
 - `@key(resolvable: false)`: the subgraph can provide the key, but can't be entered with it.
-- A key whose fields are `@external` in a subgraph can't be provided by it.
+- A key whose fields are still `@external` in a subgraph after normalization can't be provided by it.
+  Normalization marks the `@external` key fields of an entity extension as provided,
+  unless the subgraph is event-driven, so such an extension can provide its key.
 - `@interfaceObject`: its fields and keys count for every object behind the interface.
 - A field that a subgraph only declares as part of an `@external` key has no resolver there.
 - `@inaccessible` fields and objects aren't checked, since clients can't ask for them.
@@ -123,7 +125,7 @@ Includes come first, then excludes.
 
 - **Nothing excluded stays visible.**
   No visible type has an excluded tag, and neither has a visible field, enum value, input field or argument of a visible type.
-- **Only what is included stays visible.**
+- **Only what is included stays visible,** when the contract has at least one tag to include.
   If a type has no included tag itself, each child of it that stays visible does.
   If it has one, its children stay without a tag of their own.
 - **Nothing is hidden without a reason.**

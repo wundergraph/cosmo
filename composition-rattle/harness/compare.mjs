@@ -63,11 +63,20 @@ if (import.meta.filename === process.argv[1]) {
   const shown = Number(process.env.SHOW ?? 10);
   const [expectedLines, actualLines] = [lines(expectedPath), lines(actualPath)];
   let [compared, different, number] = [0, 0, 0];
+  // A result missing or left over is an error, not a difference.
+  const fail = (message) => {
+    console.error(message);
+    process.exit(2);
+  };
   for await (const line of lines(callsPath)) {
     number += 1;
-    const expected = JSON.parse((await expectedLines.next()).value);
+    const [expectedLine, actualLine] = [await expectedLines.next(), await actualLines.next()];
+    if (expectedLine.done || actualLine.done) {
+      fail(`line ${number}: the ${expectedLine.done ? 'expected' : 'actual'} results end early`);
+    }
+    const expected = JSON.parse(expectedLine.value);
     const call = JSON.parse(line);
-    const raw = JSON.parse((await actualLines.next()).value);
+    const raw = JSON.parse(actualLine.value);
     if (wanted && !wanted.includes(call.kind)) {
       continue;
     }
@@ -89,6 +98,14 @@ if (import.meta.filename === process.argv[1]) {
           `${path}\n  expected ${JSON.stringify(expected)?.slice(0, 900)}\n  actual   ${JSON.stringify(actual)?.slice(0, 900)}`,
         );
       }
+    }
+  }
+  for (const [name, rest] of [
+    ['expected', expectedLines],
+    ['actual', actualLines],
+  ]) {
+    if (!(await rest.next()).done) {
+      fail(`the ${name} results have more lines than the ${number} calls`);
     }
   }
   console.log(`${compared} compared, ${different} different`);

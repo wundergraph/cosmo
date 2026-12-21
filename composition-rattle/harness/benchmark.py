@@ -28,7 +28,11 @@ def measure(command, limit, stdout=subprocess.DEVNULL):
                 break
             if time.perf_counter() - start > limit:
                 memory = resident(process.pid)
-                os.killpg(process.pid, signal.SIGKILL)
+                # The process may have ended in the meantime, so it is gone or waits to be reaped.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 os.wait4(process.pid, 0)
                 process.returncode = -signal.SIGKILL
                 return None, time.perf_counter() - start, 0, memory
@@ -39,11 +43,14 @@ def measure(command, limit, stdout=subprocess.DEVNULL):
 
 
 def resident(parent):
-    """The peak memory so far, in MB, of the process that `time` runs."""
-    with open(f'/proc/{parent}/task/{parent}/children') as children:
-        child = children.read().split()[0]
-    with open(f'/proc/{child}/status') as status:
-        return next(int(line.split()[1]) for line in status if line.startswith('VmHWM')) / 1024
+    """The peak memory so far, in MB, of the process that `time` runs, or None if it can't be read."""
+    try:
+        with open(f'/proc/{parent}/task/{parent}/children') as children:
+            child = children.read().split()[0]
+        with open(f'/proc/{child}/status') as status:
+            return next(int(line.split()[1]) for line in status if line.startswith('VmHWM')) / 1024
+    except (OSError, IndexError, StopIteration):
+        return None
 
 
 def typescript(path, limit, times):
@@ -100,13 +107,18 @@ def main():
                     if 'first' not in one or one['first']['wall'] > 60:
                         break
                 result = {'subgraphs': int(size), 'resolvability': is_complete, 'engine': engine}
-                if 'first' in cold[0]:
+                unfinished = [one for one in cold if 'first' not in one]
+                if not unfinished:
                     first = medians([{**one['first'], 'memory': one['memory']} for one in cold])
                     result['typescript'] = first
                     if first['wall'] < 60:
-                        result['typescript_warm'] = typescript(path, None, 5)['best']
+                        warm = typescript(path, None, 5)
+                        if 'best' in warm:
+                            result['typescript_warm'] = warm['best']
+                        else:
+                            result['typescript_warm_failed'] = warm
                 else:
-                    result['typescript_unfinished'] = cold[0]
+                    result['typescript_unfinished'] = unfinished[0]
                 results.append(result)
                 report(result)
     if options.output:
@@ -124,7 +136,8 @@ def report(result):
     if 'typescript_unfinished' in result:
         run = result['typescript_unfinished']
         seconds = run.get('stopped_after', run.get('failed_after'))
-        print(f"  TypeScript               no result after {seconds:.0f} s, with {run['memory']:.0f} MB in use")
+        memory = 'an unknown amount of' if run['memory'] is None else f"{run['memory']:.0f}"
+        print(f"  TypeScript               no result after {seconds:.0f} s, with {memory} MB in use")
         return
     first = result['typescript']
     print(line('TypeScript', first['wall'], first['cpu'], first['memory']))

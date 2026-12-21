@@ -205,6 +205,10 @@ func TestAddLetsInExactlyThoseWhomTheOldTargetAndTheSourceLetInUnlessThereAreToo
 			applied++
 		}
 	}
+	// Otherwise no case would have checked who gets in.
+	if applied == 0 {
+		t.Fatalf("add returned false in all %d cases", 2*len(small)*len(small)+randomCases)
+	}
 	t.Logf("%d of %d cases returned true", applied, 2*len(small)*len(small)+randomCases)
 }
 

@@ -170,12 +170,34 @@ func TestAddAlternativeLetsInExactlyThoseWhomTheOldAlternativesOrTheAddedScopesL
 func checkMergeByOr(t *testing.T, universe int, old, source []AllOf) {
 	target := deepClone(old)
 	sourceBefore := deepClone(source)
-	MergeByOr(&target, source)
+	ok := MergeByOr(&target, source)
+	if ok != (len(target) <= MaxAlternatives) {
+		t.Fatalf("MergeByOr(%v, %v) returned %v for %d alternatives", old, source, ok, len(target))
+	}
 	if !equalAlternatives(source, sourceBefore) {
 		t.Fatalf("MergeByOr changed its source %v to %v", sourceBefore, source)
 	}
 	if !isEither(universe, old, source, target) {
 		t.Fatalf("MergeByOr(%v, %v) gave %v, which does not let in exactly those whom either lets in", old, source, target)
+	}
+}
+
+// Each alternative asks for a scope of its own, so none makes another redundant.
+func separateAlternatives(first, count int) []AllOf {
+	var alternatives []AllOf
+	for scope := range count {
+		alternatives = append(alternatives, AllOf{Scope(first + scope)})
+	}
+	return alternatives
+}
+
+func TestMergeByOrReturnsTrueForSixteenAlternativesAndFalseForSeventeen(t *testing.T) {
+	for _, sourceCount := range []int{8, 9} {
+		target := separateAlternatives(0, 8)
+		ok := MergeByOr(&target, separateAlternatives(8, sourceCount))
+		if len(target) != 8+sourceCount || ok != (len(target) == MaxAlternatives) {
+			t.Fatalf("MergeByOr of 8 and %d separate alternatives gave %d alternatives and returned %v", sourceCount, len(target), ok)
+		}
 	}
 }
 

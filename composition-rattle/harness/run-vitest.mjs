@@ -23,9 +23,16 @@ spawnSync(
   ],
   { cwd: composition, env: { ...process.env, ENGINE_SHIM: 'engine-shim.ts' }, stdio: 'ignore' },
 );
-const tests = read(report).testResults.flatMap(({ name, assertionResults }) =>
+const { testResults } = read(report);
+const tests = testResults.flatMap(({ name, assertionResults }) =>
   assertionResults.map(({ fullName, status }) => ({ name: `${name.split('/tests/')[1]} > ${fullName}`, status })),
 );
+// A file that fails outside its tests, such as on import, has no failed test to show for it.
+const failedFiles = testResults
+  .filter(
+    ({ status, assertionResults }) => status === 'failed' && !assertionResults.some((test) => test.status === 'failed'),
+  )
+  .map(({ name, message }) => `${name.split('/tests/')[1]}: ${message}`);
 rmSync(directory, { recursive: true });
 
 // Tests that never reach the engine say nothing about it.
@@ -47,5 +54,6 @@ console.log({
   failed: failed.length,
   unexpected,
   fixed,
+  failedFiles,
 });
-process.exitCode = unexpected.length || fixed.length ? 1 : 0;
+process.exitCode = unexpected.length || fixed.length || failedFiles.length ? 1 : 0;

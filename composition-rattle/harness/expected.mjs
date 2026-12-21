@@ -11,7 +11,12 @@ if (process.argv[2] === '--child') {
   const calls = JSON.parse(readFileSync(0, 'utf8'));
   process.stdout.write(calls.map((call) => JSON.stringify(run(call))).join('\n') + '\n');
 } else {
-  const [input, output, size = '1', processes = '8'] = process.argv.slice(2);
+  const [input, output, ...controls] = process.argv.slice(2);
+  const [size, processes] = [controls[0] ?? '1', controls[1] ?? '8'].map(Number);
+  if (![size, processes].every((count) => Number.isSafeInteger(count) && count > 0)) {
+    console.error('calls per process and processes must be positive whole numbers');
+    process.exit(2);
+  }
   const calls = readFileSync(input, 'utf8')
     .trim()
     .split('\n')
@@ -21,8 +26,8 @@ if (process.argv[2] === '--child') {
   async function work() {
     while (next < calls.length) {
       const start = next;
-      next += Number(size);
-      const batch = calls.slice(start, start + Number(size));
+      next += size;
+      const batch = calls.slice(start, start + size);
       const lines = await new Promise((resolve, reject) => {
         const child = spawn(process.execPath, ['--max-old-space-size=16000', self, '--child'], {
           stdio: ['pipe', 'pipe', 'inherit'],
@@ -37,6 +42,6 @@ if (process.argv[2] === '--child') {
       lines.forEach((line, index) => (results[start + index] = line));
     }
   }
-  await Promise.all(Array.from({ length: Number(processes) }, work));
+  await Promise.all(Array.from({ length: processes }, work));
   writeFileSync(output, results.join('\n') + '\n');
 }
