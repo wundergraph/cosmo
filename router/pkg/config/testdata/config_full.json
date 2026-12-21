@@ -1097,9 +1097,7 @@
     "EnableNetPoll": false,
     "ExecutionPlanCacheSize": 1024,
     "ExecutionPlanCache": {
-      "Mode": "legacy",
-      "MaxBytes": 0,
-      "KeepAllFieldInfo": false
+      "MaxBytes": 0
     },
     "SlowPlanCacheSize": 300,
     "SlowPlanCacheThreshold": 100000000,

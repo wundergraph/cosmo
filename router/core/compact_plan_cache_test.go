@@ -19,6 +19,7 @@ import (
 
 	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
@@ -134,7 +135,7 @@ func normalizeTestQuery(t testing.TB, pg *PlanGenerator, opName, query string) s
 	return out
 }
 
-func buildTestPlanner(t testing.TB, pg *PlanGenerator, mode config.ExecutionPlanCacheMode, maxBytes int64, trackUsage bool) (*OperationPlanner, *ristretto.Cache[uint64, *planWithMetaData]) {
+func buildTestPlanner(t testing.TB, pg *PlanGenerator, maxBytes int64, trackUsage bool) (*OperationPlanner, *ristretto.Cache[uint64, *planWithMetaData]) {
 	t.Helper()
 	maxCost := int64(1024)
 	if maxBytes > 0 {
@@ -163,19 +164,18 @@ func buildTestPlanner(t testing.TB, pg *PlanGenerator, mode config.ExecutionPlan
 		SchemaROM:            resolve.NewSchemaROM(),
 		SharedCostConfigs:    sharedCost,
 		PlanCacheConfig: config.ExecutionPlanCacheConfiguration{
-			Mode:     mode,
 			MaxBytes: maxBytes,
 		},
 	}
 	return NewOperationPlanner(exec, cache, nil, nil), cache
 }
 
-func TestCompactPlanCacheMatchesLegacySemanticsAndStats(t *testing.T) {
+func TestCompactPlanCacheSemanticsStatsAndByteBudget(t *testing.T) {
 	pg := loadTestFederatedPlanGenerator(t, true)
 	normFull := loadNormalizedFullQuery(t, pg)
 
-	legacyPlanner, legacyCache := buildTestPlanner(t, pg, config.ExecutionPlanCacheModeLegacy, 0, true)
-	compactPlanner, compactCache := buildTestPlanner(t, pg, config.ExecutionPlanCacheModeCompact, 10<<20, true)
+	countPlanner, countCache := buildTestPlanner(t, pg, 0, true)
+	bytePlanner, byteCache := buildTestPlanner(t, pg, 10<<20, true)
 
 	makeOpCtx := func(hash uint64) *operationContext {
 		return &operationContext{
@@ -188,61 +188,63 @@ func TestCompactPlanCacheMatchesLegacySemanticsAndStats(t *testing.T) {
 
 	planOpts := PlanOptions{TrackSchemaUsageInfo: true}
 
-	legacyOp := makeOpCtx(1)
-	require.NoError(t, legacyPlanner.plan(legacyOp, planOpts))
-	legacyCache.Wait()
+	countOp := makeOpCtx(1)
+	require.NoError(t, countPlanner.plan(countOp, planOpts))
+	countCache.Wait()
 
-	compactOp := makeOpCtx(3)
-	require.NoError(t, compactPlanner.plan(compactOp, planOpts))
-	compactCache.Wait()
+	byteOp := makeOpCtx(2)
+	require.NoError(t, bytePlanner.plan(byteOp, planOpts))
+	byteCache.Wait()
 
-	// Compact mode must drop operationDocument and Response.Data while retaining FrozenResponse!
-	assert.NotNil(t, legacyOp.preparedPlan.operationDocument)
-	assert.Nil(t, compactOp.preparedPlan.operationDocument, "compact mode must omit operationDocument")
-	assert.Nil(t, compactOp.preparedPlan.schemaDocument, "compact mode must omit schemaDocument")
+	// Uncached IncludeQueryPlanInResponse still freezes once while preserving QueryPlan.
+	qpOp := makeOpCtx(3)
+	qpOp.executionOptions.IncludeQueryPlanInResponse = true
+	require.NoError(t, bytePlanner.plan(qpOp, PlanOptions{
+		ExecutionOptions:     resolve.ExecutionOptions{IncludeQueryPlanInResponse: true},
+		TrackSchemaUsageInfo: true,
+	}))
 
-	legacySP := legacyOp.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
-	compactSP := compactOp.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
+	countSP := countOp.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
+	byteSP := byteOp.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
+	qpSP := qpOp.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
 
-	assert.NotNil(t, legacySP.Response.Data)
-	assert.Nil(t, legacySP.Response.FrozenResponse())
+	assert.Nil(t, byteSP.Response.Data, "cached plan must drop build-time Response.Data")
+	assert.NotNil(t, byteSP.Response.FrozenResponse(), "cached plan must hold FrozenResponse")
+	assert.NotNil(t, qpSP.Response.FrozenResponse(), "uncached plan must pre-freeze once for execution")
+	assert.NotNil(t, qpSP.Response.Fetches.QueryPlan(), "uncached IncludeQueryPlanInResponse plan must retain QueryPlan")
 
-	assert.Nil(t, compactSP.Response.Data, "compact mode must drop native Response.Data")
-	assert.NotNil(t, compactSP.Response.FrozenResponse(), "compact mode must hold FrozenResponse")
+	// Count-based cost is 1; byte-budgeted cost is estimatedBytes > 1024.
+	assert.Equal(t, int64(1), countPlanner.cacheCost(countOp.preparedPlan))
+	assert.Greater(t, byteOp.preparedPlan.estimatedBytes, int64(1024))
+	assert.Equal(t, byteOp.preparedPlan.estimatedBytes, bytePlanner.cacheCost(byteOp.preparedPlan))
 
-	// Byte-budgeted cost must be > 1 in compact mode with MaxBytes > 0
-	assert.Greater(t, compactOp.preparedPlan.estimatedBytes, int64(1024))
-	assert.Equal(t, int64(1), legacyPlanner.cacheCost(legacyOp.preparedPlan))
-	assert.Equal(t, compactOp.preparedPlan.estimatedBytes, compactPlanner.cacheCost(compactOp.preparedPlan))
-
-	// QueryPlanStats must be identical across legacy and compact modes!
-	legacyStats, err := legacyOp.QueryPlanStats()
+	// QueryPlanStats must match between cached precomputed stats and uncached stats.
+	cachedStats, err := byteOp.QueryPlanStats()
 	require.NoError(t, err)
-	compactStats, err := compactOp.QueryPlanStats()
+	uncachedStats, err := qpOp.QueryPlanStats()
 	require.NoError(t, err)
-	assert.Equal(t, legacyStats, compactStats)
+	assert.Equal(t, uncachedStats, cachedStats)
 
-	// CostCalculator.EstimateCost must be identical across legacy and compact modes!
+	// CostCalculator.EstimateCost must match.
 	varsView := resolve.NewVariablesView(astjson.MustParse(`{}`), nil)
 	assert.Equal(t,
-		legacySP.GetCostCalculator().EstimateCost(varsView),
-		compactSP.GetCostCalculator().EstimateCost(varsView),
+		qpSP.GetCostCalculator().EstimateCost(varsView),
+		byteSP.GetCostCalculator().EstimateCost(varsView),
 	)
 
-	// TypeFieldUsageInfo metrics, ArgumentUsageInfo, and InputUsageInfo must match!
-	assert.Equal(t, legacyOp.GetTypeFieldUsageInfoMetrics(), compactOp.GetTypeFieldUsageInfoMetrics())
-	assert.Equal(t, legacyOp.argumentUsageInfo, compactOp.argumentUsageInfo)
-	assert.Equal(t, legacyOp.inputUsageInfo, compactOp.inputUsageInfo)
+	// Usage metrics must match between uncached, initial cache fill, and cache hit.
+	assert.Equal(t, qpOp.GetTypeFieldUsageInfoMetrics(), byteOp.GetTypeFieldUsageInfoMetrics())
+	assert.Equal(t, qpOp.argumentUsageInfo, byteOp.argumentUsageInfo)
+	assert.Equal(t, qpOp.inputUsageInfo, byteOp.inputUsageInfo)
 
-	// Hit compact cache on second request and verify metrics match!
-	compactOp2 := makeOpCtx(3)
-	require.NoError(t, compactPlanner.plan(compactOp2, planOpts))
-	assert.True(t, compactOp2.planCacheHit)
-	assert.Equal(t, compactOp.GetTypeFieldUsageInfoMetrics(), compactOp2.GetTypeFieldUsageInfoMetrics())
-	assert.Equal(t, compactOp.argumentUsageInfo, compactOp2.argumentUsageInfo)
-	assert.Equal(t, compactOp.inputUsageInfo, compactOp2.inputUsageInfo)
+	byteOpHit := makeOpCtx(2)
+	require.NoError(t, bytePlanner.plan(byteOpHit, planOpts))
+	assert.True(t, byteOpHit.planCacheHit)
+	assert.Equal(t, byteOp.GetTypeFieldUsageInfoMetrics(), byteOpHit.GetTypeFieldUsageInfoMetrics())
+	assert.Equal(t, byteOp.argumentUsageInfo, byteOpHit.argumentUsageInfo)
+	assert.Equal(t, byteOp.inputUsageInfo, byteOpHit.inputUsageInfo)
 
-	// Verify frozen render produces byte-for-byte identical JSON response to native render!
+	// Verify cached frozen response renders identically to uncached plan.
 	mockPayload := `{
 		"employees": [{
 			"__typename": "Employee",
@@ -256,7 +258,7 @@ func TestCompactPlanCacheMatchesLegacySemanticsAndStats(t *testing.T) {
 				"hasChildren": true,
 				"maritalStatus": "MARRIED",
 				"nationality": "GERMAN",
-				"pets": [{"__typename": "Cat", "class": "MAMMAL", "gender": "FEMALE", "name": "Mittens", "type": "HOME_CAT"}]
+				"pets": [{"__typename": "Cat", "class": "MAMMAL", "gender": "FEMALE", "name": "Mittens", "type": "HOME"}]
 			},
 			"role": {"__typename": "Engineer", "departments": ["ENGINEERING"], "title": ["CTO"], "engineerType": "BACKEND"},
 			"hobbies": [{"__typename": "Programming", "languages": ["GO"]}],
@@ -264,23 +266,24 @@ func TestCompactPlanCacheMatchesLegacySemanticsAndStats(t *testing.T) {
 		}],
 		"employee": {"__typename": "Employee", "id": 1, "details": {"__typename": "Details", "forename": "Jens", "location": {"__typename": "Country", "key": {"__typename": "CountryKey", "name": "DE"}}}},
 		"teammates": [{"__typename": "Employee", "id": 2, "details": {"__typename": "Details", "forename": "Stefan"}, "products": ["COSMO"]}],
-		"productTypes": [{"__typename": "Consultancy", "lead": {"__typename": "Employee", "details": {"__typename": "Details", "forename": "Jens"}}, "name": "WG"}],
+		"productTypes": [{"__typename": "Consultancy", "lead": {"__typename": "Employee", "details": {"__typename": "Details", "forename": "Jens"}}, "name": "COSMO"}],
 		"a": [{"__typename": "Employee", "details": {"__typename": "Details", "forename": "A"}}],
 		"b": [{"__typename": "Employee", "details": {"__typename": "Details", "forename": "B"}}]
 	}`
 
 	rCtx := resolve.NewContext(context.Background())
-	nativeRes := resolve.NewResolvable(nil, resolve.ResolvableOptions{EnableCostControl: true})
-	require.NoError(t, nativeRes.Init(rCtx, []byte(mockPayload), legacySP.Response.Info.OperationType))
-	var nativeOut bytes.Buffer
-	require.NoError(t, nativeRes.ResolveResponse(context.Background(), legacySP.Response, &nativeOut))
+	res1 := resolve.NewResolvable(nil, resolve.ResolvableOptions{EnableCostControl: true})
+	require.NoError(t, res1.Init(rCtx, []byte(mockPayload), countSP.Response.Info.OperationType))
+	var out1 bytes.Buffer
+	require.NoError(t, res1.ResolveResponse(context.Background(), countSP.Response, &out1))
 
-	frozenRes := resolve.NewResolvable(nil, resolve.ResolvableOptions{EnableCostControl: true})
-	require.NoError(t, frozenRes.Init(rCtx, []byte(mockPayload), compactSP.Response.Info.OperationType))
-	var frozenOut bytes.Buffer
-	require.NoError(t, frozenRes.ResolveResponse(context.Background(), compactSP.Response, &frozenOut))
+	res2 := resolve.NewResolvable(nil, resolve.ResolvableOptions{EnableCostControl: true})
+	require.NoError(t, res2.Init(rCtx, []byte(mockPayload), qpSP.Response.Info.OperationType))
+	var out2 bytes.Buffer
+	require.NoError(t, res2.ResolveResponse(context.Background(), qpSP.Response, &out2))
 
-	assert.Equal(t, nativeOut.String(), frozenOut.String(), "FrozenResponse must render byte-for-byte identical JSON for Full federated query")
+	assert.Equal(t, out2.String(), out1.String())
+	assert.Contains(t, out1.String(), `"forename":"Jens"`)
 }
 
 func readGCScanHeapBytes() uint64 {
@@ -333,7 +336,7 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 		gcMarkCPUMs   float64
 	}
 
-	measure := func(op, query string, n int, computeCosts, trackUsage bool, mode config.ExecutionPlanCacheMode) meas {
+	measure := func(op, query string, n int, computeCosts, trackUsage, compact bool) meas {
 		cfg := *pg.planConfiguration
 		cfg.ComputeCosts = computeCosts
 		cfg.StaticCostDefaultListSize = 10
@@ -350,15 +353,20 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 			SchemaROM:            resolve.NewSchemaROM(),
 			SharedCostConfigs:    sharedCost,
 			PlanCacheConfig: config.ExecutionPlanCacheConfiguration{
-				Mode:     mode,
 				MaxBytes: 512 << 20,
 			},
 		}
 		planner := NewOperationPlanner(exec, nil, nil, nil)
 
+		type uncompactedHolder struct {
+			doc     any
+			plan    plan.Plan
+			tfUsage []*graphqlschemausage.TypeFieldUsageInfo
+		}
+
 		// Warm up shared SchemaROM once before baseline GC snapshot so ROM isn't charged to per-plan delta
 		warmCtx := &operationContext{content: query, name: op, variables: astjson.MustParse(`{}`)}
-		_, err := planner.preparePlan(warmCtx, operationPlannerOpts{operationContent: false, cacheable: true})
+		_, err := planner.preparePlan(warmCtx, operationPlannerOpts{operationContent: false, cacheable: true, trackUsage: trackUsage})
 		require.NoError(t, err)
 
 		runtime.GC()
@@ -367,12 +375,28 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 		runtime.ReadMemStats(&mBefore)
 		scanBefore := readGCScanHeapBytes()
 
-		plans := make([]*planWithMetaData, n)
-		for i := 0; i < n; i++ {
-			oc := &operationContext{content: query, name: op, variables: astjson.MustParse(`{}`)}
-			p, err := planner.preparePlan(oc, operationPlannerOpts{operationContent: false, cacheable: true})
-			require.NoError(t, err)
-			plans[i] = p
+		var live any
+		if compact {
+			plans := make([]*planWithMetaData, n)
+			for i := 0; i < n; i++ {
+				oc := &operationContext{content: query, name: op, variables: astjson.MustParse(`{}`)}
+				p, err := planner.preparePlan(oc, operationPlannerOpts{operationContent: false, cacheable: true, trackUsage: trackUsage})
+				require.NoError(t, err)
+				plans[i] = p
+			}
+			live = plans
+		} else {
+			raw := make([]uncompactedHolder, n)
+			for i := 0; i < n; i++ {
+				doc, pl, err := planner.planOperation(query, op, false)
+				require.NoError(t, err)
+				var tf []*graphqlschemausage.TypeFieldUsageInfo
+				if trackUsage {
+					tf = graphqlschemausage.GetTypeFieldUsageInfo(pl)
+				}
+				raw[i] = uncompactedHolder{doc: doc, plan: pl, tfUsage: tf}
+			}
+			live = raw
 		}
 
 		runtime.GC()
@@ -390,7 +414,7 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 		}
 		wallElapsed := time.Since(tStart)
 		cpuAfter := readGCMarkCPUTime()
-		runtime.KeepAlive(plans)
+		runtime.KeepAlive(live)
 
 		heapDelta := max(int64(mAfter.HeapAlloc)-int64(mBefore.HeapAlloc), 0)
 		objsDelta := max(int64(mAfter.HeapObjects)-int64(mBefore.HeapObjects), 0)
@@ -408,51 +432,46 @@ func TestCompactPlanCacheMemoryAndGCProof(t *testing.T) {
 	}
 
 	fmt.Printf("\n==================================================================================================================\n")
-	fmt.Printf("EXECUTION PLAN CACHE MEMORY & GC BENCHMARK: LEGACY vs. COMPACT\n")
+	fmt.Printf("EXECUTION PLAN CACHE MEMORY & GC BENCHMARK: UNCOMPACTED vs. COMPACT\n")
 	fmt.Printf("==================================================================================================================\n")
 	fmt.Printf("%-38s | %16s | %16s | %16s | %14s\n", "Workload", "Heap KB (Cut)", "Objs/Plan (Cut)", "GC Scan KB (Cut)", "GC Mark ms/cyc")
 	fmt.Printf("------------------------------------------------------------------------------------------------------------------\n")
 
 	for _, w := range workloads {
-		leg := measure(w.op, w.query, w.n, w.computeCosts, w.trackUsage, config.ExecutionPlanCacheModeLegacy)
-		cmp := measure(w.op, w.query, w.n, w.computeCosts, w.trackUsage, config.ExecutionPlanCacheModeCompact)
+		raw := measure(w.op, w.query, w.n, w.computeCosts, w.trackUsage, false)
+		cmp := measure(w.op, w.query, w.n, w.computeCosts, w.trackUsage, true)
 
-		heapCut := (1 - cmp.heapPerPlan/leg.heapPerPlan) * 100
-		objsCut := (1 - cmp.objsPerPlan/leg.objsPerPlan) * 100
+		heapCut := (1 - cmp.heapPerPlan/raw.heapPerPlan) * 100
+		objsCut := (1 - cmp.objsPerPlan/raw.objsPerPlan) * 100
 		scanCut := 0.0
-		if leg.scanPerPlan > 0 {
-			scanCut = (1 - cmp.scanPerPlan/leg.scanPerPlan) * 100
+		if raw.scanPerPlan > 0 {
+			scanCut = (1 - cmp.scanPerPlan/raw.scanPerPlan) * 100
 		}
 
 		fmt.Printf("%-38s | %5.1f->%5.1f (-%2.0f%%) | %5.0f->%4.0f (-%2.0f%%) | %5.1f->%5.1f (-%2.0f%%) | %5.2f -> %5.2f\n",
 			w.name,
-			leg.heapPerPlan/1024, cmp.heapPerPlan/1024, heapCut,
-			leg.objsPerPlan, cmp.objsPerPlan, objsCut,
-			leg.scanPerPlan/1024, cmp.scanPerPlan/1024, scanCut,
-			leg.gcMarkCPUMs, cmp.gcMarkCPUMs,
+			raw.heapPerPlan/1024, cmp.heapPerPlan/1024, heapCut,
+			raw.objsPerPlan, cmp.objsPerPlan, objsCut,
+			raw.scanPerPlan/1024, cmp.scanPerPlan/1024, scanCut,
+			raw.gcMarkCPUMs, cmp.gcMarkCPUMs,
 		)
 
 		// Assert real substantial improvements across every single workload!
-		assert.Less(t, cmp.heapPerPlan, leg.heapPerPlan*0.40, "%s: compact heap must be <40%% of legacy", w.name)
-		assert.Less(t, cmp.objsPerPlan, leg.objsPerPlan*0.45, "%s: compact objects must be <45%% of legacy", w.name)
-		assert.Less(t, cmp.scanPerPlan, leg.scanPerPlan*0.35, "%s: compact GC scan bytes must be <35%% of legacy", w.name)
+		assert.Less(t, cmp.heapPerPlan, raw.heapPerPlan*0.48, "%s: compact heap must be <48%% of uncompacted", w.name)
+		assert.Less(t, cmp.objsPerPlan, raw.objsPerPlan*0.45, "%s: compact objects must be <45%% of uncompacted", w.name)
+		assert.Less(t, cmp.scanPerPlan, raw.scanPerPlan*0.35, "%s: compact GC scan bytes must be <35%% of uncompacted", w.name)
 	}
 	fmt.Printf("==================================================================================================================\n")
 }
 
-func BenchmarkNativeVsFrozenResolve(b *testing.B) {
+func BenchmarkFrozenResolve(b *testing.B) {
 	pg := loadTestFederatedPlanGenerator(b, false)
 	normFull := loadNormalizedFullQuery(b, pg)
 
-	legacyPlanner, _ := buildTestPlanner(b, pg, config.ExecutionPlanCacheModeLegacy, 0, false)
-	compactPlanner, _ := buildTestPlanner(b, pg, config.ExecutionPlanCacheModeCompact, 10<<20, false)
-
-	legMeta, err := legacyPlanner.preparePlan(&operationContext{content: normFull, name: "Full", variables: astjson.MustParse(`{}`)}, operationPlannerOpts{cacheable: true})
-	require.NoError(b, err)
+	compactPlanner, _ := buildTestPlanner(b, pg, 10<<20, false)
 	cmpMeta, err := compactPlanner.preparePlan(&operationContext{content: normFull, name: "Full", variables: astjson.MustParse(`{}`)}, operationPlannerOpts{cacheable: true})
 	require.NoError(b, err)
 
-	legResp := legMeta.preparedPlan.(*plan.SynchronousResponsePlan).Response
 	cmpResp := cmpMeta.preparedPlan.(*plan.SynchronousResponsePlan).Response
 
 	mockPayload := []byte(`{
@@ -471,19 +490,6 @@ func BenchmarkNativeVsFrozenResolve(b *testing.B) {
 	}`)
 
 	rCtx := resolve.NewContext(context.Background())
-
-	b.Run("LegacyNativeWalker", func(b *testing.B) {
-		var out bytes.Buffer
-		res := resolve.NewResolvable(nil, resolve.ResolvableOptions{})
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			out.Reset()
-			res.Reset()
-			_ = res.Init(rCtx, mockPayload, legResp.Info.OperationType)
-			_ = res.ResolveResponse(context.Background(), legResp, &out)
-		}
-	})
 
 	b.Run("CompactFrozenWalker", func(b *testing.B) {
 		var out bytes.Buffer

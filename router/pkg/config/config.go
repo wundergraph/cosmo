@@ -495,20 +495,8 @@ type EngineDebugConfiguration struct {
 	SynchronousCacheWrites                 bool `envDefault:"false" env:"ENGINE_DEBUG_SYNCHRONOUS_CACHE_WRITES" yaml:"synchronous_cache_writes"`
 }
 
-type ExecutionPlanCacheMode string
-
-const (
-	// ExecutionPlanCacheModeLegacy keeps the original pointer-based plan cache representation (default).
-	ExecutionPlanCacheModeLegacy ExecutionPlanCacheMode = "legacy"
-	// ExecutionPlanCacheModeCompact stores pointer-free FrozenResponse plans in noscan spans,
-	// drops operationDocument and non-execution metadata, and serves directly from the frozen walker.
-	ExecutionPlanCacheModeCompact ExecutionPlanCacheMode = "compact"
-)
-
 type ExecutionPlanCacheConfiguration struct {
-	Mode             ExecutionPlanCacheMode `envDefault:"legacy" env:"MODE" yaml:"mode,omitempty"`
-	MaxBytes         int64                  `envDefault:"0" env:"MAX_BYTES" yaml:"max_bytes,omitempty"`
-	KeepAllFieldInfo bool                   `envDefault:"false" env:"KEEP_ALL_FIELD_INFO" yaml:"keep_all_field_info,omitempty"`
+	MaxBytes int64 `envDefault:"0" env:"MAX_BYTES" yaml:"max_bytes,omitempty"`
 }
 
 type EngineExecutionConfiguration struct {

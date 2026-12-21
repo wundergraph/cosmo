@@ -57,7 +57,7 @@ type Executor struct {
 	SchemaROM *resolve.SchemaROM
 	// SharedCostConfigs is shared read-only across all compacted CostCalculators.
 	SharedCostConfigs map[plan.DSHash]*plan.DataSourceCostConfig
-	// PlanCacheConfig controls legacy / compact plan caching and byte budgeting.
+	// PlanCacheConfig controls optional byte budgeting for the execution plan cache.
 	PlanCacheConfig config.ExecutionPlanCacheConfiguration
 }
 

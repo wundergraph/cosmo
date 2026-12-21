@@ -15,25 +15,20 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/postprocess"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 
-	graphqlmetricsv1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
-	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
 	"github.com/wundergraph/cosmo/router/pkg/slowplancache"
 )
 
 type planWithMetaData struct {
-	preparedPlan                      plan.Plan
-	operationDocument, schemaDocument *ast.Document
-	typeFieldUsageInfo                []*graphqlschemausage.TypeFieldUsageInfo
-	compactTypeFieldUsage             *graphqlschemausage.CompactTypeFieldUsage
-	argumentUsageInfo                 []*graphqlmetricsv1.ArgumentUsageInfo
-	staticUsage                       *graphqlschemausage.StaticUsagePlan
-	precomputedStats                  *QueryPlanStats
-	content                           string
-	operationName                     string
-	planningDuration                  time.Duration
-	estimatedBytes                    int64
-	usageCompiled                     bool
+	preparedPlan          plan.Plan
+	compactTypeFieldUsage *graphqlschemausage.CompactTypeFieldUsage
+	staticUsage           *graphqlschemausage.StaticUsagePlan
+	precomputedStats      *QueryPlanStats
+	content               string
+	operationName         string
+	planningDuration      time.Duration
+	estimatedBytes        int64
+	usageCompiled         bool
 }
 
 type OperationPlanner struct {
@@ -42,9 +37,7 @@ type OperationPlanner struct {
 	slowPlanCache  *slowplancache.Cache[*planWithMetaData]
 	executor       *Executor
 	trackUsageInfo bool
-	cacheMode      config.ExecutionPlanCacheMode
 	byteBudgeted   bool
-	keepAllInfo    bool
 
 	// planningDurationOverride, when set, replaces the measured planning duration.
 	// This is used in tests to simulate slow queries.
@@ -74,17 +67,11 @@ func NewOperationPlanner(
 	fallbackCache *slowplancache.Cache[*planWithMetaData],
 	planningDurationOverride func(content string) time.Duration,
 ) *OperationPlanner {
-	mode := executor.PlanCacheConfig.Mode
-	if mode == "" {
-		mode = config.ExecutionPlanCacheModeLegacy
-	}
 	return &OperationPlanner{
 		planCache:                planCache,
 		executor:                 executor,
 		trackUsageInfo:           executor.TrackUsageInfo,
-		cacheMode:                mode,
 		byteBudgeted:             executor.PlanCacheConfig.MaxBytes > 0,
-		keepAllInfo:              executor.PlanCacheConfig.KeepAllFieldInfo,
 		slowPlanCache:            fallbackCache,
 		planningDurationOverride: planningDurationOverride,
 	}
@@ -101,21 +88,18 @@ func (p *OperationPlanner) cacheCost(m *planWithMetaData) int64 {
 }
 
 // planOperation performs the core planning work: parse, plan, and postprocess.
-func (p *OperationPlanner) planOperation(content string, name string, includeQueryPlan bool) (*planWithMetaData, error) {
+func (p *OperationPlanner) planOperation(content string, name string, includeQueryPlan bool) (*ast.Document, plan.Plan, error) {
 	doc, report := astparser.ParseGraphqlDocumentString(content)
 	if report.HasErrors() {
-		return nil, &reportError{report: &report}
+		return nil, nil, &reportError{report: &report}
 	}
 
 	planner, err := plan.NewPlanner(p.executor.PlanConfig)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	var (
-		plannerOptions []plan.Opts
-	)
-
+	var plannerOptions []plan.Opts
 	if includeQueryPlan {
 		plannerOptions = append(plannerOptions, plan.IncludeQueryPlanInResponse())
 	}
@@ -124,7 +108,7 @@ func (p *OperationPlanner) planOperation(content string, name string, includeQue
 	// Note: planning uses the router schema as it needs access to all fields (including inaccessible), validation/introspection uses client schema
 	preparedPlan := planner.Plan(&doc, p.executor.RouterSchema, name, &report, plannerOptions...)
 	if report.HasErrors() {
-		return nil, &reportError{report: &report}
+		return nil, nil, &reportError{report: &report}
 	}
 
 	// postprocess query plan to get its final state
@@ -134,20 +118,19 @@ func (p *OperationPlanner) planOperation(content string, name string, includeQue
 	)...)
 	post.Process(preparedPlan)
 
-	return &planWithMetaData{
-		preparedPlan:      preparedPlan,
-		operationDocument: &doc,
-		schemaDocument:    p.executor.RouterSchema,
-	}, nil
+	return &doc, preparedPlan, nil
 }
 
 func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlannerOpts) (*planWithMetaData, error) {
-	out, err := p.planOperation(ctx.content, ctx.name, ctx.executionOptions.IncludeQueryPlanInResponse)
+	operationDoc, preparedPlan, err := p.planOperation(ctx.content, ctx.name, ctx.executionOptions.IncludeQueryPlanInResponse)
 	if err != nil {
 		return nil, err
 	}
 
-	out.operationName = ctx.name
+	out := &planWithMetaData{
+		preparedPlan:  preparedPlan,
+		operationName: ctx.name,
+	}
 
 	if opts.operationContent {
 		out.content = ctx.Content()
@@ -155,47 +138,56 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 
 	if opts.trackUsage {
 		tfUsage := graphqlschemausage.GetTypeFieldUsageInfo(out.preparedPlan)
-		if opts.cacheable && p.cacheMode == config.ExecutionPlanCacheModeCompact {
-			staticUsage, suErr := graphqlschemausage.CompileStaticUsagePlan(out.operationDocument, p.executor.RouterSchema, out.preparedPlan, p.executor.SchemaROM)
-			if suErr == nil {
-				out.staticUsage = staticUsage
-				out.compactTypeFieldUsage = graphqlschemausage.BuildCompactTypeFieldUsage(tfUsage)
-			}
-			if out.compactTypeFieldUsage == nil {
-				out.typeFieldUsageInfo = tfUsage
-			}
-			if out.staticUsage == nil {
-				out.argumentUsageInfo, err = graphqlschemausage.GetArgumentUsageInfo(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
-				if err != nil {
-					return nil, err
-				}
-			}
-		} else {
-			out.typeFieldUsageInfo = tfUsage
-			out.argumentUsageInfo, err = graphqlschemausage.GetArgumentUsageInfo(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
-			if err != nil {
-				return nil, err
-			}
+		staticUsage, suErr := graphqlschemausage.CompileStaticUsagePlan(operationDoc, p.executor.RouterSchema, out.preparedPlan, p.executor.SchemaROM)
+		if suErr != nil {
+			return nil, suErr
 		}
+		out.staticUsage = staticUsage
+		out.compactTypeFieldUsage = graphqlschemausage.BuildCompactTypeFieldUsage(tfUsage)
 		out.usageCompiled = true
 	}
 
 	if opts.cacheable {
-		if p.cacheMode == config.ExecutionPlanCacheModeCompact {
-			p.compactPlanForCache(out, opts.trackUsage && out.staticUsage == nil)
-		}
+		p.compactPlanForCache(out)
 		if p.byteBudgeted {
 			out.estimatedBytes = estimatePlanWithMetaDataBytes(out)
 		}
+	} else {
+		// Uncached plans (tracing / IncludeQueryPlanInResponse) still compile
+		// their response tree once up front so execution runs through the single
+		// frozen walker without stripping FetchInfo.QueryPlan.
+		p.freezePlanForExecution(out)
 	}
 
 	return out, nil
 }
 
+func (p *OperationPlanner) freezePlanForExecution(out *planWithMetaData) {
+	if out == nil || out.preparedPlan == nil {
+		return
+	}
+	if costCalc := out.preparedPlan.GetCostCalculator(); costCalc != nil {
+		costCalc.Compact(p.executor.SharedCostConfigs, p.executor.SchemaROM)
+	}
+	freezeOpts := resolve.FreezeOptions{ROM: p.executor.SchemaROM}
+	switch pl := out.preparedPlan.(type) {
+	case *plan.SynchronousResponsePlan:
+		_ = pl.Response.FreezeForExecution(freezeOpts)
+	case *plan.SubscriptionResponsePlan:
+		if pl.Response != nil && pl.Response.Response != nil {
+			_ = pl.Response.Response.FreezeForExecution(freezeOpts)
+		}
+	case *plan.DeferResponsePlan:
+		if pl.Response != nil && pl.Response.Response != nil {
+			_ = pl.Response.Response.FreezeForExecution(freezeOpts)
+		}
+	}
+}
+
 // compactPlanForCache compiles the plan into pointer-free FrozenResponse arrays,
 // compacts CostCalculator and FetchInfo, precomputes QueryPlanStats, and releases
-// operationDocument and Response.Data so Go's GC reclaims the pointer-heavy native trees.
-func (p *OperationPlanner) compactPlanForCache(out *planWithMetaData, keepDocForUsage bool) {
+// Response.Data so Go's GC reclaims the build-time pointer trees.
+func (p *OperationPlanner) compactPlanForCache(out *planWithMetaData) {
 	if out == nil || out.preparedPlan == nil {
 		return
 	}
@@ -213,42 +205,18 @@ func (p *OperationPlanner) compactPlanForCache(out *planWithMetaData, keepDocFor
 		costCalc.Compact(p.executor.SharedCostConfigs, p.executor.SchemaROM)
 	}
 
-	if keepDocForUsage {
-		// Static usage compilation fell back to the AST; keep Response.Data intact
-		// alongside operationDocument so legacy GetInputUsageInfo retains subgraph IDs.
-		return
-	}
-
-	freezeOpts := resolve.FreezeOptions{
-		ROM:              p.executor.SchemaROM,
-		KeepAllFieldInfo: p.keepAllInfo,
-	}
-
-	frozenOK := false
+	freezeOpts := resolve.FreezeOptions{ROM: p.executor.SchemaROM}
 	switch pl := out.preparedPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		if err := pl.Response.CompactForCache(freezeOpts); err == nil {
-			frozenOK = true
-		}
+		_ = pl.Response.CompactForCache(freezeOpts)
 	case *plan.SubscriptionResponsePlan:
 		if pl.Response != nil && pl.Response.Response != nil {
-			if err := pl.Response.Response.CompactForCache(freezeOpts); err == nil {
-				frozenOK = true
-			}
+			_ = pl.Response.Response.CompactForCache(freezeOpts)
 		}
 	case *plan.DeferResponsePlan:
 		if pl.Response != nil && pl.Response.Response != nil {
-			if err := pl.Response.Response.CompactForCache(freezeOpts); err == nil {
-				frozenOK = true
-			}
+			_ = pl.Response.Response.CompactForCache(freezeOpts)
 		}
-	}
-
-	if frozenOK {
-		// operationDocument is only retained in legacy mode for per-request GetInputUsageInfo;
-		// in compact mode StaticUsagePlan handles all usage tracking without an AST.
-		out.operationDocument = nil
-		out.schemaDocument = nil
 	}
 }
 
@@ -257,31 +225,11 @@ func estimatePlanWithMetaDataBytes(m *planWithMetaData) int64 {
 		return 0
 	}
 	sz := int64(unsafe.Sizeof(*m)) + int64(len(m.content)+len(m.operationName))
-	if m.operationDocument != nil {
-		// Conservative estimate for retained *ast.Document when present (legacy).
-		sz += int64(unsafe.Sizeof(*m.operationDocument)) +
-			int64(len(m.operationDocument.Input.RawBytes)) +
-			int64(cap(m.operationDocument.Fields))*80 +
-			int64(cap(m.operationDocument.Selections))*24 +
-			int64(cap(m.operationDocument.SelectionSets))*32 +
-			int64(cap(m.operationDocument.Arguments))*32 +
-			int64(cap(m.operationDocument.Refs))*64
-	}
 	if m.staticUsage != nil {
 		sz += m.staticUsage.EstimatedSizeBytes()
 	}
 	if m.compactTypeFieldUsage != nil {
 		sz += m.compactTypeFieldUsage.EstimatedSizeBytes()
-	}
-	for _, tf := range m.typeFieldUsageInfo {
-		if tf != nil {
-			sz += int64(unsafe.Sizeof(*tf)) + int64(cap(tf.Path)+cap(tf.ParentTypeNames)+cap(tf.SubgraphIDs))*16
-		}
-	}
-	for _, au := range m.argumentUsageInfo {
-		if au != nil {
-			sz += 96 + int64(cap(au.Path)+cap(au.SubgraphIDs))*16
-		}
 	}
 	if m.precomputedStats != nil {
 		sz += int64(unsafe.Sizeof(*m.precomputedStats)) +
@@ -321,11 +269,18 @@ type PlanOptions struct {
 	TrackSchemaUsageInfo bool
 }
 
+func (p *OperationPlanner) applyUsageInfo(opContext *operationContext, prepared *planWithMetaData) {
+	opContext.compactTypeFieldUsage = prepared.compactTypeFieldUsage
+	if prepared.staticUsage != nil {
+		opContext.argumentUsageInfo = prepared.staticUsage.EvaluateArgumentUsage(opContext.variables, opContext.remapVariables)
+		opContext.inputUsageInfo = prepared.staticUsage.EvaluateInputUsage(p.executor.RouterSchema, opContext.variables, opContext.remapVariables)
+	}
+}
+
 func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions) (err error) {
 	// if we have tracing enabled or want to include a query plan in the response we always prepare a new plan
 	// this is because in case of tracing, we're writing trace data to the plan
 	// in case of including the query plan, we don't want to cache this additional overhead
-
 	skipCache := options.TraceOptions.Enable || options.ExecutionOptions.IncludeQueryPlanInResponse
 
 	// Store plan config regardless of cache to enable costs calculation.
@@ -334,18 +289,17 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 	trackUsage := p.trackUsageInfo || options.TrackSchemaUsageInfo
 
 	if skipCache {
-		prepared, err := p.preparePlan(opContext, operationPlannerOpts{operationContent: false, cacheable: false, trackUsage: trackUsage})
+		prepared, err := p.preparePlan(opContext, operationPlannerOpts{
+			operationContent: false,
+			cacheable:        false,
+			trackUsage:       trackUsage,
+		})
 		if err != nil {
 			return err
 		}
 		opContext.preparedPlan = prepared
 		if options.TrackSchemaUsageInfo {
-			opContext.typeFieldUsageInfo = prepared.typeFieldUsageInfo
-			opContext.argumentUsageInfo = prepared.argumentUsageInfo
-			opContext.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(prepared.operationDocument, p.executor.RouterSchema, opContext.variables, prepared.preparedPlan, opContext.remapVariables)
-			if err != nil {
-				return err
-			}
+			p.applyUsageInfo(opContext, prepared)
 		}
 		return nil
 	}
@@ -416,21 +370,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 			}
 			opContext.preparedPlan = prepared
 		}
-		if opContext.preparedPlan.compactTypeFieldUsage != nil {
-			opContext.compactTypeFieldUsage = opContext.preparedPlan.compactTypeFieldUsage
-		} else {
-			opContext.typeFieldUsageInfo = opContext.preparedPlan.typeFieldUsageInfo
-		}
-		if opContext.preparedPlan.staticUsage != nil {
-			opContext.argumentUsageInfo = opContext.preparedPlan.staticUsage.EvaluateArgumentUsage(opContext.variables, opContext.remapVariables)
-			opContext.inputUsageInfo = opContext.preparedPlan.staticUsage.EvaluateInputUsage(p.executor.RouterSchema, opContext.variables, opContext.remapVariables)
-		} else if opContext.preparedPlan.operationDocument != nil {
-			opContext.argumentUsageInfo = opContext.preparedPlan.argumentUsageInfo
-			opContext.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(opContext.preparedPlan.operationDocument, p.executor.RouterSchema, opContext.variables, opContext.preparedPlan.preparedPlan, opContext.remapVariables)
-			if err != nil {
-				return err
-			}
-		}
+		p.applyUsageInfo(opContext, opContext.preparedPlan)
 	}
 
 	return nil

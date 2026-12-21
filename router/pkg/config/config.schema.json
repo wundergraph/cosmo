@@ -4523,25 +4523,14 @@
         },
         "execution_plan_cache": {
           "type": "object",
-          "description": "Configuration for the execution plan cache representation, memory budget, and rollout mode.",
+          "description": "Optional configuration for the execution plan cache memory budget.",
           "additionalProperties": false,
           "properties": {
-            "mode": {
-              "type": "string",
-              "enum": ["legacy", "compact"],
-              "default": "legacy",
-              "description": "Plan cache rollout mode: 'legacy' (default pointer-based plans) or 'compact' (store and serve pointer-free frozen compact plans)."
-            },
             "max_bytes": {
               "type": "integer",
               "minimum": 0,
               "default": 0,
               "description": "Optional byte budget for the execution plan cache. When 0, the cache uses count-based eviction controlled by execution_plan_cache_size."
-            },
-            "keep_all_field_info": {
-              "type": "boolean",
-              "default": false,
-              "description": "When true in compact mode, retains Field.Info metadata on all fields instead of only fields with authorization rules."
             }
           }
         },
