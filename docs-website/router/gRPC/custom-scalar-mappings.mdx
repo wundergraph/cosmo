@@ -1,0 +1,152 @@
+---
+title: "Custom Scalar Mappings"
+description: "Map GraphQL custom scalars to Protobuf types when generating a Cosmo Connect gRPC service."
+icon: "code"
+---
+
+By default, `wgc grpc-service generate` maps custom GraphQL scalars to Protobuf `string` fields. If your gRPC service expects a different type, specify the mapping when you generate the service from your GraphQL schema (SDL).
+
+For example, you can keep `DateTime` as an RFC 3339 string in your GraphQL API while using `google.protobuf.Timestamp` in your gRPC service. The router converts values in both directions.
+
+## Map DateTime to Timestamp
+
+Save this schema as `schema.graphql`. The same scalar appears in a filter and in the result.
+
+```graphql schema.graphql
+scalar DateTime
+
+input EventFilter {
+  createdAt: DateTime
+}
+
+type Event {
+  id: ID!
+  createdAt: DateTime!
+}
+
+type Query {
+  events(filter: EventFilter): [Event!]!
+}
+```
+
+Pass a JSON object to [`wgc grpc-service generate`](/cli/grpc-service/generate). Each key is a GraphQL scalar name and each value is the target Protobuf type. Use the exact spelling and capitalization from your schema.
+
+```bash
+wgc grpc-service generate EventService -i schema.graphql -o generated \
+  --custom-scalar-mapping '{"DateTime":"google.protobuf.Timestamp"}'
+```
+
+The CLI adds the required import to `generated/service.proto`. Both fields use the same Protobuf type. The following excerpt shows the generated messages.
+
+```protobuf generated/service.proto
+import "google/protobuf/timestamp.proto";
+
+message EventFilter {
+  google.protobuf.Timestamp created_at = 1;
+}
+
+message Event {
+  string id = 1;
+  google.protobuf.Timestamp created_at = 2;
+}
+```
+
+Use `service.proto` to generate the code for your gRPC service. When you [publish the subgraph](/cli/grpc-service/publish), pass `--schema schema.graphql --generated ./generated`. The router reads the field types from the published Protobuf definition. No separate router setting is required.
+
+## Reuse a mapping file
+
+For repeatable builds, save the same JSON object in your project and pass its path each time you regenerate the service.
+
+```json scalars.json
+{
+  "DateTime": "google.protobuf.Timestamp"
+}
+```
+
+```bash
+wgc grpc-service generate EventService -i schema.graphql -o generated \
+  --custom-scalar-mapping-file scalars.json
+```
+
+Use only one mapping flag per command. Keep `scalars.json` separate from `generated/mapping.json`, which the CLI writes for the router.
+
+## How the router handles timestamps
+
+A GraphQL client can filter events using a timestamp with a time zone offset.
+
+```graphql
+query Events {
+  events(filter: { createdAt: "2026-01-02T03:04:05+01:00" }) {
+    id
+    createdAt
+  }
+}
+```
+
+The router converts the input to a Protobuf timestamp. If the service returns the same instant, the router formats it in UTC.
+
+```json
+{
+  "data": {
+    "events": [
+      { "id": "42", "createdAt": "2026-01-02T02:04:05Z" }
+    ]
+  }
+}
+```
+
+The router rejects invalid timestamps. A date without a time and offset, such as `2026-01-02`, is not a valid timestamp.
+
+## Preserve decimal precision
+
+Use `google.type.Decimal` when a service needs exact decimal values, such as prices. Define the GraphQL scalar and use it for both the argument and the result.
+
+```graphql prices.graphql
+scalar Decimal
+
+type Query {
+  priceWithTax(amount: Decimal!): Decimal!
+}
+```
+
+```bash
+wgc grpc-service generate PriceService -i prices.graphql -o prices \
+  --custom-scalar-mapping '{"Decimal":"google.type.Decimal"}'
+```
+
+The generated `prices/service.proto` imports `google/type/decimal.proto` from [Google Common Protos](https://github.com/googleapis/googleapis/blob/master/google/type/decimal.proto). Make that file available to your service's Protobuf compiler. For example, if you have a local checkout of `googleapis`, pass `-I /path/to/googleapis` to `protoc` alongside your usual include paths. The router includes the Decimal descriptor.
+
+Send decimal values as **quoted strings** in GraphQL literals and JSON variables.
+
+```graphql
+query Price {
+  priceWithTax(amount: "12345678901234567890.0100")
+}
+```
+
+The router writes the string to `Decimal.value` without converting it to a floating-point number. On the way back, it returns the string supplied by the service, including trailing zeros. The service can choose to normalize the value.
+
+The router accepts signed values and exponents such as `"-1.25E+3"`. It rejects unquoted numbers and malformed strings such as `"1,000.00"`. An empty string represents zero. An absent nullable message resolves to `null`.
+
+## Supported Protobuf types
+
+| Target type | GraphQL value |
+| --- | --- |
+| `string`, `bytes` | String |
+| `bool` | Boolean |
+| `int32`, `int64`, `uint32`, `uint64` | Integer within the target type's range |
+| `float`, `double` | Number |
+| `google.type.Decimal` | Decimal string, such as `"19.9900"` |
+| `google.protobuf.Timestamp` | RFC 3339 string, such as `"2026-01-02T02:04:05Z"` |
+| `google.protobuf.Duration` | Duration in seconds, such as `"1.500s"` |
+| `google.protobuf.Struct` | JSON object |
+| `google.protobuf.ListValue` | JSON array |
+| `google.protobuf.Value` | Any JSON value |
+
+Use the fully qualified name for message types. SDL generation rejects unsupported targets, including arbitrary user-defined Protobuf messages.
+
+Mappings apply wherever the scalar appears, including arguments, input fields, response fields, list elements, entity keys and `@requires` fields. Nullable primitives use proto3 `optional` by default. Mapped messages already track presence and stay unwrapped even with `--legacy-wrapper-types`. See [Nullable Handling](/router/gRPC/nullable-handling).
+
+<Warning>
+  Changing an existing scalar mapping can break wire compatibility. Check that your router supports the target type before switching. Regenerate the service code and coordinate the service deployment with publication of the updated Protobuf definition.
+</Warning>

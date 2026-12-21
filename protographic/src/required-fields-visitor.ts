@@ -27,6 +27,7 @@ import {
 import {
   CompositeMessageDefinition,
   CompositeMessageKind,
+  ProtoTypeOptions,
   ProtoFieldType,
   ProtoMessage,
   ProtoMessageField,
@@ -55,10 +56,7 @@ type RequiredFieldMappings = Record<string, RequiredFieldMapping>;
 /**
  * Options for RequiredFieldsVisitor
  */
-export type RequiredFieldsVisitorOptions = {
-  /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */
-  useWrapperTypes?: boolean;
-};
+export type RequiredFieldsVisitorOptions = Omit<ProtoTypeOptions, 'ignoreNullability'>;
 
 /**
  * Represents the mapping configuration for a single @requires field.
@@ -248,7 +246,7 @@ export class RequiredFieldsVisitor {
    * list wrapper messages it uses, so the caller can include them in the final proto output.
    */
   private getProtoType(graphqlType: GraphQLType): ProtoFieldType {
-    const protoType = getProtoTypeFromGraphQL(false, graphqlType, { useWrapperTypes: this.options.useWrapperTypes });
+    const protoType = getProtoTypeFromGraphQL(false, graphqlType, this.options);
     if (protoType.isWrapper) {
       this._usesWrapperTypes = true;
     }
@@ -273,7 +271,7 @@ export class RequiredFieldsVisitor {
         continue;
       }
 
-      this._nestedListWrappers.set(wrapperName, createNestedListWrapper(false, i, listWrapper.baseType));
+      this._nestedListWrappers.set(wrapperName, createNestedListWrapper(false, i, listWrapper.baseType, this.options));
     }
   }
 
