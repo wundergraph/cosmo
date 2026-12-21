@@ -591,6 +591,7 @@
     "SubscriptionFetchTimeout": 30000000000,
     "SSEServerWriteTimeout": 10000000000,
     "EnableDefer": false,
+    "EnableConditionalPlanning": null,
     "EnableMultiFetch": true,
     "EnableScheduleFetches": true,
     "EnableGRPCWireEncoding": true,

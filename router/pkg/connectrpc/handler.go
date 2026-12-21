@@ -9,10 +9,14 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"connectrpc.com/connect"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 
 	"github.com/wundergraph/cosmo/router/internal/headers"
 )
@@ -92,20 +96,23 @@ type GraphQLResponseExtensions struct {
 
 // RPCHandler handles RPC requests and orchestrates GraphQL execution
 type RPCHandler struct {
-	graphqlEndpoint   string
-	httpClient        *http.Client
-	logger            *zap.Logger
-	operationRegistry *OperationRegistry
-	protoLoader       *ProtoLoader
+	graphqlEndpoint           string
+	httpClient                *http.Client
+	logger                    *zap.Logger
+	operationRegistry         *OperationRegistry
+	protoLoader               *ProtoLoader
+	enableConditionalPlanning bool
+	opBoolVarCache            sync.Map // key: "service\x00method" -> *operationDirectiveBoolVars
 }
 
 // HandlerConfig contains configuration for the RPC handler
 type HandlerConfig struct {
-	GraphQLEndpoint   string
-	HTTPClient        *http.Client
-	Logger            *zap.Logger
-	OperationRegistry *OperationRegistry
-	ProtoLoader       *ProtoLoader
+	GraphQLEndpoint           string
+	HTTPClient                *http.Client
+	Logger                    *zap.Logger
+	OperationRegistry         *OperationRegistry
+	ProtoLoader               *ProtoLoader
+	EnableConditionalPlanning bool
 }
 
 // NewRPCHandler creates a new RPC handler
@@ -136,11 +143,12 @@ func NewRPCHandler(config HandlerConfig) (*RPCHandler, error) {
 	}
 
 	return &RPCHandler{
-		graphqlEndpoint:   config.GraphQLEndpoint,
-		httpClient:        config.HTTPClient,
-		logger:            config.Logger,
-		operationRegistry: config.OperationRegistry,
-		protoLoader:       config.ProtoLoader,
+		graphqlEndpoint:           config.GraphQLEndpoint,
+		httpClient:                config.HTTPClient,
+		logger:                    config.Logger,
+		operationRegistry:         config.OperationRegistry,
+		protoLoader:               config.ProtoLoader,
+		enableConditionalPlanning: config.EnableConditionalPlanning,
 	}, nil
 }
 
@@ -179,12 +187,9 @@ func (h *RPCHandler) HandleRPC(ctx context.Context, serviceName, methodName stri
 		zap.String("operation", operation.Name),
 		zap.String("type", operation.OperationType))
 
-	// Convert proto JSON to GraphQL variables
-	// This handles:
-	// - Field name mapping via graphql_variable_name options (e.g., hasPets → HAS_PETS)
-	// - Enum prefix stripping (e.g., MOOD_HAPPY → HAPPY)
-	// - Omitting _UNSPECIFIED enum values
-	variables, err := h.convertProtoJSONToGraphQLVariables(serviceName, methodName, requestJSON)
+	// Convert proto JSON to GraphQL variables using this single immutable
+	// operation snapshot so concurrent registry reloads cannot mix metadata.
+	variables, err := h.convertProtoJSONToGraphQLVariablesWithOp(serviceName, methodName, operation.OperationString, requestJSON)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert proto JSON to GraphQL variables: %w", err)
 	}
@@ -231,18 +236,38 @@ func (h *RPCHandler) HandleRPC(ctx context.Context, serviceName, methodName stri
 // This matches the behavior of tools like protographic which generate GraphQL schemas
 // from proto definitions.
 func (h *RPCHandler) convertProtoJSONToGraphQLVariables(serviceName, methodName string, protoJSON []byte) (json.RawMessage, error) {
-	if len(protoJSON) == 0 {
+	var opString string
+	if h.operationRegistry != nil {
+		if op := h.operationRegistry.GetOperationForService(serviceName, methodName); op != nil {
+			opString = op.OperationString
+		}
+	}
+	return h.convertProtoJSONToGraphQLVariablesWithOp(serviceName, methodName, opString, protoJSON)
+}
+
+func (h *RPCHandler) convertProtoJSONToGraphQLVariablesWithOp(serviceName, methodName, opString string, protoJSON []byte) (json.RawMessage, error) {
+	if len(protoJSON) == 0 && !h.enableConditionalPlanning {
 		return json.RawMessage("{}"), nil
 	}
 
 	var protoData map[string]any
-	if err := json.Unmarshal(protoJSON, &protoData); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal proto JSON: %w", err)
+	if len(protoJSON) == 0 {
+		protoData = make(map[string]any)
+	} else {
+		if err := json.Unmarshal(protoJSON, &protoData); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal proto JSON: %w", err)
+		}
+		if protoData == nil {
+			protoData = make(map[string]any)
+		}
 	}
 
 	// Get proto message descriptor for enum detection and field options
 	// If protoLoader is not available, we can't do transformations, so return as-is
 	if h.protoLoader == nil {
+		if len(protoJSON) == 0 {
+			return json.RawMessage("{}"), nil
+		}
 		return protoJSON, nil
 	}
 
@@ -255,6 +280,9 @@ func (h *RPCHandler) convertProtoJSONToGraphQLVariables(serviceName, methodName 
 			zap.String("service", serviceName),
 			zap.String("method", methodName),
 			zap.Error(err))
+		if len(protoJSON) == 0 {
+			return json.RawMessage("{}"), nil
+		}
 		return protoJSON, nil
 	}
 
@@ -264,13 +292,25 @@ func (h *RPCHandler) convertProtoJSONToGraphQLVariables(serviceName, methodName 
 		h.logger.Warn("input message descriptor is nil, skipping transformations",
 			zap.String("service", serviceName),
 			zap.String("method", methodName))
+		if len(protoJSON) == 0 {
+			return json.RawMessage("{}"), nil
+		}
 		return protoJSON, nil
 	}
 
-	// Check if any transformations are actually needed
+	// Check if any transformations are actually needed (single metadata lookup per RPC).
+	var boolVarInfo *operationDirectiveBoolVars
+	needsBoolMaterialization := false
+	if h.enableConditionalPlanning {
+		boolVarInfo = h.getOperationDirectiveBoolVarsForOp(serviceName, methodName, opString)
+		needsBoolMaterialization = hasOmittedDirectiveBoolFieldsFromInfo(boolVarInfo, protoData, messageDesc)
+	}
 	needsTransformation := h.needsTransformation(protoData, messageDesc)
-	if !needsTransformation {
+	if !needsTransformation && !needsBoolMaterialization {
 		// Input already matches expected format, return as-is
+		if len(protoJSON) == 0 {
+			return json.RawMessage("{}"), nil
+		}
 		return protoJSON, nil
 	}
 
@@ -279,12 +319,166 @@ func (h *RPCHandler) convertProtoJSONToGraphQLVariables(serviceName, methodName 
 
 	graphqlData := h.convertKeysRecursiveWithTracking(protoData, messageDesc, "", unspecifiedFields)
 
+	if needsBoolMaterialization {
+		if m, ok := graphqlData.(map[string]any); ok {
+			h.materializeImplicitProto3DirectiveBoolsFromInfo(serviceName, methodName, boolVarInfo, m, messageDesc)
+		}
+	}
+
 	graphqlJSON, err := json.Marshal(graphqlData)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal GraphQL variables: %w", err)
 	}
 
 	return graphqlJSON, nil
+}
+
+// operationDirectiveBoolVars caches which variables of a ConnectRPC GraphQL
+// operation are used as boolean guards in @skip/@include/@defer directives and
+// whether any of those variables are dual-used with a conflicting default.
+type operationDirectiveBoolVars struct {
+	operationString    string
+	directiveVars      map[string]bool
+	nonDirectiveVars   map[string]bool
+	hasNonFalseDefault map[string]bool
+}
+
+func (h *RPCHandler) getOperationDirectiveBoolVarsForOp(serviceName, methodName, currentOpString string) *operationDirectiveBoolVars {
+	key := serviceName + "\x00" + methodName
+	if cached, ok := h.opBoolVarCache.Load(key); ok {
+		if entry := cached.(*operationDirectiveBoolVars); entry.operationString == currentOpString {
+			return entry
+		}
+	}
+
+	info := &operationDirectiveBoolVars{
+		operationString:    currentOpString,
+		directiveVars:      make(map[string]bool),
+		nonDirectiveVars:   make(map[string]bool),
+		hasNonFalseDefault: make(map[string]bool),
+	}
+
+	if currentOpString != "" {
+		doc, report := astparser.ParseGraphqlDocumentString(currentOpString)
+		if !report.HasErrors() {
+			// Record variable defaults.
+			for i := range doc.VariableDefinitions {
+				vd := doc.VariableDefinitions[i]
+				if !vd.DefaultValue.IsDefined {
+					continue
+				}
+				varName := doc.VariableValueNameString(vd.VariableValue.Ref)
+				val := vd.DefaultValue.Value
+				if val.Kind == ast.ValueKindBoolean && !doc.BooleanValue(val.Ref) {
+					continue
+				}
+				info.hasNonFalseDefault[varName] = true
+			}
+			// Record directive boolean variables (@skip/@include/@defer).
+			for i := range doc.Directives {
+				dName := string(doc.DirectiveNameBytes(i))
+				if dName != "skip" && dName != "include" && dName != "defer" {
+					continue
+				}
+				if argVal, ok := doc.DirectiveArgumentValueByName(i, []byte("if")); ok && argVal.Kind == ast.ValueKindVariable {
+					info.directiveVars[doc.VariableValueNameString(argVal.Ref)] = true
+				}
+			}
+			// Record variables used in non-directive field arguments.
+			var collectArgVars func(val ast.Value)
+			collectArgVars = func(val ast.Value) {
+				switch val.Kind {
+				case ast.ValueKindVariable:
+					info.nonDirectiveVars[doc.VariableValueNameString(val.Ref)] = true
+				case ast.ValueKindList:
+					for _, itemRef := range doc.ListValues[val.Ref].Refs {
+						collectArgVars(doc.Values[itemRef])
+					}
+				case ast.ValueKindObject:
+					for _, fieldRef := range doc.ObjectValues[val.Ref].Refs {
+						collectArgVars(doc.ObjectFields[fieldRef].Value)
+					}
+				}
+			}
+			for i := range doc.Fields {
+				f := doc.Fields[i]
+				if !f.HasArguments {
+					continue
+				}
+				for _, argRef := range f.Arguments.Refs {
+					collectArgVars(doc.ArgumentValue(argRef))
+				}
+			}
+		}
+	}
+
+	h.opBoolVarCache.Store(key, info)
+	return info
+}
+
+func isImplicitPresenceProto3Bool(fd protoreflect.FieldDescriptor) bool {
+	return fd.Kind() == protoreflect.BoolKind && !fd.HasPresence() && fd.ContainingOneof() == nil && !fd.IsList()
+}
+
+func graphqlVarNameForField(fd protoreflect.FieldDescriptor) string {
+	if mapped := getGraphQLVariableName(fd); mapped != "" {
+		return mapped
+	}
+	return fd.JSONName()
+}
+
+func hasOmittedDirectiveBoolFieldsFromInfo(info *operationDirectiveBoolVars, protoData map[string]any, messageDesc protoreflect.MessageDescriptor) bool {
+	if info == nil || len(info.directiveVars) == 0 {
+		return false
+	}
+	fields := messageDesc.Fields()
+	for i := 0; i < fields.Len(); i++ {
+		fd := fields.Get(i)
+		if !isImplicitPresenceProto3Bool(fd) {
+			continue
+		}
+		gqlName := graphqlVarNameForField(fd)
+		if !info.directiveVars[gqlName] {
+			continue
+		}
+		if _, presentByJSON := protoData[fd.JSONName()]; presentByJSON {
+			continue
+		}
+		if _, presentByProto := protoData[string(fd.Name())]; presentByProto {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func (h *RPCHandler) materializeImplicitProto3DirectiveBoolsFromInfo(serviceName, methodName string, info *operationDirectiveBoolVars, graphqlData map[string]any, messageDesc protoreflect.MessageDescriptor) {
+	if info == nil || len(info.directiveVars) == 0 {
+		return
+	}
+	fields := messageDesc.Fields()
+	for i := 0; i < fields.Len(); i++ {
+		fd := fields.Get(i)
+		if !isImplicitPresenceProto3Bool(fd) {
+			continue
+		}
+		gqlName := graphqlVarNameForField(fd)
+		if !info.directiveVars[gqlName] {
+			continue
+		}
+		if _, alreadyPresent := graphqlData[gqlName]; alreadyPresent {
+			continue
+		}
+		if info.nonDirectiveVars[gqlName] && info.hasNonFalseDefault[gqlName] {
+			// Still materialize proto3 implicit-presence false consistently so
+			// proto3 false is never silently inverted to a GraphQL true default.
+			h.logger.Warn("connectrpc_dual_use_bool_var_materialized_false",
+				zap.String("service", serviceName),
+				zap.String("method", methodName),
+				zap.String("variable", gqlName))
+		}
+		graphqlData[gqlName] = false
+	}
 }
 
 // convertKeysRecursiveWithTracking processes data recursively to:
@@ -743,6 +937,21 @@ func (h *RPCHandler) executeGraphQL(ctx context.Context, query string, variables
 		// Determine if this is CRITICAL or PARTIAL based on data presence
 		// An empty object {} is valid data in GraphQL (e.g., when all fields are nullable and null)
 		hasData := len(graphqlResponse.Data) > 0 && string(graphqlResponse.Data) != "null"
+
+		// Unary ConnectRPC cannot stream incremental @defer payloads: map a pure
+		// router negotiation rejection (no data + DEFER_BAD_HEADER) deterministically
+		// to FailedPrecondition without misclassifying partial application responses.
+		if h.enableConditionalPlanning && !hasData {
+			for _, gqlErr := range graphqlResponse.Errors {
+				if gqlErr.Extensions != nil {
+					if codeStr, ok := gqlErr.Extensions["code"].(string); ok && codeStr == "DEFER_BAD_HEADER" {
+						connectErr := connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("unary ConnectRPC does not support incremental @defer delivery"))
+						connectErr.Meta().Set(MetaKeyErrorClassification, ErrorClassificationCritical)
+						return nil, connectErr
+					}
+				}
+			}
+		}
 
 		if !hasData {
 			// CRITICAL: Errors with no data - complete failure

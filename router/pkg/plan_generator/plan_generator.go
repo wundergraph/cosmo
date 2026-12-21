@@ -38,6 +38,8 @@ type QueryPlanConfig struct {
 	EnableMultiFetch bool
 	// EnableScheduleFetches mirrors the engine.enable_schedule_fetches router setting.
 	EnableScheduleFetches bool
+	// EnableConditionalPlanning mirrors the engine.enable_conditional_planning router setting.
+	EnableConditionalPlanning bool
 }
 
 type QueryPlanResults struct {
@@ -138,8 +140,9 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 	defer cancelError(nil)
 
 	pg, err := core.NewPlanGenerator(executionConfigPath, cfg.Logger, core.PlanGeneratorOptions{
-		EnableMultiFetch:      cfg.EnableMultiFetch,
-		EnableScheduleFetches: cfg.EnableScheduleFetches,
+		EnableMultiFetch:          cfg.EnableMultiFetch,
+		EnableScheduleFetches:     cfg.EnableScheduleFetches,
+		EnableConditionalPlanning: cfg.EnableConditionalPlanning,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create plan generator: %w", err)

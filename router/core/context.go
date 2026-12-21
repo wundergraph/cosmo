@@ -714,6 +714,13 @@ type operationContext struct {
 	argumentUsageInfo         []*graphqlmetrics.ArgumentUsageInfo
 	inputUsageInfo            []*graphqlmetrics.InputUsageInfo
 
+	// Request-local evaluated selection conditions and effective @defer states
+	// (populated once after planning when conditional-planning mode is enabled).
+	conditionMask       resolve.ConditionMask
+	conditionsEvaluated bool
+	deferStates         map[int]resolve.EffectiveDeferState
+	hasActiveDefers     bool
+
 	parsingTime       time.Duration
 	validationTime    time.Duration
 	planningTime      time.Duration

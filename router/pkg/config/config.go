@@ -539,6 +539,10 @@ type EngineExecutionConfiguration struct {
 	SubscriptionFetchTimeout                         time.Duration `envDefault:"30s" env:"ENGINE_SUBSCRIPTION_FETCH_TIMEOUT" yaml:"subscription_fetch_timeout,omitempty"`
 	SSEServerWriteTimeout                            time.Duration `envDefault:"10s" env:"ENGINE_SSE_SERVER_WRITE_TIMEOUT" yaml:"sse_server_write_timeout,omitempty"`
 	EnableDefer                                      bool          `envDefault:"false" env:"ENGINE_ENABLE_DEFER" yaml:"enable_defer"`
+	// EnableConditionalPlanning enables symbolic @skip/@include/@defer planning,
+	// runtime dead-fetch skipping, compact subgraph rendering, and O(1) query-plan caching.
+	// Phase 1 default is false when unspecified (nil); explicit false is preserved across reloads.
+	EnableConditionalPlanning *bool `env:"ENGINE_ENABLE_CONDITIONAL_PLANNING" yaml:"enable_conditional_planning,omitempty"`
 
 	// EnableMultiFetch merges entity fetches to the same subgraph that execute
 	// in the same wave into a single batched request with aliased _entities fields.
@@ -578,6 +582,15 @@ type EngineExecutionConfiguration struct {
 	AllowStringLiteralsForEnums bool `envDefault:"false" env:"ENGINE_ALLOW_STRING_LITERALS_FOR_ENUMS" yaml:"allow_string_literals_for_enums"`
 
 	ValidateInlineArguments ValidateInlineArguments `yaml:"validate_inline_arguments" envPrefix:"ENGINE_VALIDATE_INLINE_ARGUMENTS_"`
+}
+
+// ConditionalPlanningEnabled reports whether symbolic @skip/@include/@defer
+// conditional planning is active. Phase 1 defaults to false when unspecified (nil).
+func (c EngineExecutionConfiguration) ConditionalPlanningEnabled() bool {
+	if c.EnableConditionalPlanning == nil {
+		return false
+	}
+	return *c.EnableConditionalPlanning
 }
 
 type BlockOperationConfiguration struct {

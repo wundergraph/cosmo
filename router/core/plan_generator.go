@@ -46,16 +46,18 @@ type PlanGenerator struct {
 }
 
 type PlanGeneratorOptions struct {
-	EnableMultiFetch      bool
-	EnableScheduleFetches bool
+	EnableMultiFetch          bool
+	EnableScheduleFetches     bool
+	EnableConditionalPlanning bool
 }
 
 type Planner struct {
-	planner              *plan.Planner
-	definition           *ast.Document
-	clientDefinition     *ast.Document
-	operationValidator   *astvalidation.OperationValidator
-	postprocessorOptions []postprocess.ProcessorOption
+	planner                   *plan.Planner
+	definition                *ast.Document
+	clientDefinition          *ast.Document
+	operationValidator        *astvalidation.OperationValidator
+	postprocessorOptions      []postprocess.ProcessorOption
+	enableConditionalPlanning bool
 }
 
 type OperationTimes struct {
@@ -93,10 +95,11 @@ func NewPlanner(planConfiguration *plan.Configuration, definition *ast.Document,
 	}
 
 	return &Planner{
-		planner:              planner,
-		definition:           definition,
-		clientDefinition:     clientDefinition,
-		postprocessorOptions: postprocessorOptions,
+		planner:                   planner,
+		definition:                definition,
+		clientDefinition:          clientDefinition,
+		postprocessorOptions:      postprocessorOptions,
+		enableConditionalPlanning: planConfiguration.EnableConditionalPlanning,
 	}, nil
 }
 
@@ -111,7 +114,7 @@ type PlannedOperation struct {
 
 // OperationMeasurements describes the normalized operation used for batch planning.
 type OperationMeasurements struct {
-	Complexity ComplexityCacheEntry
+	Complexity OperationComplexity
 	// SkipIncludeVariableNames lists distinct variables in reachable @skip and @include directives.
 	SkipIncludeVariableNames []string
 }
@@ -249,19 +252,39 @@ func (pl *Planner) normalizeOperation(operation *ast.Document, operationName []b
 
 	report := operationreport.Report{}
 
-	normalizer := astnormalization.NewWithOpts(
-		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
-		astnormalization.WithRemoveFragmentDefinitions(),
-		astnormalization.WithInlineFragmentSpreads(),
-		astnormalization.WithRemoveUnusedVariables(),
-		astnormalization.WithIgnoreSkipInclude(),
-		astnormalization.WithEnableDefer(),
-		astnormalization.WithPrevalidationRules(
-			astvalidation.DeferStreamOnValidOperations(),
-			astvalidation.DeferStreamHaveUniqueLabels(),
-			astvalidation.DirectivesAreInValidLocations(),
-			astvalidation.StreamAppliedToListFieldsOnly()),
-	)
+	var normOpts []astnormalization.Option
+	if pl.enableConditionalPlanning {
+		normOpts = []astnormalization.Option{
+			astnormalization.WithRemoveNotMatchingOperationDefinitions(),
+			astnormalization.WithRemoveFragmentDefinitions(),
+			astnormalization.WithInlineFragmentSpreads(),
+			astnormalization.WithRemoveUnusedVariables(),
+			astnormalization.WithPreserveConditionals(),
+			astnormalization.WithPrevalidationRules(
+				astvalidation.SubscriptionSingleRootFieldSymbolic(),
+				astvalidation.DeferStreamOnValidOperationsSymbolic(),
+				astvalidation.DeferStreamHaveUniqueLabels(),
+				astvalidation.DirectivesAreInValidLocations(),
+				astvalidation.DirectivesAreUniquePerLocation(),
+				astvalidation.StreamAppliedToListFieldsOnly(),
+			),
+		}
+	} else {
+		normOpts = []astnormalization.Option{
+			astnormalization.WithRemoveNotMatchingOperationDefinitions(),
+			astnormalization.WithRemoveFragmentDefinitions(),
+			astnormalization.WithInlineFragmentSpreads(),
+			astnormalization.WithRemoveUnusedVariables(),
+			astnormalization.WithIgnoreSkipInclude(),
+			astnormalization.WithEnableDefer(),
+			astnormalization.WithPrevalidationRules(
+				astvalidation.DeferStreamOnValidOperations(),
+				astvalidation.DeferStreamHaveUniqueLabels(),
+				astvalidation.DirectivesAreInValidLocations(),
+				astvalidation.StreamAppliedToListFieldsOnly()),
+		}
+	}
+	normalizer := astnormalization.NewWithOpts(normOpts...)
 	normalizer.NormalizeNamedOperation(operation, pl.definition, operationName, &report)
 	if report.HasErrors() {
 		return &report
@@ -356,7 +379,9 @@ func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *Pla
 	}
 
 	post := postprocess.NewProcessor(pl.postprocessorOptions...)
-	post.Process(preparedPlan)
+	if err := post.ProcessWithError(preparedPlan); err != nil {
+		return nil, opTimes, err
+	}
 	// measure postprocessing time as part of planning time
 	opTimes.PlanTime = time.Since(start)
 
@@ -365,7 +390,7 @@ func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *Pla
 
 // estimateComplexity measures a normalized and validated operation the way the router does
 // for security.complexity_limits, with ignore_introspection left at its default.
-func (pl *Planner) estimateComplexity(operation *ast.Document) (complexity ComplexityCacheEntry, err error) {
+func (pl *Planner) estimateComplexity(operation *ast.Document) (complexity OperationComplexity, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic during complexity estimation: %v", r)
@@ -454,12 +479,20 @@ func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, lo
 	// EnableMultiFetch has to be known at planning time, the planner records the subgraph
 	// operation artifacts the postprocessor's multi-fetch merge stage consumes.
 	routerEngineConfig.Execution.EnableMultiFetch = opts.EnableMultiFetch
+	if opts.EnableConditionalPlanning {
+		enabled := true
+		routerEngineConfig.Execution.EnableConditionalPlanning = &enabled
+		routerEngineConfig.Execution.EnableDefer = true
+	}
 
 	if opts.EnableMultiFetch {
 		pg.postprocessorOptions = append(pg.postprocessorOptions, postprocess.EnableMultiFetch())
 	}
 	if opts.EnableScheduleFetches {
 		pg.postprocessorOptions = append(pg.postprocessorOptions, postprocess.EnableScheduleFetches())
+	}
+	if opts.EnableConditionalPlanning {
+		pg.postprocessorOptions = append(pg.postprocessorOptions, postprocess.EnableConditionalPlanning())
 	}
 	natSources := map[string]*nats.ProviderAdapter{}
 	kafkaSources := map[string]*kafka.ProviderAdapter{}

@@ -78,11 +78,63 @@ func GetTypeFieldUsageInfo(operationPlan plan.Plan) []*TypeFieldUsageInfo {
 	visitor := typeFieldUsageInfoVisitor{}
 	switch p := operationPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		visitor.visitNode(p.Response.Data, nil)
+		visitor.visitNode(p.Response.Data, nil, nil, nil)
+	case *plan.DeferResponsePlan:
+		visitor.visitNode(p.Response.Response.Data, nil, nil, nil)
 	case *plan.SubscriptionResponsePlan:
-		visitor.visitNode(p.Response.Response.Data, nil)
+		visitor.visitNode(p.Response.Response.Data, nil, nil, nil)
 	}
 	return visitor.typeFieldUsageInfo
+}
+
+// FilterTypeFieldUsageInfo returns only the field usage entries whose
+// condition guards (both ancestor Conditions and ancestor/self SelectionGuards
+// disjunctions) evaluate to true under mask. When no entries carry conditional
+// guards, infos is returned unchanged without allocating.
+func FilterTypeFieldUsageInfo(infos []*TypeFieldUsageInfo, mask resolve.ConditionMask) []*TypeFieldUsageInfo {
+	hasAnyConditional := false
+	for _, info := range infos {
+		if len(info.Conditions) > 0 || len(info.SelectionGuards) > 0 || len(info.AncestorGuardSets) > 0 {
+			hasAnyConditional = true
+			break
+		}
+	}
+	if !hasAnyConditional {
+		return infos
+	}
+	guardsActive := func(guards []resolve.SelectionGuard) bool {
+		for i := range guards {
+			if mask.IsTrue(guards[i].ConditionID) {
+				return true
+			}
+		}
+		return false
+	}
+	filtered := make([]*TypeFieldUsageInfo, 0, len(infos))
+	for _, info := range infos {
+		active := true
+		for _, cid := range info.Conditions {
+			if !mask.IsTrue(cid) {
+				active = false
+				break
+			}
+		}
+		if active && len(info.AncestorGuardSets) > 0 {
+			for _, guardSet := range info.AncestorGuardSets {
+				if !guardsActive(guardSet) {
+					active = false
+					break
+				}
+			}
+		}
+		if active && len(info.SelectionGuards) > 0 {
+			active = guardsActive(info.SelectionGuards)
+		}
+		if active {
+			filtered = append(filtered, info)
+		}
+	}
+	return filtered
 }
 
 // GetArgumentUsageInfo extracts argument usage by correlating AST arguments with execution plan
@@ -191,6 +243,15 @@ type TypeFieldUsageInfo struct {
 	ParentTypeNames        []string
 	SubgraphIDs            []string
 	IndirectInterfaceField bool
+	// Conditions lists all non-trivial ConditionIDs along this field's ancestor
+	// chain (including the field itself) that must hold for the field to be active.
+	Conditions []resolve.ConditionID
+	// SelectionGuards holds merged branch guards when the field was merged across
+	// multiple conditional occurrences; at least one guard must hold.
+	SelectionGuards []resolve.SelectionGuard
+	// AncestorGuardSets holds SelectionGuards inherited from merged conditional
+	// ancestor fields; every ancestor guard set must have at least one active guard.
+	AncestorGuardSets [][]resolve.SelectionGuard
 }
 
 // IntoGraphQLMetrics converts the graphqlschemausage.TypeFieldUsageInfo into a *graphqlmetrics.TypeFieldUsageInfo
@@ -212,7 +273,7 @@ type typeFieldUsageInfoVisitor struct {
 }
 
 // visitNode recursively traverses the resolve tree to extract field usage info.
-func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string) {
+func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string, parentConds []resolve.ConditionID, ancestorGuardSets [][]resolve.SelectionGuard) {
 	switch t := node.(type) {
 	case *resolve.Object:
 		if p.typeFieldUsageInfo == nil {
@@ -228,12 +289,22 @@ func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string) 
 			copy(pathCopy, path)
 			pathCopy[len(path)] = field.Info.Name
 
+			fieldConds := parentConds
+			if field.ConditionID != resolve.ConditionAlwaysTrue {
+				fieldConds = make([]resolve.ConditionID, len(parentConds)+1)
+				copy(fieldConds, parentConds)
+				fieldConds[len(parentConds)] = field.ConditionID
+			}
+
 			p.typeFieldUsageInfo = append(p.typeFieldUsageInfo, &TypeFieldUsageInfo{
 				Path:                pathCopy,
 				ParentTypeNames:     field.Info.ParentTypeNames,
 				ExactParentTypeName: field.Info.ExactParentTypeName,
 				SubgraphIDs:         field.Info.Source.IDs,
 				NamedType:           field.Info.NamedType,
+				Conditions:          fieldConds,
+				SelectionGuards:     field.SelectionGuards,
+				AncestorGuardSets:   ancestorGuardSets,
 			})
 			if len(field.Info.IndirectInterfaceNames) > 0 {
 				p.typeFieldUsageInfo = append(p.typeFieldUsageInfo, &TypeFieldUsageInfo{
@@ -242,12 +313,21 @@ func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string) 
 					SubgraphIDs:            field.Info.Source.IDs,
 					NamedType:              field.Info.NamedType,
 					IndirectInterfaceField: true,
+					Conditions:             fieldConds,
+					SelectionGuards:        field.SelectionGuards,
+					AncestorGuardSets:      ancestorGuardSets,
 				})
 			}
-			p.visitNode(field.Value, pathCopy)
+			childGuardSets := ancestorGuardSets
+			if len(field.SelectionGuards) > 0 {
+				childGuardSets = make([][]resolve.SelectionGuard, len(ancestorGuardSets)+1)
+				copy(childGuardSets, ancestorGuardSets)
+				childGuardSets[len(ancestorGuardSets)] = field.SelectionGuards
+			}
+			p.visitNode(field.Value, pathCopy, fieldConds, childGuardSets)
 		}
 	case *resolve.Array:
-		p.visitNode(t.Item, path)
+		p.visitNode(t.Item, path, parentConds, ancestorGuardSets)
 	}
 }
 
@@ -496,7 +576,7 @@ func buildFieldSubgraphIDMap(operationPlan plan.Plan) map[string][]string {
 	case *plan.SynchronousResponsePlan:
 		collector.collectFromNode(p.Response.Data)
 	case *plan.DeferResponsePlan:
-		// TODO: handle
+		collector.collectFromNode(p.Response.Response.Data)
 	case *plan.SubscriptionResponsePlan:
 		collector.collectFromNode(p.Response.Response.Data)
 	}

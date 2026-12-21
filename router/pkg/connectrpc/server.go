@@ -41,6 +41,8 @@ type ServerConfig struct {
 	RequestTimeout time.Duration
 	// CorsConfig is the CORS configuration for the ConnectRPC server
 	CorsConfig *cors.Config
+	// EnableConditionalPlanning mirrors engine.enable_conditional_planning.
+	EnableConditionalPlanning bool
 }
 
 // Server is the main ConnectRPC server that handles gRPC/Connect/gRPC-Web requests
@@ -317,11 +319,12 @@ func (s *Server) initializeComponents() error {
 	// Note: ProtoLoader and OperationRegistry must be set before calling this
 	var err error
 	s.rpcHandler, err = NewRPCHandler(HandlerConfig{
-		GraphQLEndpoint:   s.config.GraphQLEndpoint,
-		HTTPClient:        s.httpClient,
-		Logger:            s.logger,
-		OperationRegistry: s.operationRegistry,
-		ProtoLoader:       s.protoLoader,
+		GraphQLEndpoint:           s.config.GraphQLEndpoint,
+		HTTPClient:                s.httpClient,
+		Logger:                    s.logger,
+		OperationRegistry:         s.operationRegistry,
+		ProtoLoader:               s.protoLoader,
+		EnableConditionalPlanning: s.config.EnableConditionalPlanning,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create RPC handler: %w", err)
