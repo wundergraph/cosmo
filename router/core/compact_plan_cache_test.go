@@ -477,14 +477,14 @@ func BenchmarkFrozenResolve(b *testing.B) {
 	mockPayload := []byte(`{
 		"employees": [{
 			"__typename": "Employee", "id": 1, "notes": "great",
-			"details": {"__typename": "Details", "forename": "Jens", "surname": "Neuse", "location": {"__typename": "Country", "key": {"__typename": "CountryKey", "name": "DE"}}, "hasChildren": true, "maritalStatus": "MARRIED", "nationality": "GERMAN", "pets": [{"__typename": "Cat", "class": "MAMMAL", "gender": "FEMALE", "name": "Mittens", "type": "HOME_CAT"}]},
+			"details": {"__typename": "Details", "forename": "Jens", "surname": "Neuse", "location": {"__typename": "Country", "key": {"__typename": "CountryKey", "name": "DE"}}, "hasChildren": true, "maritalStatus": "MARRIED", "nationality": "GERMAN", "pets": [{"__typename": "Cat", "class": "MAMMAL", "gender": "FEMALE", "name": "Mittens", "type": "HOME"}]},
 			"role": {"__typename": "Engineer", "departments": ["ENGINEERING"], "title": ["CTO"], "engineerType": "BACKEND"},
 			"hobbies": [{"__typename": "Programming", "languages": ["GO"]}],
 			"products": ["COSMO"]
 		}],
 		"employee": {"__typename": "Employee", "id": 1, "details": {"__typename": "Details", "forename": "Jens", "location": {"__typename": "Country", "key": {"__typename": "CountryKey", "name": "DE"}}}},
 		"teammates": [{"__typename": "Employee", "id": 2, "details": {"__typename": "Details", "forename": "Stefan"}, "products": ["COSMO"]}],
-		"productTypes": [{"__typename": "Consultancy", "lead": {"__typename": "Employee", "details": {"__typename": "Details", "forename": "Jens"}}, "name": "WG"}],
+		"productTypes": [{"__typename": "Consultancy", "lead": {"__typename": "Employee", "details": {"__typename": "Details", "forename": "Jens"}}, "name": "COSMO"}],
 		"a": [{"__typename": "Employee", "details": {"__typename": "Details", "forename": "A"}}],
 		"b": [{"__typename": "Employee", "details": {"__typename": "Details", "forename": "B"}}]
 	}`)
@@ -494,6 +494,11 @@ func BenchmarkFrozenResolve(b *testing.B) {
 	b.Run("CompactFrozenWalker", func(b *testing.B) {
 		var out bytes.Buffer
 		res := resolve.NewResolvable(nil, resolve.ResolvableOptions{})
+		require.NoError(b, res.Init(rCtx, mockPayload, cmpResp.Info.OperationType))
+		require.NoError(b, res.ResolveResponse(context.Background(), cmpResp, &out))
+		require.NotContains(b, out.String(), `"errors"`)
+		require.Contains(b, out.String(), `"forename":"Jens"`)
+
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
