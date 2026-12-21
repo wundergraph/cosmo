@@ -3,135 +3,111 @@
     "subgraphs": 50,
     "resolvability": false,
     "engine": {
-      "cpu": 0.0166165,
-      "wall": 0.016951721000168618,
-      "memory": 8.75390625
+      "cpu": 0.015602999999999999,
+      "wall": 0.017893929000820208,
+      "memory": 8.7578125
     },
     "typescript": {
-      "cpu": 1.422549,
-      "wall": 0.710109238,
-      "memory": 187.38671875
-    },
-    "typescript_warm": {
-      "cpu": 0.8215,
-      "wall": 0.4839300979999998
+      "cpu": 0.934245,
+      "wall": 0.552926202,
+      "memory": 283.28125
     }
   },
   {
     "subgraphs": 50,
     "resolvability": true,
     "engine": {
-      "cpu": 0.018797,
-      "wall": 0.019460107499753576,
-      "memory": 9.0
+      "cpu": 0.016307000000000002,
+      "wall": 0.019024406999960775,
+      "memory": 9.00390625
     },
     "typescript": {
-      "cpu": 7.950089,
-      "wall": 5.646542299000001,
-      "memory": 681.421875
-    },
-    "typescript_warm": {
-      "cpu": 7.422245,
-      "wall": 5.196262286000001
+      "cpu": 5.997681,
+      "wall": 4.209734365,
+      "memory": 696.75
     }
   },
   {
     "subgraphs": 100,
     "resolvability": false,
     "engine": {
-      "cpu": 0.03392,
-      "wall": 0.034386866999966514,
+      "cpu": 0.02923,
+      "wall": 0.0319794910001292,
       "memory": 15.12109375
     },
     "typescript": {
-      "cpu": 2.41817,
-      "wall": 1.229204943,
-      "memory": 272.15625
-    },
-    "typescript_warm": {
-      "cpu": 1.436056,
-      "wall": 0.9402931469999999
+      "cpu": 1.797068,
+      "wall": 1.021089735,
+      "memory": 368.81640625
     }
   },
   {
     "subgraphs": 100,
     "resolvability": true,
     "engine": {
-      "cpu": 0.0355765,
-      "wall": 0.03592126050011757,
-      "memory": 15.4921875
+      "cpu": 0.032091,
+      "wall": 0.033949978000237024,
+      "memory": 15.5
     },
     "typescript": {
-      "cpu": 43.666859,
-      "wall": 35.376419112,
-      "memory": 3280.80078125
-    },
-    "typescript_warm": {
-      "cpu": 42.925103,
-      "wall": 34.44335990800001
+      "cpu": 33.97649,
+      "wall": 26.780057185999997,
+      "memory": 2985.71875
     }
   },
   {
     "subgraphs": 200,
     "resolvability": false,
     "engine": {
-      "cpu": 0.06471,
-      "wall": 0.06571641099981207,
+      "cpu": 0.058612,
+      "wall": 0.06035129599968059,
       "memory": 25.96484375
     },
     "typescript": {
-      "cpu": 4.496176,
-      "wall": 2.387701285,
-      "memory": 438.5078125
-    },
-    "typescript_warm": {
-      "cpu": 2.472311,
-      "wall": 1.7709195719999988
+      "cpu": 3.054536,
+      "wall": 1.788991045,
+      "memory": 541.36328125
     }
   },
   {
     "subgraphs": 200,
     "resolvability": true,
     "engine": {
-      "cpu": 0.077331,
-      "wall": 0.078377104500305,
+      "cpu": 0.067936,
+      "wall": 0.06964296900059708,
       "memory": 26.71875
     },
     "typescript": {
-      "cpu": 337.318725,
-      "wall": 297.128806706,
-      "memory": 16382.44140625
+      "cpu": 238.144271,
+      "wall": 204.208342507,
+      "memory": 16607.390625
     }
   },
   {
     "subgraphs": 500,
     "resolvability": false,
     "engine": {
-      "cpu": 0.17069649999999997,
-      "wall": 0.1714316680004231,
+      "cpu": 0.14529699999999998,
+      "wall": 0.1469927349999125,
       "memory": 50.390625
     },
     "typescript": {
-      "cpu": 9.307065,
-      "wall": 5.561434942999999,
-      "memory": 962.47265625
-    },
-    "typescript_warm": {
-      "cpu": 7.428453,
-      "wall": 4.729112364000001
+      "cpu": 7.764101,
+      "wall": 4.489092611,
+      "memory": 1041.17578125
     }
   },
   {
     "subgraphs": 500,
     "resolvability": true,
     "engine": {
-      "cpu": 0.278811,
-      "wall": 0.2817092235004566,
-      "memory": 56.70703125
+      "cpu": 0.224988,
+      "wall": 0.22612504399967293,
+      "memory": 56.80078125
     },
     "typescript_unfinished": {
-      "stopped_after": 600.0043956829995,
-      "memory": 27205.03125
+      "stopped_after": 600.0076040450003,
+      "memory": 36746.5
     }
   }
 ]

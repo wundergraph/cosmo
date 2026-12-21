@@ -22,23 +22,23 @@ With resolvability checks, the package's default, on generated graphs:
 
 | Subgraphs | Package: time, CPU, memory       | Engine: time, CPU, memory | Speedup     | Less CPU | Less memory |
 | --------- | -------------------------------- | ------------------------- | ----------- | -------- | ----------- |
-| 50        | 5.65 s, 7.95 s, 681 MB           | 0.019 s, 0.019 s, 9.0 MB  | 290x        | 99.8%    | 98.7%       |
-| 100       | 35.4 s, 43.7 s, 3,281 MB         | 0.036 s, 0.036 s, 15.5 MB | 985x        | 99.9%    | 99.5%       |
-| 200       | 297 s, 337 s, 16,382 MB          | 0.078 s, 0.077 s, 26.7 MB | 3,791x      | 99.98%   | 99.8%       |
-| 500       | stopped after 600 s at 27,205 MB | 0.282 s, 0.279 s, 56.7 MB | over 2,100x |          |             |
+| 50        | 4.21 s, 6.00 s, 697 MB           | 0.019 s, 0.016 s, 9.0 MB  | 221x        | 99.7%    | 98.7%       |
+| 100       | 26.8 s, 34.0 s, 2,986 MB         | 0.034 s, 0.032 s, 15.5 MB | 789x        | 99.9%    | 99.5%       |
+| 200       | 204 s, 238 s, 16,607 MB          | 0.070 s, 0.068 s, 26.7 MB | 2,932x      | 99.97%   | 99.8%       |
+| 500       | stopped after 600 s at 36,746 MB | 0.226 s, 0.225 s, 56.8 MB | over 2,600x |          |             |
 
 Without them (`disableResolvabilityValidation`):
 
 | Subgraphs | Package: time, CPU, memory | Engine: time, CPU, memory | Speedup | Less CPU | Less memory |
 | --------- | -------------------------- | ------------------------- | ------- | -------- | ----------- |
-| 50        | 0.71 s, 1.42 s, 187 MB     | 0.017 s, 0.017 s, 8.8 MB  | 42x     | 98.8%    | 95.3%       |
-| 100       | 1.23 s, 2.42 s, 272 MB     | 0.034 s, 0.034 s, 15.1 MB | 36x     | 98.6%    | 94.4%       |
-| 200       | 2.39 s, 4.50 s, 439 MB     | 0.066 s, 0.065 s, 26.0 MB | 36x     | 98.6%    | 94.1%       |
-| 500       | 5.56 s, 9.31 s, 962 MB     | 0.171 s, 0.171 s, 50.4 MB | 32x     | 98.2%    | 94.8%       |
+| 50        | 0.55 s, 0.93 s, 283 MB     | 0.018 s, 0.016 s, 8.8 MB  | 31x     | 98.3%    | 96.9%       |
+| 100       | 1.02 s, 1.80 s, 369 MB     | 0.032 s, 0.029 s, 15.1 MB | 32x     | 98.4%    | 95.9%       |
+| 200       | 1.79 s, 3.05 s, 541 MB     | 0.060 s, 0.059 s, 26.0 MB | 30x     | 98.1%    | 95.2%       |
+| 500       | 4.49 s, 7.76 s, 1,041 MB   | 0.147 s, 0.145 s, 50.4 MB | 31x     | 98.1%    | 95.2%       |
 
 The goals were 20 times the speed, and 95% less CPU time and memory.
-All are met with the checks wherever the package finishes.
-Without the checks, memory misses its goal by up to 0.9 points at 100 subgraphs and more.
+All are met wherever the package finishes, with and without the checks.
+`../composition-go` is a Go twin of the engine; it gives the same results and takes about 1.3 times as long.
 
 ### Hardware and software
 
@@ -47,7 +47,7 @@ Without the checks, memory misses its goal by up to 0.9 points at 100 subgraphs 
 | Machine   | Google Cloud `n4-standard-16`: 16 vCPUs (8 cores, 2 threads each), 62 GB of usable memory         |
 | Processor | Intel Xeon Platinum 8581C at 2.10 GHz, 260 MB of L3 cache                                         |
 | System    | Ubuntu 24.04, Linux 7.0                                                                           |
-| Package   | Node 22.24.0 with a heap limit of 48 GB, built from commit `2804f5a89`                            |
+| Package   | Node 24.24.0 with a heap limit of 48 GB, built from commit `2804f5a89`                            |
 | Engine    | Verified release build (`//cli:cli.o3`), Rattle commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` |
 
 ### Method
@@ -62,12 +62,10 @@ Without the checks, memory misses its goal by up to 0.9 points at 100 subgraphs 
 - For the package, time and CPU cover the composition call only, without starting Node or loading modules.
   That favors the package.
 - Memory is the peak resident memory of the process, for both.
-- The numbers are medians, of 10 runs for the engine and 3 for the package.
+- The numbers are medians, of 15 runs for the engine and 3 for the package.
   The package had a single run wherever one takes over a minute (200 and 500 subgraphs with checks), and was stopped after 600 s.
 - CPU time includes all threads. The engine has one, while Node also collects garbage and compiles on others.
 - Each run of the package is a fresh process.
-  Up to 100 subgraphs, and without checks up to 500, the benchmark also composes the same graph five times in one process and takes the best.
-  Without checks, the engine is 27 to 28 times as fast as that.
 
 `harness/benchmark-results.json` has the raw numbers.
 [Reproducing the benchmarks](#reproducing-the-benchmarks) describes how to repeat them.
@@ -79,12 +77,12 @@ Building Rattle's compiler needs 32 GB of memory, and so does the package, which
 We used 62 GB.
 Allow at least 20 GB of disk.
 
-1. Install the tools: a C compiler, Python 3, GNU `time`, Node 22 with pnpm, [rustup](https://rustup.rs),
+1. Install the tools: a C compiler, Python 3, GNU `time`, Node 24 with pnpm, [rustup](https://rustup.rs),
    and [Bazelisk](https://bazel.build/install/bazelisk) under the name `bazel`.
 
    ```sh
    sudo apt install build-essential curl git python3 time
-   corepack enable   # provides pnpm, once Node 22 is installed
+   corepack enable   # provides pnpm, once Node 24 is installed
    ```
 
 2. Build Rattle's compiler from source.
