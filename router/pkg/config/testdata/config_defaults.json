@@ -592,6 +592,7 @@
     "SSEServerWriteTimeout": 10000000000,
     "EnableDefer": false,
     "EnableMultiFetch": true,
+    "EnableEntityReuse": false,
     "EnableScheduleFetches": true,
     "EnableGRPCWireEncoding": true,
     "WebSocketServerReadTimeout": 5000000000,
