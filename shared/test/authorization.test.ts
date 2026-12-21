@@ -100,12 +100,11 @@ describe('Authorization configuration proto generation tests', () => {
 
   test('that a field returning an interface requires authentication when an implementation is authenticated', () => {
     const result = federateSubgraphs({ subgraphs: [typeAuthorization], version: ROUTER_COMPATIBILITY_VERSION_ONE });
-    expect(result.success).toBe(true);
-    const federationResult = result as FederationSuccess;
+    assert.isTrue(result.success, 'Failed to federate the type authorization graph.');
     const requiresAuthentication = create(AuthorizationConfigurationSchema, { requiresAuthentication: true });
-    expect(getAuthorizationConfiguration(federationResult, 'Query', 'roles')).toStrictEqual(requiresAuthentication);
-    expect(getAuthorizationConfiguration(federationResult, 'Query', 'engineer')).toStrictEqual(requiresAuthentication);
-    expect(getAuthorizationConfiguration(federationResult, 'Query', 'policyMessage')).toStrictEqual(
+    expect(getAuthorizationConfiguration(result, 'Query', 'roles')).toStrictEqual(requiresAuthentication);
+    expect(getAuthorizationConfiguration(result, 'Query', 'engineer')).toStrictEqual(requiresAuthentication);
+    expect(getAuthorizationConfiguration(result, 'Query', 'policyMessage')).toStrictEqual(
       create(AuthorizationConfigurationSchema, {
         requiresAuthentication: false,
         requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['view-message'] })],
