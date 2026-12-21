@@ -21,33 +21,32 @@ import {
   type InvalidRepeatedDirectiveErrorParams,
   type InvalidSubValueFieldLinkDirectiveImportErrorParams,
   type invalidVersionLinkDirectiveUrlErrorParams,
+  type ListCacheTagKeyFieldErrorMessageParams,
   type NonExternalConditionalFieldErrorParams,
   type OneOfRequiredFieldsErrorParams,
   type SemanticNonNullLevelsIndexOutOfBoundsErrorParams,
   type SemanticNonNullLevelsNonNullErrorParams,
   type UnavailableCacheTagReferenceErrorMessageParams,
   type UndefinedCacheTagInputFieldErrorMessageParams,
+  type UndefinedCacheTagKeyFieldErrorMessageParams,
   type DirectlyProvidedInterfaceFieldErrorParams,
 } from './types/params';
 import { type UnresolvableFieldData } from '../resolvability-graph/utils/utils';
 import {
   AND_UPPER,
   ARGUMENT,
-  EXTERNAL,
   FIELD,
   FIELD_PATH,
   FROM_CONTEXT,
   IN_UPPER,
   INPUT_FIELD,
   INTERFACE,
-  INTERFACE_OBJECT,
   LEVELS,
   LITERAL_NEW_LINE,
   LITERAL_PERIOD,
   NOT_UPPER,
   OBJECT,
   OR_UPPER,
-  POLICY,
   QUOTATION_JOIN,
   SUBSCRIPTION_FIELD_CONDITION,
   SUBSCRIPTION_FILTER,
@@ -1185,7 +1184,7 @@ export function orScopesLimitError(maxOrScopes: number, directiveCoords: string[
 
 export function orPoliciesLimitError(maxOrPolicies: number, directiveCoords: string[]): Error {
   return new Error(
-    `The maximum number of OR policies that can be defined by @policy on a single field is ${maxOrPolicies}.` +
+    `The maximum number of OR policies that can be defined by @policy at a single schema coordinate is ${maxOrPolicies}.` +
       ` However, the following coordinates attempt to define more:\n "` +
       directiveCoords.join(QUOTATION_JOIN) +
       `"\nIf you require more, please contact support.`,
@@ -2202,20 +2201,6 @@ export function costOnInterfaceFieldErrorMessage(directiveCoords: DirectiveArgum
   );
 }
 
-export function policyOnInterfaceErrorMessage(): string {
-  return (
-    ` The "@${POLICY}" directive is not permitted on an Interface or an "@${INTERFACE_OBJECT}" type.` +
-    ` An Interface inherits the requirements of the concrete types that implement it.`
-  );
-}
-
-export function policyOnExternalFieldErrorMessage(): string {
-  return (
-    ` The "@${POLICY}" directive is not permitted on a field that defines "@${EXTERNAL}".` +
-    ` The requirements of a field must be defined by the subgraphs that resolve it.`
-  );
-}
-
 export function unknownComposeDirectiveNameError(directiveName: DirectiveName): Error {
   return new Error(
     ` A "@composeDirective" directive defines the "name" argument value "${directiveName}" without a` +
@@ -2372,8 +2357,8 @@ export function blankCacheTagFormatErrorMessage(): string {
 export function invalidCacheTagPlaceholderErrorMessage(placeholder: string): string {
   return (
     `The "format" argument defines invalid placeholder "{${placeholder}}":` +
-    ` placeholders must be of the form "{$args.<argumentName>}", where a field of an Input Object argument` +
-    ` is referenced by a period-delimited path, e.g. "{$args.filter.category}".`
+    ` placeholders must be of the form "{$args.<path>}" upon a Query root field or "{$key.<path>}" upon an entity,` +
+    ` where <path> is period-delimited, e.g. "{$args.filter.category}" or "{$key.id}".`
   );
 }
 
@@ -2393,6 +2378,38 @@ export function unsupportedFieldCacheTagNamespaceErrorMessage(namespace: string)
   return `The "format" argument defines placeholder namespace "$${namespace}", but only "$args" is supported.`;
 }
 
+export function nonResolvableEntityCacheTagErrorMessage(): string {
+  return `OBJECT is only a valid location if the Object also defines a resolvable "@key" directive.`;
+}
+
+export function unsupportedEntityCacheTagNamespaceErrorMessage(namespace: string): string {
+  return `The "format" argument defines placeholder namespace "$${namespace}", but only "$key" is supported upon an entity.`;
+}
+
+export function undefinedCacheTagKeyFieldErrorMessage({
+  fieldSets,
+  reference,
+}: UndefinedCacheTagKeyFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$key.${reference}",` +
+    ` but the following resolvable "@key" field set${fieldSets.length > 1 ? 's do' : ' does'}` +
+    ` not select it as a leaf field: "` +
+    fieldSets.join(QUOTATION_JOIN) +
+    `". A "$key" reference must be a leaf field that every resolvable "@key" field set selects.`
+  );
+}
+
+export function listCacheTagKeyFieldErrorMessage({
+  listReference,
+  reference,
+  typeReference,
+}: ListCacheTagKeyFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$key.${reference}",` +
+    ` but "$key.${listReference}" is of type "${typeReference}", which is a list.`
+  );
+}
+
 export function undefinedCacheTagArgumentErrorMessage(reference: string): string {
   return `The "format" argument references "$args.${reference}", which is not an argument of the field.`;
 }
@@ -2409,13 +2426,18 @@ export function undefinedCacheTagInputFieldErrorMessage({
 }
 
 export function invalidCacheTagReferenceErrorMessage({
+  isList,
+  namedTypeNodeType,
   reference,
   typeReference,
   untraversableReference,
 }: InvalidCacheTagReferenceErrorMessageParams): string {
+  // "an Enum", but "a Scalar" and "a Union".
+  const article = /^[AEIO]/.test(namedTypeNodeType) ? 'an' : 'a';
   return (
     `The "format" argument references "$args.${reference}",` +
-    ` but "$args.${untraversableReference}" is a reference to "${typeReference}".` +
+    ` but "$args.${untraversableReference}" is of type "${typeReference}",` +
+    ` which is ${isList ? 'a list' : `${article} ${namedTypeNodeType}`}.` +
     ` The period-delimited path must reference only non-list-wrapped Input Object types in the initial and any medial positions, and a leaf type (Enum or Scalar) in the final position.`
   );
 }

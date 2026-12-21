@@ -283,10 +283,6 @@ export function generateFieldConfigurations(
       compositionFieldConfiguration.requiredScopes?.map((andScopes: string[]) =>
         create(ScopesSchema, { requiredAndScopes: andScopes }),
       ) || [];
-    const requiredOrScopesByOr =
-      compositionFieldConfiguration.requiredScopesByOR?.map((andScopes: string[]) =>
-        create(ScopesSchema, { requiredAndScopes: andScopes }),
-      ) || [];
     const hasRequiredOrScopes = requiredOrScopes.length > 0;
     const requiredOrPolicies =
       compositionFieldConfiguration.requiredPolicies?.map((andPolicies: string[]) =>
@@ -297,7 +293,6 @@ export function generateFieldConfigurations(
       fieldConfiguration.authorizationConfiguration = create(AuthorizationConfigurationSchema, {
         requiresAuthentication: compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes,
         requiredOrScopes,
-        requiredOrScopesByOr,
         requiredOrPolicies,
       });
     }

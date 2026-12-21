@@ -4,6 +4,22 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.69.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.1...@wundergraph/composition@0.69.2) (2026-12-19)
+
+### Bug Fixes
+
+* __typename is a valid selection on [@requires](https://github.com/requires) that returns Union ([#3823](https://github.com/wundergraph/cosmo/issues/3823)) ([2368d96](https://github.com/wundergraph/cosmo/commit/2368d962c28f0b588e0ba16ce1f61a7b3665bf59)) (@Aenimus)
+
+## [0.69.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.0...@wundergraph/composition@0.69.1) (2026-12-11)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.69.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.3...@wundergraph/composition@0.69.0) (2026-12-08)
+
+### Features
+
+* **composition:** support cacheTag on entities ([#3341](https://github.com/wundergraph/cosmo/issues/3341)) ([581a0e7](https://github.com/wundergraph/cosmo/commit/581a0e7cf4af675455b1d67d6d8444de09e563b9)) (@ysmolski)
+
 ## [0.68.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.2...@wundergraph/composition@0.68.3) (2026-12-02)
 
 **Note:** Version bump only for package @wundergraph/composition

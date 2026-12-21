@@ -8,6 +8,7 @@ import {
 import { JWTPayload } from 'jose';
 import { DBSubgraphType, GraphPruningRuleEnum, OrganizationRole, ProposalMatch, ProposalOrigin } from '../db/models.js';
 import { RBACEvaluator } from '../core/services/RBACEvaluator.js';
+import type { EffectiveFeature } from '../core/features.js';
 import { ComposeGraphsTaskResultItem } from '../core/composition/composeGraphs.types.js';
 
 /**
@@ -332,6 +333,14 @@ export interface OrganizationDTO {
   kcGroupId: string | undefined;
 }
 
+export type OrganizationListingDTO = Pick<
+  OrganizationDTO,
+  'id' | 'name' | 'slug' | 'createdAt' | 'deactivation' | 'deletion'
+> & {
+  plan?: string;
+  activeMemberCount: number;
+};
+
 export interface UserDTO {
   id: string;
   email: string;
@@ -409,6 +418,25 @@ export interface BillingPlanDTO {
     description: string;
     limit?: number;
   }[];
+}
+
+export interface OrganizationBillingDTO {
+  plan?: {
+    id: string;
+    name: string;
+    price: number;
+  };
+  isBillDue: boolean;
+  subscription?: {
+    status: string;
+    trialEnd: Date | null;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    cancelAtPeriodEnd: boolean;
+    cancelAt: Date | null;
+    canceledAt: Date | null;
+  };
+  features: EffectiveFeature[];
 }
 
 // https://github.com/kamilkisiela/graphql-inspector/blob/f3b9ed7e277f1a4928da7d0fdc212685ff77752a/packages/core/src/diff/changes/change.ts
@@ -547,6 +575,11 @@ export type AuthContext = {
   userDisplayName: string;
   apiKeyName?: string;
   loginMethod?: LoginMethod;
+  // Whether the actor is WunderGraph staff. Always false for API keys.
+  hasStaffAccess: boolean;
+  // Whether the actor is WunderGraph staff in an organization other than the WunderGraph one. They then act only as
+  // staff, and the organization's login-method rules don't apply to them.
+  isActingAsStaff: boolean;
 };
 
 /**

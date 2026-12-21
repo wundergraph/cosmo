@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { type GraphQLInterfaceType, parse, valueFromASTUntyped } from 'graphql';
 import {
@@ -23,7 +23,6 @@ describe('Authorization configuration proto generation tests', () => {
         typeName: 'Query',
         fieldName: 'secret',
         requiredScopes: [['a', 'b'], ['c']],
-        requiredScopesByOR: [['a', 'b'], ['c']],
       },
     ]);
     expect(fieldConfigurations).toHaveLength(1);
@@ -31,10 +30,6 @@ describe('Authorization configuration proto generation tests', () => {
       create(AuthorizationConfigurationSchema, {
         requiresAuthentication: true,
         requiredOrScopes: [
-          create(ScopesSchema, { requiredAndScopes: ['a', 'b'] }),
-          create(ScopesSchema, { requiredAndScopes: ['c'] }),
-        ],
-        requiredOrScopesByOr: [
           create(ScopesSchema, { requiredAndScopes: ['a', 'b'] }),
           create(ScopesSchema, { requiredAndScopes: ['c'] }),
         ],
@@ -70,36 +65,29 @@ describe('Authorization configuration proto generation tests', () => {
         create(ScopesSchema, { requiredAndScopes: ['b', 'a'] }),
         create(ScopesSchema, { requiredAndScopes: ['c', 'a'] }),
       ],
-      requiredOrScopesByOr: [
-        create(ScopesSchema, { requiredAndScopes: ['b', 'a'] }),
-        create(ScopesSchema, { requiredAndScopes: ['c', 'a'] }),
-      ],
       requiredOrPolicies: [
         create(PoliciesSchema, { requiredAndPolicies: ['b', 'a'] }),
         create(PoliciesSchema, { requiredAndPolicies: ['c', 'a'] }),
       ],
     });
     const result = federateSubgraphs({ subgraphs: [roles], version: ROUTER_COMPATIBILITY_VERSION_ONE });
-    expect(result.success).toBe(true);
-    expect(getAuthorizationConfiguration(result as FederationSuccess, 'RoleType', 'title')).toStrictEqual(expected);
-    expectSupergraphToMatch(result as FederationSuccess, 'RoleType', 'title');
+    assert.isTrue(result.success, 'Failed to federate the base graph.');
+    expect(getAuthorizationConfiguration(result, 'RoleType', 'title')).toStrictEqual(expected);
+    expectSupergraphToMatch(result, 'RoleType', 'title');
     const contractResult = federateSubgraphsContract({
       contractTagOptions: { tagNamesToExclude: new Set<string>(['excluded']), tagNamesToInclude: new Set<string>() },
       subgraphs: [roles],
       version: ROUTER_COMPATIBILITY_VERSION_ONE,
     });
-    expect(contractResult.success).toBe(true);
-    expect(getAuthorizationConfiguration(contractResult as FederationSuccess, 'RoleType', 'title')).toStrictEqual(
-      expected,
-    );
-    expectSupergraphToMatch(contractResult as FederationSuccess, 'RoleType', 'title');
+    assert.isTrue(contractResult.success, 'Failed to federate the contract.');
+    expect(getAuthorizationConfiguration(contractResult, 'RoleType', 'title')).toStrictEqual(expected);
+    expectSupergraphToMatch(contractResult, 'RoleType', 'title');
   });
 
   test('that a scope and a policy inherited from a second interface protect the concrete field and the matching interface field', () => {
     const expected = create(AuthorizationConfigurationSchema, {
       requiresAuthentication: true,
       requiredOrScopes: [create(ScopesSchema, { requiredAndScopes: ['staff'] })],
-      requiredOrScopesByOr: [create(ScopesSchema, { requiredAndScopes: ['staff'] })],
       requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['staff'] })],
     });
     const result = federateSubgraphs({ subgraphs: [staffRoles], version: ROUTER_COMPATIBILITY_VERSION_ONE });

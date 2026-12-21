@@ -144,14 +144,13 @@ func TestNatsEvents(t *testing.T) {
 		})
 	})
 
-	t.Run("subscribe async netPoll disabled", func(t *testing.T) {
+	t.Run("a subscription receives both updates after a mutation and a NATS publish", func(t *testing.T) {
 		t.Parallel()
 
 		testenv.Run(t, &testenv.Config{
 			RouterConfigJSONTemplate: testenv.ConfigWithEdfsNatsJSONTemplate,
 			EnableNats:               true,
 			ModifyEngineExecutionConfiguration: func(engineExecutionConfiguration *config.EngineExecutionConfiguration) {
-				engineExecutionConfiguration.EnableNetPoll = false
 				engineExecutionConfiguration.WebSocketServerReadTimeout = time.Second
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
@@ -686,7 +685,7 @@ func TestNatsEvents(t *testing.T) {
 			defer resp.Body.Close()
 			reader := bufio.NewReader(resp.Body)
 
-			require.Equal(t, "text/plain; charset=utf-8", resp.Header.Get("Content-Type"))
+			require.Equal(t, "application/json; charset=utf-8", resp.Header.Get("Content-Type"))
 			emptyHeaders := []string{"Cache-Control", "Connection", "X-Accel-Buffering"}
 			for _, header := range emptyHeaders {
 				_, exists := resp.Header[header]

@@ -42,6 +42,15 @@ Each element in the AND scopes array should be an `openfed__Scope` Scalar, which
 defined in your authentication token.
 For example, `"read:field"`.
 
+### Empty scope alternatives
+
+Composition ignores empty inner arrays before it merges scopes.
+It issues one warning per `@requiresScopes` directive that contains one or more empty inner arrays.
+
+- `scopes: [["read:field"], [], []]` still requires `read:field` and produces one warning.
+- `scopes: [[]]` adds no authentication requirement and produces one warning.
+- `scopes: []` adds no authentication requirement and produces no warning.
+
 ## Declaration
 
 ### OR Scopes
@@ -260,7 +269,14 @@ When scopes are defined in multiple places (for example, on a field and on its r
 combined with every set from the other definition.
 
 <Warning>
-  The maximum total number of scopes that can apply to a single field both directly and indirectly is 16.
+  Each nonempty inner array represents one alternative, regardless of how many scopes it contains.
+  Composition removes duplicates and redundant supersets before counting alternatives.
+  For example, `[["read"], ["read", "write"]]` counts as one alternative because `"read"` alone is sufficient.
+
+  Composition warns once per field with 128 to 256 alternatives.
+  Composition fails if combining scope requirements produces more than 256 alternatives at any step,
+  even if another requirement would narrow the result.
+  These limits apply to both base graphs and contracts.
 </Warning>
 
 **Algorithm**
