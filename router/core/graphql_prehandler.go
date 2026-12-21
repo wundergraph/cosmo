@@ -1420,12 +1420,15 @@ func (s *handlerScope) exposeQueryPlan(operationKit *OperationKit) {
 // payloads as multipart/mixed, so reject the request early if the client
 // does not accept that content type, or asks for a format the router does
 // not produce and would otherwise lose the deferred data silently.
+// It also selects the response format the client asks for.
 func (s *handlerScope) checkDeferAccept() error {
 	if _, ok := s.requestContext.operation.preparedPlan.preparedPlan.(*plan.DeferResponsePlan); !ok {
 		return nil
 	}
 
 	switch verdict, spec := deferAccept(s.r); verdict {
+	case deferAcceptLegacy:
+		s.requestContext.operation.executionOptions.DeferResponseFormat = resolve.DeferResponseFormatLegacy
 	case deferAcceptNoMultipart:
 		return &httpGraphqlError{
 			message: "the router received a query with the @defer directive but the client does not accept " +
@@ -1438,9 +1441,9 @@ func (s *handlerScope) checkDeferAccept() error {
 	case deferAcceptUnsupportedSpec:
 		return &httpGraphqlError{
 			message: fmt.Sprintf("the router received a query with the @defer directive but the client requested the "+
-				"incremental delivery format '%s', while the router implements 'incrementalSpec=%s'. "+
-				"Use a client that supports this format, for example Apollo Client with GraphQL17Alpha9Handler",
-				spec, deferIncrementalSpec),
+				"incremental delivery format '%s', while the router implements 'incrementalSpec=%s' and 'deferSpec=%s'. "+
+				"Use a client that supports one of these formats",
+				spec, deferIncrementalSpec, deferLegacySpec),
 			extensionCode: ExtCodeErrDeferSpecNotSupported,
 			statusCode:    http.StatusOK,
 			kind:          errorKindInvalidDefer,
