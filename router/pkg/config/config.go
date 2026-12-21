@@ -495,6 +495,22 @@ type EngineDebugConfiguration struct {
 	SynchronousCacheWrites                 bool `envDefault:"false" env:"ENGINE_DEBUG_SYNCHRONOUS_CACHE_WRITES" yaml:"synchronous_cache_writes"`
 }
 
+type ExecutionPlanCacheMode string
+
+const (
+	// ExecutionPlanCacheModeLegacy keeps the original pointer-based plan cache representation (default).
+	ExecutionPlanCacheModeLegacy ExecutionPlanCacheMode = "legacy"
+	// ExecutionPlanCacheModeCompact stores pointer-free FrozenResponse plans in noscan spans,
+	// drops operationDocument and non-execution metadata, and serves directly from the frozen walker.
+	ExecutionPlanCacheModeCompact ExecutionPlanCacheMode = "compact"
+)
+
+type ExecutionPlanCacheConfiguration struct {
+	Mode             ExecutionPlanCacheMode `envDefault:"legacy" env:"MODE" yaml:"mode,omitempty"`
+	MaxBytes         int64                  `envDefault:"0" env:"MAX_BYTES" yaml:"max_bytes,omitempty"`
+	KeepAllFieldInfo bool                   `envDefault:"false" env:"KEEP_ALL_FIELD_INFO" yaml:"keep_all_field_info,omitempty"`
+}
+
 type EngineExecutionConfiguration struct {
 	Debug              EngineDebugConfiguration `yaml:"debug"`
 	EnableSingleFlight bool                     `envDefault:"true" env:"ENGINE_ENABLE_SINGLE_FLIGHT" yaml:"enable_single_flight"`
@@ -520,9 +536,10 @@ type EngineExecutionConfiguration struct {
 	// Deprecated: The router ignores this option and warns when it is set.
 	EnableNetPoll *bool `env:"ENGINE_ENABLE_NET_POLL" yaml:"enable_net_poll,omitempty"`
 
-	ExecutionPlanCacheSize                           int64         `envDefault:"1024" env:"ENGINE_EXECUTION_PLAN_CACHE_SIZE" yaml:"execution_plan_cache_size,omitempty"`
-	SlowPlanCacheSize                                int64         `envDefault:"300" env:"ENGINE_SLOW_PLAN_CACHE_SIZE" yaml:"slow_plan_cache_size,omitempty"`
-	SlowPlanCacheThreshold                           time.Duration `envDefault:"100ms" env:"ENGINE_SLOW_PLAN_CACHE_THRESHOLD" yaml:"slow_plan_cache_threshold,omitempty"`
+	ExecutionPlanCacheSize                           int64                           `envDefault:"1024" env:"ENGINE_EXECUTION_PLAN_CACHE_SIZE" yaml:"execution_plan_cache_size,omitempty"`
+	ExecutionPlanCache                               ExecutionPlanCacheConfiguration `yaml:"execution_plan_cache,omitempty" envPrefix:"ENGINE_EXECUTION_PLAN_CACHE_"`
+	SlowPlanCacheSize                                int64                           `envDefault:"300" env:"ENGINE_SLOW_PLAN_CACHE_SIZE" yaml:"slow_plan_cache_size,omitempty"`
+	SlowPlanCacheThreshold                           time.Duration                   `envDefault:"100ms" env:"ENGINE_SLOW_PLAN_CACHE_THRESHOLD" yaml:"slow_plan_cache_threshold,omitempty"`
 	MinifySubgraphOperations                         bool          `envDefault:"true" env:"ENGINE_MINIFY_SUBGRAPH_OPERATIONS" yaml:"minify_subgraph_operations"`
 	EnablePersistedOperationsCache                   bool          `envDefault:"true" env:"ENGINE_ENABLE_PERSISTED_OPERATIONS_CACHE" yaml:"enable_persisted_operations_cache"`
 	EnableNormalizationCache                         bool          `envDefault:"true" env:"ENGINE_ENABLE_NORMALIZATION_CACHE" yaml:"enable_normalization_cache"`

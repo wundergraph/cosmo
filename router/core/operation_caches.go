@@ -113,11 +113,20 @@ func buildOperationCaches(srv *graphServer) (_ *OperationCaches, computeSha256 b
 	// this means that we can cache the normalized input and don't have to worry about
 	// different inputs that would generate the same execution plan
 
-	if srv.engineExecutionConfiguration.ExecutionPlanCacheSize > 0 {
+	if srv.engineExecutionConfiguration.ExecutionPlanCacheSize > 0 || srv.engineExecutionConfiguration.ExecutionPlanCache.MaxBytes > 0 {
+		maxCost := srv.engineExecutionConfiguration.ExecutionPlanCacheSize
+		numCounters := srv.engineExecutionConfiguration.ExecutionPlanCacheSize * 10
+		if srv.engineExecutionConfiguration.ExecutionPlanCache.MaxBytes > 0 {
+			maxCost = srv.engineExecutionConfiguration.ExecutionPlanCache.MaxBytes
+			// Estimate entry capacity from the byte budget (~8 KiB/plan) so Ristretto's
+			// TinyLFU frequency sketch stays accurately sized without over-allocating.
+			estEntries := max(srv.engineExecutionConfiguration.ExecutionPlanCacheSize, maxCost/8192, 1024)
+			numCounters = min(estEntries*10, 10_000_000)
+		}
 		planCacheConfig := &ristretto.Config[uint64, *planWithMetaData]{
 			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.ExecutionPlanCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.ExecutionPlanCacheSize * 10,
+			MaxCost:            maxCost,
+			NumCounters:        numCounters,
 			IgnoreInternalCost: true,
 			BufferItems:        64,
 		}

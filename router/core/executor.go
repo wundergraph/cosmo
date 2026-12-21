@@ -52,6 +52,13 @@ type Executor struct {
 	// PostprocessorOptions configure the plan postprocessor from the engine
 	// execution configuration (multi-fetch merging, fetch scheduling).
 	PostprocessorOptions []postprocess.ProcessorOption
+	// SchemaROM is the immutable per-executor table sharing schema-static sets
+	// (PossibleTypes, Enum values, schema strings) across all cached plans.
+	SchemaROM *resolve.SchemaROM
+	// SharedCostConfigs is shared read-only across all compacted CostCalculators.
+	SharedCostConfigs map[plan.DSHash]*plan.DataSourceCostConfig
+	// PlanCacheConfig controls legacy / compact plan caching and byte budgeting.
+	PlanCacheConfig config.ExecutionPlanCacheConfiguration
 }
 
 type ExecutorBuildOptions struct {
@@ -220,6 +227,11 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		postprocessorOptions = append(postprocessorOptions, postprocess.EnableScheduleFetches())
 	}
 
+	var sharedCostConfigs map[plan.DSHash]*plan.DataSourceCostConfig
+	if planConfig.ComputeCosts {
+		sharedCostConfigs = plan.BuildSharedCostConfigs(*planConfig)
+	}
+
 	return &Executor{
 		PlanConfig:           *planConfig,
 		ClientSchema:         clientSchemaDefinition,
@@ -228,6 +240,9 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		RenameTypeNames:      renameTypeNames,
 		TrackUsageInfo:       b.trackUsageInfo,
 		PostprocessorOptions: postprocessorOptions,
+		SchemaROM:            resolve.NewSchemaROM(),
+		SharedCostConfigs:    sharedCostConfigs,
+		PlanCacheConfig:      opts.RouterEngineConfig.Execution.ExecutionPlanCache,
 	}, providers, nil
 }
 
