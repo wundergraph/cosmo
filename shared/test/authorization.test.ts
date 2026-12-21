@@ -23,7 +23,6 @@ describe('Authorization configuration proto generation tests', () => {
         typeName: 'Query',
         fieldName: 'secret',
         requiredScopes: [['a', 'b'], ['c']],
-        requiredScopesByOR: [['a', 'b'], ['c']],
       },
     ]);
     expect(fieldConfigurations).toHaveLength(1);
@@ -31,10 +30,6 @@ describe('Authorization configuration proto generation tests', () => {
       create(AuthorizationConfigurationSchema, {
         requiresAuthentication: true,
         requiredOrScopes: [
-          create(ScopesSchema, { requiredAndScopes: ['a', 'b'] }),
-          create(ScopesSchema, { requiredAndScopes: ['c'] }),
-        ],
-        requiredOrScopesByOr: [
           create(ScopesSchema, { requiredAndScopes: ['a', 'b'] }),
           create(ScopesSchema, { requiredAndScopes: ['c'] }),
         ],
@@ -67,10 +62,6 @@ describe('Authorization configuration proto generation tests', () => {
     const expected = create(AuthorizationConfigurationSchema, {
       requiresAuthentication: true,
       requiredOrScopes: [
-        create(ScopesSchema, { requiredAndScopes: ['b', 'a'] }),
-        create(ScopesSchema, { requiredAndScopes: ['c', 'a'] }),
-      ],
-      requiredOrScopesByOr: [
         create(ScopesSchema, { requiredAndScopes: ['b', 'a'] }),
         create(ScopesSchema, { requiredAndScopes: ['c', 'a'] }),
       ],

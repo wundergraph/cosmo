@@ -101,14 +101,17 @@ import {
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
 import {
+  type RequirementKey,
+  newAuthorizationData,
+  newFieldAuthorizationData,
+  upsertAuthorizationDataBatch,
+} from '../utils/authorization';
+import { mergeRequiredScopesByAND } from '../utils/scopes';
+import {
   isNodeLeaf,
   isObjectDefinitionData,
   mapToArrayOfValues,
-  mergeRequirementsByANDWithinLimit,
-  newAuthorizationData,
   newEntityInterfaceFederationData,
-  newFieldAuthorizationData,
-  type ORLimitResult,
   upsertAuthorizationConfiguration,
   upsertEntityInterfaceFederationData,
   upsertFieldAuthorizationData,
@@ -2010,10 +2013,16 @@ export class FederationFactory {
               const concreteAuthData = getValueOrDefault(this.authorizationDataByParentTypeName, concreteTypeName, () =>
                 newAuthorizationData(concreteTypeName),
               );
-              this.addORLimitCoords(
-                upsertFieldAuthorizationData(concreteAuthData.fieldAuthDataByFieldName, interfaceFieldAuthData),
-                fieldCoords,
+              const { isOrScopesLimitExceeded, isOrPoliciesLimitExceeded } = upsertFieldAuthorizationData(
+                concreteAuthData.fieldAuthDataByFieldName,
+                interfaceFieldAuthData,
               );
+              if (isOrScopesLimitExceeded) {
+                this.invalidORScopesCoords.add(fieldCoords);
+              }
+              if (isOrPoliciesLimitExceeded) {
+                this.invalidORPoliciesCoords.add(fieldCoords);
+              }
             }
             const existingFieldData = concreteTypeData.fieldDataByName.get(fieldName);
             // @shareable and @external need to be propagated (e.g., to satisfy interfaces)
@@ -2626,11 +2635,10 @@ export class FederationFactory {
 
   pushNamedTypeAuthDataToFields() {
     for (const [typeName, namedTypeAuthData] of this.authorizationDataByParentTypeName) {
-      if (
-        !namedTypeAuthData.requiresAuthentication &&
-        namedTypeAuthData.requiredScopes.length < 1 &&
-        namedTypeAuthData.requiredPolicies.length < 1
-      ) {
+      const hasScopes = namedTypeAuthData.requiredScopes.length > 0;
+      const hasPolicies = namedTypeAuthData.requiredPolicies.length > 0;
+      const hasAuthorizationRequirements = namedTypeAuthData.requiresAuthentication || hasScopes || hasPolicies;
+      if (!hasAuthorizationRequirements) {
         continue;
       }
       const fieldCoords = this.fieldCoordsByNamedTypeName.get(typeName);
@@ -2649,10 +2657,16 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            this.addORLimitCoords(
-              mergeRequirementsByANDWithinLimit(fieldAuthData.inheritedData, namedTypeAuthData),
-              coords,
-            );
+            const mergeTypeRequirements = (key: RequirementKey, invalidCoords: Set<string>) => {
+              const result = mergeRequiredScopesByAND(fieldAuthData.inheritedData[key], namedTypeAuthData[key]);
+              if (result.success) {
+                fieldAuthData.inheritedData[key] = result.scopes;
+              } else {
+                invalidCoords.add(coords);
+              }
+            };
+            mergeTypeRequirements('requiredScopes', this.invalidORScopesCoords);
+            mergeTypeRequirements('requiredPolicies', this.invalidORPoliciesCoords);
             break;
           }
           default: {
@@ -2663,72 +2677,68 @@ export class FederationFactory {
     }
   }
 
-  /* A selection on an interface can resolve to any implementation, so the interface requires the requirements of
-   * each implementation. This runs after handleEntityInterfaces adds the @interfaceObject fields to the
-   * implementations, and before pushNamedTypeAuthDataToFields pushes the type requirements to the returning fields.
-   * */
-  pushImplementationAuthDataToInterfaces() {
+  /* A query can select an interface field without knowing which object will supply it, so we combine the
+   * scopes and policies of all implementations. We do this after adding @interfaceObject fields to the
+   * implementations and before fields that return the interface inherit its requirements.
+   */
+  deriveInterfaceAuthDataFromImplementations() {
     for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
       if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
         continue;
       }
+      const requirements: AuthorizationData[] = [];
       for (const concreteTypeName of this.concreteTypeNamesByAbstractTypeName.get(interfaceData.name) ?? []) {
         const concreteAuthData = this.authorizationDataByParentTypeName.get(concreteTypeName);
-        if (concreteAuthData) {
-          this.mergeImplementationAuthData(interfaceData, concreteAuthData);
+        if (!concreteAuthData) {
+          continue;
+        }
+        const contribution = newAuthorizationData(interfaceData.name);
+        contribution.requiredScopes = concreteAuthData.requiredScopes;
+        contribution.requiredPolicies = concreteAuthData.requiredPolicies;
+        this.collectImplementationFieldRequirements(interfaceData, concreteAuthData, contribution);
+        const hasTypeRequirements = contribution.requiredScopes.length > 0 || contribution.requiredPolicies.length > 0;
+        const hasFieldRequirements = contribution.fieldAuthDataByFieldName.size > 0;
+        if (hasTypeRequirements || hasFieldRequirements) {
+          requirements.push(contribution);
         }
       }
+      // A later implementation can reduce an earlier product below the limit.
+      if (requirements.length) {
+        upsertAuthorizationDataBatch({
+          authorizationDataByParentTypeName: this.authorizationDataByParentTypeName,
+          declarations: requirements,
+          invalidORScopesCoords: this.invalidORScopesCoords,
+          invalidORPoliciesCoords: this.invalidORPoliciesCoords,
+        });
+      }
     }
   }
 
-  mergeImplementationAuthData(interfaceData: InterfaceDefinitionData, concreteAuthData: AuthorizationData) {
-    const interfaceTypeName = interfaceData.name;
-    const getInterfaceAuthData = () =>
-      getValueOrDefault(this.authorizationDataByParentTypeName, interfaceTypeName, () =>
-        newAuthorizationData(interfaceTypeName),
-      );
-    if (concreteAuthData.requiredScopes.length > 0 || concreteAuthData.requiredPolicies.length > 0) {
-      this.addORLimitCoords(
-        mergeRequirementsByANDWithinLimit(getInterfaceAuthData(), concreteAuthData),
-        interfaceTypeName,
-      );
-    }
-    for (const [fieldName, concreteFieldAuthData] of concreteAuthData.fieldAuthDataByFieldName) {
-      const { inheritedData } = concreteFieldAuthData;
-      if (
-        (inheritedData.requiredScopes.length < 1 && inheritedData.requiredPolicies.length < 1) ||
-        !interfaceData.fieldDataByName.has(fieldName)
-      ) {
+  private collectImplementationFieldRequirements(
+    interfaceData: InterfaceDefinitionData,
+    concreteAuthData: AuthorizationData,
+    contribution: AuthorizationData,
+  ) {
+    for (const [fieldName, field] of concreteAuthData.fieldAuthDataByFieldName) {
+      const hasInheritedRequirements =
+        field.inheritedData.requiredScopes.length > 0 || field.inheritedData.requiredPolicies.length > 0;
+      const isInterfaceField = interfaceData.fieldDataByName.has(fieldName);
+      if (!hasInheritedRequirements || !isInterfaceField) {
         continue;
       }
-      const interfaceFieldAuthData = getValueOrDefault(getInterfaceAuthData().fieldAuthDataByFieldName, fieldName, () =>
-        newFieldAuthorizationData(fieldName),
-      );
-      const fieldCoords = `${interfaceTypeName}.${fieldName}`;
-      this.addORLimitCoords(
-        mergeRequirementsByANDWithinLimit(interfaceFieldAuthData.inheritedData, inheritedData),
-        fieldCoords,
-      );
-      this.addORLimitCoords(
-        mergeRequirementsByANDWithinLimit(interfaceFieldAuthData.originalData, concreteFieldAuthData.originalData),
-        fieldCoords,
-      );
-    }
-  }
-
-  addORLimitCoords({ isOrPoliciesLimitExceeded, isOrScopesLimitExceeded }: ORLimitResult, coords: string) {
-    if (isOrScopesLimitExceeded) {
-      this.invalidORScopesCoords.add(coords);
-    }
-    if (isOrPoliciesLimitExceeded) {
-      this.invalidORPoliciesCoords.add(coords);
+      const fieldRequirements = newFieldAuthorizationData(fieldName);
+      fieldRequirements.inheritedData.requiredScopes = field.inheritedData.requiredScopes;
+      fieldRequirements.inheritedData.requiredPolicies = field.inheritedData.requiredPolicies;
+      fieldRequirements.originalData.requiredScopes = field.originalData.requiredScopes;
+      fieldRequirements.originalData.requiredPolicies = field.originalData.requiredPolicies;
+      contribution.fieldAuthDataByFieldName.set(fieldName, fieldRequirements);
     }
   }
 
   federateSubgraphData() {
     this.federateInternalSubgraphData();
     this.handleEntityInterfaces();
-    this.pushImplementationAuthDataToInterfaces();
+    this.deriveInterfaceAuthDataFromImplementations();
     // generate the map of tag data that is used by contracts
     this.generateTagData();
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();
@@ -3385,7 +3395,8 @@ export class FederationFactory {
     return { condition: firstCondition, success: true };
   }
 
-  pushORLimitErrors() {
+  // Lodash clones the factory for each contract. The clones cannot call native private methods.
+  private reportORLimitErrors() {
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
     }
@@ -3398,7 +3409,7 @@ export class FederationFactory {
     if (this.subscriptionFilterDataByFieldPath.size > 0) {
       this.validateSubscriptionFiltersAndGenerateConfiguration();
     }
-    this.pushORLimitErrors();
+    this.reportORLimitErrors();
     this.handleCustomDirectiveDefinitionNodes();
     const definitionsWithInterfaces: Array<InterfaceImplementationData> = [];
     this.pushParentDefinitionDataToDocumentDefinitions(definitionsWithInterfaces);
@@ -3461,7 +3472,7 @@ export class FederationFactory {
       });
     }
     for (const authorizationData of this.authorizationDataByParentTypeName.values()) {
-      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData);
+      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData, this.warnings);
     }
     return {
       directiveDefinitionByName: this.directiveDefinitionByName,
@@ -3747,7 +3758,7 @@ export class FederationFactory {
     if (this.subscriptionFilterDataByFieldPath.size > 0) {
       this.validateSubscriptionFiltersAndGenerateConfiguration();
     }
-    this.pushORLimitErrors();
+    this.reportORLimitErrors();
     this.handleCustomDirectiveDefinitionNodes();
     const interfaceImplementations: InterfaceImplementationData[] = [];
     this.pushParentDefinitionDataToDocumentDefinitions(interfaceImplementations);
@@ -3789,7 +3800,7 @@ export class FederationFactory {
       });
     }
     for (const authorizationData of this.authorizationDataByParentTypeName.values()) {
-      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData);
+      upsertAuthorizationConfiguration(this.fieldConfigurationByFieldCoords, authorizationData, this.warnings);
     }
     return {
       directiveDefinitionByName: this.directiveDefinitionByName,

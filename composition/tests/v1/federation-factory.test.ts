@@ -624,7 +624,7 @@ describe('FederationFactory tests', () => {
     );
   });
 
-  test('that a manually defined federation__Policy scalar is not included in the client schema', () => {
+  test('that the router schema includes federation__Policy and the client schema omits it when a subgraph declares the scalar', () => {
     const a = createSubgraph(
       'a',
       `

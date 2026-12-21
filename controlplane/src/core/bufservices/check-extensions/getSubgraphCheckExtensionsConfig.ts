@@ -26,12 +26,12 @@ export function getSubgraphCheckExtensionsConfig(
     const organizationRepo = new OrganizationRepository(logger, opts.db);
     const namespaceRepo = new NamespaceRepository(opts.db, authContext.organizationId);
 
-    const subgraphCheckExtensionsFeature = await organizationRepo.getFeature({
+    const subgraphCheckExtensionsFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'subgraph-check-extensions',
     });
 
-    if (!subgraphCheckExtensionsFeature?.enabled) {
+    if (!subgraphCheckExtensionsFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,

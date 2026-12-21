@@ -81,7 +81,7 @@ export type AuditTargetType =
   | 'group'
   | 'api_key';
 
-export type AuditActorType = 'user' | 'system' | 'api_key';
+export type AuditActorType = 'user' | 'system' | 'api_key' | 'staff';
 
 export type AuditLogAction =
   | 'created'

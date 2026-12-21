@@ -1,0 +1,123 @@
+name: Build and Release Go Binaries
+# Builds a Go binary for each target and attaches it to a GitHub release.
+#
+# Callers use `uses: $/.github/workflows/go-binary-release.yaml`, so this file
+# comes from the caller's commit, while the code comes from the release tag.
+# A dispatch from main can therefore rebuild the binaries of an older tag.
+# The tag must contain .github/actions/mise, which the Go setup action uses.
+#
+# Asset names and archive contents match the releases that
+# wangyoucao577/go-release-action made: <binary>-<tag>-<os>-<arch>.tar.gz
+# (.zip for Windows) with the binary and LICENSE at the root, and a .md5 file
+# that holds only the hash.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, for example router@0.381.3
+        type: string
+        required: true
+      binary:
+        description: Name of the binary in the archive and the asset name
+        type: string
+        required: true
+      module:
+        description: Directory of the Go module
+        type: string
+        required: true
+      main:
+        description: Directory of the main package
+        type: string
+        required: true
+      version-package:
+        description: Package that holds the Version, Date and Commit variables
+        type: string
+        required: true
+      ldflags:
+        description: Linker flags in addition to the static linking and version flags
+        type: string
+        default: ''
+      targets:
+        description: JSON list of os/arch targets, for example ["linux/amd64"]
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # to attach the binaries to the release
+    # Restore and save no cache, so that a poisoned cache entry cannot end up
+    # in a published binary.
+    cache-mode: none
+    strategy:
+      # A failed target must not cancel the other targets.
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.targets) }}
+    env:
+      TAG: ${{ inputs.tag }}
+      BINARY: ${{ inputs.binary }}
+      CGO_ENABLED: "0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: $/.github/actions/go
+        with:
+          cache-dependency-path: ${{ inputs.module }}/go.sum
+
+      - name: Download Go modules
+        working-directory: ${{ inputs.module }}
+        run: |
+          for attempt in 1 2 3; do
+            timeout --kill-after=5s 120s go mod download && exit 0
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Build and attach binary to GitHub release
+        env:
+          MAIN: ${{ inputs.main }}
+          PKG: ${{ inputs.version-package }}
+          LDFLAGS: ${{ inputs.ldflags }}
+          TARGET: ${{ matrix.target }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash # adds pipefail, so a failed md5sum fails the step
+        run: |
+          # The target is "os/arch", for example "linux/arm64".
+          export GOOS="${TARGET%/*}" GOARCH="${TARGET#*/}"
+          ext=""
+          [ "$GOOS" = windows ] && ext=".exe"
+
+          # Build. The version is the part of the tag after the "@".
+          mkdir -p dist
+          go build -C "$MAIN" -trimpath -o "$PWD/dist/$BINARY$ext" -ldflags "$LDFLAGS -extldflags -static \
+            -X $PKG.Version=${TAG#*@} \
+            -X $PKG.Date=$(date -u +'%Y-%m-%dT%H:%M:%SZ') \
+            -X $PKG.Commit=$(git rev-parse HEAD)" .
+
+          # Package the binary and LICENSE at the archive root.
+          cp LICENSE dist/
+          name="$BINARY-$TAG-$GOOS-$GOARCH"
+          if [ "$GOOS" = windows ]; then
+            asset="$name.zip"
+            (cd dist && zip "../$asset" "$BINARY$ext" LICENSE)
+          else
+            asset="$name.tar.gz"
+            tar -czf "$asset" -C dist "$BINARY$ext" LICENSE
+          fi
+
+          # The .md5 file holds only the hash, like in earlier releases.
+          md5sum "$asset" | cut -d' ' -f1 > "$asset.md5"
+
+          gh release upload "$TAG" "$asset" "$asset.md5" --clobber

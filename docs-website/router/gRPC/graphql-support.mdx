@@ -21,7 +21,7 @@ The following table lists each gRPC integration feature, its current status, and
 | **@requires Directive** | ✅ | Field dependencies across services, with automatic batching |
 | **Scalar Arguments** | ✅ | All standard scalars supported |
 | **Complex Input Types** | ✅ | Nested input structures |
-| **Nullable Scalar Types** | ✅ | Optional fields supported |
+| **Nullable Scalar Types** | ✅ | Proto3 `optional` fields and `google.protobuf` wrapper types. See [Nullable Handling](/router/gRPC/nullable-handling) |
 | **Custom Scalar Conversion** | ❌ | Limited to fixed mappings only |
 | **Enum Values** | ✅ | Bidirectional mapping support |
 | **Interface Types** | ✅ | With implementing types |

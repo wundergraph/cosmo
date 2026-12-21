@@ -42,6 +42,7 @@ import {
   type UnionTypeNode,
 } from '../../ast/utils';
 import {
+  doesFieldSetSelectLeafPath,
   extractLinkArgs,
   getConditionalFieldSetDirectiveName,
   getInitialFieldCoordsPath,
@@ -59,8 +60,9 @@ import {
   MAX_OR_SCOPES,
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
+import { newAuthorizationData, newFieldAuthorizationData } from '../utils/authorization';
+import { reduceScopes, type ScopesResult } from '../utils/scopes';
 import {
-  addScopes,
   fieldDatasToSimpleFieldDatas,
   isCompositeOutputNodeKind,
   isObjectDefinitionData,
@@ -68,8 +70,6 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
-  newAuthorizationData,
-  newFieldAuthorizationData,
 } from '../utils/utils';
 import {
   blankCacheTagFormatErrorMessage,
@@ -135,6 +135,7 @@ import {
   invalidSelectionSetErrorMessage,
   invalidSubscriptionFilterLocationError,
   invalidUnionMemberTypeError,
+  listCacheTagKeyFieldErrorMessage,
   listSizeAssumedSizeSlicingArgDefaultErrorMessage,
   listSizeAssumedSizeWithRequiredSlicingArgumentErrorMessage,
   listSizeFieldMustReturnListOrUseSizedFieldsErrorMessage,
@@ -161,13 +162,12 @@ import {
   nonExternalKeyFieldNamesEventDrivenErrorMessage,
   nonKeyComposingObjectTypeNamesEventDrivenErrorMessage,
   nonKeyFieldNamesEventDrivenErrorMessage,
+  nonResolvableEntityCacheTagErrorMessage,
   nonRootFieldCacheTagErrorMessage,
   oneOfRequiredFieldsError,
   operationDefinitionError,
   orPoliciesLimitError,
   orScopesLimitError,
-  policyOnExternalFieldErrorMessage,
-  policyOnInterfaceErrorMessage,
   selfImplementationError,
   semanticNonNullArgumentErrorMessage,
   semanticNonNullLevelsIndexOutOfBoundsErrorMessage,
@@ -177,6 +177,7 @@ import {
   typeNameAlreadyProvidedErrorMessage,
   undefinedCacheTagArgumentErrorMessage,
   undefinedCacheTagInputFieldErrorMessage,
+  undefinedCacheTagKeyFieldErrorMessage,
   undefinedCompositeOutputTypeError,
   undefinedDirectiveError,
   undefinedFieldInFieldSetErrorMessage,
@@ -191,6 +192,7 @@ import {
   unknownTypeInFieldSetErrorMessage,
   unparsableFieldSetErrorMessage,
   unparsableFieldSetSelectionErrorMessage,
+  unsupportedEntityCacheTagNamespaceErrorMessage,
   unsupportedFieldCacheTagNamespaceErrorMessage,
 } from '../../errors/errors';
 import {
@@ -218,8 +220,10 @@ import {
 } from '../../router-configuration/types';
 import { printTypeNode } from '@graphql-tools/merge';
 import {
+  coercedScopesArgumentWarning,
   composedOneOfDirectiveWarning,
   consumerInactiveThresholdInvalidValueWarning,
+  emptyScopeAlternativeWarning,
   externalEntityExtensionKeyFieldWarning,
   externalInterfaceFieldsWarning,
   fieldAlreadyProvidedWarning,
@@ -418,6 +422,7 @@ import {
 import {
   type AddInputValueDataByNodeParams,
   type CachePopulateDirectiveNode,
+  type CacheTagPlaceholder,
   type ComposeDirectiveNode,
   type ConditionalFieldSetValidationResult,
   type EntityCacheDirectiveNode,
@@ -427,7 +432,6 @@ import {
   type HandleCostDirectiveParams,
   type HandleListSizeDirectiveParams,
   type HandleOverrideDirectiveParams,
-  type HandlePolicyDirectiveParams,
   type HandleSemanticNonNullDirectiveParams,
   type KeyFieldSetData,
   type LinkImportData,
@@ -451,6 +455,7 @@ import {
   type TypeName,
 } from '../../types/types';
 import {
+  type CoerceAuthorizationArgumentParams,
   type GetFieldSetParentParams,
   type HandleFieldInheritableDirectivesParams,
   type HandleNonExternalConditionalFieldParams,
@@ -740,7 +745,7 @@ export class NormalizationFactory {
     const definedArgumentNames = new Set<ArgumentName>();
     const duplicateArgumentNames = new Set<ArgumentName>();
     const unexpectedArgumentNames = new Set<ArgumentName>();
-    const requirements: Array<Set<string>> = [];
+    let requirements: Array<Set<string>> = [];
     for (const argumentNode of directiveNode.arguments) {
       const argumentName = argumentNode.name.value;
       if (definedArgumentNames.has(argumentName)) {
@@ -801,31 +806,28 @@ export class NormalizationFactory {
         });
         continue;
       }
-      if (!(isRequiresScopes && argumentName === SCOPES) && !(isPolicy && argumentName === POLICIES)) {
+      const isScopesArgument = isRequiresScopes && argumentName === SCOPES;
+      const isPoliciesArgument = isPolicy && argumentName === POLICIES;
+      if (!isScopesArgument && !isPoliciesArgument) {
         continue;
       }
-      /* The validator coerces a single value into a list: "a" becomes [["a"]], and ["a", "b"] becomes [["a"], ["b"]].
-       * [["a"], ["b"]] means a OR b, but the author of ["a", "b"] can mean a AND b.
-       * So the requirements must be a list of lists, with no coercion.
-       * */
-      const requirementsNode = argumentNode.value;
-      if (requirementsNode.kind !== Kind.LIST || requirementsNode.values.some((node) => node.kind !== Kind.LIST)) {
-        errorMessages.push(
-          invalidArgumentValueErrorMessage(
-            print(requirementsNode),
-            `@${directiveName}`,
-            argumentName,
-            printTypeNode(argumentData.type),
-          ),
-        );
-        continue;
-      }
-      this.extractAuthorizationRequirements({
+      const result = this.extractAuthorizationRequirements({
         directiveCoords,
-        isPolicy,
-        requirementNodes: requirementsNode.values,
-        requirements,
+        directiveName,
+        requirementNodes: this.#coerceAuthorizationArgument({
+          argumentName,
+          value: argumentNode.value,
+          directiveCoords,
+          directiveName,
+        }),
       });
+      if (result.success) {
+        requirements = result.scopes;
+      } else if (isPolicy) {
+        this.invalidORPoliciesCoords.add(directiveCoords);
+      } else if (isRequiresScopes) {
+        this.invalidORScopesCoords.add(directiveCoords);
+      }
     }
     if (isCost) {
       this.handleCostDirective({ data, directiveCoords, directiveNode, errorMessages });
@@ -848,10 +850,10 @@ export class NormalizationFactory {
         undefinedRequiredArgumentsErrorMessage(directiveName, requiredArgumentNames, undefinedArgumentNames),
       );
     }
-    if (isPolicy) {
-      this.handlePolicyDirective({ data, errorMessages });
+    if (!isRequiresScopes && !isPolicy) {
+      return errorMessages;
     }
-    if (errorMessages.length > 0 || (!isRequiresScopes && !isPolicy)) {
+    if (errorMessages.length > 0) {
       return errorMessages;
     }
     const requirementsKey = isPolicy ? 'requiredPolicies' : 'requiredScopes';
@@ -869,21 +871,6 @@ export class NormalizationFactory {
       fieldAuthData.originalData[requirementsKey].push(...requirements);
     }
     return errorMessages;
-  }
-
-  handlePolicyDirective({ data, errorMessages }: HandlePolicyDirectiveParams) {
-    if (isFieldData(data)) {
-      if (data.externalFieldDataBySubgraphName.get(this.subgraphName)?.isDefinedExternal) {
-        errorMessages.push(policyOnExternalFieldErrorMessage());
-      }
-      return;
-    }
-    if (
-      data.kind === Kind.INTERFACE_TYPE_DEFINITION ||
-      (data.kind === Kind.OBJECT_TYPE_DEFINITION && data.directivesByName.has(INTERFACE_OBJECT))
-    ) {
-      errorMessages.push(policyOnInterfaceErrorMessage());
-    }
   }
 
   handleComposeDirective(node: ComposeDirectiveNode): void {
@@ -2104,13 +2091,6 @@ export class NormalizationFactory {
         enter(node) {
           const parentData = parentDatas[currentDepth];
           const parentTypeName = parentData.name;
-          if (parentData.kind === Kind.UNION_TYPE_DEFINITION) {
-            errorMessages.push(invalidSelectionOnUnionErrorMessage(fieldSet, fieldCoordsPath, parentTypeName));
-            return BREAK;
-          }
-          const fieldName = node.name.value;
-          const currentFieldCoords = `${parentTypeName}.${fieldName}`;
-          nf.unvalidatedExternalFieldCoords.delete(currentFieldCoords);
           // If an object-like was just visited, a selection set should have been entered
           if (shouldDefineSelectionSet) {
             errorMessages.push(
@@ -2123,7 +2103,10 @@ export class NormalizationFactory {
             );
             return BREAK;
           }
-          fieldCoordsPath.push(currentFieldCoords);
+
+          const fieldName = node.name.value;
+          const currentFieldCoords = `${parentTypeName}.${fieldName}`;
+          nf.unvalidatedExternalFieldCoords.delete(currentFieldCoords);
           fieldPath.push(fieldName);
           lastFieldName = fieldName;
           const isInterfaceParent = isInterfaceDefinitionData(parentData);
@@ -2153,18 +2136,28 @@ export class NormalizationFactory {
                 selection: fieldPath.length < 2 ? fieldName : `${fieldPath.at(-2)} { ${fieldName} }`,
               });
             }
+            fieldCoordsPath.push(currentFieldCoords);
             return;
           }
+
+          if (parentData.kind === Kind.UNION_TYPE_DEFINITION) {
+            errorMessages.push(invalidSelectionOnUnionErrorMessage(fieldSet, fieldCoordsPath, parentTypeName));
+            return BREAK;
+          }
+
+          fieldCoordsPath.push(currentFieldCoords);
           const fieldData = parentData.fieldDataByName.get(fieldName);
           // undefined if the field does not exist on the parent
           if (!fieldData) {
             errorMessages.push(undefinedFieldInFieldSetErrorMessage(fieldSet, parentTypeName, fieldName));
             return BREAK;
           }
+
           if (definedFields[currentDepth].has(fieldName)) {
             errorMessages.push(duplicateFieldInFieldSetErrorMessage(fieldSet, currentFieldCoords));
             return BREAK;
           }
+
           definedFields[currentDepth].add(fieldName);
           const { isDefinedExternal, isUnconditionallyProvided } = getOrThrowError(
             fieldData.externalFieldDataBySubgraphName,
@@ -3150,24 +3143,59 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
+  #coerceAuthorizationArgument({
+    argumentName,
+    value,
+    directiveCoords,
+    directiveName,
+  }: CoerceAuthorizationArgumentParams): ReadonlyArray<ListValueNode> {
+    const groups = value.kind === Kind.LIST ? value.values : [value];
+    let coerced: ConstValueNode[] | undefined;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      if (group.kind === Kind.LIST) {
+        coerced?.push(group);
+        continue;
+      }
+      coerced ??= groups.slice(0, i);
+      coerced.push({ kind: Kind.LIST, values: [group] });
+    }
+    if (coerced) {
+      this.warnings.push(
+        coercedScopesArgumentWarning({
+          argumentName,
+          coords: directiveCoords,
+          directiveName,
+          subgraphName: this.subgraphName,
+          originalValue: print(value),
+          coercedValue: print({ kind: Kind.LIST, values: coerced }),
+        }),
+      );
+    }
+    return (coerced ?? groups) as ReadonlyArray<ListValueNode>;
+  }
+
   extractAuthorizationRequirements({
     directiveCoords,
-    isPolicy,
+    directiveName,
     requirementNodes,
-    requirements,
-  }: ExtractAuthorizationRequirementsParams) {
-    if (requirementNodes.length > (isPolicy ? MAX_OR_POLICIES : MAX_OR_SCOPES)) {
-      (isPolicy ? this.invalidORPoliciesCoords : this.invalidORScopesCoords).add(directiveCoords);
-      return;
-    }
-    for (const requirementNode of requirementNodes) {
-      const newANDRequirement = new Set<string>();
-      for (const value of (requirementNode as ListValueNode).values) {
-        newANDRequirement.add((value as StringValueNode).value);
+  }: ExtractAuthorizationRequirementsParams): ScopesResult {
+    const alternatives: Array<Set<string>> = [];
+    for (const { values } of requirementNodes) {
+      // An empty set would discard every other alternative during reduction.
+      if (values.length === 0) {
+        continue;
       }
-      // An empty alternative is always satisfied, so addScopes removes every other alternative of the directive.
-      addScopes(requirements, newANDRequirement);
+      const scopes = new Set<string>();
+      for (const scope of values) {
+        scopes.add((scope as StringValueNode).value);
+      }
+      alternatives.push(scopes);
     }
+    if (alternatives.length < requirementNodes.length) {
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName, directiveName));
+    }
+    return reduceScopes(alternatives, MAX_OR_SCOPES);
   }
 
   getKafkaPublishConfiguration(
@@ -4669,7 +4697,7 @@ export class NormalizationFactory {
 
   extractFieldCacheTagDirectives(fieldData: FieldData) {
     const directiveNodes = fieldData.directivesByName.get(CACHE_TAG);
-    if (!directiveNodes || directiveNodes.length < 1) {
+    if (!directiveNodes?.length) {
       return;
     }
     const { name: fieldName, originalParentTypeName, renamedParentTypeName: typeName } = fieldData;
@@ -4686,49 +4714,11 @@ export class NormalizationFactory {
       this.warnings.push(unsupportedCacheTagLocationWarning({ coords: fieldCoords, subgraphName: this.subgraphName }));
       return;
     }
-    const formats = new Set<string>();
-    const references = new Set<string>();
-    for (const [index, directiveNode] of directiveNodes.entries()) {
-      const ordinal = numberToOrdinal(index + 1);
-      const format = this.getCacheTagFormat(directiveNode);
-      if (format === undefined) {
-        continue;
-      }
-      if (format.trim() === '') {
-        this.errors.push(invalidDirectiveError(CACHE_TAG, fieldCoords, ordinal, [blankCacheTagFormatErrorMessage()]));
-        continue;
-      }
-      const errorMessages: Array<string> = [];
-      const { normalizedFormat, placeholders } = parseCacheTagFormat(format, errorMessages);
-      for (const { namespace, reference } of placeholders) {
-        // Only the "$args" namespace is supported upon a field.
-        if (namespace !== ARGS) {
-          errorMessages.push(unsupportedFieldCacheTagNamespaceErrorMessage(namespace));
-          continue;
-        }
-        const argumentData = this.getCacheTagArgumentData(fieldData, reference, errorMessages);
-        if (!argumentData) {
-          continue;
-        }
-        if (!this.isValidCacheTagLeaf(argumentData)) {
-          errorMessages.push(
-            invalidCacheTagArgumentTypeErrorMessage({
-              reference: reference,
-              typeString: printTypeNode(argumentData.type),
-            }),
-          );
-        }
-      }
-      if (errorMessages.length > 0) {
-        // A repeated placeholder produces the same message.
-        this.errors.push(invalidDirectiveError(CACHE_TAG, fieldCoords, ordinal, [...new Set(errorMessages)]));
-        continue;
-      }
-      formats.add(normalizedFormat);
-      for (const { reference } of placeholders) {
-        references.add(reference);
-      }
-    }
+    const { formats, references } = this.getValidCacheTagFormats(
+      directiveNodes,
+      fieldCoords,
+      (placeholder, errorMessages) => this.validateFieldCacheTagPlaceholder(fieldData, placeholder, errorMessages),
+    );
     if (formats.size < 1) {
       return;
     }
@@ -4739,6 +4729,151 @@ export class NormalizationFactory {
     getOrInitializeEntityCaching(configurationData).cacheTagConfigurations.push(
       ...Array.from(formats, (format): CacheTagConfiguration => ({ fieldName, format, typeName })),
     );
+  }
+
+  extractEntityCacheTagDirectives(parentData: ObjectDefinitionData) {
+    /* A placeholder is a path through a key's selection set.
+     * {$key.a.b} is allowed only if the key selects "a { b }", with b having no sub-selection of its own.
+     * With several keys, the path must be in every resolvable @key of the type in that subgraph.
+     * No field on the path may be a list.
+     */
+    const directiveNodes = parentData.directivesByName.get(CACHE_TAG);
+    if (!directiveNodes?.length) {
+      return;
+    }
+    const typeName = getParentTypeName(parentData);
+    // The router fetches the entity from this subgraph only through a resolvable key.
+    const resolvableKeyFieldSetDatas = [
+      ...(this.keyFieldSetDatasByTypeName.get(parentData.name)?.values() ?? []),
+    ].filter(({ isUnresolvable }) => !isUnresolvable);
+    if (resolvableKeyFieldSetDatas.length < 1) {
+      this.errors.push(
+        invalidDirectiveError(CACHE_TAG, parentData.name, FIRST_ORDINAL, [nonResolvableEntityCacheTagErrorMessage()]),
+      );
+      return;
+    }
+    const { formats } = this.getValidCacheTagFormats(directiveNodes, parentData.name, (placeholder, errorMessages) =>
+      this.validateEntityCacheTagPlaceholder(parentData, resolvableKeyFieldSetDatas, placeholder, errorMessages),
+    );
+    if (formats.size < 1) {
+      return;
+    }
+    const configurationData = getValueOrDefault(this.configurationDataByTypeName, typeName, () =>
+      newConfigurationData(true, typeName),
+    );
+    getOrInitializeEntityCaching(configurationData).cacheTagConfigurations.push(
+      ...Array.from(formats, (format): CacheTagConfiguration => ({ format, typeName })),
+    );
+  }
+
+  /* Returns the normalized form of each valid format and the references of those formats.
+   * An error is pushed for each directive whose format is invalid.
+   * validatePlaceholder pushes an error message for a placeholder that is invalid upon the directive's location.
+   */
+  getValidCacheTagFormats(
+    directiveNodes: Array<ConstDirectiveNode>,
+    directiveCoords: string,
+    validatePlaceholder: (placeholder: CacheTagPlaceholder, errorMessages: Array<string>) => void,
+  ): CacheTagData {
+    const formats = new Set<string>();
+    const references = new Set<string>();
+    for (const [index, directiveNode] of directiveNodes.entries()) {
+      const ordinal = numberToOrdinal(index + 1);
+      const format = this.getCacheTagFormat(directiveNode);
+      if (format === undefined) {
+        continue;
+      }
+      if (format.trim() === '') {
+        this.errors.push(
+          invalidDirectiveError(CACHE_TAG, directiveCoords, ordinal, [blankCacheTagFormatErrorMessage()]),
+        );
+        continue;
+      }
+      const errorMessages: Array<string> = [];
+      const { normalizedFormat, placeholders } = parseCacheTagFormat(format, errorMessages);
+      for (const placeholder of placeholders) {
+        validatePlaceholder(placeholder, errorMessages);
+      }
+      if (errorMessages.length > 0) {
+        // A repeated placeholder produces the same message.
+        this.errors.push(invalidDirectiveError(CACHE_TAG, directiveCoords, ordinal, [...new Set(errorMessages)]));
+        continue;
+      }
+      formats.add(normalizedFormat);
+      for (const { reference } of placeholders) {
+        references.add(reference);
+      }
+    }
+    return { formats, references };
+  }
+
+  validateFieldCacheTagPlaceholder(
+    fieldData: FieldData,
+    { namespace, reference }: CacheTagPlaceholder,
+    errorMessages: Array<string>,
+  ) {
+    // Only the "$args" namespace is supported upon a field.
+    if (namespace !== ARGS) {
+      errorMessages.push(unsupportedFieldCacheTagNamespaceErrorMessage(namespace));
+      return;
+    }
+    const argumentData = this.getCacheTagArgumentData(fieldData, reference, errorMessages);
+    if (argumentData && !this.isValidCacheTagLeaf(argumentData)) {
+      errorMessages.push(
+        invalidCacheTagArgumentTypeErrorMessage({
+          reference,
+          typeString: printTypeNode(argumentData.type),
+        }),
+      );
+    }
+  }
+
+  validateEntityCacheTagPlaceholder(
+    parentData: ObjectDefinitionData,
+    resolvableKeyFieldSetDatas: Array<KeyFieldSetData>,
+    { namespace, reference }: CacheTagPlaceholder,
+    errorMessages: Array<string>,
+  ) {
+    // Only the "$key" namespace is supported upon an entity.
+    if (namespace !== KEY) {
+      errorMessages.push(unsupportedEntityCacheTagNamespaceErrorMessage(namespace));
+      return;
+    }
+    const path = reference.split(LITERAL_PERIOD);
+    /* The router fetches the entity from this subgraph through any of its resolvable keys,
+     * so every resolvable key must select the reference.
+     * An invalid key is reported elsewhere; its syntax is assessed all the same.
+     */
+    const fieldSets = resolvableKeyFieldSetDatas
+      .filter(({ documentNode }) => !doesFieldSetSelectLeafPath(documentNode, path))
+      .map(({ rawFieldSet }) => rawFieldSet);
+    if (fieldSets.length > 0) {
+      errorMessages.push(undefinedCacheTagKeyFieldErrorMessage({ fieldSets, reference }));
+      return;
+    }
+    // A key can select a list, which yields no single value.
+    let fieldDataByName = parentData.fieldDataByName;
+    for (const [index, segment] of path.entries()) {
+      const fieldData = fieldDataByName.get(segment);
+      if (!fieldData) {
+        return;
+      }
+      if (isTypeNodeListType(fieldData.type)) {
+        errorMessages.push(
+          listCacheTagKeyFieldErrorMessage({
+            listReference: path.slice(0, index + 1).join(LITERAL_PERIOD),
+            reference,
+            typeReference: printTypeNode(fieldData.type),
+          }),
+        );
+        return;
+      }
+      const namedTypeData = this.parentDefinitionDataByTypeName.get(fieldData.namedTypeName);
+      if (namedTypeData?.kind !== Kind.OBJECT_TYPE_DEFINITION) {
+        return;
+      }
+      fieldDataByName = namedTypeData.fieldDataByName;
+    }
   }
 
   isValidCacheTagLeaf({ namedTypeName, type }: InputValueData): boolean {
@@ -4757,11 +4892,8 @@ export class NormalizationFactory {
 
   // Returns undefined for a missing or non-String format, which validateDirectives() has already reported.
   getCacheTagFormat(directiveNode: ConstDirectiveNode): string | undefined {
-    const formatArgument = directiveNode.arguments?.find((argument) => argument.name.value === FORMAT);
-    if (!formatArgument || formatArgument.value.kind !== Kind.STRING) {
-      return;
-    }
-    return formatArgument.value.value;
+    const { value } = directiveNode.arguments?.find(({ name }) => name.value === FORMAT) || {};
+    return value?.kind === Kind.STRING ? value.value : undefined;
   }
 
   /* Returns the input value at the end of the path,
@@ -4796,9 +4928,13 @@ export class NormalizationFactory {
         return;
       }
       // A list yields no single value, and a leaf has no fields.
-      if (isTypeNodeListType(inputValueData.type) || namedTypeData?.kind !== Kind.INPUT_OBJECT_TYPE_DEFINITION) {
+      const isList = isTypeNodeListType(inputValueData.type);
+      if (isList || namedTypeData?.kind !== Kind.INPUT_OBJECT_TYPE_DEFINITION) {
         errorMessages.push(
           invalidCacheTagReferenceErrorMessage({
+            isList,
+            // The named type kind of an input value is not yet set, and a missing type is a base scalar.
+            namedTypeNodeType: kindToNodeType(namedTypeData?.kind ?? Kind.SCALAR_TYPE_DEFINITION),
             reference,
             typeReference: printTypeNode(inputValueData.type),
             untraversableReference: path.slice(0, index + 1).join(LITERAL_PERIOD),
@@ -5033,13 +5169,9 @@ export class NormalizationFactory {
             parentData.fieldDataByName.delete(SERVICE_FIELD);
             parentData.fieldDataByName.delete(ENTITIES_FIELD);
           }
-          if (isObject && parentData.directivesByName.has(CACHE_TAG)) {
-            // Not yet supported.
-            this.warnings.push(
-              unsupportedCacheTagLocationWarning({ coords: parentTypeName, subgraphName: this.subgraphName }),
-            );
+          if (isObject) {
+            this.extractEntityCacheTagDirectives(parentData);
           }
-
           const externalInterfaceFieldNames: Array<string> = [];
           for (const [fieldName, fieldData] of parentData.fieldDataByName) {
             // Interface fields are passed too, so that @cacheTag upon them is rejected as upon a non-root field.

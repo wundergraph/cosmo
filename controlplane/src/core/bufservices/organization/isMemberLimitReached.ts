@@ -24,12 +24,12 @@ export function isMemberLimitReached(
 
     const count = await orgRepo.memberCount(authContext.organizationId);
 
-    const usersFeature = await orgRepo.getFeature({
+    const usersFeature = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'users',
     });
-    const limit = usersFeature?.limit === -1 ? undefined : usersFeature?.limit;
-    const limitReached = !!limit && count >= limit;
+    const limit = usersFeature.limit;
+    const limitReached = limit !== undefined && count >= limit;
 
     return {
       response: {
