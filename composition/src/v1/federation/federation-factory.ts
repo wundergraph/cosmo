@@ -2635,11 +2635,10 @@ export class FederationFactory {
 
   pushNamedTypeAuthDataToFields() {
     for (const [typeName, namedTypeAuthData] of this.authorizationDataByParentTypeName) {
-      if (
-        !namedTypeAuthData.requiresAuthentication &&
-        namedTypeAuthData.requiredScopes.length < 1 &&
-        namedTypeAuthData.requiredPolicies.length < 1
-      ) {
+      const hasScopes = namedTypeAuthData.requiredScopes.length > 0;
+      const hasPolicies = namedTypeAuthData.requiredPolicies.length > 0;
+      const hasAuthorizationRequirements = namedTypeAuthData.requiresAuthentication || hasScopes || hasPolicies;
+      if (!hasAuthorizationRequirements) {
         continue;
       }
       const fieldCoords = this.fieldCoordsByNamedTypeName.get(typeName);
