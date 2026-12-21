@@ -91,12 +91,11 @@ describe('Authorization configuration proto generation tests', () => {
       requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['staff'] })],
     });
     const result = federateSubgraphs({ subgraphs: [staffRoles], version: ROUTER_COMPATIBILITY_VERSION_ONE });
-    expect(result.success).toBe(true);
-    const federationResult = result as FederationSuccess;
-    expect(getAuthorizationConfiguration(federationResult, 'StaffRole', 'title')).toStrictEqual(expected);
-    expect(getAuthorizationConfiguration(federationResult, 'RoleType', 'title')).toStrictEqual(expected);
-    expect(getAuthorizationConfiguration(federationResult, 'Engineer', 'title')).toStrictEqual(expected);
-    expect(getAuthorizationConfiguration(federationResult, 'Operator', 'title')).toBeUndefined();
+    assert.isTrue(result.success, 'Failed to federate the staff roles graph.');
+    expect(getAuthorizationConfiguration(result, 'StaffRole', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(result, 'RoleType', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(result, 'Engineer', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(result, 'Operator', 'title')).toBeUndefined();
   });
 
   test('that a field returning an interface requires authentication when an implementation is authenticated', () => {
