@@ -67,8 +67,6 @@ import (
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/cosmo/router/pkg/trace/attributeprocessor"
 	"github.com/wundergraph/cosmo/router/pkg/watcher"
-
-	"github.com/wundergraph/graphql-go-tools/v2/pkg/netpoll"
 )
 
 type IPAnonymizationMethod string
@@ -538,6 +536,15 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 		r.logger.Warn("The security configuration field 'block_persisted_operations' is enabled alongside the persisted operations safelist. Take care to ensure this is intentional. Misconfiguration will result in safelisted queries being blocked.")
 	}
 
+	if r.engineExecutionConfiguration.EnableNetPoll != nil {
+		r.logger.Warn("engine.enable_net_poll (ENGINE_ENABLE_NET_POLL) is deprecated and has no effect. Remove it from your configuration.")
+	}
+	if r.engineExecutionConfiguration.WebSocketServerPollTimeout != nil {
+		r.logger.Warn("engine.websocket_server_poll_timeout (ENGINE_WEBSOCKET_SERVER_POLL_TIMEOUT) is deprecated and has no effect. Remove it from your configuration.")
+	}
+	if r.engineExecutionConfiguration.WebSocketServerConnBufferSize != nil {
+		r.logger.Warn("engine.websocket_server_conn_buffer_size (ENGINE_WEBSOCKET_SERVER_CONN_BUFFER_SIZE) is deprecated and has no effect. Remove it from your configuration.")
+	}
 	if r.engineExecutionConfiguration.EnableExecutionPlanCacheResponseHeader {
 		r.logger.Warn("The engine execution configuration field 'enable_execution_plan_cache_response_header' is deprecated, and will be removed. Use 'enable_cache_response_headers' instead.")
 		r.engineExecutionConfiguration.Debug.EnableCacheResponseHeaders = true
@@ -592,27 +599,6 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 	}
 	for _, source := range r.eventsConfig.Providers.Kafka {
 		r.logger.Info("Kafka Event source enabled", zap.String("provider_id", source.ID), zap.Strings("brokers", source.Brokers))
-	}
-
-	if r.engineExecutionConfiguration.EnableNetPoll {
-		if err := netpoll.Supported(); err != nil {
-			// Disable netPoll if it's not supported. This flag is used everywhere to decide whether to use netPoll or not.
-			r.engineExecutionConfiguration.EnableNetPoll = false
-
-			if errors.Is(err, netpoll.ErrUnsupported) {
-				r.logger.Warn(
-					"Net poller is only available on Linux and macOS. Falling back to goroutine-based WebSocket connection handling.",
-					zap.Error(err),
-				)
-			} else {
-				r.logger.Warn(
-					"Net poller is not functional in this environment. Ensure that the system supports epoll/kqueue and that necessary syscall permissions are granted. Falling back to goroutine-based WebSocket connection handling.",
-					zap.Error(err),
-				)
-			}
-		} else {
-			r.logger.Warn("Manual WebSocket netpoll is enabled and can introduce head-of-line blocking across connections. Use with care.")
-		}
 	}
 
 	if r.hostName == "" {
