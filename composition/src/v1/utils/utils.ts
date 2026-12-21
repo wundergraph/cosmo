@@ -360,8 +360,6 @@ export function upsertAuthorizationConfiguration(
   for (const [fieldName, fieldAuthData] of authorizationData.fieldAuthDataByFieldName) {
     const fieldCoords = `${typeName}.${fieldName}`;
     const { inheritedData } = fieldAuthData;
-    const requiredScopes = inheritedData.requiredScopes.map((group) => [...group]);
-    const requiredPolicies = inheritedData.requiredPolicies.map((group) => [...group]);
     const warnIfHighCount = (count: number, directive: DirectiveName) => {
       if (count >= OR_SCOPES_WARNING_THRESHOLD) {
         warnings?.push(highScopeCountWarning(fieldCoords, count, directive));
@@ -369,6 +367,8 @@ export function upsertAuthorizationConfiguration(
     };
     warnIfHighCount(inheritedData.requiredScopes.length, REQUIRES_SCOPES);
     warnIfHighCount(inheritedData.requiredPolicies.length, POLICY);
+    const requiredScopes = inheritedData.requiredScopes.map((group) => [...group]);
+    const requiredPolicies = inheritedData.requiredPolicies.map((group) => [...group]);
     const existingConfig = fieldConfigurationByFieldCoords.get(fieldCoords);
     if (existingConfig) {
       existingConfig.requiresAuthentication = inheritedData.requiresAuthentication;
