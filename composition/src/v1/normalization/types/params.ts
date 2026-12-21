@@ -5,11 +5,17 @@ import {
   type InputObjectDefinitionData,
   type UnionDefinitionData,
 } from '../../../schema-building/types/types';
-import { type ConstDirectiveNode, type DocumentNode, type Kind } from 'graphql';
+import { type ConstDirectiveNode, type ConstValueNode, type DocumentNode, type Kind } from 'graphql';
 import type { Subgraph } from '../../../subgraph/types';
 import type { CompositionOptions } from '../../../types/params';
 import type { Graph } from '../../../resolvability-graph/graph';
 import { type DirectiveDefinitionData } from '../../../directive-definition-data/types/types';
+
+export type CoerceAuthorizationArgumentParams = {
+  value: ConstValueNode;
+  directiveCoords: string;
+  directiveName: DirectiveName;
+};
 
 export type ValidateOneOfDirectiveParams = {
   data: InputObjectDefinitionData;

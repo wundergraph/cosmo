@@ -455,6 +455,7 @@ import {
   type TypeName,
 } from '../../types/types';
 import {
+  type CoerceAuthorizationArgumentParams,
   type GetFieldSetParentParams,
   type HandleFieldInheritableDirectivesParams,
   type HandleNonExternalConditionalFieldParams,
@@ -813,7 +814,11 @@ export class NormalizationFactory {
       const result = this.extractAuthorizationRequirements({
         directiveCoords,
         directiveName,
-        requirementNodes: this.#coerceAuthorizationArgument(argumentNode.value, directiveCoords, directiveName),
+        requirementNodes: this.#coerceAuthorizationArgument({
+          value: argumentNode.value,
+          directiveCoords,
+          directiveName,
+        }),
       });
       if (result.success) {
         requirements = result.scopes;
@@ -3135,11 +3140,11 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
-  #coerceAuthorizationArgument(
-    value: ConstValueNode,
-    directiveCoords: string,
-    directiveName: DirectiveName,
-  ): ReadonlyArray<ListValueNode> {
+  #coerceAuthorizationArgument({
+    value,
+    directiveCoords,
+    directiveName,
+  }: CoerceAuthorizationArgumentParams): ReadonlyArray<ListValueNode> {
     const groups = value.kind === Kind.LIST ? value.values : [value];
     let coerced: ConstValueNode[] | undefined;
     for (let i = 0; i < groups.length; i++) {
