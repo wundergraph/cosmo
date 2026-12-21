@@ -24,12 +24,14 @@ import {
   INTERFACE,
   NULL,
   OBJECT,
+  POLICY,
+  REQUIRES_SCOPES,
   SCALAR,
   STRING_SCALAR,
   UNION,
 } from '../../utils/string-constants';
 import { addIterableToSet } from '../../utils/utils';
-import { AUTHORIZATION_REQUIREMENTS, upsertAuthorizationDataBatch } from './authorization';
+import { type RequirementKey, upsertAuthorizationDataBatch } from './authorization';
 import { mergeRequiredScopesByAND as mergeScopesByAND } from './scopes';
 import { type Warning } from '../../warnings/types';
 import { highScopeCountWarning } from '../warnings/warnings';
@@ -39,7 +41,7 @@ import 'core-js/modules/esnext.set.is-subset-of.v2';
 import 'core-js/modules/esnext.set.is-superset-of.v2';
 import type { CompositeOutputNodeKind } from '../../ast/utils';
 import { COMPOSITE_OUTPUT_NODE_KINDS } from '../constants/strings';
-import { type SubgraphName, type TypeName } from '../../types/types';
+import { type DirectiveName, type SubgraphName, type TypeName } from '../../types/types';
 
 export function subtractSet<T>(source: Set<T>, target: Set<T>) {
   for (const entry of source) {
@@ -301,20 +303,22 @@ export function upsertFieldAuthorizationData(
   }
   existingData.inheritedData.requiresAuthentication ||= incomingData.inheritedData.requiresAuthentication;
   existingData.originalData.requiresAuthentication ||= incomingData.originalData.requiresAuthentication;
-  const result = { isOrPoliciesLimitExceeded: false, isOrScopesLimitExceeded: false };
-  for (const { key } of AUTHORIZATION_REQUIREMENTS) {
+  const mergeFieldRequirements = (key: RequirementKey): boolean => {
     const inherited = mergeScopesByAND(existingData.inheritedData[key], incomingData.inheritedData[key]);
     const original = mergeScopesByAND(existingData.originalData[key], incomingData.originalData[key]);
     if (inherited.success && original.success) {
       existingData.inheritedData[key] = inherited.scopes;
       existingData.originalData[key] = original.scopes;
-    } else if (key === 'requiredScopes') {
-      result.isOrScopesLimitExceeded = true;
-    } else {
-      result.isOrPoliciesLimitExceeded = true;
+      return true;
     }
-  }
-  return result;
+    return false;
+  };
+  const scopesMerged = mergeFieldRequirements('requiredScopes');
+  const policiesMerged = mergeFieldRequirements('requiredPolicies');
+  return {
+    isOrPoliciesLimitExceeded: !policiesMerged,
+    isOrScopesLimitExceeded: !scopesMerged,
+  };
 }
 
 function copyFieldAuthorizationData(data: FieldAuthorizationData): FieldAuthorizationData {
@@ -358,12 +362,13 @@ export function upsertAuthorizationConfiguration(
     const { inheritedData } = fieldAuthData;
     const requiredScopes = inheritedData.requiredScopes.map((group) => [...group]);
     const requiredPolicies = inheritedData.requiredPolicies.map((group) => [...group]);
-    for (const { key, directive } of AUTHORIZATION_REQUIREMENTS) {
-      const count = inheritedData[key].length;
+    const warnIfHighCount = (count: number, directive: DirectiveName) => {
       if (count >= OR_SCOPES_WARNING_THRESHOLD) {
         warnings?.push(highScopeCountWarning(fieldCoords, count, directive));
       }
-    }
+    };
+    warnIfHighCount(inheritedData.requiredScopes.length, REQUIRES_SCOPES);
+    warnIfHighCount(inheritedData.requiredPolicies.length, POLICY);
     const existingConfig = fieldConfigurationByFieldCoords.get(fieldCoords);
     if (existingConfig) {
       existingConfig.requiresAuthentication = inheritedData.requiresAuthentication;

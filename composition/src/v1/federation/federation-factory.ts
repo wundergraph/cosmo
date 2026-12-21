@@ -101,7 +101,7 @@ import {
   SUBSCRIPTION_FILTER_LIST_INPUT_NAMES,
 } from '../constants/strings';
 import {
-  AUTHORIZATION_REQUIREMENTS,
+  type RequirementKey,
   newAuthorizationData,
   newFieldAuthorizationData,
   upsertAuthorizationDataBatch,
@@ -2658,14 +2658,16 @@ export class FederationFactory {
               newFieldAuthorizationData(segments[1]),
             );
             fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            for (const { key } of AUTHORIZATION_REQUIREMENTS) {
+            const mergeTypeRequirements = (key: RequirementKey, invalidCoords: Set<string>) => {
               const result = mergeRequiredScopesByAND(fieldAuthData.inheritedData[key], namedTypeAuthData[key]);
               if (result.success) {
                 fieldAuthData.inheritedData[key] = result.scopes;
               } else {
-                (key === 'requiredScopes' ? this.invalidORScopesCoords : this.invalidORPoliciesCoords).add(coords);
+                invalidCoords.add(coords);
               }
-            }
+            };
+            mergeTypeRequirements('requiredScopes', this.invalidORScopesCoords);
+            mergeTypeRequirements('requiredPolicies', this.invalidORPoliciesCoords);
             break;
           }
           default: {
@@ -2692,9 +2694,8 @@ export class FederationFactory {
           continue;
         }
         const contribution = newAuthorizationData(interfaceData.name);
-        for (const { key } of AUTHORIZATION_REQUIREMENTS) {
-          contribution[key] = concreteAuthData[key];
-        }
+        contribution.requiredScopes = concreteAuthData.requiredScopes;
+        contribution.requiredPolicies = concreteAuthData.requiredPolicies;
         this.collectImplementationFieldRequirements(interfaceData, concreteAuthData, contribution);
         if (
           contribution.requiredScopes.length ||
@@ -2729,10 +2730,10 @@ export class FederationFactory {
         continue;
       }
       const fieldRequirements = newFieldAuthorizationData(fieldName);
-      for (const { key } of AUTHORIZATION_REQUIREMENTS) {
-        fieldRequirements.inheritedData[key] = field.inheritedData[key];
-        fieldRequirements.originalData[key] = field.originalData[key];
-      }
+      fieldRequirements.inheritedData.requiredScopes = field.inheritedData.requiredScopes;
+      fieldRequirements.inheritedData.requiredPolicies = field.inheritedData.requiredPolicies;
+      fieldRequirements.originalData.requiredScopes = field.originalData.requiredScopes;
+      fieldRequirements.originalData.requiredPolicies = field.originalData.requiredPolicies;
       contribution.fieldAuthDataByFieldName.set(fieldName, fieldRequirements);
     }
   }

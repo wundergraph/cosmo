@@ -3,15 +3,11 @@ import type {
   FieldAuthorizationData,
   OriginalAuthorizationData,
 } from '../../schema-building/types/types';
-import { POLICY, REQUIRES_SCOPES } from '../../utils/string-constants';
 import { getValueOrDefault } from '../../utils/utils';
 import { MAX_OR_SCOPES } from '../constants/constants';
 import { mergeScopeRequirements } from './scopes';
 
-export const AUTHORIZATION_REQUIREMENTS = [
-  { key: 'requiredScopes', directive: REQUIRES_SCOPES },
-  { key: 'requiredPolicies', directive: POLICY },
-] as const;
+export type RequirementKey = 'requiredScopes' | 'requiredPolicies';
 
 export function newFieldAuthorizationData(fieldName: string): FieldAuthorizationData {
   return {
@@ -60,10 +56,11 @@ export function upsertAuthorizationDataBatch(
       requiredScopes: [target.requiredScopes],
       requiredPolicies: [target.requiredPolicies],
     }));
-    for (const { key } of AUTHORIZATION_REQUIREMENTS) {
-      if (source[key].length) {
-        data[key].push(source[key]);
-      }
+    if (source.requiredScopes.length > 0) {
+      data.requiredScopes.push(source.requiredScopes);
+    }
+    if (source.requiredPolicies.length > 0) {
+      data.requiredPolicies.push(source.requiredPolicies);
     }
   }
 
@@ -82,16 +79,18 @@ export function upsertAuthorizationDataBatch(
   }
 
   for (const [target, data] of pending) {
-    for (const { key } of AUTHORIZATION_REQUIREMENTS) {
+    const mergeRequirements = (key: RequirementKey, invalidCoords: Set<string>) => {
       if (data[key].length === 1) {
-        continue;
+        return;
       }
       const result = mergeScopeRequirements(data[key], MAX_OR_SCOPES);
       if (result.success) {
         target[key] = result.scopes;
       } else {
-        (key === 'requiredScopes' ? invalidORScopesCoords : invalidORPoliciesCoords).add(data.coords);
+        invalidCoords.add(data.coords);
       }
-    }
+    };
+    mergeRequirements('requiredScopes', invalidORScopesCoords);
+    mergeRequirements('requiredPolicies', invalidORPoliciesCoords);
   }
 }
