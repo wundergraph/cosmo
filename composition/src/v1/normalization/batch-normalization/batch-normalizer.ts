@@ -274,12 +274,12 @@ export class BatchNormalizer {
         subgraphName,
       });
     }
-    upsertAuthorizationDataBatch(
-      this.authorizationDataByParentTypeName,
+    upsertAuthorizationDataBatch({
+      authorizationDataByParentTypeName: this.authorizationDataByParentTypeName,
       declarations,
-      this.invalidORScopesCoords,
-      this.invalidORPoliciesCoords,
-    );
+      invalidORScopesCoords: this.invalidORScopesCoords,
+      invalidORPoliciesCoords: this.invalidORPoliciesCoords,
+    });
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
     }

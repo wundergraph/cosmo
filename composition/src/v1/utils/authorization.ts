@@ -35,12 +35,19 @@ export function newAuthorizationData(typeName: string): AuthorizationData {
   };
 }
 
-export function upsertAuthorizationDataBatch(
-  authorizationDataByParentTypeName: Map<string, AuthorizationData>,
-  declarations: AuthorizationData[],
-  invalidORScopesCoords: Set<string>,
-  invalidORPoliciesCoords: Set<string>,
-) {
+type UpsertAuthorizationDataBatchParams = {
+  authorizationDataByParentTypeName: Map<string, AuthorizationData>;
+  declarations: AuthorizationData[];
+  invalidORScopesCoords: Set<string>;
+  invalidORPoliciesCoords: Set<string>;
+};
+
+export function upsertAuthorizationDataBatch({
+  authorizationDataByParentTypeName,
+  declarations,
+  invalidORScopesCoords,
+  invalidORPoliciesCoords,
+}: UpsertAuthorizationDataBatchParams) {
   // Original and inherited requirements share a coordinate but must be merged independently.
   const pending = new Map<
     OriginalAuthorizationData,

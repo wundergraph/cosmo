@@ -343,12 +343,12 @@ export function upsertAuthorizationData(
   invalidORScopesCoords: Set<string>,
   invalidORPoliciesCoords: Set<string>,
 ) {
-  upsertAuthorizationDataBatch(
+  upsertAuthorizationDataBatch({
     authorizationDataByParentTypeName,
-    [incomingData],
+    declarations: [incomingData],
     invalidORScopesCoords,
     invalidORPoliciesCoords,
-  );
+  });
 }
 
 export function upsertAuthorizationConfiguration(

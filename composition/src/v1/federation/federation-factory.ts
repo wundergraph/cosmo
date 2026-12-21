@@ -2704,12 +2704,12 @@ export class FederationFactory {
       }
       // A later implementation can reduce an earlier product below the limit.
       if (requirements.length) {
-        upsertAuthorizationDataBatch(
-          this.authorizationDataByParentTypeName,
-          requirements,
-          this.invalidORScopesCoords,
-          this.invalidORPoliciesCoords,
-        );
+        upsertAuthorizationDataBatch({
+          authorizationDataByParentTypeName: this.authorizationDataByParentTypeName,
+          declarations: requirements,
+          invalidORScopesCoords: this.invalidORScopesCoords,
+          invalidORPoliciesCoords: this.invalidORPoliciesCoords,
+        });
       }
     }
   }
