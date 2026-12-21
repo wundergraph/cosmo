@@ -274,7 +274,7 @@ func TestPreFetchFieldAuthorization(t *testing.T) {
 		})
 	})
 
-	// The two tests below cover mutations: Mutation.addFact requires write:fact or write:all.
+	// Both tokens include read:entity so only the write scope determines whether addFact runs.
 	t.Run("denied mutation is never sent to the subgraph", func(t *testing.T) {
 		t.Parallel()
 		accessController, authServer := newAccessController(t)
@@ -287,7 +287,7 @@ func TestPreFetchFieldAuthorization(t *testing.T) {
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			token, err := authServer.Token(map[string]any{
-				"scope": "read:miscellaneous read:all",
+				"scope": "read:entity read:miscellaneous read:all",
 			})
 			require.NoError(t, err)
 			header := http.Header{
@@ -299,7 +299,7 @@ func TestPreFetchFieldAuthorization(t *testing.T) {
 			require.Equal(t, http.StatusOK, res.StatusCode)
 			data, err := io.ReadAll(res.Body)
 			require.NoError(t, err)
-			require.Equal(t, `{"errors":[{"message":"Unauthorized to load field 'Mutation.addFact', Reason: missing required scopes.","path":["addFact"],"extensions":{"code":"UNAUTHORIZED_FIELD_OR_TYPE"}}],"data":null,"extensions":{"authorization":{"missingScopes":[{"coordinate":{"typeName":"Mutation","fieldName":"addFact"},"required":[["write:fact"],["write:all"]]}],"actualScopes":["read:miscellaneous","read:all"]}}}`, string(data))
+			require.Equal(t, `{"errors":[{"message":"Unauthorized to load field 'Mutation.addFact', Reason: missing required scopes.","path":["addFact"],"extensions":{"code":"UNAUTHORIZED_FIELD_OR_TYPE"}}],"data":null,"extensions":{"authorization":{"missingScopes":[{"coordinate":{"typeName":"Mutation","fieldName":"addFact"},"required":[["read:entity","write:fact"],["read:entity","write:all"]]}],"actualScopes":["read:entity","read:miscellaneous","read:all"]}}}`, string(data))
 			require.Equal(t, int64(0), xEnv.SubgraphRequestCount.Products.Load(), "a denied mutation must not be sent to the subgraph")
 		})
 	})
@@ -315,7 +315,7 @@ func TestPreFetchFieldAuthorization(t *testing.T) {
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			token, err := authServer.Token(map[string]any{
-				"scope": "write:fact read:miscellaneous read:all",
+				"scope": "read:entity write:fact read:miscellaneous read:all",
 			})
 			require.NoError(t, err)
 			header := http.Header{
