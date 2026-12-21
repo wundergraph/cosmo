@@ -116,6 +116,25 @@ func TestWebsocketInitializationDeadline(t *testing.T) {
 	}
 }
 
+func TestWebsocketPongTimeoutBeforeInitialization(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn, client := websocketTestConnection(t, t.Context(), 5*time.Second)
+		written := make(chan error, 1)
+		go func() {
+			_, err := client.Write(clientFrame(ws.OpPing, true, "ping"))
+			written <- err
+		}()
+
+		// The client never reads, so the pong hits the write timeout first.
+		var msg json.RawMessage
+		err := conn.ReadJSON(&msg)
+		assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
+		assert.Equal(t, wsproto.CloseKindNormal, wsproto.CloseKindOf(err), "a pong write timeout must not count as an initialisation timeout")
+		assert.NoError(t, <-written)
+	})
+}
+
 func TestWebsocketPartialMessageTimeout(t *testing.T) {
 	t.Parallel()
 	frame := clientFrame(ws.OpText, true, `{"type":"ping"}`)

@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"sync"
@@ -178,7 +177,10 @@ func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, wri
 
 func (c *wsConnectionWrapper) ReadJSON(v any) error {
 	err := c.reader.ReadJSON(v)
-	if !c.reader.initialized && errors.Is(err, os.ErrDeadlineExceeded) {
+	// Only a read timeout means that connection_init is late. The error can also
+	// come from writing a pong.
+	opErr, ok := errors.AsType[*net.OpError](err)
+	if ok && opErr.Op == "read" && opErr.Timeout() && !c.reader.initialized {
 		return &wsproto.CloseError{Err: err, Kind: wsproto.CloseKindInitTimeout}
 	}
 	return err
