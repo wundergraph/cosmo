@@ -123,7 +123,12 @@ type Query {
 }
 ```
 
-`PrivateNote.id` and the matching `Note.id` both require `read:private`. `PrivateNote.title` requires both `read:private` and `read:title`. `Query.search` and `PublicNote.id` are public. `Query.note` requires `read:private` because its return type, `Note`, can resolve to `PrivateNote`.
+- `PrivateNote.id` requires `read:private`.
+- `PrivateNote.title` requires both `read:private` and `read:title`.
+- `PublicNote.id` is public.
+- `Note.id` inherits `read:private` from `PrivateNote.id`.
+- `Query.search` is public.
+- `Query.note` requires `read:private` because `Note` can resolve to `PrivateNote`.
 
 ```graphql
 query PrivateResult {
