@@ -1363,6 +1363,33 @@ describe('Authorization directives tests', () => {
         ]);
       });
 
+      function expectSharedTitleRequirements(subgraphs: Subgraph[]) {
+        const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        const engineerAlternatives = staffAlternatives.map(([role]) => [role, 'engineer']);
+        for (const typeName of ['StaffRole', 'RoleType', 'Engineer', 'Operator']) {
+          const requirements = typeName === 'Operator' ? staffAlternatives : engineerAlternatives;
+          expect(
+            fieldConfigurations.find((field) => field.typeName === typeName && field.fieldName === 'title'),
+          ).toMatchObject({ requiredScopes: requirements, requiredPolicies: requirements });
+        }
+      }
+
+      test('that two implementations inherit 17 shared alternatives from an interface field only once', () => {
+        expectSharedTitleRequirements([rolesSubgraph(staffTitle)]);
+      });
+
+      test('that two implementations inherit 17 shared alternatives from an @interfaceObject field only once', () => {
+        expectSharedTitleRequirements([rolesSubgraph(), staffInterfaceObject]);
+      });
+
+      test('that composition rejects 289 independent alternatives on an interface field', () => {
+        const { errors } = federateSubgraphsFailure([independentRoles], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(errors).toStrictEqual([
+          orScopesLimitError(MAX_OR_SCOPES, ['RoleType.title']),
+          orPoliciesLimitError(MAX_OR_POLICIES, ['RoleType.title']),
+        ]);
+      });
+
       test('that @requiresScopes of implementation fields is merged by AND onto the Interface field', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [fraa],
@@ -4541,6 +4568,74 @@ const foab: Subgraph = {
     }
   `),
 };
+
+const staffAlternatives = Array.from({ length: 17 }, (_, i) => [`staff${i}`]);
+const staffGroups = JSON.stringify(staffAlternatives);
+const staffTitle = `title: String! @requiresScopes(scopes: ${staffGroups}) @policy(policies: ${staffGroups})`;
+
+function rolesSubgraph(staffRoleField = ''): Subgraph {
+  return createSubgraph(
+    'roles',
+    `
+      type Query {
+        roles: [RoleType!]!
+        staffRoles: [StaffRole!]!
+      }
+
+      interface RoleType {
+        title: String!
+      }
+
+      interface StaffRole @key(fields: "id") {
+        id: ID!
+        ${staffRoleField}
+      }
+
+      type Engineer implements StaffRole & RoleType @key(fields: "id") {
+        id: ID!
+        title: String! @shareable @requiresScopes(scopes: [["engineer"]]) @policy(policies: [["engineer"]])
+      }
+
+      type Operator implements StaffRole & RoleType @key(fields: "id") {
+        id: ID!
+        title: String! @shareable
+      }
+    `,
+  );
+}
+
+const staffInterfaceObject = createSubgraph(
+  'staff',
+  `
+    type StaffRole @key(fields: "id") @interfaceObject {
+      id: ID!
+      ${staffTitle} @shareable
+    }
+  `,
+);
+
+const engineerGroups = authorizationAlternatives('engineer', 17);
+const operatorGroups = authorizationAlternatives('operator', 17);
+const independentRoles = createSubgraph(
+  'roles',
+  `
+    type Query {
+      roles: [RoleType!]!
+    }
+
+    interface RoleType {
+      title: String!
+    }
+
+    type Engineer implements RoleType {
+      title: String! @requiresScopes(scopes: ${engineerGroups}) @policy(policies: ${engineerGroups})
+    }
+
+    type Operator implements RoleType {
+      title: String! @requiresScopes(scopes: ${operatorGroups}) @policy(policies: ${operatorGroups})
+    }
+  `,
+);
 
 const fpaa: Subgraph = {
   name: 'fpaa',
