@@ -19,10 +19,10 @@ xxhash64(DataSourceID + ":" + requestBody + preComputedHeaderHash)
 - **preComputedHeaderHash**: xxhash64 of all headers that will be forwarded to this subgraph, as determined by your header forwarding rules
 
 <Note>
-WebSocket-forwarded data can make `requestBody` differ even when the header hash is identical. By default, `websocket.forward_upgrade_headers.enabled` and `websocket.forward_initial_payload` are enabled, adding upgrade headers and the client's initial payload to `extensions`. Compare the `extensions` values across requests when debugging. If needed, temporarily disable these settings in an isolated test environment; do not disable them in production if subgraphs rely on forwarded credentials or context. See [WebSocket configuration](/router/configuration#websocket).
+WebSocket-forwarded data can make `requestBody` differ even when the header hash is identical. By default, `websocket.forward_upgrade_headers.enabled`, `websocket.forward_upgrade_query_params.enabled`, and `websocket.forward_initial_payload` are enabled, adding upgrade headers, query parameters, and the client's initial payload to `extensions`. Compare the `extensions` values across requests when debugging. If needed, temporarily disable these settings in an isolated test environment; do not disable them in production if subgraphs rely on forwarded credentials or context. See [WebSocket configuration](/router/configuration#websocket).
 </Note>
 
-Only `Query` operations are eligible for deduplication; `Mutation` and `Subscription` operations are not. This refers to the client operation type: Layer 1 deduplicates identical subgraph fetches produced by eligible query operations.
+Layer 1 deduplicates matching subgraph fetches, not top-level GraphQL operations. A `Query` fetch nested within a `Mutation` or `Subscription` can still be deduplicated when its request key matches another fetch.
 
 ## Layer 2: Inbound Request Deduplication
 
