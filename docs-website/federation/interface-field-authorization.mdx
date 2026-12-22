@@ -1,0 +1,263 @@
+---
+title: "Authorization on interface fields"
+description: "How @requiresScopes and @policy apply to interface fields, implementations and fields contributed by interface objects."
+icon: "diagram-project"
+---
+
+Adding a requirement to an object field can change the authorization requirements of existing operations that select the field through an interface. Operations that select the field directly on another implementation retain their original requirements.
+
+Composition applies [@requiresScopes](/federation/directives/requiresscopes) and [@policy](/federation/directives/policy) independently. An operation must satisfy both when both apply.
+
+## Example schema
+
+```graphql
+interface Document {
+  id: ID!
+  body: String!
+    @requiresScopes(scopes: [["read:documents"]])
+    @policy(policies: [["workspaceMember"]])
+}
+
+type Memo implements Document {
+  id: ID!
+  body: String!
+}
+
+type ExpenseReport implements Document {
+  id: ID!
+  body: String!
+    @requiresScopes(scopes: [["read:expenses"]])
+    @policy(policies: [["financeTeam"], ["auditor"]])
+}
+
+type Query {
+  documents: [Document!]!
+  memos: [Memo!]!
+  expenses: [ExpenseReport!]!
+}
+```
+
+## Interface to implementation
+
+Each implementation inherits the requirements declared on `Document.body`. Requirements declared on an implementation are cumulative.
+
+- `Memo.body` inherits the `read:documents` scope and the `workspaceMember` policy.
+- `ExpenseReport.body` inherits both requirements and additionally requires the `read:expenses` scope and either the `financeTeam` or `auditor` policy.
+
+The alternatives on `ExpenseReport.body` apply only to its additional policy requirement. Both alternatives still require `workspaceMember`. The resulting policy expression is `workspaceMember AND (financeTeam OR auditor)`.
+
+## Implementation to interface
+
+```graphql
+query DocumentBodies {
+  documents {
+    id
+    body
+  }
+}
+```
+
+`Query.documents` returns a list of `Document`. The operation selects `Document.body`, which can resolve to the body of a memo or an expense report.
+
+Composition combines the requirements of all implementations for that field. Otherwise, an operation could select an expense report’s body through `Document` without satisfying the restrictions on `ExpenseReport.body`.
+
+The requirements for `Document.body` are fixed at composition time. A result containing only memos does not reduce them. The rules on `body` do not apply to `Document.id`.
+
+## Direct selections on implementations
+
+```graphql
+query MemoBodies {
+  memos {
+    id
+    body
+  }
+}
+
+query ExpenseBodies {
+  expenses {
+    id
+    body
+  }
+}
+```
+
+`Query.memos` returns `[Memo!]!`. An expense report cannot appear in that list. Only the requirements **declared** on the interface propagate to `Memo.body`. Composition does not propagate the requirements **derived** from `ExpenseReport.body` back to `Memo.body`.
+
+| Operation | Selected field | Required scopes | Required policies |
+| --- | --- | --- | --- |
+| `MemoBodies` | `Memo.body` | `read:documents` | `workspaceMember` |
+| `ExpenseBodies` | `ExpenseReport.body` | `read:documents AND read:expenses` | `workspaceMember AND (financeTeam OR auditor)` |
+| `DocumentBodies` | `Document.body` | `read:documents AND read:expenses` | `workspaceMember AND (financeTeam OR auditor)` |
+
+## Impact on existing operations
+
+If `Memo` is the only implementation, a request with the `read:documents` scope and the `workspaceMember` grant satisfies both `MemoBodies` and `DocumentBodies`. Adding `ExpenseReport` with the directives above changes the requirements for `DocumentBodies` without changing its operation text. The same request still satisfies `MemoBodies`.
+
+When adding an implementation or restricting an existing field, review operations that select the corresponding interface field. An operation that selects only `documents { id }` needs no additional grants from this change.
+
+## Objects that implement multiple interfaces
+
+When several interfaces declare the same field, the implementing object inherits the requirements from **each** interface. The operation does not have to select the field through all of them.
+
+`ExpenseReport` implements both `Document` and `FinancialRecord`. Each interface declares its own scope and policy requirements on `body`. `Memo` implements only `Document`.
+
+### Example schema
+
+```graphql
+interface Document {
+  id: ID!
+  body: String!
+    @requiresScopes(scopes: [["read:documents"]])
+    @policy(policies: [["workspaceMember"]])
+}
+
+interface FinancialRecord {
+  id: ID!
+  body: String!
+    @requiresScopes(scopes: [["read:expenses"]])
+    @policy(policies: [["financeTeam"], ["auditor"]])
+}
+
+type Memo implements Document {
+  id: ID!
+  body: String!
+}
+
+type ExpenseReport implements Document & FinancialRecord {
+  id: ID!
+  body: String!
+}
+
+type Query {
+  records: [FinancialRecord!]!
+  documents: [Document!]!
+  memos: [Memo!]!
+  expenses: [ExpenseReport!]!
+}
+```
+
+### Operations
+
+```graphql
+query RecordBodies {
+  records {
+    body
+  }
+}
+
+query DocumentBodies {
+  documents {
+    id
+    body
+  }
+}
+
+query ExpenseBodies {
+  expenses {
+    id
+    body
+  }
+}
+
+query MemoBodies {
+  memos {
+    id
+    body
+  }
+}
+```
+
+### Effective requirements
+
+`ExpenseReport.body` has no directives of its own. It inherits `read:documents` and `workspaceMember` from `Document.body`, plus `read:expenses` and either `financeTeam` or `auditor` from `FinancialRecord.body`.
+
+Both interfaces can return an `ExpenseReport`. Each interface field therefore includes the requirements that `ExpenseReport.body` inherited from the other interface.
+
+| Operation | Selected field | Required scopes | Required policies |
+| --- | --- | --- | --- |
+| `RecordBodies` | `FinancialRecord.body` | `read:documents AND read:expenses` | `workspaceMember AND (financeTeam OR auditor)` |
+| `DocumentBodies` | `Document.body` | `read:documents AND read:expenses` | `workspaceMember AND (financeTeam OR auditor)` |
+| `ExpenseBodies` | `ExpenseReport.body` | `read:documents AND read:expenses` | `workspaceMember AND (financeTeam OR auditor)` |
+| `MemoBodies` | `Memo.body` | `read:documents` | `workspaceMember` |
+
+Adding a scope to `FinancialRecord.body` affects `DocumentBodies` even though the operation never names `FinancialRecord`. The shared implementation, `ExpenseReport`, can appear in the result. The new scope does not apply to `MemoBodies` because `Memo` implements only `Document`.
+
+## Entity interfaces and interface objects
+
+### Entity interface in the documents subgraph
+
+Adding [@key](/federation/directives/key#keys-on-interfaces) to an interface makes it an entity interface. The subgraph that defines the interface also defines all its implementations. Each implementation declares the same key. The key value must uniquely identify an entity across the implementations.
+
+```graphql
+interface Document @key(fields: "id") {
+  id: ID!
+  body: String!
+    @requiresScopes(scopes: [["read:documents"]])
+    @policy(policies: [["workspaceMember"]])
+}
+
+type Memo implements Document @key(fields: "id") {
+  id: ID!
+  body: String!
+}
+
+type ExpenseReport implements Document @key(fields: "id") {
+  id: ID!
+  body: String!
+    @requiresScopes(scopes: [["read:expenses"]])
+    @policy(policies: [["financeTeam"], ["auditor"]])
+}
+
+type Query {
+  documents: [Document!]!
+  memos: [Memo!]!
+  expenses: [ExpenseReport!]!
+}
+```
+
+The key lets another subgraph reference a document by `id`. It does not change the requirements on `body`. `Document.body` includes the additional requirements from `ExpenseReport.body`. A direct selection of `Memo.body` requires only `read:documents` and `workspaceMember`.
+
+### Interface object in the audit subgraph
+
+The audit subgraph contributes `auditTrail` to every document. It declares `Document` as an object with the same key and marks it with `@interfaceObject`. The audit subgraph must omit the implementing types `Memo` and `ExpenseReport`.
+
+```graphql
+type Document @key(fields: "id") @interfaceObject {
+  id: ID!
+  auditTrail: [String!]!
+    @requiresScopes(scopes: [["read:audit"]])
+    @policy(policies: [["auditor"]])
+}
+```
+
+Composition adds `auditTrail` to the interface and both implementations. The scope and policy declared on the interface object apply to all three fields, including direct selections on the implementations.
+
+```graphql
+query DocumentAudit {
+  documents {
+    id
+    auditTrail
+  }
+}
+
+query MemoAudit {
+  memos {
+    auditTrail
+  }
+}
+
+query ExpenseAudit {
+  expenses {
+    body
+    auditTrail
+  }
+}
+```
+
+| Operation | Selected field | Required scope | Required policy |
+| --- | --- | --- | --- |
+| `DocumentAudit` | `Document.auditTrail` | `read:audit` | `auditor` |
+| `MemoAudit` | `Memo.auditTrail` | `read:audit` | `auditor` |
+| `ExpenseAudit` | `ExpenseReport.auditTrail` | `read:audit` | `auditor` |
+
+`ExpenseAudit` also selects `ExpenseReport.body`. A request with the `read:documents` and `read:expenses` scopes and the `workspaceMember` and `financeTeam` grants satisfies `body`. It still needs the `read:audit` scope and the `auditor` grant for `auditTrail`. Adding `auditTrail` to the schema leaves operations that select only `body` unchanged.

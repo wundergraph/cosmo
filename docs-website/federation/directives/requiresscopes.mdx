@@ -124,41 +124,33 @@ query {
 }
 ```
 
-The behavior is similar for Interfaces.
-For example, given the following federated schema:
+#### Interface fields
 
 ```graphql
-interface Interface {
-  id: ID! @requiresScopes(scopes: [["read:id"]])
-  name: String!
+interface Document {
+  body: String! @requiresScopes(scopes: [["read:documents"]])
 }
 
-type Object implements Interface {
-  id: ID!
-  name: String!
+type Memo implements Document {
+  body: String!
 }
 
 type Query {
-  interfaces: [Interface!]!
-  objects: [Object!]!
+  memo: Memo
 }
 ```
-
-`Object.id` inherits the `read:id` scope from `Interface.id`.
-The scope applies when an operation selects `id` through either `Query.interfaces` or `Query.objects`.
 
 ```graphql
-query {
-  interfaces {
-    id # requires the read:id scope
-    name # requires no scopes
-  }
-  objects {
-    id # requires the read:id scope
-    name # requires no scopes
+query MemoBody {
+  memo {
+    body
   }
 }
 ```
+
+`Memo.body` inherits the `read:documents` scope from `Document.body`. The same scope applies when the operation selects `body` through `Document`.
+
+For the effect of additional scopes on an implementation, see [Authorization on interface fields](/federation/interface-field-authorization).
 
 ### Declaration on the "type level" (Enums, Interfaces, Objects, and Scalars)
 

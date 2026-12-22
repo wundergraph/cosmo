@@ -1,0 +1,86 @@
+---
+title: "@policy"
+description: "Declare policy requirements on fields and types and combine them with scopes and authentication."
+icon: "shield"
+---
+
+The `@policy` directive specifies the policy grants required to access a field.
+
+## Definition
+
+```graphql
+directive @policy(
+  policies: [[federation__Policy!]!]!
+) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR
+
+scalar federation__Policy
+```
+
+## Arguments
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `policies` | `[[federation__Policy!]!]!` | Alternative groups of policy names. The request must satisfy every policy in at least one group. |
+
+## Overview
+
+Declare `@policy` in a subgraph schema. A custom router module decides which policies to grant for the operation. The router checks each selected field against those grants.
+
+On a router with `@policy` support, register a module that implements `PolicyDecisionHandler` and set `authorization.policies.module.enabled` to `true`. If the module is disabled, the router denies access to fields that require a policy.
+
+`@policy` alone does not require authentication. Use [@authenticated](/federation/directives/authenticated) to require authentication as well. If a field also declares [@requiresScopes](/federation/directives/requiresscopes), the request must satisfy both the policy and scope requirements.
+
+### Supported locations
+
+- **Field definitions** on objects and interfaces. The requirement applies to that field.
+- **Objects, interfaces, enums and scalars**. The requirement applies to fields that return the type, including lists of that type. For example, a policy on `Invoice` applies to both `invoice: Invoice` and `invoices: [Invoice!]!`.
+
+## Examples
+
+### Alternative policy groups
+
+```graphql
+type Query {
+  invoice: String @policy(policies: [["workspaceMember", "billingAdmin"], ["auditor"]])
+}
+```
+
+`Query.invoice` requires either both `workspaceMember` and `billingAdmin`, or `auditor` alone. A grant of `billingAdmin` alone does not satisfy either group.
+
+### Interface fields
+
+```graphql
+interface Document {
+  body: String! @policy(policies: [["workspaceMember"]])
+}
+
+type Memo implements Document {
+  body: String!
+}
+
+type Query {
+  memo: Memo
+}
+```
+
+```graphql
+query MemoBody {
+  memo {
+    body
+  }
+}
+```
+
+`Memo.body` inherits `workspaceMember` from `Document.body`. The requirement applies even though the operation selects the field directly on `Memo`.
+
+## Rules
+
+- Policy names in the same inner list combine with AND. Separate inner lists combine with OR.
+- Composition ignores empty inner lists and issues a warning. An empty outer list adds no policy requirement.
+- Composition allows up to 256 distinct policy alternatives per field after removing redundant alternatives.
+
+## Federation behavior
+
+Composition combines requirements from different subgraphs with AND. If one subgraph requires `workspaceMember` and another requires `billingAdmin` on the same field, the field requires both policies.
+
+An implementation can also add requirements to an interface field. See [Authorization on interface fields](/federation/interface-field-authorization).
