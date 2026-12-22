@@ -1336,6 +1336,26 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      function expectStaffAndEngineerRequirements(subgraphs: Subgraph[]) {
+        const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toHaveLength(3);
+        for (const typeName of ['StaffRole', 'Engineer', 'RoleType']) {
+          expect(fieldConfigurations).toContainEqual({
+            argumentNames: [],
+            fieldName: 'title',
+            typeName,
+            requiresAuthentication: false,
+            requiredPolicies: [['staff', 'engineer']],
+            requiredScopes: [['staff', 'engineer']],
+          });
+        }
+      }
+
+      test('that interface and implementation fields combine scope and policy requirements across two subgraphs', () => {
+        expectStaffAndEngineerRequirements([foaa, foab]);
+        expectStaffAndEngineerRequirements([foab, foaa]);
+      });
+
       test('that an implementation field requires its own scope with each Interface field alternative', () => {
         const { fieldConfigurations } = federateSubgraphsSuccess([foab], ROUTER_COMPATIBILITY_VERSION_ONE);
         const requiredScopes = [
@@ -1349,6 +1369,7 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'title',
+            requiredPolicies: [['engineer']],
             requiredScopes,
             requiresAuthentication: false,
             typeName: 'StaffRole',
@@ -1356,6 +1377,7 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'title',
+            requiredPolicies: [['engineer']],
             requiredScopes,
             requiresAuthentication: false,
             typeName: 'Engineer',
@@ -4538,7 +4560,7 @@ const foaa: Subgraph = {
     }
 
     type Engineer implements RoleType & StaffRole {
-      title: String!
+      title: String! @shareable
     }
 
     type Operator implements RoleType {
@@ -4560,11 +4582,11 @@ const foab: Subgraph = {
     }
 
     type Engineer implements StaffRole {
-      title: String! @requiresScopes(scopes: [["engineer"]])
+      title: String! @shareable @requiresScopes(scopes: [["engineer"]]) @policy(policies: [["engineer"]])
     }
 
     type Query {
-      roles: [StaffRole!]!
+      staffRoles: [StaffRole!]!
     }
   `),
 };
