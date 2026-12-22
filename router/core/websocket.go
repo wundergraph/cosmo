@@ -902,6 +902,9 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 				if h.operationBlocker.safelistEnabled || operationKit.parsedOperation.Request.Query == "" || operationKit.hasCustomPersistedOperationID() {
 					return nil, nil, err
 				}
+				// The client supplied the hash, but no such operation is published. Handle the
+				// query as non-persisted, so that it can be blocked and isn't cached by its hash.
+				operationKit.parsedOperation.IsPersistedOperation = false
 			} else {
 				return nil, nil, err
 			}
