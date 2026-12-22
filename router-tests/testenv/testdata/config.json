@@ -2470,13 +2470,15 @@
             {
               "requiredAndScopes": [
                 "read:scalar",
-                "read:miscellaneous"
+                "read:miscellaneous",
+                "read:entity"
               ]
             },
             {
               "requiredAndScopes": [
                 "read:all",
-                "read:miscellaneous"
+                "read:miscellaneous",
+                "read:entity"
               ]
             }
           ]
@@ -2486,12 +2488,19 @@
         "typeName": "TopSecretFact",
         "fieldName": "factType",
         "authorizationConfiguration": {
-          "requiresAuthentication": true
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:entity"
+              ]
+            }
+          ]
         }
       },
       {
         "typeName": "DirectiveFact",
-        "fieldName": "factType",
+        "fieldName": "title",
         "authorizationConfiguration": {
           "requiresAuthentication": true
         }
@@ -2516,10 +2525,24 @@
         }
       },
       {
-        "typeName": "EntityFact",
+        "typeName": "DirectiveFact",
         "fieldName": "factType",
         "authorizationConfiguration": {
           "requiresAuthentication": true
+        }
+      },
+      {
+        "typeName": "EntityFact",
+        "fieldName": "title",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:entity"
+              ]
+            }
+          ]
         }
       },
       {
@@ -2530,12 +2553,28 @@
           "requiredOrScopes": [
             {
               "requiredAndScopes": [
-                "read:scalar"
+                "read:scalar",
+                "read:entity"
               ]
             },
             {
               "requiredAndScopes": [
-                "read:all"
+                "read:all",
+                "read:entity"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "EntityFact",
+        "fieldName": "factType",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:entity"
               ]
             }
           ]
@@ -5029,13 +5068,15 @@
                   {
                     "requiredAndScopes": [
                       "read:scalar",
-                      "read:miscellaneous"
+                      "read:miscellaneous",
+                      "read:entity"
                     ]
                   },
                   {
                     "requiredAndScopes": [
                       "read:all",
-                      "read:miscellaneous"
+                      "read:miscellaneous",
+                      "read:entity"
                     ]
                   }
                 ]
@@ -5045,12 +5086,19 @@
               "typeName": "TopSecretFact",
               "fieldName": "factType",
               "authorizationConfiguration": {
-                "requiresAuthentication": true
+                "requiresAuthentication": true,
+                "requiredOrScopes": [
+                  {
+                    "requiredAndScopes": [
+                      "read:entity"
+                    ]
+                  }
+                ]
               }
             },
             {
               "typeName": "DirectiveFact",
-              "fieldName": "factType",
+              "fieldName": "title",
               "authorizationConfiguration": {
                 "requiresAuthentication": true
               }
@@ -5075,10 +5123,24 @@
               }
             },
             {
-              "typeName": "EntityFact",
+              "typeName": "DirectiveFact",
               "fieldName": "factType",
               "authorizationConfiguration": {
                 "requiresAuthentication": true
+              }
+            },
+            {
+              "typeName": "EntityFact",
+              "fieldName": "title",
+              "authorizationConfiguration": {
+                "requiresAuthentication": true,
+                "requiredOrScopes": [
+                  {
+                    "requiredAndScopes": [
+                      "read:entity"
+                    ]
+                  }
+                ]
               }
             },
             {
@@ -5089,12 +5151,28 @@
                 "requiredOrScopes": [
                   {
                     "requiredAndScopes": [
-                      "read:scalar"
+                      "read:scalar",
+                      "read:entity"
                     ]
                   },
                   {
                     "requiredAndScopes": [
-                      "read:all"
+                      "read:all",
+                      "read:entity"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "typeName": "EntityFact",
+              "fieldName": "factType",
+              "authorizationConfiguration": {
+                "requiresAuthentication": true,
+                "requiredOrScopes": [
+                  {
+                    "requiredAndScopes": [
+                      "read:entity"
                     ]
                   }
                 ]
