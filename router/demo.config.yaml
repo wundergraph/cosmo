@@ -4,6 +4,16 @@
 # This file is used for the demo environment
 
 version: "1"
+log_level: "debug"
+
+persisted_operations:
+  log_unknown: true
+  cache:
+    size: 100MB
+  manifest:
+    enabled: true
+    warmup:
+      enabled: false
 
 events:
   providers:
