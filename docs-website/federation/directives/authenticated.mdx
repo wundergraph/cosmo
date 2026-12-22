@@ -145,7 +145,7 @@ query {
 
 `Query.objectBs` inherits the requirement from its return type. `ObjectB.id` and `ObjectB.name` inherit it from their enclosing object. Existing operations can require authentication after recomposition if they select fields on objects already marked `@authenticated`.
 
-In a fragment on a union, a selection on the object or a matching interface field inherits the object's authentication requirement. See [Authorization on interface fields](/federation/interface-field-authorization#object-type-requirements).
+In a fragment on a union, a selection on the object or a matching interface field inherits the object's authentication requirement. See [Authorization on interface fields](/federation/interface-field-authorization).
 
 ## Federation
 

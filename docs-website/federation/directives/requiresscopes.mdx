@@ -208,7 +208,7 @@ query {
 
 `Query.objectBs` inherits `read:object` from its return type. `ObjectB.id` and `ObjectB.name` inherit it from their enclosing object. After recomposition, operations that select fields on an object with an existing type-level directive can require additional scopes.
 
-In a fragment on a union, a selection on the object or a matching interface field inherits the object's scopes. See [Authorization on interface fields](/federation/interface-field-authorization#object-type-requirements).
+In a fragment on a union, a selection on the object or a matching interface field inherits the object's scopes. See [Authorization on interface fields](/federation/interface-field-authorization).
 
 ## Federation
 The `@requiresScopes` directive will always persist in the federated schema.
