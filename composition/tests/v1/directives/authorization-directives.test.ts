@@ -1,7 +1,9 @@
+import { validate } from 'graphql';
 import { describe, expect, test } from 'vitest';
 import {
   type AuthorizationData,
   type FieldAuthorizationData,
+  type FieldConfiguration,
   FIRST_ORDINAL,
   INTERFACE,
   invalidArgumentValueErrorMessage,
@@ -866,6 +868,9 @@ describe('Authorization directives tests', () => {
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
         expect(fieldConfigurations).toStrictEqual([
+          { argumentNames: [], fieldName: 'id', typeName: OBJECT, requiresAuthentication: true },
+          { argumentNames: [], fieldName: 'name', typeName: OBJECT, requiresAuthentication: true },
+          { argumentNames: [], fieldName: 'age', typeName: OBJECT, requiresAuthentication: true },
           {
             argumentNames: [],
             fieldName: 'object',
@@ -1008,6 +1013,7 @@ describe('Authorization directives tests', () => {
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
         expect(fieldConfigurations).toStrictEqual([
+          { argumentNames: [], fieldName: 'a', requiresAuthentication: true, typeName: OBJECT },
           {
             argumentNames: [],
             fieldName: 'a',
@@ -1203,6 +1209,27 @@ describe('Authorization directives tests', () => {
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
         expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            typeName: OBJECT,
+            requiresAuthentication: false,
+            requiredScopes: [['b']],
+          },
+          {
+            argumentNames: [],
+            fieldName: 'age',
+            typeName: OBJECT,
+            requiresAuthentication: false,
+            requiredScopes: [['b']],
+          },
+          {
+            argumentNames: [],
+            fieldName: 'name',
+            typeName: OBJECT,
+            requiresAuthentication: false,
+            requiredScopes: [['b']],
+          },
           {
             argumentNames: [],
             fieldName: 'object',
@@ -1826,20 +1853,36 @@ describe('Authorization directives tests', () => {
         );
       });
 
+      const roleFieldConfigurations = [
+        {
+          argumentNames: [],
+          fieldName: 'title',
+          requiredScopes: [['eng']],
+          requiresAuthentication: false,
+          typeName: 'Engineer',
+        },
+        {
+          argumentNames: [],
+          fieldName: 'title',
+          requiredScopes: [['eng']],
+          requiresAuthentication: false,
+          typeName: 'RoleType',
+        },
+        {
+          argumentNames: [],
+          fieldName: 'roles',
+          requiredScopes: [['eng']],
+          requiresAuthentication: false,
+          typeName: QUERY,
+        },
+      ];
+
       test('that @requiresScopes on an implementation protects the fields that return its Interface', () => {
         const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
           [frca],
           ROUTER_COMPATIBILITY_VERSION_ONE,
         );
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'roles',
-            requiredScopes: [['eng']],
-            requiresAuthentication: false,
-            typeName: 'Query',
-          },
-        ]);
+        expect(fieldConfigurations).toStrictEqual(roleFieldConfigurations);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
           normalizeString(
             SCHEMA_QUERY_DEFINITION +
@@ -1909,15 +1952,7 @@ describe('Authorization directives tests', () => {
           `,
           ),
         );
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'roles',
-            requiredScopes: [['eng']],
-            requiresAuthentication: false,
-            typeName: 'Query',
-          },
-        ]);
+        expect(fieldConfigurations).toStrictEqual(roleFieldConfigurations);
       });
 
       test('that Query.roles keeps the eng scope when a contract excludes Engineer', () => {
@@ -1945,15 +1980,7 @@ describe('Authorization directives tests', () => {
           `,
           ),
         );
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'roles',
-            requiredScopes: [['eng']],
-            requiresAuthentication: false,
-            typeName: 'Query',
-          },
-        ]);
+        expect(fieldConfigurations).toStrictEqual(roleFieldConfigurations);
       });
 
       test('that Query.nodes inherits the scopes of Book and Film from both subgraphs', () => {
@@ -1983,6 +2010,27 @@ describe('Authorization directives tests', () => {
         expect(fieldConfigurations).toStrictEqual([
           {
             argumentNames: [],
+            fieldName: 'id',
+            requiredScopes: [['b:book', 'a:book']],
+            requiresAuthentication: false,
+            typeName: 'Book',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            requiredScopes: [['b:film', 'a:film']],
+            requiresAuthentication: false,
+            typeName: 'Film',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            requiredScopes: [['b:film', 'a:film', 'b:book', 'a:book']],
+            requiresAuthentication: false,
+            typeName: 'Node',
+          },
+          {
+            argumentNames: [],
             fieldName: 'nodes',
             requiredScopes: [['b:film', 'a:film', 'b:book', 'a:book']],
             requiresAuthentication: false,
@@ -1995,7 +2043,7 @@ describe('Authorization directives tests', () => {
         const result = federateSubgraphsFailure([fba, fbb], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0]).toStrictEqual(
-          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Entity.enum', 'Interface.enum']),
+          orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface', 'Entity.enum', 'Interface.enum']),
         );
       });
 
@@ -2003,7 +2051,7 @@ describe('Authorization directives tests', () => {
         const result = federateSubgraphsFailure([fbb, fba], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0]).toStrictEqual(
-          orScopesLimitError(MAX_OR_SCOPES, ['Interface', 'Query.entity', 'Interface.enum', 'Entity.enum']),
+          orScopesLimitError(MAX_OR_SCOPES, ['Query.entity', 'Interface', 'Interface.enum', 'Entity.enum']),
         );
       });
 
@@ -2158,6 +2206,13 @@ describe('Authorization directives tests', () => {
             requiredPolicies: [['item', 'a']],
             requiresAuthentication: false,
             typeName: QUERY,
+          },
+          {
+            argumentNames: [],
+            fieldName: 'value',
+            requiredPolicies: [['item']],
+            requiresAuthentication: false,
+            typeName: 'Item',
           },
         ]);
         expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
@@ -2332,6 +2387,8 @@ describe('Authorization directives tests', () => {
           'interface RoleType @policy(policies: [["eng", "staff"]]) { title: String! }',
         );
         expect(fieldConfigurations).toMatchObject([
+          { typeName: 'RoleType', fieldName: 'title', requiredPolicies: [['eng']] },
+          { typeName: 'Engineer', fieldName: 'title', requiredPolicies: [['eng']] },
           { typeName: QUERY, fieldName: 'role', requiredPolicies: [['eng', 'staff']] },
           { typeName: QUERY, fieldName: 'roles', requiredPolicies: [['eng', 'staff']] },
           { typeName: QUERY, fieldName: 'engineer', requiredPolicies: [['eng']] },
@@ -2375,8 +2432,12 @@ describe('Authorization directives tests', () => {
         );
         expect([...fieldConfigurations].sort((a, b) => a.fieldName.localeCompare(b.fieldName))).toMatchObject([
           { typeName: QUERY, fieldName: 'engineer', requiredPolicies: [['eng']] },
+          { typeName: 'Engineer', fieldName: 'id', requiredPolicies: [['eng']] },
+          { typeName: 'RoleType', fieldName: 'id', requiredPolicies: [['eng']] },
           { typeName: QUERY, fieldName: 'role', requiredPolicies: [['eng', 'staff']] },
           { typeName: QUERY, fieldName: 'roles', requiredPolicies: [['eng', 'staff']] },
+          { typeName: 'Engineer', fieldName: 'title', requiredPolicies: [['eng']] },
+          { typeName: 'RoleType', fieldName: 'title', requiredPolicies: [['eng']] },
         ]);
       });
 
@@ -2473,14 +2534,21 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'name',
-            requiredPolicies: [['book:name']],
+            requiredPolicies: [['book', 'book:name']],
             requiresAuthentication: false,
             typeName: 'Book',
           },
           {
             argumentNames: [],
             fieldName: 'price',
-            requiredPolicies: [['book:price']],
+            requiredPolicies: [['book', 'book:price']],
+            requiresAuthentication: false,
+            typeName: 'Book',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            requiredPolicies: [['book']],
             requiresAuthentication: false,
             typeName: 'Book',
           },
@@ -2494,7 +2562,7 @@ describe('Authorization directives tests', () => {
           {
             argumentNames: [],
             fieldName: 'name',
-            requiredPolicies: [['book:name']],
+            requiredPolicies: [['book', 'book:name']],
             requiresAuthentication: false,
             typeName: 'Media',
           },
@@ -2502,9 +2570,16 @@ describe('Authorization directives tests', () => {
             argumentNames: [],
             fieldName: 'price',
             requiredPolicies: [
-              ['film:price', 'book:price'],
-              ['admin', 'book:price'],
+              ['film:price', 'book', 'book:price'],
+              ['admin', 'book', 'book:price'],
             ],
+            requiresAuthentication: false,
+            typeName: 'Media',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            requiredPolicies: [['book']],
             requiresAuthentication: false,
             typeName: 'Media',
           },
@@ -2552,10 +2627,10 @@ describe('Authorization directives tests', () => {
         const forward = policiesByField([fsca, fscb]);
         const reverse = policiesByField([fscb, fsca]);
 
-        expect(forward.get('Media.name')).toStrictEqual([['book:name']]);
+        expect(forward.get('Media.name')).toStrictEqual([['book', 'book:name']]);
         expect(forward.get('Media.price')).toStrictEqual([
-          ['admin', 'book:price'],
-          ['book:price', 'film:price'],
+          ['admin', 'book', 'book:price'],
+          ['book', 'book:price', 'film:price'],
         ]);
         expect(reverse).toStrictEqual(forward);
       });
@@ -2766,47 +2841,191 @@ describe('Authorization directives tests', () => {
       });
     });
 
+    describe('Authorization declared on object types', () => {
+      test('that concrete and interface fragments on a union use the protected object requirements', () => {
+        const { fieldConfigurations, federatedGraphClientSchema } = federateSubgraphsSuccess(
+          [fyba],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(
+          validate(
+            federatedGraphClientSchema,
+            parse('{ search { ... on Secret { id title } ... on Node { id } ... on Public { id } } }'),
+          ),
+        ).toStrictEqual([]);
+        expect(fieldConfigurations).toHaveLength(3);
+        expect(fieldConfigurations).toEqual(
+          expect.arrayContaining([
+            {
+              argumentNames: [],
+              fieldName: 'id',
+              typeName: 'Secret',
+              requiresAuthentication: false,
+              requiredPolicies: [['staff']],
+              requiredScopes: [['view']],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'title',
+              typeName: 'Secret',
+              requiresAuthentication: false,
+              requiredPolicies: [['staff', 'editor']],
+              requiredScopes: [['view', 'read']],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'id',
+              typeName: 'Node',
+              requiresAuthentication: false,
+              requiredPolicies: [['staff']],
+              requiredScopes: [['view']],
+            },
+          ]),
+        );
+      });
+
+      test('that fields on an object outside a union inherit its requirements once', () => {
+        const { fieldConfigurations } = federateSubgraphsSuccess([fyca], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toHaveLength(4);
+        expect(fieldConfigurations).toEqual(
+          expect.arrayContaining([
+            {
+              argumentNames: [],
+              fieldName: 'account',
+              typeName: 'Query',
+              requiresAuthentication: true,
+              requiredScopes: [['view'], ['admin']],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'id',
+              typeName: 'Account',
+              requiresAuthentication: true,
+              requiredScopes: [['view'], ['admin']],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'next',
+              typeName: 'Account',
+              requiresAuthentication: true,
+              requiredScopes: [
+                ['view', 'read'],
+                ['admin', 'read'],
+              ],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'status',
+              typeName: 'Account',
+              requiresAuthentication: true,
+              requiredScopes: [
+                ['status', 'view', 'read'],
+                ['status', 'admin', 'read'],
+              ],
+            },
+          ]),
+        );
+      });
+
+      function expectSharedQueryRequirements(subgraphs: Subgraph[]) {
+        const { fieldConfigurations, federatedGraphClientSchema } = federateSubgraphsSuccess(
+          subgraphs,
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(validate(federatedGraphClientSchema, parse('{ report status }'))).toStrictEqual([]);
+        expect(validate(federatedGraphClientSchema, parse('{ ... on Query { report status } }'))).toStrictEqual([]);
+        expect(fieldConfigurations).toHaveLength(2);
+        expect(fieldConfigurations).toEqual(
+          expect.arrayContaining([
+            {
+              argumentNames: [],
+              fieldName: 'report',
+              typeName: 'Query',
+              requiresAuthentication: true,
+              requiredPolicies: [['staff']],
+              requiredScopes: [['root', 'read']],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'status',
+              typeName: 'Query',
+              requiresAuthentication: true,
+              requiredPolicies: [['staff']],
+              requiredScopes: [['root']],
+            },
+          ]),
+        );
+      }
+
+      test('that a shared Query type protects fields from both subgraphs in either order', () => {
+        expectSharedQueryRequirements([fyaa, fyab]);
+        expectSharedQueryRequirements([fyab, fyaa]);
+      });
+
+      test('that custom mutation and subscription types protect their fields under their normalized names', () => {
+        const { fieldConfigurations } = federateSubgraphsSuccess([fyda], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toHaveLength(2);
+        expect(fieldConfigurations).toEqual(
+          expect.arrayContaining([
+            {
+              argumentNames: [],
+              fieldName: 'write',
+              typeName: 'Mutation',
+              requiresAuthentication: false,
+              requiredScopes: [['write']],
+            },
+            {
+              argumentNames: [],
+              fieldName: 'events',
+              typeName: 'Subscription',
+              requiresAuthentication: true,
+              requiredPolicies: [['staff']],
+            },
+          ]),
+        );
+      });
+    });
+
+    function expectStaffPolicyAndViewScope(fields: FieldConfiguration[], typeName: string, fieldName: string) {
+      expect(fields).toContainEqual({
+        argumentNames: [],
+        fieldName,
+        typeName,
+        requiresAuthentication: false,
+        requiredPolicies: [['staff']],
+        requiredScopes: [['view']],
+      });
+    }
+
     describe('Interface field return types', () => {
-      function expectProtectedChild(subgraph: Subgraph) {
+      function expectProtectedChild(subgraph: Subgraph, protectedIdTypes: string[]) {
         const { fieldConfigurations } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'child',
-            requiredPolicies: [['staff']],
-            requiredScopes: [['view']],
-            requiresAuthentication: false,
-            typeName: 'Impl',
-          },
-          {
-            argumentNames: [],
-            fieldName: 'child',
-            requiredPolicies: [['staff']],
-            requiredScopes: [['view']],
-            requiresAuthentication: false,
-            typeName: 'Parent',
-          },
-        ]);
+        expect(fieldConfigurations).toHaveLength(2 + protectedIdTypes.length);
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Impl', 'child');
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Parent', 'child');
+        for (const typeName of protectedIdTypes) {
+          expectStaffPolicyAndViewScope(fieldConfigurations, typeName, 'id');
+        }
       }
 
       test('that Parent.child inherits the requirements of the union member returned by Impl.child', () => {
-        expectProtectedChild(fwaa);
+        expectProtectedChild(fwaa, ['Secret']);
       });
 
       test('that Parent.child and Impl.child inherit the same return type requirements only once', () => {
-        expectProtectedChild(fwba);
+        expectProtectedChild(fwba, ['Secret']);
       });
 
       test('that matching field and return type requirements appear only once on Parent.child and Impl.child', () => {
-        expectProtectedChild(fwca);
+        expectProtectedChild(fwca, ['Secret']);
       });
 
       test('that Parent.child inherits the requirements of a protected object implementing its return interface', () => {
-        expectProtectedChild(fwda);
+        expectProtectedChild(fwda, ['Secret', 'Choice']);
       });
 
       test('that Parent.child inherits the requirements of a narrower interface without restricting Query.choice', () => {
-        expectProtectedChild(fwea);
+        expectProtectedChild(fwea, []);
       });
 
       test('that Parent.child combines field and return type rules without passing them back to Other.child', () => {
@@ -2830,6 +3049,14 @@ describe('Authorization directives tests', () => {
             requiredScopes: [['view', 'read', 'detail']],
             requiresAuthentication: false,
             typeName: 'Impl',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            requiredPolicies: [['staff']],
+            requiredScopes: [['view']],
+            requiresAuthentication: false,
+            typeName: 'Secret',
           },
           {
             argumentNames: [],
@@ -2882,6 +3109,12 @@ describe('Authorization directives tests', () => {
       test('that a list of authenticated objects makes the corresponding interface field require authentication', () => {
         const { fieldConfigurations } = federateSubgraphsSuccess([fwga], ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'id',
+            requiresAuthentication: true,
+            typeName: 'Secret',
+          },
           {
             argumentNames: [],
             fieldName: 'children',
@@ -3061,6 +3294,21 @@ describe('Authorization directives tests', () => {
           fieldName: 'name',
           typeName: 'Object',
           requiresAuthentication: true,
+          requiredScopes: [['b']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Object',
+          requiresAuthentication: false,
+          requiredScopes: [['b']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Object',
+          requiresAuthentication: false,
+          requiredScopes: [['b']],
         },
         {
           argumentNames: [],
@@ -3094,6 +3342,27 @@ describe('Authorization directives tests', () => {
     test('that the federated graph and its router configuration are generated correctly', () => {
       const result = federateSubgraphsSuccess([fca, fcb], ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.fieldConfigurations).toStrictEqual([
+        {
+          argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['b']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'name',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['b']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['b']],
+        },
         {
           argumentNames: [],
           fieldName: 'entities',
@@ -3321,31 +3590,71 @@ describe('Authorization directives tests', () => {
       expect(result.fieldConfigurations).toStrictEqual([
         {
           argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Interface',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
+        },
+        {
+          argumentNames: [],
           fieldName: 'scalar',
           typeName: 'Interface',
           requiresAuthentication: false,
-          requiredScopes: [['j', 'e']],
+          requiredScopes: [
+            ['j', 'e', 'b'],
+            ['j', 'e', 'd'],
+          ],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Interface',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
         },
         {
           argumentNames: [],
           fieldName: 'scalarTwo',
           typeName: 'Interface',
           requiresAuthentication: false,
-          requiredScopes: [['j', 'e']],
+          requiredScopes: [
+            ['j', 'e', 'b'],
+            ['j', 'e', 'd'],
+          ],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Entity',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
         },
         {
           argumentNames: [],
           fieldName: 'scalar',
           typeName: 'Entity',
           requiresAuthentication: false,
-          requiredScopes: [['j', 'e']],
+          requiredScopes: [
+            ['j', 'e', 'b'],
+            ['j', 'e', 'd'],
+          ],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Entity',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
         },
         {
           argumentNames: [],
           fieldName: 'scalarTwo',
           typeName: 'Entity',
           requiresAuthentication: false,
-          requiredScopes: [['j', 'e']],
+          requiredScopes: [
+            ['j', 'e', 'b'],
+            ['j', 'e', 'd'],
+          ],
         },
         {
           argumentNames: [],
@@ -3411,31 +3720,71 @@ describe('Authorization directives tests', () => {
       expect(result.fieldConfigurations).toStrictEqual([
         {
           argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Interface',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Interface',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
+        },
+        {
+          argumentNames: [],
           fieldName: 'scalarTwo',
           typeName: 'Interface',
           requiresAuthentication: false,
-          requiredScopes: [['e', 'j']],
+          requiredScopes: [
+            ['e', 'j', 'b'],
+            ['e', 'j', 'd'],
+          ],
         },
         {
           argumentNames: [],
           fieldName: 'scalar',
           typeName: 'Interface',
           requiresAuthentication: false,
-          requiredScopes: [['e', 'j']],
+          requiredScopes: [
+            ['e', 'j', 'b'],
+            ['e', 'j', 'd'],
+          ],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Entity',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Entity',
+          requiresAuthentication: false,
+          requiredScopes: [['b'], ['d']],
         },
         {
           argumentNames: [],
           fieldName: 'scalarTwo',
           typeName: 'Entity',
           requiresAuthentication: false,
-          requiredScopes: [['e', 'j']],
+          requiredScopes: [
+            ['e', 'j', 'b'],
+            ['e', 'j', 'd'],
+          ],
         },
         {
           argumentNames: [],
           fieldName: 'scalar',
           typeName: 'Entity',
           requiresAuthentication: false,
-          requiredScopes: [['e', 'j']],
+          requiredScopes: [
+            ['e', 'j', 'b'],
+            ['e', 'j', 'd'],
+          ],
         },
         {
           argumentNames: [],
@@ -3505,18 +3854,39 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: true,
           requiredScopes: [
-            ['f', 'c'],
-            ['f', 'd'],
-            ['e', 'c'],
-            ['e', 'd'],
+            ['f', 'b', 'a', 'c'],
+            ['f', 'b', 'a', 'd'],
+            ['e', 'b', 'a', 'c'],
+            ['e', 'b', 'a', 'd'],
           ],
         },
         {
           argumentNames: [],
           fieldName: 'isEntity',
           typeName: 'Entity',
-          requiresAuthentication: false,
-          requiredScopes: [['e']],
+          requiresAuthentication: true,
+          requiredScopes: [['b', 'a', 'e']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['b', 'a']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'name',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['b', 'a']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['b', 'a']],
         },
         {
           argumentNames: [],
@@ -3560,18 +3930,39 @@ describe('Authorization directives tests', () => {
           typeName: 'Entity',
           requiresAuthentication: true,
           requiredScopes: [
-            ['f', 'c'],
-            ['f', 'd'],
-            ['e', 'c'],
-            ['e', 'd'],
+            ['f', 'a', 'b', 'c'],
+            ['f', 'a', 'b', 'd'],
+            ['e', 'a', 'b', 'c'],
+            ['e', 'a', 'b', 'd'],
           ],
         },
         {
           argumentNames: [],
           fieldName: 'isEntity',
           typeName: 'Entity',
-          requiresAuthentication: false,
-          requiredScopes: [['e']],
+          requiresAuthentication: true,
+          requiredScopes: [['a', 'b', 'e']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'id',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['a', 'b']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'name',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['a', 'b']],
+        },
+        {
+          argumentNames: [],
+          fieldName: 'age',
+          typeName: 'Entity',
+          requiresAuthentication: true,
+          requiredScopes: [['a', 'b']],
         },
         {
           argumentNames: [],
@@ -3606,80 +3997,119 @@ describe('Authorization directives tests', () => {
       );
     });
 
+    const interfaceObjectFieldConfigurations = [
+      {
+        argumentNames: [],
+        fieldName: 'newField',
+        typeName: 'Interface',
+        requiresAuthentication: true,
+        requiredScopes: [['b']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'id',
+        typeName: 'Interface',
+        requiresAuthentication: true,
+        requiredScopes: [['b']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'scalar',
+        typeName: 'Interface',
+        requiresAuthentication: true,
+        requiredScopes: [
+          ['d', 'b'],
+          ['e', 'b'],
+        ],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'newField',
+        typeName: 'EntityOne',
+        requiresAuthentication: true,
+        requiredScopes: [['b']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'id',
+        typeName: 'EntityOne',
+        requiresAuthentication: false,
+        requiredScopes: [['b']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'name',
+        typeName: 'EntityOne',
+        requiresAuthentication: false,
+        requiredScopes: [['b']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'scalar',
+        typeName: 'EntityOne',
+        requiresAuthentication: true,
+        requiredScopes: [
+          ['d', 'b'],
+          ['e', 'b'],
+        ],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'newField',
+        typeName: 'EntityTwo',
+        requiresAuthentication: true,
+      },
+      {
+        argumentNames: [],
+        fieldName: 'id',
+        typeName: 'EntityTwo',
+        requiresAuthentication: true,
+      },
+      {
+        argumentNames: [],
+        fieldName: 'age',
+        typeName: 'EntityTwo',
+        requiresAuthentication: true,
+      },
+      {
+        argumentNames: [],
+        fieldName: 'scalar',
+        typeName: 'EntityTwo',
+        requiresAuthentication: true,
+        requiredScopes: [['d'], ['e']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'id',
+        typeName: 'EntityThree',
+        requiresAuthentication: true,
+      },
+      {
+        argumentNames: [],
+        fieldName: 'isEntity',
+        typeName: 'EntityThree',
+        requiresAuthentication: false,
+        requiredScopes: [['b']],
+      },
+      {
+        argumentNames: [],
+        fieldName: 'newField',
+        typeName: 'EntityThree',
+        requiresAuthentication: true,
+      },
+      {
+        argumentNames: [],
+        fieldName: 'scalar',
+        typeName: 'EntityThree',
+        requiresAuthentication: true,
+        requiredScopes: [['d'], ['e']],
+      },
+    ];
+
     test('that the federated graph and its router configuration are generated correctly with interface objects #1.1', () => {
       const result = federateSubgraphsSuccess([fga, fgb], ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.fieldConfigurations).toStrictEqual([
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'Interface',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'id',
-          typeName: 'Interface',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'Interface',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'EntityOne',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'EntityOne',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'EntityTwo',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'EntityTwo',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'id',
-          typeName: 'EntityThree',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'isEntity',
-          typeName: 'EntityThree',
-          requiresAuthentication: false,
-          requiredScopes: [['b']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'EntityThree',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'EntityThree',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
+        ...interfaceObjectFieldConfigurations,
         {
           argumentNames: [],
           fieldName: 'entities',
@@ -3735,77 +4165,7 @@ describe('Authorization directives tests', () => {
     test('that the federated graph and its router configuration are generated correctly with interface objects #1.2', () => {
       const result = federateSubgraphsSuccess([fgb, fga], ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.fieldConfigurations).toStrictEqual([
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'Interface',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'id',
-          typeName: 'Interface',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'Interface',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'EntityOne',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'EntityOne',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'EntityTwo',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'EntityTwo',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'id',
-          typeName: 'EntityThree',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'isEntity',
-          typeName: 'EntityThree',
-          requiresAuthentication: false,
-          requiredScopes: [['b']],
-        },
-        {
-          argumentNames: [],
-          fieldName: 'newField',
-          typeName: 'EntityThree',
-          requiresAuthentication: true,
-        },
-        {
-          argumentNames: [],
-          fieldName: 'scalar',
-          typeName: 'EntityThree',
-          requiresAuthentication: true,
-          requiredScopes: [['d'], ['e']],
-        },
+        ...interfaceObjectFieldConfigurations,
         {
           argumentNames: [],
           fieldName: 'entities',
@@ -3863,14 +4223,7 @@ describe('Authorization directives tests', () => {
         const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
         expect(fieldConfigurations).toHaveLength(typeNames.length);
         for (const typeName of typeNames) {
-          expect(fieldConfigurations).toContainEqual({
-            argumentNames: [],
-            fieldName: 'title',
-            typeName,
-            requiresAuthentication: false,
-            requiredPolicies: [['staff']],
-            requiredScopes: [['view']],
-          });
+          expectStaffPolicyAndViewScope(fieldConfigurations, typeName, 'title');
         }
       }
 
@@ -3902,27 +4255,15 @@ describe('Authorization directives tests', () => {
 
       function expectRootTypeRequirements(subgraphs: Subgraph[]) {
         const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
-        expect(fieldConfigurations).toStrictEqual([
-          {
-            argumentNames: [],
-            fieldName: 'self',
-            typeName: 'Query',
-            requiresAuthentication: false,
-            requiredPolicies: [['staff']],
-            requiredScopes: [['view']],
-          },
-          {
-            argumentNames: [],
-            fieldName: 'directory',
-            typeName: 'Query',
-            requiresAuthentication: false,
-            requiredPolicies: [['staff']],
-            requiredScopes: [['view']],
-          },
-        ]);
+        expect(fieldConfigurations).toHaveLength(5);
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Query', 'title');
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Query', 'self');
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Query', 'directory');
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Query', 'unrelated');
+        expectStaffPolicyAndViewScope(fieldConfigurations, 'Directory', 'title');
       }
 
-      test('that only fields returning the custom root or its interface inherit the root type requirements', () => {
+      test('that a custom root protects every merged Query field and Directory.title while Root.title stays public', () => {
         expectRootTypeRequirements([fxda, fxab]);
         expectRootTypeRequirements([fxab, fxda]);
       });
@@ -5694,6 +6035,95 @@ const fxda: Subgraph = {
       title: String
       self: Root
       directory: Directory
+    }
+  `),
+};
+
+const fyaa: Subgraph = {
+  name: 'fyaa',
+  url: '',
+  definitions: parse(`
+    type Query @authenticated @requiresScopes(scopes: [["root"]]) @policy(policies: [["staff"]]) {
+      report: String @requiresScopes(scopes: [["read"]])
+    }
+  `),
+};
+
+const fyab: Subgraph = {
+  name: 'fyab',
+  url: '',
+  definitions: parse(`
+    type Query {
+      status: String
+    }
+  `),
+};
+
+const fyba: Subgraph = {
+  name: 'fyba',
+  url: '',
+  definitions: parse(`
+    type Query {
+      search: SearchResult
+    }
+
+    union SearchResult = Secret | Public
+
+    interface Node {
+      id: ID!
+    }
+
+    type Secret implements Node @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+      title: String @requiresScopes(scopes: [["read"]]) @policy(policies: [["editor"]])
+    }
+
+    type Public implements Node {
+      id: ID!
+    }
+  `),
+};
+
+const fyca: Subgraph = {
+  name: 'fyca',
+  url: '',
+  definitions: parse(`
+    type Query {
+      account: Account
+    }
+
+    type Account @authenticated @requiresScopes(scopes: [["view"], ["admin"]]) {
+      id: ID!
+      next: Account @requiresScopes(scopes: [["read"]])
+      status: Status @requiresScopes(scopes: [["read"]])
+    }
+
+    enum Status @requiresScopes(scopes: [["status"]]) {
+      ACTIVE
+    }
+  `),
+};
+
+const fyda: Subgraph = {
+  name: 'fyda',
+  url: '',
+  definitions: parse(`
+    schema {
+      query: Query
+      mutation: Write
+      subscription: Stream
+    }
+
+    type Query {
+      version: String
+    }
+
+    type Write @requiresScopes(scopes: [["write"]]) {
+      write: String
+    }
+
+    type Stream @authenticated @policy(policies: [["staff"]]) {
+      events: String
     }
   `),
 };

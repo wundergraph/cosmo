@@ -1,12 +1,12 @@
 ---
 title: "Authorization on interface fields"
-description: "How @requiresScopes and @policy apply to interface fields, implementations and fields contributed by interface objects."
+description: "How @authenticated, @requiresScopes, and @policy apply to interface fields, implementations, and fields contributed by interface objects."
 icon: "diagram-project"
 ---
 
-Adding a requirement to an object field can change the authorization requirements of existing operations that select the field through an interface. Operations that select the field directly on another implementation retain their original requirements.
+Adding a requirement to an object field or object type can change the authorization requirements of existing operations that select the matching interface field. Direct selections on another implementation use that implementation's own effective requirements.
 
-Composition applies [@requiresScopes](/federation/directives/requiresscopes) and [@policy](/federation/directives/policy) independently. An operation must satisfy both when both apply.
+An operation must satisfy every applicable authorization requirement. See [@authenticated](/federation/directives/authenticated), [@requiresScopes](/federation/directives/requiresscopes), and [@policy](/federation/directives/policy).
 
 ## Example schema
 
@@ -94,6 +94,67 @@ query ExpenseBodies {
 If `Memo` is the only implementation, a request with the `read:documents` scope and the `workspaceMember` grant satisfies both `MemoBodies` and `DocumentBodies`. Adding `ExpenseReport` with the directives above changes the requirements for `DocumentBodies` without changing its operation text. The same request still satisfies `MemoBodies`.
 
 When adding an implementation or restricting an existing field, review operations that select the corresponding interface field. An operation that selects only `documents { id }` needs no additional grants from this change.
+
+## Object type requirements
+
+An object's authorization requirements apply to every field on the object and every field that returns it, including lists. Each field combines those requirements with its own directives. If a field returns its enclosing object, the object's requirements apply once.
+
+An interface field inherits the combined requirements of its implementations' matching fields. A directive on the interface type itself applies to fields that return the interface. Type-level directives stay on their types in the federated schema.
+
+```graphql
+interface Note {
+  id: ID!
+}
+
+type PrivateNote implements Note @requiresScopes(scopes: [["read:private"]]) {
+  id: ID!
+  title: String @requiresScopes(scopes: [["read:title"]])
+}
+
+type PublicNote implements Note {
+  id: ID!
+}
+
+union SearchResult = PrivateNote | PublicNote
+
+type Query {
+  search: SearchResult
+  note: Note
+}
+```
+
+`PrivateNote.id` and the matching `Note.id` both require `read:private`. `PrivateNote.title` requires both `read:private` and `read:title`. `Query.search` and `PublicNote.id` are public. `Query.note` requires `read:private` because its return type, `Note`, can resolve to `PrivateNote`.
+
+```graphql
+query PrivateResult {
+  search {
+    ... on PrivateNote {
+      id
+      title
+    }
+  }
+}
+
+query NoteResult {
+  search {
+    ... on Note {
+      id
+    }
+  }
+}
+
+query PublicResult {
+  search {
+    ... on PublicNote {
+      id
+    }
+  }
+}
+```
+
+After recomposition, existing operations can require additional authorization if they select fields on a protected object or matching fields on an interface, including selections in fragments on unions.
+
+Directives on `Query`, `Mutation`, and `Subscription` apply to all fields on the corresponding federated root after composition maps any custom root type names. A directive in one subgraph also covers root fields contributed by other subgraphs. See the [operation root types example](/federation/directives/requiresscopes#operation-root-types).
 
 ## Objects that implement multiple interfaces
 

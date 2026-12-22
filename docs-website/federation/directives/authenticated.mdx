@@ -91,9 +91,7 @@ query {
 
 ### Declaration on the "type level" (Enums, Interfaces, Objects, and Scalars)
 
-When `@authenticated` is declared on the "type level", _all_ field definitions with that named type (the innermost
-response type name) will require authentication to access.
-For example, consider the following federated schema:
+A type-level `@authenticated` directive applies to every field that returns the type, including lists of that type. On an object, it also applies to every field defined on the object. The directive stays on the type in the federated schema.
 
 ```graphql
 enum Enum @authenticated {
@@ -122,18 +120,10 @@ type Query {
   interfaces: [Interface!]!
   objectAs: [ObjectA!]!
   objectBs: [ObjectB!]!
-  scalars:[Scalar!]!
+  scalars: [Scalar!]!
 }
 ```
 
-Above, `@authenticated` has been declared on:
-
-1. The Enum "Enum"
-2. The Interface "Interface"
-3. The Object "ObjectB"
-4. The Scalar "Scalar"
-
-Consider now the following operation:
 ```graphql
 query {
   enums # requires authentication
@@ -146,19 +136,16 @@ query {
     scalar # requires authentication
   }
   objectBs { # requires authentication
-    id # does not require authentication
-    name # does not require authentication
+    id # requires authentication
+    name # requires authentication
   }
   scalars # requires authentication
 }
 ```
 
-1. `Query.enums` requires authentication because it returns type "Enum", which is declared `@authenticated`.
-2. `Query.interfaces` requires authentication because it returns type "Interface", which is declared `@authenticated`.
-3. `Query.objectAs.enum` requires authentication because it returns type "Enum", which is declared `@authenticated`.
-4. `Query.objectAs.scalar` requires authentication because it returns type "Scalar", which is declared `@authenticated`.
-5. `Query.objectBs` requires authentication because it returns type "ObjectB", which is declared `@authenticated`.
-6. `Query.scalars` requires authentication because it returns type "Scalar", which is declared `@authenticated`.
+`Query.objectBs` inherits the requirement from its return type. `ObjectB.id` and `ObjectB.name` inherit it from their enclosing object. Existing operations can require authentication after recomposition if they select fields on objects already marked `@authenticated`.
+
+In a fragment on a union, a selection on the object or a matching interface field inherits the object's authentication requirement. See [Authorization on interface fields](/federation/interface-field-authorization#object-type-requirements).
 
 ## Federation
 
@@ -190,6 +177,10 @@ type Query {
   ids: [ID!]! @authenticated # @authenticated is persisted from subgraph-a
 }
 ```
+
+### Operation root types
+
+Declaring `@authenticated` on `Query`, `Mutation`, or `Subscription` requires authentication for every field on that root in the federated schema, including fields contributed by other subgraphs. This also applies when subgraphs use custom root type names. To protect individual root fields, declare the directive on those field definitions.
 
 ## Errors
 

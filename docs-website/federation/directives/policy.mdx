@@ -33,7 +33,10 @@ On a router with `@policy` support, register a module that implements `PolicyDec
 ### Supported locations
 
 - **Field definitions** on objects and interfaces. The requirement applies to that field.
-- **Objects, interfaces, enums and scalars**. The requirement applies to fields that return the type, including lists of that type. For example, a policy on `Invoice` applies to both `invoice: Invoice` and `invoices: [Invoice!]!`.
+- **Objects**. The requirement applies to every field on the object and every field that returns it, including lists. A policy on `Invoice` applies to `Invoice.total`, `invoice: Invoice`, and `invoices: [Invoice!]!`.
+- **Interfaces, enums and scalars**. The requirement applies to fields that return the type, including lists of that type.
+
+The request must satisfy policy requirements from the field, its enclosing object, and its return type. Type-level directives stay on their types in the federated schema. After recomposition, fields on objects with existing type-level directives can require additional policy grants.
 
 ## Examples
 
@@ -83,4 +86,8 @@ query MemoBody {
 
 Composition combines requirements from different subgraphs with AND. If one subgraph requires `workspaceMember` and another requires `billingAdmin` on the same field, the field requires both policies.
 
-An implementation can also add requirements to an interface field. See [Authorization on interface fields](/federation/interface-field-authorization).
+The effective policies on an implementation field also apply to the matching interface field, including in fragments on a union. See [Authorization on interface fields](/federation/interface-field-authorization#object-type-requirements).
+
+### Operation root types
+
+A policy on `Query`, `Mutation`, or `Subscription` applies to every field on that root in the federated schema, including fields contributed by other subgraphs. This also applies to custom root type names. To restrict individual root fields, declare `@policy` on those field definitions.

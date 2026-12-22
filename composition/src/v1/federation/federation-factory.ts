@@ -2620,6 +2620,29 @@ export class FederationFactory {
     }
   }
 
+  // Applies each object's requirements to all its fields, including fields contributed by other subgraphs.
+  // A union can expose an object without any field returning that object directly.
+  // Here, { choice { ... on Secret { id } } } requires "view" on Secret.id while Public.id stays public.
+  //
+  // type Query { choice: Choice }
+  // union Choice = Secret | Public
+  // type Secret @requiresScopes(scopes: [["view"]]) { id: ID! }
+  // type Public { id: ID! }
+  private applyObjectTypeRequirements() {
+    for (const [typeName, authData] of this.authorizationDataByParentTypeName) {
+      if (!hasAuthorizationRequirements(authData)) {
+        continue;
+      }
+      const object = this.parentDefinitionDataByTypeName.get(typeName);
+      if (!isObjectDefinitionData(object)) {
+        continue;
+      }
+      for (const fieldName of object.fieldDataByName.keys()) {
+        this.applyTypeRequirementsToField(typeName, fieldName, authData);
+      }
+    }
+  }
+
   // Checks whether an object field returns a different named type than the same field on any implemented interface.
   // Schema validation checks the full return type, but only the named type supplies authorization requirements.
   private narrowsInterfaceField(parentTypeName: TypeName, fieldName: FieldName, namedTypeName: TypeName): boolean {
@@ -2673,8 +2696,12 @@ export class FederationFactory {
           continue;
         }
         const [parentTypeName, fieldName] = segments;
+        // A self-returning object field already inherited this rule from its parent.
+        if (parentTypeName === typeName && isObjectDefinitionData(this.parentDefinitionDataByTypeName.get(typeName))) {
+          continue;
+        }
         if (this.narrowsInterfaceField(parentTypeName, fieldName, typeName)) {
-          this.applyReturnTypeRequirements(parentTypeName, fieldName, returnTypeAuthData);
+          this.applyTypeRequirementsToField(parentTypeName, fieldName, returnTypeAuthData);
         } else {
           // Preserve discovery order so field configurations and errors keep their existing order.
           remainingFields.push({ parentTypeName, fieldName, returnTypeAuthData });
@@ -2684,12 +2711,12 @@ export class FederationFactory {
     return remainingFields;
   }
 
-  // Combines the field and return type requirements in inheritedData for the router's field configuration.
-  // The schema printer reads field directives from originalData, so return type directives stay on the type.
-  private applyReturnTypeRequirements(
+  // Merges a parent or return type's requirements into the router configuration for one field.
+  // The schema printer reads originalData, so inherited directives stay on the type in the federated schema.
+  private applyTypeRequirementsToField(
     parentTypeName: TypeName,
     fieldName: FieldName,
-    returnTypeAuthData: AuthorizationData,
+    typeAuthData: AuthorizationData,
   ) {
     const parentAuthData = getValueOrDefault(this.authorizationDataByParentTypeName, parentTypeName, () =>
       newAuthorizationData(parentTypeName),
@@ -2697,9 +2724,9 @@ export class FederationFactory {
     const { inheritedData } = getValueOrDefault(parentAuthData.fieldAuthDataByFieldName, fieldName, () =>
       newFieldAuthorizationData(fieldName),
     );
-    inheritedData.requiresAuthentication ||= returnTypeAuthData.requiresAuthentication;
+    inheritedData.requiresAuthentication ||= typeAuthData.requiresAuthentication;
     const mergeTypeRequirements = (key: RequirementKey, invalidCoords: Set<string>) => {
-      const result = mergeRequiredScopesByAND(inheritedData[key], returnTypeAuthData[key]);
+      const result = mergeRequiredScopesByAND(inheritedData[key], typeAuthData[key]);
       if (result.success) {
         inheritedData[key] = result.scopes;
       } else {
@@ -2828,24 +2855,28 @@ export class FederationFactory {
     // type Query { roles: [RoleType!]! }
     this.pushInterfaceFieldAuthDataToImplementations();
 
-    // Step 2. Derive interface type rules from the implementing types.
+    // Step 2. Apply each object's own requirements to its fields.
+    // Engineer.title now requires both "employee" and "staff". Operator.title still has no requirements.
+    this.applyObjectTypeRequirements();
+
+    // Step 3. Derive interface type rules from the implementing types.
     // RoleType inherits "employee" from Engineer before any field returning RoleType inherits its rules.
     // The "staff" rule belongs to title, so it does not apply to RoleType itself.
     this.deriveInterfaceAuthDataFromImplementations('type');
 
-    // Step 3. Apply narrower return type rules before interface fields inherit from their implementations.
+    // Step 4. Apply narrower return type rules before interface fields inherit from their implementations.
     const remainingFields = this.applyNarrowedReturnTypeRequirements();
 
-    // Step 4. Combine the effective implementation field rules on each matching interface field.
-    // RoleType.title now requires "staff" because a selection through RoleType can resolve to Engineer.title.
-    // Copying the combined rules back to the objects would incorrectly require "staff" on Operator.title.
+    // Step 5. Combine the effective implementation field rules on each matching interface field.
+    // RoleType.title requires both "employee" and "staff" because it can resolve to Engineer.title.
+    // Copying those rules back to the objects would incorrectly restrict Operator.title.
     this.deriveInterfaceAuthDataFromImplementations('fields');
 
-    // Step 5. Apply return type rules to the remaining fields.
-    // Query.roles inherits "employee" from RoleType, and { roles { title } } also requires "staff" on RoleType.title.
+    // Step 6. Apply return type rules to the remaining fields.
+    // Query.roles inherits "employee" from RoleType even if the operation never selects title.
     // Fields with matching return types inherit the same rules directly, avoiding repeated merges on the interface.
     for (const { parentTypeName, fieldName, returnTypeAuthData } of remainingFields) {
-      this.applyReturnTypeRequirements(parentTypeName, fieldName, returnTypeAuthData);
+      this.applyTypeRequirementsToField(parentTypeName, fieldName, returnTypeAuthData);
     }
 
     this.generateTagData();
