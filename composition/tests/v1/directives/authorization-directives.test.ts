@@ -2766,6 +2766,146 @@ describe('Authorization directives tests', () => {
       });
     });
 
+    describe('Interface field return types', () => {
+      function expectProtectedChild(subgraph: Subgraph) {
+        const { fieldConfigurations } = federateSubgraphsSuccess([subgraph], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'child',
+            requiredPolicies: [['staff']],
+            requiredScopes: [['view']],
+            requiresAuthentication: false,
+            typeName: 'Impl',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'child',
+            requiredPolicies: [['staff']],
+            requiredScopes: [['view']],
+            requiresAuthentication: false,
+            typeName: 'Parent',
+          },
+        ]);
+      }
+
+      test('that Parent.child inherits the requirements of the union member returned by Impl.child', () => {
+        expectProtectedChild(fwaa);
+      });
+
+      test('that Parent.child and Impl.child inherit the same return type requirements only once', () => {
+        expectProtectedChild(fwba);
+      });
+
+      test('that matching field and return type requirements appear only once on Parent.child and Impl.child', () => {
+        expectProtectedChild(fwca);
+      });
+
+      test('that Parent.child inherits the requirements of a protected object implementing its return interface', () => {
+        expectProtectedChild(fwda);
+      });
+
+      test('that Parent.child inherits the requirements of a narrower interface without restricting Query.choice', () => {
+        expectProtectedChild(fwea);
+      });
+
+      test('that Parent.child combines field and return type rules without passing them back to Other.child', () => {
+        const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
+          [fwfa],
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'child',
+            requiredPolicies: [['member', 'staff', 'owner']],
+            requiredScopes: [['read', 'view', 'detail']],
+            requiresAuthentication: false,
+            typeName: 'Parent',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'child',
+            requiredPolicies: [['staff', 'member', 'owner']],
+            requiredScopes: [['view', 'read', 'detail']],
+            requiresAuthentication: false,
+            typeName: 'Impl',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'child',
+            requiredPolicies: [['member']],
+            requiredScopes: [['read']],
+            requiresAuthentication: false,
+            typeName: 'Other',
+          },
+        ]);
+        expect(schemaToSortedNormalizedString(federatedGraphSchema)).toBe(
+          normalizeString(
+            SCHEMA_QUERY_DEFINITION +
+              POLICY_DIRECTIVE +
+              REQUIRES_SCOPES_DIRECTIVE +
+              `
+                union Choice = Public | Secret
+
+                type Impl implements Parent {
+                  child: Secret @requiresScopes(scopes: [["read", "detail"]]) @policy(policies: [["member", "owner"]])
+                }
+
+                type Other implements Parent {
+                  child: Public @requiresScopes(scopes: [["read"]]) @policy(policies: [["member"]])
+                }
+
+                interface Parent {
+                  child: Choice @requiresScopes(scopes: [["read", "detail"]]) @policy(policies: [["member", "owner"]])
+                }
+
+                type Public {
+                  id: ID!
+                }
+
+                type Query {
+                  impl: Impl
+                  parent: Parent
+                }
+
+                type Secret @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+                  id: ID!
+                }
+              ` +
+              FEDERATION_POLICY_SCALAR +
+              OPENFED_SCOPE,
+          ),
+        );
+      });
+
+      test('that a list of authenticated objects makes the corresponding interface field require authentication', () => {
+        const { fieldConfigurations } = federateSubgraphsSuccess([fwga], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'children',
+            requiresAuthentication: true,
+            typeName: 'Impl',
+          },
+          {
+            argumentNames: [],
+            fieldName: 'children',
+            requiresAuthentication: true,
+            typeName: 'Parent',
+          },
+        ]);
+      });
+
+      test('that Parent.child rejects 289 independent alternatives from two narrower return types', () => {
+        const { errors } = federateSubgraphsFailure([fwha], ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(errors).toStrictEqual([
+          orScopesLimitError(MAX_OR_SCOPES, ['Parent.child']),
+          orPoliciesLimitError(MAX_OR_POLICIES, ['Parent.child']),
+        ]);
+      });
+    });
+
     test('that RoleType.title combines scopes and policies independently across implementations', () => {
       const { fieldConfigurations, federatedGraphSchema } = federateSubgraphsSuccess(
         [fsba],
@@ -5147,6 +5287,241 @@ const fvaa: Subgraph = {
 
     type Engineer implements RoleType {
       title: String!
+    }
+  `),
+};
+
+const fwaa: Subgraph = {
+  name: 'fwaa',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+      impl: Impl
+    }
+
+    interface Parent {
+      child: Choice
+    }
+
+    type Impl implements Parent {
+      child: Secret
+    }
+
+    union Choice = Secret | Public
+
+    type Secret @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+    }
+
+    type Public {
+      id: ID!
+    }
+  `),
+};
+
+const fwba: Subgraph = {
+  name: 'fwba',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+      impl: Impl
+    }
+
+    type Impl implements Parent {
+      child: Secret
+    }
+
+    interface Parent {
+      child: Secret
+    }
+
+    type Secret @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+    }
+  `),
+};
+
+const fwca: Subgraph = {
+  name: 'fwca',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+      impl: Impl
+    }
+
+    type Impl implements Parent {
+      child: Secret @policy(policies: [["staff"]])
+    }
+
+    interface Parent {
+      child: Secret @requiresScopes(scopes: [["view"]])
+    }
+
+    type Secret @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+    }
+  `),
+};
+
+const fwda: Subgraph = {
+  name: 'fwda',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+      impl: Impl
+    }
+
+    interface Parent {
+      child: Choice
+    }
+
+    type Impl implements Parent {
+      child: Secret
+    }
+
+    interface Choice {
+      id: ID!
+    }
+
+    type Secret implements Choice @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+    }
+
+    type Public implements Choice {
+      id: ID!
+    }
+  `),
+};
+
+const fwea: Subgraph = {
+  name: 'fwea',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+      impl: Impl
+      choice: Choice
+    }
+
+    interface Parent {
+      child: Choice
+    }
+
+    type Impl implements Parent {
+      child: Restricted
+    }
+
+    interface Choice {
+      id: ID!
+    }
+
+    interface Restricted implements Choice @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+    }
+
+    type Secret implements Restricted & Choice {
+      id: ID!
+    }
+
+    type Public implements Choice {
+      id: ID!
+    }
+  `),
+};
+
+const fwfa: Subgraph = {
+  name: 'fwfa',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+      impl: Impl
+    }
+
+    interface Parent {
+      child: Choice @requiresScopes(scopes: [["read"]]) @policy(policies: [["member"]])
+    }
+
+    type Impl implements Parent {
+      child: Secret @requiresScopes(scopes: [["detail"]]) @policy(policies: [["owner"]])
+    }
+
+    type Other implements Parent {
+      child: Public
+    }
+
+    union Choice = Secret | Public
+
+    type Secret @requiresScopes(scopes: [["view"]]) @policy(policies: [["staff"]]) {
+      id: ID!
+    }
+
+    type Public {
+      id: ID!
+    }
+  `),
+};
+
+const fwga: Subgraph = {
+  name: 'fwga',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+    }
+
+    interface Parent {
+      children: [Choice]
+    }
+
+    type Impl implements Parent {
+      children: [Secret!]!
+    }
+
+    union Choice = Secret | Public
+
+    type Secret @authenticated {
+      id: ID!
+    }
+
+    type Public {
+      id: ID!
+    }
+  `),
+};
+
+const fwha: Subgraph = {
+  name: 'fwha',
+  url: '',
+  definitions: parse(`
+    type Query {
+      parent: Parent
+    }
+
+    interface Parent {
+      child: Choice
+    }
+
+    type Engineering implements Parent {
+      child: Engineer
+    }
+
+    type Operations implements Parent {
+      child: Operator
+    }
+
+    union Choice = Engineer | Operator
+
+    type Engineer @requiresScopes(scopes: ${engineerGroups}) @policy(policies: ${engineerGroups}) {
+      id: ID!
+    }
+
+    type Operator @requiresScopes(scopes: ${operatorGroups}) @policy(policies: ${operatorGroups}) {
+      id: ID!
     }
   `),
 };

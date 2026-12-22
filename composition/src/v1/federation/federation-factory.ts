@@ -2617,9 +2617,46 @@ export class FederationFactory {
     }
   }
 
-  pushNamedTypeAuthDataToFields() {
-    for (const [typeName, namedTypeAuthData] of this.authorizationDataByParentTypeName) {
-      if (!hasAuthorizationRequirements(namedTypeAuthData)) {
+  // Checks whether an object field returns a different named type than the same field on any implemented interface.
+  // Schema validation checks the full return type, but only the named type supplies authorization requirements.
+  private narrowsInterfaceField(parentTypeName: TypeName, fieldName: FieldName, namedTypeName: TypeName): boolean {
+    const parent = this.parentDefinitionDataByTypeName.get(parentTypeName);
+    if (!isObjectDefinitionData(parent)) {
+      return false;
+    }
+    for (const interfaceName of parent.implementedInterfaceTypeNames) {
+      const interfaceData = this.parentDefinitionDataByTypeName.get(interfaceName);
+      if (interfaceData?.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
+        continue;
+      }
+      const interfaceField = interfaceData.fieldDataByName.get(fieldName);
+      if (interfaceField && interfaceField.namedTypeName !== namedTypeName) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Applies return type requirements to object fields that narrow an interface field's return type
+  // and returns the other fields with their pending requirements.
+  // We need the narrower type's rules on the object field before we derive the interface field's requirements.
+  //
+  // Choice has no scope, so "view" must pass from Secret to Impl.child before it can reach Parent.child.
+  //
+  // type Query { parent: Parent }
+  // interface Parent { child: Choice }
+  // type Impl implements Parent { child: Secret }
+  // union Choice = Secret | Public
+  // type Secret @requiresScopes(scopes: [["view"]]) { id: ID! }
+  // type Public { id: ID! }
+  private applyNarrowedReturnTypeRequirements() {
+    const remainingFields: Array<{
+      parentTypeName: TypeName;
+      fieldName: FieldName;
+      returnTypeAuthData: AuthorizationData;
+    }> = [];
+    for (const [typeName, returnTypeAuthData] of this.authorizationDataByParentTypeName) {
+      if (!hasAuthorizationRequirements(returnTypeAuthData)) {
         continue;
       }
       const fieldCoords = this.fieldCoordsByNamedTypeName.get(typeName);
@@ -2629,38 +2666,49 @@ export class FederationFactory {
       for (const coords of fieldCoords) {
         // The coords should all be exactly <parentTypeName>.<fieldName>
         const segments = coords.split(LITERAL_PERIOD);
-        switch (segments.length) {
-          case 2: {
-            const parentAuthData = getValueOrDefault(this.authorizationDataByParentTypeName, segments[0], () =>
-              newAuthorizationData(segments[0]),
-            );
-            const fieldAuthData = getValueOrDefault(parentAuthData.fieldAuthDataByFieldName, segments[1], () =>
-              newFieldAuthorizationData(segments[1]),
-            );
-            fieldAuthData.inheritedData.requiresAuthentication ||= namedTypeAuthData.requiresAuthentication;
-            const mergeTypeRequirements = (key: RequirementKey, invalidCoords: Set<string>) => {
-              const result = mergeRequiredScopesByAND(fieldAuthData.inheritedData[key], namedTypeAuthData[key]);
-              if (result.success) {
-                fieldAuthData.inheritedData[key] = result.scopes;
-              } else {
-                invalidCoords.add(coords);
-              }
-            };
-            mergeTypeRequirements('requiredScopes', this.invalidORScopesCoords);
-            mergeTypeRequirements('requiredPolicies', this.invalidORPoliciesCoords);
-            break;
-          }
-          default: {
-            break;
-          }
+        if (segments.length !== 2) {
+          continue;
+        }
+        const [parentTypeName, fieldName] = segments;
+        if (this.narrowsInterfaceField(parentTypeName, fieldName, typeName)) {
+          this.applyReturnTypeRequirements(parentTypeName, fieldName, returnTypeAuthData);
+        } else {
+          // Preserve discovery order so field configurations and errors keep their existing order.
+          remainingFields.push({ parentTypeName, fieldName, returnTypeAuthData });
         }
       }
     }
+    return remainingFields;
   }
 
-  // Pass 1 protects direct selections of object fields with the rules declared on their interfaces.
-  // An object can implement several interfaces, so it must inherit from all of them before
-  // deriveInterfaceAuthDataFromImplementations can determine what each interface selection requires.
+  // Combines the field and return type requirements in inheritedData for the router's field configuration.
+  // The schema printer reads field directives from originalData, so return type directives stay on the type.
+  private applyReturnTypeRequirements(
+    parentTypeName: TypeName,
+    fieldName: FieldName,
+    returnTypeAuthData: AuthorizationData,
+  ) {
+    const parentAuthData = getValueOrDefault(this.authorizationDataByParentTypeName, parentTypeName, () =>
+      newAuthorizationData(parentTypeName),
+    );
+    const { inheritedData } = getValueOrDefault(parentAuthData.fieldAuthDataByFieldName, fieldName, () =>
+      newFieldAuthorizationData(fieldName),
+    );
+    inheritedData.requiresAuthentication ||= returnTypeAuthData.requiresAuthentication;
+    const mergeTypeRequirements = (key: RequirementKey, invalidCoords: Set<string>) => {
+      const result = mergeRequiredScopesByAND(inheritedData[key], returnTypeAuthData[key]);
+      if (result.success) {
+        inheritedData[key] = result.scopes;
+      } else {
+        invalidCoords.add(`${parentTypeName}.${fieldName}`);
+      }
+    };
+    mergeTypeRequirements('requiredScopes', this.invalidORScopesCoords);
+    mergeTypeRequirements('requiredPolicies', this.invalidORPoliciesCoords);
+  }
+
+  // Copies the requirements declared on each interface field to every matching object field.
+  // A direct selection on an object must satisfy the requirements of all interfaces that declare the field.
   pushInterfaceFieldAuthDataToImplementations() {
     for (const [interfaceName, concreteTypeNames] of this.concreteTypeNamesByAbstractTypeName) {
       const interfaceFields = this.authorizationDataByParentTypeName.get(interfaceName)?.fieldAuthDataByFieldName;
@@ -2693,8 +2741,9 @@ export class FederationFactory {
           }
           inherited = true;
         }
-        // Once implementations carry the rule, keeping it here would count it again in pass 2.
-        // Without a matching implementation, this declaration is the only source of the rule.
+        // Clear the interface field's requirements only if a matching object field inherited them.
+        // The object fields already include the declaration when we combine their requirements on the
+        // interface field. Keeping the declaration as a separate input would merge it twice.
         if (inherited) {
           interfaceFields.set(fieldName, newFieldAuthorizationData(fieldName));
         }
@@ -2702,10 +2751,10 @@ export class FederationFactory {
     }
   }
 
-  // Pass 2 combines the requirements of every implementation that can supply an interface field.
-  // Running pushInterfaceFieldAuthDataToImplementations again would impose one object's requirements
-  // on its siblings, as the Operator.title example in federateSubgraphData shows.
-  deriveInterfaceAuthDataFromImplementations() {
+  // For each interface, combines requirements from all objects that implement it.
+  // With 'type', it merges object type requirements into the interface for fields that return that interface.
+  // With 'fields', it combines matching field requirements, including those inherited from narrower return types.
+  deriveInterfaceAuthDataFromImplementations(target: 'type' | 'fields') {
     for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
       if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
         continue;
@@ -2717,13 +2766,14 @@ export class FederationFactory {
           continue;
         }
         const contribution = newAuthorizationData(interfaceData.name);
-        contribution.requiresAuthentication = concreteAuthData.requiresAuthentication;
-        contribution.requiredScopes = concreteAuthData.requiredScopes;
-        contribution.requiredPolicies = concreteAuthData.requiredPolicies;
-        this.collectImplementationFieldRequirements(interfaceData, concreteAuthData, contribution);
-        const hasTypeRequirements = hasAuthorizationRequirements(contribution);
-        const hasFieldRequirements = contribution.fieldAuthDataByFieldName.size > 0;
-        if (hasTypeRequirements || hasFieldRequirements) {
+        if (target === 'type') {
+          contribution.requiresAuthentication = concreteAuthData.requiresAuthentication;
+          contribution.requiredScopes = concreteAuthData.requiredScopes;
+          contribution.requiredPolicies = concreteAuthData.requiredPolicies;
+        } else {
+          this.collectImplementationFieldRequirements(interfaceData, concreteAuthData, contribution);
+        }
+        if (hasAuthorizationRequirements(contribution) || contribution.fieldAuthDataByFieldName.size) {
           requirements.push(contribution);
         }
       }
@@ -2740,6 +2790,8 @@ export class FederationFactory {
     }
   }
 
+  // Collects the requirements of one object's fields that also appear on the interface.
+  // Only fields declared on the interface can be selected directly through it.
   private collectImplementationFieldRequirements(
     interfaceData: InterfaceDefinitionData,
     concreteAuthData: AuthorizationData,
@@ -2758,27 +2810,43 @@ export class FederationFactory {
   federateSubgraphData() {
     this.federateInternalSubgraphData();
 
-    // An @interfaceObject can add fields to implementations. Both passes need those fields in place.
+    // Add fields contributed by @interfaceObject to the implementing objects so those fields can inherit
+    // the interface's requirements.
     this.handleEntityInterfaces();
 
+    // Step 1. Copy declared interface field requirements to matching object fields.
+    // Engineer.title inherits "staff" from StaffRole.title even when selected directly.
+    // Operator.title stays public because RoleType is its only interface and declares no rule on title.
+    //
     // interface StaffRole { title: String! @requiresScopes(scopes: [["staff"]]) }
     // interface RoleType { title: String! }
-    // type Engineer implements RoleType & StaffRole { title: String! }
+    // type Engineer implements RoleType & StaffRole @requiresScopes(scopes: [["employee"]]) { title: String! }
     // type Operator implements RoleType { title: String! }
     // type Query { roles: [RoleType!]! }
-    //
-    // In pass 1, Engineer.title inherits "staff" from StaffRole.title even when selected directly.
-    // In pass 2, RoleType.title requires "staff" because an Engineer can supply the title in { roles { title } }.
-    // Operator.title stays public because Operator implements only RoleType, which declared no scope.
     this.pushInterfaceFieldAuthDataToImplementations();
-    this.deriveInterfaceAuthDataFromImplementations();
+
+    // Step 2. Derive interface type rules from the implementing types.
+    // RoleType inherits "employee" from Engineer before any field returning RoleType inherits its rules.
+    // The "staff" rule belongs to title, so it does not apply to RoleType itself.
+    this.deriveInterfaceAuthDataFromImplementations('type');
+
+    // Step 3. Apply narrower return type rules before interface fields inherit from their implementations.
+    const remainingFields = this.applyNarrowedReturnTypeRequirements();
+
+    // Step 4. Combine the effective implementation field rules on each matching interface field.
+    // RoleType.title now requires "staff" because a selection through RoleType can resolve to Engineer.title.
+    // Copying the combined rules back to the objects would incorrectly require "staff" on Operator.title.
+    this.deriveInterfaceAuthDataFromImplementations('fields');
+
+    // Step 5. Apply return type rules to the remaining fields.
+    // Query.roles inherits "employee" from RoleType, and { roles { title } } also requires "staff" on RoleType.title.
+    // Fields with matching return types inherit the same rules directly, avoiding repeated merges on the interface.
+    for (const { parentTypeName, fieldName, returnTypeAuthData } of remainingFields) {
+      this.applyReturnTypeRequirements(parentTypeName, fieldName, returnTypeAuthData);
+    }
 
     this.generateTagData();
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();
-
-    // Fields inherit the rules of their return type after pass 2 derives the type-level rules for interfaces.
-    // Query.roles stays public here because "staff" applies only to the title field of RoleType.
-    this.pushNamedTypeAuthDataToFields();
   }
 
   validateInterfaceImplementationsAndPushToDocumentDefinitions(
