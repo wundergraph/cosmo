@@ -44,6 +44,7 @@ export class PromptToQueryAllotmentRepository {
     private db: PostgresJsDatabase<typeof schema>,
     private organizationId: string,
     private lockAdapter: Redlock,
+    private defaultBillingPlanId: string | undefined,
   ) {}
 
   async upsertMemberAllotment(input: { organizationMemberId: string; limit: number; resetWindowSeconds: number }) {
@@ -219,7 +220,7 @@ export class PromptToQueryAllotmentRepository {
       }
     }
 
-    const orgRepo = new OrganizationRepository(this.logger, this.db);
+    const orgRepo = new OrganizationRepository(this.logger, this.db, this.defaultBillingPlanId);
     const effectiveFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'prompt-to-query',

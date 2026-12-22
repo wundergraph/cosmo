@@ -80,7 +80,13 @@ export function upsertPromptToQueryAllotment(
       };
     }
 
-    const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(logger, opts.db, org.id, opts.lockAdapter);
+    const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(
+      logger,
+      opts.db,
+      org.id,
+      opts.lockAdapter,
+      opts.billingDefaultPlanId,
+    );
     const result = await ptqAllotmentRepo.upsertMemberAllotment({
       organizationMemberId: orgMember.orgMemberID,
       limit: allotmentParams.data.limit,

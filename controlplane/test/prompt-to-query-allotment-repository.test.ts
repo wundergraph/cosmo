@@ -52,8 +52,21 @@ describe('PromptToQueryAllotmentRepository', () => {
     await afterAllSetup(dbname);
   });
 
-  function repositoryFor(organizationId: string) {
-    return new PromptToQueryAllotmentRepository(logger, db, organizationId, lockAdapter);
+  function repositoryFor(organizationId: string, defaultBillingPlanId?: string) {
+    return new PromptToQueryAllotmentRepository(logger, db, organizationId, lockAdapter, defaultBillingPlanId);
+  }
+
+  async function createPlan(promptToQueryLimit: number) {
+    const [plan] = await db
+      .insert(schema.billingPlans)
+      .values({
+        id: genID('plan'),
+        name: 'Plan',
+        price: 0,
+        features: [{ id: 'prompt-to-query', limit: promptToQueryLimit }],
+      })
+      .returning({ id: schema.billingPlans.id });
+    return plan.id;
   }
 
   /** An organization whose `prompt-to-query` feature has this limit; without one, the feature sets no limit. */
@@ -164,6 +177,17 @@ describe('PromptToQueryAllotmentRepository', () => {
       ok: false,
       details: `Prompt to Query limit of 2 requests reached. It resets at ${resetsAt.toISOString()}.`,
     });
+  });
+
+  test('An organization without a plan of its own is limited by the prompt-to-query limit of the default plan', async () => {
+    const defaultPlanId = await createPlan(1);
+    const organizationId = await createOrganization();
+    const repo = repositoryFor(organizationId, defaultPlanId);
+
+    const results = await reserveRequests(repo, undefined, 2);
+
+    expect(results.map((result) => remainingAfter(result))).toEqual([0, false]);
+    expect((await organizationUsageOf(organizationId)).used).toBe(1);
   });
 
   test('A feature limit of 0 refuses every request without recording usage', async () => {

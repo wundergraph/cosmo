@@ -167,6 +167,7 @@ export class PromptToQueryService {
         this.db,
         this.organizationId,
         this.lockAdapter,
+        this.defaultBillingPlanId,
       );
       const reservationResult = await allotmentRepo.reserveRequest(
         'auth' in authContext ? authContext.userId : undefined,

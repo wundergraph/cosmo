@@ -66,7 +66,13 @@ export function deletePromptToQueryAllotment(
       };
     }
 
-    const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(logger, opts.db, org.id, opts.lockAdapter);
+    const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(
+      logger,
+      opts.db,
+      org.id,
+      opts.lockAdapter,
+      opts.billingDefaultPlanId,
+    );
     if (!(await ptqAllotmentRepo.deleteMemberAllotment(orgMember.orgMemberID))) {
       return {
         response: {
