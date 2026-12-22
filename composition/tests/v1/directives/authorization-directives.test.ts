@@ -1391,13 +1391,61 @@ describe('Authorization directives tests', () => {
 
       function expectSharedTitleRequirements(subgraphs: Subgraph[]) {
         const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
-        const engineerAlternatives = staffAlternatives.map(([role]) => [role, 'engineer']);
-        for (const typeName of ['StaffRole', 'RoleType', 'Engineer', 'Operator']) {
-          const requirements = typeName === 'Operator' ? staffAlternatives : engineerAlternatives;
-          expect(
-            fieldConfigurations.find((field) => field.typeName === typeName && field.fieldName === 'title'),
-          ).toMatchObject({ requiredScopes: requirements, requiredPolicies: requirements });
+        const staffAlternatives = [
+          ['staff0'],
+          ['staff1'],
+          ['staff2'],
+          ['staff3'],
+          ['staff4'],
+          ['staff5'],
+          ['staff6'],
+          ['staff7'],
+          ['staff8'],
+          ['staff9'],
+          ['staff10'],
+          ['staff11'],
+          ['staff12'],
+          ['staff13'],
+          ['staff14'],
+          ['staff15'],
+          ['staff16'],
+        ];
+        const engineerAlternatives = [
+          ['staff0', 'engineer'],
+          ['staff1', 'engineer'],
+          ['staff2', 'engineer'],
+          ['staff3', 'engineer'],
+          ['staff4', 'engineer'],
+          ['staff5', 'engineer'],
+          ['staff6', 'engineer'],
+          ['staff7', 'engineer'],
+          ['staff8', 'engineer'],
+          ['staff9', 'engineer'],
+          ['staff10', 'engineer'],
+          ['staff11', 'engineer'],
+          ['staff12', 'engineer'],
+          ['staff13', 'engineer'],
+          ['staff14', 'engineer'],
+          ['staff15', 'engineer'],
+          ['staff16', 'engineer'],
+        ];
+
+        function expectTitleRequirements(typeName: string, alternatives: string[][]) {
+          expect(fieldConfigurations).toContainEqual({
+            argumentNames: [],
+            fieldName: 'title',
+            typeName,
+            requiresAuthentication: false,
+            requiredScopes: alternatives,
+            requiredPolicies: alternatives,
+          });
         }
+
+        expect(fieldConfigurations).toHaveLength(4);
+        expectTitleRequirements('Engineer', engineerAlternatives);
+        expectTitleRequirements('Operator', staffAlternatives);
+        expectTitleRequirements('StaffRole', engineerAlternatives);
+        expectTitleRequirements('RoleType', engineerAlternatives);
       }
 
       test('that two implementations inherit 17 shared alternatives from an interface field only once', () => {
@@ -4629,8 +4677,7 @@ const foac: Subgraph = {
   `),
 };
 
-const staffAlternatives = Array.from({ length: 17 }, (_, i) => [`staff${i}`]);
-const staffGroups = JSON.stringify(staffAlternatives);
+const staffGroups = authorizationAlternatives('staff', 17);
 const staffTitle = `title: String! @requiresScopes(scopes: ${staffGroups}) @policy(policies: ${staffGroups})`;
 
 function rolesSubgraph(staffRoleField = ''): Subgraph {
