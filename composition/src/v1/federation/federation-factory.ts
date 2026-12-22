@@ -291,6 +291,7 @@ export class FederationFactory {
   executableDirectiveDatasByName: Map<DirectiveName, Array<DirectiveDefinitionData>>;
   errors: Array<Error> = [];
   federatedDirectiveDataByName: Map<DirectiveName, DirectiveDefinitionData>;
+  federatedImplementationsByInterfaceName: Map<InterfaceTypeName, Set<TypeName>>;
   fieldConfigurationByFieldCoords = new Map<string, FieldConfiguration>();
   fieldCoordsByNamedTypeName: Map<TypeName, Set<FieldCoords>>;
   inaccessibleCoords = new Set<string>();
@@ -320,6 +321,7 @@ export class FederationFactory {
     entityInterfaceFederationDataByTypeName,
     executableDirectiveDatasByName,
     federatedDirectiveDataByName,
+    federatedImplementationsByInterfaceName,
     fieldCoordsByNamedTypeName,
     interfaceImplementationTypeNamesByInterfaceTypeName,
     internalGraph,
@@ -334,6 +336,7 @@ export class FederationFactory {
     this.entityDataByTypeName = entityDataByTypeName;
     this.entityInterfaceFederationDataByTypeName = entityInterfaceFederationDataByTypeName;
     this.federatedDirectiveDataByName = federatedDirectiveDataByName;
+    this.federatedImplementationsByInterfaceName = federatedImplementationsByInterfaceName;
     for (const data of FEDERATED_DIRECTIVE_DATAS) {
       this.federatedDirectiveDataByName.set(data.name, data);
     }
@@ -2710,7 +2713,7 @@ export class FederationFactory {
   // Copies the requirements declared on each interface field to every matching object field.
   // A direct selection on an object must satisfy the requirements of all interfaces that declare the field.
   pushInterfaceFieldAuthDataToImplementations() {
-    for (const [interfaceName, concreteTypeNames] of this.concreteTypeNamesByAbstractTypeName) {
+    for (const [interfaceName, concreteTypeNames] of this.federatedImplementationsByInterfaceName) {
       const interfaceFields = this.authorizationDataByParentTypeName.get(interfaceName)?.fieldAuthDataByFieldName;
       if (!interfaceFields?.size) {
         continue;
@@ -2760,7 +2763,7 @@ export class FederationFactory {
         continue;
       }
       const requirements: AuthorizationData[] = [];
-      for (const concreteTypeName of this.concreteTypeNamesByAbstractTypeName.get(interfaceData.name) ?? []) {
+      for (const concreteTypeName of this.federatedImplementationsByInterfaceName.get(interfaceData.name) ?? []) {
         const concreteAuthData = this.authorizationDataByParentTypeName.get(concreteTypeName);
         if (!concreteAuthData) {
           continue;
@@ -4055,6 +4058,7 @@ function initializeFederationFactory({ options, subgraphs }: FederationParams): 
       entityInterfaceFederationDataByTypeName,
       executableDirectiveDatasByName: result.executableDirectiveDatasByName,
       federatedDirectiveDataByName: result.federatedDirectiveDataByName,
+      federatedImplementationsByInterfaceName: result.federatedImplementationsByInterfaceName,
       fieldCoordsByNamedTypeName: result.fieldCoordsByNamedTypeName,
       interfaceImplementationTypeNamesByInterfaceTypeName: result.interfaceImplementationTypeNamesByInterfaceTypeName,
       internalSubgraphBySubgraphName: result.internalSubgraphByName,

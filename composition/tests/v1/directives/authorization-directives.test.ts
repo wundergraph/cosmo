@@ -3858,6 +3858,76 @@ describe('Authorization directives tests', () => {
       );
     });
 
+    describe('Interface authorization on renamed root types', () => {
+      function expectTitleRequirements(subgraphs: Subgraph[], typeNames: string[]) {
+        const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toHaveLength(typeNames.length);
+        for (const typeName of typeNames) {
+          expect(fieldConfigurations).toContainEqual({
+            argumentNames: [],
+            fieldName: 'title',
+            typeName,
+            requiresAuthentication: false,
+            requiredPolicies: [['staff']],
+            requiredScopes: [['view']],
+          });
+        }
+      }
+
+      test('that normalization keeps the local name of an interface implementation', () => {
+        const { concreteTypeNamesByAbstractTypeName } = normalizeSubgraphSuccess(
+          fxaa,
+          ROUTER_COMPATIBILITY_VERSION_ONE,
+        );
+        expect(concreteTypeNamesByAbstractTypeName.get('Directory')).toStrictEqual(new Set(['Root']));
+      });
+
+      test('that Query.title inherits the requirements of Directory.title', () => {
+        expectTitleRequirements([fxaa], ['Directory', 'Query']);
+      });
+
+      test('that an unrelated Root.title in another subgraph stays public', () => {
+        expectTitleRequirements([fxaa, fxab], ['Directory', 'Query']);
+        expectTitleRequirements([fxab, fxaa], ['Directory', 'Query']);
+      });
+
+      test('that Directory.title inherits requirements declared on a custom query root extension', () => {
+        expectTitleRequirements([fxba, fxab], ['Query', 'Directory']);
+        expectTitleRequirements([fxab, fxba], ['Query', 'Directory']);
+      });
+
+      test('that renamed mutation and subscription roots both inherit the requirements of Directory.title', () => {
+        expectTitleRequirements([fxca], ['Directory', 'Mutation', 'Subscription']);
+      });
+
+      function expectRootTypeRequirements(subgraphs: Subgraph[]) {
+        const { fieldConfigurations } = federateSubgraphsSuccess(subgraphs, ROUTER_COMPATIBILITY_VERSION_ONE);
+        expect(fieldConfigurations).toStrictEqual([
+          {
+            argumentNames: [],
+            fieldName: 'self',
+            typeName: 'Query',
+            requiresAuthentication: false,
+            requiredPolicies: [['staff']],
+            requiredScopes: [['view']],
+          },
+          {
+            argumentNames: [],
+            fieldName: 'directory',
+            typeName: 'Query',
+            requiresAuthentication: false,
+            requiredPolicies: [['staff']],
+            requiredScopes: [['view']],
+          },
+        ]);
+      }
+
+      test('that only fields returning the custom root or its interface inherit the root type requirements', () => {
+        expectRootTypeRequirements([fxda, fxab]);
+        expectRootTypeRequirements([fxab, fxda]);
+      });
+    });
+
     test('that the federated graph and its router configuration are generated correctly with renamed root types #1.1', () => {
       const result = federateSubgraphsSuccess([fha, fhb], ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(result.fieldConfigurations).toStrictEqual([
@@ -5522,6 +5592,108 @@ const fwha: Subgraph = {
 
     type Operator @requiresScopes(scopes: ${operatorGroups}) @policy(policies: ${operatorGroups}) {
       id: ID!
+    }
+  `),
+};
+
+const fxaa: Subgraph = {
+  name: 'fxaa',
+  url: '',
+  definitions: parse(`
+    schema {
+      query: Root
+    }
+
+    interface Directory {
+      title: String @policy(policies: [["staff"]]) @requiresScopes(scopes: [["view"]])
+    }
+
+    type Root implements Directory {
+      title: String
+    }
+  `),
+};
+
+const fxab: Subgraph = {
+  name: 'fxab',
+  url: '',
+  definitions: parse(`
+    type Query {
+      unrelated: Root
+    }
+
+    type Root {
+      title: String
+    }
+  `),
+};
+
+const fxba: Subgraph = {
+  name: 'fxba',
+  url: '',
+  definitions: parse(`
+    schema {
+      query: Root
+    }
+
+    interface Directory {
+      title: String
+    }
+
+    type Root {
+      version: String
+    }
+
+    extend type Root implements Directory {
+      title: String @policy(policies: [["staff"]]) @requiresScopes(scopes: [["view"]])
+    }
+  `),
+};
+
+const fxca: Subgraph = {
+  name: 'fxca',
+  url: '',
+  definitions: parse(`
+    schema {
+      query: Query
+      mutation: Write
+      subscription: Stream
+    }
+
+    type Query {
+      version: String
+    }
+
+    interface Directory {
+      title: String @policy(policies: [["staff"]]) @requiresScopes(scopes: [["view"]])
+    }
+
+    type Write implements Directory {
+      title: String
+    }
+
+    type Stream implements Directory {
+      title: String
+    }
+  `),
+};
+
+const fxda: Subgraph = {
+  name: 'fxda',
+  url: '',
+  definitions: parse(`
+    schema {
+      query: Root
+    }
+
+    interface Directory {
+      title: String
+    }
+
+    type Root implements Directory @policy(policies: [["staff"]]) @requiresScopes(scopes: [["view"]]) {
+      title: String
+      self: Root
+      directory: Directory
     }
   `),
 };

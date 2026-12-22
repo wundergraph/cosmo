@@ -7,6 +7,7 @@ import type {
   TypeName,
 } from '../../../types/types';
 import { type AuthorizationData, type EntityData } from '../../../schema-building/types/types';
+import { getRenamedRootTypeName, isInterfaceDefinitionData } from '../../../schema-building/utils';
 import type { InternalSubgraph, Subgraph } from '../../../subgraph/types';
 import type { Warning } from '../../../warnings/types';
 import type { BatchNormalizeParams } from '../types/params';
@@ -222,6 +223,7 @@ export class BatchNormalizer {
 
     const internalGraph = new Graph();
     const declarations: AuthorizationData[] = [];
+    const federatedImplementationsByInterfaceName = new Map<InterfaceTypeName, Set<TypeName>>();
     for (const subgraph of this.subgraphs) {
       const subgraphName = subgraph.name;
       const normalizationResult = normalizeSubgraph({
@@ -240,14 +242,37 @@ export class BatchNormalizer {
 
       this.handleLinkImports(normalizationResult.importDataByDirectiveName);
 
+      // Resolve root names before merging subgraphs. A name such as Root can denote the query root in
+      // one subgraph and an unrelated object in another.
+      const { operationTypes } = normalizationResult;
       for (const authorizationData of normalizationResult.authorizationDataByParentTypeName.values()) {
-        declarations.push(authorizationData);
+        const typeName = getRenamedRootTypeName(authorizationData.typeName, operationTypes);
+        declarations.push(
+          typeName === authorizationData.typeName ? authorizationData : { ...authorizationData, typeName },
+        );
       }
       for (const [namedTypeName, fieldCoords] of normalizationResult.fieldCoordsByNamedTypeName) {
+        const returnTypeName = getRenamedRootTypeName(namedTypeName, operationTypes);
         addIterableToSet({
           source: fieldCoords,
-          target: getValueOrDefault(this.fieldCoordsByNamedTypeName, namedTypeName, () => new Set<string>()),
+          target: getValueOrDefault(this.fieldCoordsByNamedTypeName, returnTypeName, () => new Set<string>()),
         });
+      }
+      // Index implementations by their federated names for authorization. Validation and entity metadata
+      // still use the local type names in concreteTypeNamesByAbstractTypeName.
+      for (const [abstractTypeName, concreteTypeNames] of normalizationResult.concreteTypeNamesByAbstractTypeName) {
+        const abstractType = normalizationResult.parentDefinitionDataByTypeName.get(abstractTypeName);
+        if (abstractType && !isInterfaceDefinitionData(abstractType)) {
+          continue;
+        }
+        const implementations = getValueOrDefault(
+          federatedImplementationsByInterfaceName,
+          abstractTypeName,
+          () => new Set<TypeName>(),
+        );
+        for (const concreteTypeName of concreteTypeNames) {
+          implementations.add(getRenamedRootTypeName(concreteTypeName, operationTypes));
+        }
       }
       mergeSetValueMap({
         source: normalizationResult.concreteTypeNamesByAbstractTypeName,
@@ -336,6 +361,7 @@ export class BatchNormalizer {
       entityDataByTypeName: this.entityDataByTypeName,
       executableDirectiveDatasByName: this.executableDirectiveDatasByName,
       federatedDirectiveDataByName: this.federatedDirectiveDataByName,
+      federatedImplementationsByInterfaceName,
       fieldCoordsByNamedTypeName: this.fieldCoordsByNamedTypeName,
       interfaceImplementationTypeNamesByInterfaceTypeName: this.interfaceImplementationTypeNamesByInterfaceTypeName,
       internalSubgraphByName: this.internalSubgraphBySubgraphName,
