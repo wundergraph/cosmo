@@ -4,6 +4,25 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.388.0](https://github.com/wundergraph/cosmo/compare/router@0.387.0...router@0.388.0) (2026-12-21)
+
+### Features
+
+* **router:** add SetWildcardScope to bypass [@requires](https://github.com/requires)Scopes checks ([#2534](https://github.com/wundergraph/cosmo/issues/2534)) ([2edc11b](https://github.com/wundergraph/cosmo/commit/2edc11b4f28beb3e87afeacb4d3128f6a61618ec)) (@jensneuse)
+* **router:** issue cursors for kafka subscriptions ([#3459](https://github.com/wundergraph/cosmo/issues/3459)) ([b536120](https://github.com/wundergraph/cosmo/commit/b536120dd60818f11d0b11bb81d356df59f2cbfe)) (@dkorittki)
+
+### Bug Fixes
+
+* **router:** handle panics in websocket message processing ([#3806](https://github.com/wundergraph/cosmo/issues/3806)) ([fec9ee5](https://github.com/wundergraph/cosmo/commit/fec9ee5ea2efea18d2e546a9a922adb60a3d341d)) (@endigma)
+* **router:** remove the shared WebSocket polling loop ([#3743](https://github.com/wundergraph/cosmo/issues/3743)) ([dfc00eb](https://github.com/wundergraph/cosmo/commit/dfc00ebf3e0d875c75be307c6919ded844568c23)) (@fiam)
+* **router:** stop upload path mappings from leaking between operations ([#3813](https://github.com/wundergraph/cosmo/issues/3813)) ([6491bc3](https://github.com/wundergraph/cosmo/commit/6491bc317be8a4859484b9c489e1ed102ef4660e)) (@vdatcu)
+
+## [0.387.0](https://github.com/wundergraph/cosmo/compare/router@0.386.3...router@0.387.0) (2026-12-18)
+
+### Features
+
+* **router:** add cursor keyring config and client binding ([#3458](https://github.com/wundergraph/cosmo/issues/3458)) ([90b08d4](https://github.com/wundergraph/cosmo/commit/90b08d432d77f75ce12268154fa7b2d0160d30ea)) (@dkorittki)
+
 ## [0.386.3](https://github.com/wundergraph/cosmo/compare/router@0.386.2...router@0.386.3) (2026-12-18)
 
 ### Bug Fixes
