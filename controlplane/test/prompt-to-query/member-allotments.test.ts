@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { ConnectError } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, like } from 'drizzle-orm';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { AuditLogRepository } from '../../src/core/repositories/AuditLogRepository.js';
 import { afterAllSetup, beforeAllSetup } from '../../src/core/test-util.js';
 import * as schema from '../../src/db/schema.js';
 import { SetupTest } from '../test-util.js';
@@ -44,9 +46,27 @@ function allotmentsOf(organizationId: string, userId: string) {
     );
 }
 
+async function allotmentAuditActionsOf(organizationId: string) {
+  const auditLogs = await db
+    .select({ auditAction: schema.auditLogs.auditAction })
+    .from(schema.auditLogs)
+    .where(
+      and(
+        eq(schema.auditLogs.organizationId, organizationId),
+        like(schema.auditLogs.auditAction, 'prompt_to_query_allotment.%'),
+      ),
+    )
+    .orderBy(asc(schema.auditLogs.createdAt));
+  return auditLogs.map((auditLog) => auditLog.auditAction);
+}
+
 describe('Prompt to Query member allotments', () => {
   beforeAll(async () => {
     dbname = await beforeAllSetup();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -93,6 +113,49 @@ describe('Prompt to Query member allotments', () => {
         ),
       );
     expect(auditLogs).toEqual([{ auditableDisplayName: member.email }]);
+  });
+
+  test('A creation whose audit record fails is rolled back, and a retry creates it and records it as created', async (testContext) => {
+    const { client, server, users } = await setup();
+    testContext.onTestFinished(() => server.close());
+    const member = users.devJoeCompanyA!;
+    const allotment = { orgMemberUserId: member.userId, limit: 25, resetWindowSeconds: 86_400 };
+    vi.spyOn(AuditLogRepository.prototype, 'addAuditLog').mockRejectedValueOnce(new Error('audit log unavailable'));
+
+    await expect(client.upsertPromptToQueryAllotment(allotment)).rejects.toThrow(ConnectError);
+    expect(await allotmentsOf(member.organizationId, member.userId)).toEqual([]);
+
+    const retried = await client.upsertPromptToQueryAllotment(allotment);
+
+    expect(retried.response?.code).toBe(EnumStatusCode.OK);
+    expect(retried.created).toBe(true);
+    expect(await allotmentAuditActionsOf(member.organizationId)).toEqual(['prompt_to_query_allotment.created']);
+  });
+
+  test('A deletion whose audit record fails keeps the allotment, and a retry deletes it and records the deletion', async (testContext) => {
+    const { client, server, users } = await setup();
+    testContext.onTestFinished(() => server.close());
+    const member = users.devJoeCompanyA!;
+    await client.upsertPromptToQueryAllotment({
+      orgMemberUserId: member.userId,
+      limit: 25,
+      resetWindowSeconds: 86_400,
+    });
+    vi.spyOn(AuditLogRepository.prototype, 'addAuditLog').mockRejectedValueOnce(new Error('audit log unavailable'));
+
+    await expect(client.deletePromptToQueryAllotment({ orgMemberUserId: member.userId })).rejects.toThrow(ConnectError);
+    expect(await allotmentsOf(member.organizationId, member.userId)).toEqual([
+      { limit: 25, resetWindowSeconds: 86_400 },
+    ]);
+
+    const retried = await client.deletePromptToQueryAllotment({ orgMemberUserId: member.userId });
+
+    expect(retried.response?.code).toBe(EnumStatusCode.OK);
+    expect(await allotmentsOf(member.organizationId, member.userId)).toEqual([]);
+    expect(await allotmentAuditActionsOf(member.organizationId)).toEqual([
+      'prompt_to_query_allotment.created',
+      'prompt_to_query_allotment.deleted',
+    ]);
   });
 
   test('An organization admin can update the limit and reset window of a member allotment', async (testContext) => {

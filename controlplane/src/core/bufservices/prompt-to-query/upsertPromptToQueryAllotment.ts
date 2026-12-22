@@ -41,7 +41,6 @@ export function upsertPromptToQueryAllotment(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const auditLogRepo = new AuditLogRepository(opts.db);
 
     const org = await orgRepo.byId(authContext.organizationId);
     if (!org) {
@@ -80,32 +79,34 @@ export function upsertPromptToQueryAllotment(
       };
     }
 
-    const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(
-      logger,
-      opts.db,
-      org.id,
-      opts.lockAdapter,
-      opts.billingDefaultPlanId,
-    );
-    const result = await ptqAllotmentRepo.upsertMemberAllotment({
-      organizationMemberId: orgMember.orgMemberID,
-      limit: allotmentParams.data.limit,
-      resetWindowSeconds: allotmentParams.data.resetWindowSeconds,
-    });
+    return opts.db.transaction(async (tx) => {
+      const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(
+        logger,
+        tx,
+        org.id,
+        opts.lockAdapter,
+        opts.billingDefaultPlanId,
+      );
+      const result = await ptqAllotmentRepo.upsertMemberAllotment({
+        organizationMemberId: orgMember.orgMemberID,
+        limit: allotmentParams.data.limit,
+        resetWindowSeconds: allotmentParams.data.resetWindowSeconds,
+      });
 
-    await auditLogRepo.addAuditLog({
-      organizationId: authContext.organizationId,
-      organizationSlug: authContext.organizationSlug,
-      auditAction: result.created ? `prompt_to_query_allotment.created` : `prompt_to_query_allotment.updated`,
-      action: result.created ? 'created' : 'updated',
-      auditableType: 'prompt_to_query_allotment',
-      auditableDisplayName: orgMember.email,
-      actorId: authContext.userId,
-      actorDisplayName: authContext.userDisplayName,
-      actorType: auditActorType(authContext),
-      apiKeyName: authContext.apiKeyName,
-    });
+      await new AuditLogRepository(tx).addAuditLog({
+        organizationId: authContext.organizationId,
+        organizationSlug: authContext.organizationSlug,
+        auditAction: result.created ? `prompt_to_query_allotment.created` : `prompt_to_query_allotment.updated`,
+        action: result.created ? 'created' : 'updated',
+        auditableType: 'prompt_to_query_allotment',
+        auditableDisplayName: orgMember.email,
+        actorId: authContext.userId,
+        actorDisplayName: authContext.userDisplayName,
+        actorType: auditActorType(authContext),
+        apiKeyName: authContext.apiKeyName,
+      });
 
-    return { response: { code: EnumStatusCode.OK }, created: result.created };
+      return { response: { code: EnumStatusCode.OK }, created: result.created };
+    });
   });
 }

@@ -27,7 +27,6 @@ export function deletePromptToQueryAllotment(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const auditLogRepo = new AuditLogRepository(opts.db);
 
     const org = await orgRepo.byId(authContext.organizationId);
     if (!org) {
@@ -66,35 +65,37 @@ export function deletePromptToQueryAllotment(
       };
     }
 
-    const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(
-      logger,
-      opts.db,
-      org.id,
-      opts.lockAdapter,
-      opts.billingDefaultPlanId,
-    );
-    if (!(await ptqAllotmentRepo.deleteMemberAllotment(orgMember.orgMemberID))) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR_NOT_FOUND,
-          details: 'Allotment not found.',
-        },
-      };
-    }
+    return opts.db.transaction(async (tx) => {
+      const ptqAllotmentRepo = new PromptToQueryAllotmentRepository(
+        logger,
+        tx,
+        org.id,
+        opts.lockAdapter,
+        opts.billingDefaultPlanId,
+      );
+      if (!(await ptqAllotmentRepo.deleteMemberAllotment(orgMember.orgMemberID))) {
+        return {
+          response: {
+            code: EnumStatusCode.ERR_NOT_FOUND,
+            details: 'Allotment not found.',
+          },
+        };
+      }
 
-    await auditLogRepo.addAuditLog({
-      organizationId: authContext.organizationId,
-      organizationSlug: authContext.organizationSlug,
-      auditAction: `prompt_to_query_allotment.deleted`,
-      action: 'deleted',
-      auditableType: 'prompt_to_query_allotment',
-      auditableDisplayName: orgMember.email,
-      actorId: authContext.userId,
-      actorDisplayName: authContext.userDisplayName,
-      actorType: auditActorType(authContext),
-      apiKeyName: authContext.apiKeyName,
+      await new AuditLogRepository(tx).addAuditLog({
+        organizationId: authContext.organizationId,
+        organizationSlug: authContext.organizationSlug,
+        auditAction: `prompt_to_query_allotment.deleted`,
+        action: 'deleted',
+        auditableType: 'prompt_to_query_allotment',
+        auditableDisplayName: orgMember.email,
+        actorId: authContext.userId,
+        actorDisplayName: authContext.userDisplayName,
+        actorType: auditActorType(authContext),
+        apiKeyName: authContext.apiKeyName,
+      });
+
+      return { response: { code: EnumStatusCode.OK } };
     });
-
-    return { response: { code: EnumStatusCode.OK } };
   });
 }
