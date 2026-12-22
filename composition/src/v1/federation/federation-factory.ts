@@ -2658,6 +2658,9 @@ export class FederationFactory {
     }
   }
 
+  // Pass 1 protects direct selections of object fields with the rules declared on their interfaces.
+  // An object can implement several interfaces, so it must inherit from all of them before
+  // deriveInterfaceAuthDataFromImplementations can determine what each interface selection requires.
   pushInterfaceFieldAuthDataToImplementations() {
     for (const [interfaceName, concreteTypeNames] of this.concreteTypeNamesByAbstractTypeName) {
       const interfaceFields = this.authorizationDataByParentTypeName.get(interfaceName)?.fieldAuthDataByFieldName;
@@ -2690,18 +2693,18 @@ export class FederationFactory {
           }
           inherited = true;
         }
+        // Once implementations carry the rule, keeping it here would count it again in pass 2.
+        // Without a matching implementation, this declaration is the only source of the rule.
         if (inherited) {
-          // Each effective concrete rule already includes the authored rule.
           interfaceFields.set(fieldName, newFieldAuthorizationData(fieldName));
         }
       }
     }
   }
 
-  /* A query can select an interface field without knowing which object will supply it, so we combine the
-   * scopes and policies of all implementations. We do this after adding @interfaceObject fields to the
-   * implementations and before fields that return the interface inherit its requirements.
-   */
+  // Pass 2 combines the requirements of every implementation that can supply an interface field.
+  // Running pushInterfaceFieldAuthDataToImplementations again would impose one object's requirements
+  // on its siblings, as the Operator.title example in federateSubgraphData shows.
   deriveInterfaceAuthDataFromImplementations() {
     for (const interfaceData of this.parentDefinitionDataByTypeName.values()) {
       if (interfaceData.kind !== Kind.INTERFACE_TYPE_DEFINITION) {
@@ -2724,7 +2727,8 @@ export class FederationFactory {
           requirements.push(contribution);
         }
       }
-      // A later implementation can reduce an earlier product below the limit.
+      // Consider all implementations together so the merge can discard redundant alternatives.
+      // Checking the limit in discovery order could reject a combination that a later rule simplifies.
       if (requirements.length) {
         upsertAuthorizationDataBatch({
           authorizationDataByParentTypeName: this.authorizationDataByParentTypeName,
@@ -2753,15 +2757,27 @@ export class FederationFactory {
 
   federateSubgraphData() {
     this.federateInternalSubgraphData();
+
+    // An @interfaceObject can add fields to implementations. Both passes need those fields in place.
     this.handleEntityInterfaces();
-    // Only authored interface rules apply to implementations.
-    // A derived rule can include requirements from sibling implementations.
+
+    // interface StaffRole { title: String! @requiresScopes(scopes: [["staff"]]) }
+    // interface RoleType { title: String! }
+    // type Engineer implements RoleType & StaffRole { title: String! }
+    // type Operator implements RoleType { title: String! }
+    // type Query { roles: [RoleType!]! }
+    //
+    // In pass 1, Engineer.title inherits "staff" from StaffRole.title even when selected directly.
+    // In pass 2, RoleType.title requires "staff" because an Engineer can supply the title in { roles { title } }.
+    // Operator.title stays public because Operator implements only RoleType, which declared no scope.
     this.pushInterfaceFieldAuthDataToImplementations();
     this.deriveInterfaceAuthDataFromImplementations();
-    // generate the map of tag data that is used by contracts
+
     this.generateTagData();
     this.#addDirectiveDefinitionsAndDepsToRouterAndClientSchemas();
-    // The named type auth data can only be pushed to the field once it has all been consolidated
+
+    // Fields inherit the rules of their return type after pass 2 derives the type-level rules for interfaces.
+    // Query.roles stays public here because "staff" applies only to the title field of RoleType.
     this.pushNamedTypeAuthDataToFields();
   }
 
