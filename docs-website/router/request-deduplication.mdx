@@ -18,10 +18,11 @@ xxhash64(DataSourceID + ":" + requestBody + preComputedHeaderHash)
 - **requestBody**: the complete JSON payload (query + variables + extensions)
 - **preComputedHeaderHash**: xxhash64 of all headers that will be forwarded to this subgraph, as determined by your header forwarding rules
 
-> [!NOTE]
-> WebSocket-forwarded data can make `requestBody` differ even when the header hash is identical. By default, `websocket.forward_upgrade_headers.enabled` and `websocket.forward_initial_payload` are enabled, adding upgrade headers and the client's initial payload to `extensions`. Different forwarded values therefore produce different subgraph deduplication keys. To check whether this is preventing deduplication, temporarily disable both settings and compare requests; see [WebSocket configuration](/router/configuration#websocket).
+<Note>
+WebSocket-forwarded data can make `requestBody` differ even when the header hash is identical. By default, `websocket.forward_upgrade_headers.enabled` and `websocket.forward_initial_payload` are enabled, adding upgrade headers and the client's initial payload to `extensions`. Compare the `extensions` values across requests when debugging. If needed, temporarily disable these settings in an isolated test environment; do not disable them in production if subgraphs rely on forwarded credentials or context. See [WebSocket configuration](/router/configuration#websocket).
+</Note>
 
-Only `Query` operations are eligible. Mutations and subscriptions are never deduplicated.
+Only `Query` operations are eligible for deduplication; `Mutation` and `Subscription` operations are not. This refers to the client operation type: Layer 1 deduplicates identical subgraph fetches produced by eligible query operations.
 
 ## Layer 2: Inbound Request Deduplication
 
