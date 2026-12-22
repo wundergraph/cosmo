@@ -21,12 +21,14 @@ import {
   type InvalidRepeatedDirectiveErrorParams,
   type InvalidSubValueFieldLinkDirectiveImportErrorParams,
   type invalidVersionLinkDirectiveUrlErrorParams,
+  type ListCacheTagKeyFieldErrorMessageParams,
   type NonExternalConditionalFieldErrorParams,
   type OneOfRequiredFieldsErrorParams,
   type SemanticNonNullLevelsIndexOutOfBoundsErrorParams,
   type SemanticNonNullLevelsNonNullErrorParams,
   type UnavailableCacheTagReferenceErrorMessageParams,
   type UndefinedCacheTagInputFieldErrorMessageParams,
+  type UndefinedCacheTagKeyFieldErrorMessageParams,
   type DirectlyProvidedInterfaceFieldErrorParams,
 } from './types/params';
 import { type UnresolvableFieldData } from '../resolvability-graph/utils/utils';
@@ -600,14 +602,16 @@ export function invalidInterfaceImplementationError(
         invalidImplementedArguments,
         isInaccessible,
         originalResponseType,
-        unfederatedArguments,
+        unfederatedOptionalArguments,
+        unfederatedRequiredArguments,
         unimplementedArguments,
       },
     ] of implementationErrors.invalidFieldImplementations) {
       const unimplementedArgumentsSize = unimplementedArguments.size;
       const invalidArgumentsLength = invalidImplementedArguments.length;
       const invalidAdditionalArgumentsSize = invalidAdditionalArguments.size;
-      const unfederatedArgumentsSize = unfederatedArguments?.size;
+      const unfederatedOptionalArgsSize = unfederatedOptionalArguments?.size;
+      const unfederatedRequiredArgsSize = unfederatedRequiredArguments?.size;
       message += `  The field "${fieldName}" is invalid because:\n`;
       if (unimplementedArgumentsSize) {
         message +=
@@ -615,13 +619,22 @@ export function invalidInterfaceImplementationError(
           [...unimplementedArguments].join('", "') +
           '"\n';
       }
-      if (unfederatedArgumentsSize) {
+
+      if (unfederatedOptionalArgsSize) {
         message +=
           `   Optional arguments that are not defined in all subgraphs that define its parent field must be` +
           ` removed from the federated schema to prevent run-time errors.\n` +
-          `    However, this caused the following argument implementation${unfederatedArgumentsSize > 1 ? 's' : ''}` +
+          `    However, this caused the following argument implementation${unfederatedOptionalArgsSize > 1 ? 's' : ''}` +
           ` to be removed and the federated definition of "${interfaceName}.${fieldName}" is no longer satisfied: "` +
-          [...unfederatedArguments].join(QUOTATION_JOIN) +
+          [...unfederatedOptionalArguments].join(QUOTATION_JOIN) +
+          `"\n`;
+      }
+
+      if (unfederatedRequiredArgsSize) {
+        message +=
+          `    The following argument implementation${unfederatedRequiredArgsSize > 1 ? 's are' : ' is'}` +
+          ` required and must be defined on all implementations of the field: "` +
+          [...unfederatedRequiredArguments].join(QUOTATION_JOIN) +
           `"\n`;
       }
 
@@ -1169,6 +1182,15 @@ export function orScopesLimitError(maxOrScopes: number, directiveCoords: string[
   );
 }
 
+export function orPoliciesLimitError(maxOrPolicies: number, directiveCoords: string[]): Error {
+  return new Error(
+    `The maximum number of OR policies that can be defined by @policy at a single schema coordinate is ${maxOrPolicies}.` +
+      ` However, the following coordinates attempt to define more:\n "` +
+      directiveCoords.join(QUOTATION_JOIN) +
+      `"\nIf you require more, please contact support.`,
+  );
+}
+
 export function invalidEventDrivenGraphError(errorMessages: string[]): Error {
   return new Error(
     `An "Event Driven" graph—a subgraph that defines event driven directives—must not define any resolvers.\n` +
@@ -1357,6 +1379,61 @@ export function nonKeyComposingObjectTypeNamesEventDrivenErrorMessage(typeNames:
 export const invalidEdfsPublishResultObjectErrorMessage =
   ` The object "edfs__PublishResult" that was defined in the Event Driven graph is invalid and must instead have` +
   ` the following definition:\n  type edfs__PublishResult {\n   success: Boolean!\n  }`;
+
+const invalidDeliveryGuaranteesInputErrorMessage =
+  `The "deliveryGuarantees" argument must be a valid input object with the following form:\n` +
+  `  input cosmoStreams__DeliveryGuarantees {\n    mode: cosmoStreams__DeliveryGuaranteeMode! = OFF\n  }\n` +
+  `  enum cosmoStreams__DeliveryGuaranteeMode {\n    OFF\n    CURSOR\n  }`;
+
+export function invalidDeliveryGuaranteesInputFieldsErrorMessage({
+  duplicateFieldNames,
+  invalidFieldNames,
+  invalidModeValue,
+}: {
+  duplicateFieldNames: Array<string>;
+  invalidFieldNames: Array<string>;
+  invalidModeValue?: string;
+}): string {
+  let message = invalidDeliveryGuaranteesInputErrorMessage;
+  const errorMessages: Array<string> = [];
+  if (duplicateFieldNames.length > 0) {
+    errorMessages.push(
+      `The following field` +
+        (duplicateFieldNames.length > 1 ? `s were` : ` was`) +
+        ` defined more than once: "` +
+        duplicateFieldNames.join(QUOTATION_JOIN) +
+        `".`,
+    );
+  }
+  if (invalidFieldNames.length > 0) {
+    errorMessages.push(
+      `The following field` +
+        (invalidFieldNames.length > 1 ? `s are` : ` is`) +
+        ` not part of a valid "cosmoStreams__DeliveryGuarantees" input definition: "` +
+        invalidFieldNames.join(QUOTATION_JOIN) +
+        `".`,
+    );
+  }
+  if (invalidModeValue !== undefined) {
+    errorMessages.push(
+      `The value "${invalidModeValue}" provided to field "mode" is not a valid "cosmoStreams__DeliveryGuaranteeMode" enum value.`,
+    );
+  }
+  message +=
+    `\n However, the provided input was invalid for the following reason` +
+    (errorMessages.length > 1 ? `s` : ``) +
+    `:\n  ` +
+    errorMessages.join(`\n  `);
+  return message;
+}
+
+export const invalidDeliveryGuaranteesDefinitionErrorMessage =
+  ` The input object "cosmoStreams__DeliveryGuarantees" that was defined in the Event Driven graph is invalid and must` +
+  ` instead have the following definition:\n  input cosmoStreams__DeliveryGuarantees {\n   mode: cosmoStreams__DeliveryGuaranteeMode! = OFF\n  }`;
+
+export const invalidDeliveryGuaranteeModeDefinitionErrorMessage =
+  ` The enum "cosmoStreams__DeliveryGuaranteeMode" that was defined in the Event Driven graph is invalid and must` +
+  ` instead have the following definition:\n  enum cosmoStreams__DeliveryGuaranteeMode {\n   OFF\n   CURSOR\n  }`;
 
 export const invalidNatsStreamConfigurationDefinitionErrorMessage =
   ` The input object "edfs__NatsStreamConfiguration" that was defined in the Event Driven graph is invalid and must` +
@@ -2280,8 +2357,8 @@ export function blankCacheTagFormatErrorMessage(): string {
 export function invalidCacheTagPlaceholderErrorMessage(placeholder: string): string {
   return (
     `The "format" argument defines invalid placeholder "{${placeholder}}":` +
-    ` placeholders must be of the form "{$args.<argumentName>}", where a field of an Input Object argument` +
-    ` is referenced by a period-delimited path, e.g. "{$args.filter.category}".`
+    ` placeholders must be of the form "{$args.<path>}" upon a Query root field or "{$key.<path>}" upon an entity,` +
+    ` where <path> is period-delimited, e.g. "{$args.filter.category}" or "{$key.id}".`
   );
 }
 
@@ -2301,6 +2378,38 @@ export function unsupportedFieldCacheTagNamespaceErrorMessage(namespace: string)
   return `The "format" argument defines placeholder namespace "$${namespace}", but only "$args" is supported.`;
 }
 
+export function nonResolvableEntityCacheTagErrorMessage(): string {
+  return `OBJECT is only a valid location if the Object also defines a resolvable "@key" directive.`;
+}
+
+export function unsupportedEntityCacheTagNamespaceErrorMessage(namespace: string): string {
+  return `The "format" argument defines placeholder namespace "$${namespace}", but only "$key" is supported upon an entity.`;
+}
+
+export function undefinedCacheTagKeyFieldErrorMessage({
+  fieldSets,
+  reference,
+}: UndefinedCacheTagKeyFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$key.${reference}",` +
+    ` but the following resolvable "@key" field set${fieldSets.length > 1 ? 's do' : ' does'}` +
+    ` not select it as a leaf field: "` +
+    fieldSets.join(QUOTATION_JOIN) +
+    `". A "$key" reference must be a leaf field that every resolvable "@key" field set selects.`
+  );
+}
+
+export function listCacheTagKeyFieldErrorMessage({
+  listReference,
+  reference,
+  typeReference,
+}: ListCacheTagKeyFieldErrorMessageParams): string {
+  return (
+    `The "format" argument references "$key.${reference}",` +
+    ` but "$key.${listReference}" is of type "${typeReference}", which is a list.`
+  );
+}
+
 export function undefinedCacheTagArgumentErrorMessage(reference: string): string {
   return `The "format" argument references "$args.${reference}", which is not an argument of the field.`;
 }
@@ -2317,13 +2426,18 @@ export function undefinedCacheTagInputFieldErrorMessage({
 }
 
 export function invalidCacheTagReferenceErrorMessage({
+  isList,
+  namedTypeNodeType,
   reference,
   typeReference,
   untraversableReference,
 }: InvalidCacheTagReferenceErrorMessageParams): string {
+  // "an Enum", but "a Scalar" and "a Union".
+  const article = /^[AEIO]/.test(namedTypeNodeType) ? 'an' : 'a';
   return (
     `The "format" argument references "$args.${reference}",` +
-    ` but "$args.${untraversableReference}" is a reference to "${typeReference}".` +
+    ` but "$args.${untraversableReference}" is of type "${typeReference}",` +
+    ` which is ${isList ? 'a list' : `${article} ${namedTypeNodeType}`}.` +
     ` The period-delimited path must reference only non-list-wrapped Input Object types in the initial and any medial positions, and a leaf type (Enum or Scalar) in the final position.`
   );
 }

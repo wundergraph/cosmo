@@ -16,18 +16,15 @@ jobs:
 
     strategy:
       matrix:
-        target: [bun-linux-x64, bun-linux-arm64, bun-darwin-x64, bun-darwin-arm64]
+        platform: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - uses: oven-sh/setup-bun@v2
-
-      - uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2 # v2
+      - uses: ./.github/actions/node
         with:
-          cache: true
-          install: false
+          tools: bun
 
       - name: Install dependencies
         run: pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
@@ -41,26 +38,64 @@ jobs:
         working-directory: composition
         run: node ./scripts/get-composition-version.mjs
 
-      - uses: winterjung/split@v2
-        id: split
-        with:
-          separator: '@'
-          msg: '${{ github.event.release.tag_name }}'
-
       - name: 'Build wgc binary'
         working-directory: cli
-        run: bun build --compile --minify --sourcemap --target ${{ matrix.target }} src/index.ts --outfile out/wgc-experimental-${{ steps.split.outputs._1 }}-${{ matrix.target }}
+        run: bun build --compile --minify --sourcemap --target bun-${{ matrix.platform }} src/index.ts --outfile out/wgc-${{ matrix.platform }}
 
       - name: 'Gzip wgc binary'
         working-directory: cli
         shell: bash
         # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
-        run: gzip -9 -v out/wgc-experimental-${{ steps.split.outputs._1 }}-${{ matrix.target }}*
+        run: gzip -9 -v out/wgc-${{ matrix.platform }}*
 
       - name: 'Upload build to release'
         working-directory: cli
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          PLATFORM: ${{ matrix.platform }}
         shell: bash
-        # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
-        run: gh release upload ${{ github.event.release.tag_name }} out/wgc-experimental-${{ steps.split.outputs._1 }}-${{ matrix.target }}*.gz --clobber
+        # Skips files the release already has. To replace a published binary,
+        # delete it from the release and rerun.
+        run: |
+          # Only assets that finished uploading count. A broken asset from a failed upload
+          # makes `gh release upload` fail instead of being skipped.
+          uploaded_assets=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+
+          # the '*' here is needed to catch `.exe` files for Windows builds, if we ever add them
+          for file in out/wgc-"$PLATFORM"*.gz; do
+            name=$(basename "$file")
+            if grep -qxF "$name" <<< "$uploaded_assets"; then
+              echo "$name is already on $TAG, keeping it"
+            else
+              gh release upload "$TAG" "$file"
+            fi
+          done
+
+  # Stores latest `wgc` version in a `latest` file on `wgc-releases` branch.
+  # File is used by installer to detect latest version.
+  publish-latest:
+    needs: wgc-releases-matrix
+    name: Point latest at this wgc release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: wgc-releases-branch
+      queue: max
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Publish latest version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: VERSION="${TAG#wgc@}" .github/scripts/publish-wgc-latest.sh

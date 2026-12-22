@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -25,8 +26,8 @@ import (
 
 	fastjson "github.com/wundergraph/astjson"
 
+	"github.com/wundergraph/cosmo/router/internal/operationmanifest"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
-	"github.com/wundergraph/cosmo/router/internal/persistedoperation/pqlmanifest"
 	"github.com/wundergraph/cosmo/router/internal/unsafebytes"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 
@@ -116,26 +117,24 @@ type OperationProcessorOptions struct {
 	AutomaticPersistedOperationCacheTtl int
 
 	EnablePersistedOperationsCache                         bool
-	PersistedOpsNormalizationCache                         *ristretto.Cache[uint64, NormalizationCacheEntry]
-	NormalizationCache                                     *ristretto.Cache[uint64, NormalizationCacheEntry]
-	QueryDepthCache                                        *ristretto.Cache[uint64, ComplexityCacheEntry]
-	VariablesNormalizationCache                            *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
-	RemapVariablesCache                                    *ristretto.Cache[uint64, RemapVariablesCacheEntry]
-	ValidationCache                                        *ristretto.Cache[uint64, bool]
-	OperationHashCache                                     *ristretto.Cache[uint64, string]
 	ParseKitPoolSize                                       int
 	IntrospectionEnabled                                   bool
 	ApolloCompatibilityFlags                               config.ApolloCompatibilityFlags
 	ApolloRouterCompatibilityFlags                         config.ApolloRouterCompatibilityFlags
 	DisableExposingVariablesContentOnValidationError       bool
+	AllowInt64VariableValues                               bool
 	RelaxSubgraphOperationFieldSelectionMergingNullability bool
 	AllowStringLiteralsForEnums                            bool
 	ComplexityLimits                                       *config.ComplexityLimits
 	CostControl                                            *config.CostControl
 	ParserTokenizerLimits                                  astparser.TokenizerLimits
+	NormalizationLimits                                    astnormalization.Limits
 	OperationNameLengthLimit                               int
 	EnableDefer                                            bool
 	ValidateInlineArguments                                config.ValidateInlineArguments
+
+	// Caches is required.
+	Caches *OperationCaches
 }
 
 // OperationProcessor provides shared resources to the parseKit and OperationKit.
@@ -145,6 +144,7 @@ type OperationProcessor struct {
 	maxOperationSizeInBytes  int64
 	persistedOperationClient *persistedoperation.Client
 	operationCache           *OperationCache
+	caches                   *OperationCaches
 	parseKits                map[int]*parseKit
 	parseKitSemaphore        chan int
 	introspectionEnabled     bool
@@ -212,12 +212,17 @@ type OperationKit struct {
 	parsedOperation          *ParsedOperation
 	introspectionEnabled     bool
 
+	// pendingNormalizationCacheEntry holds the normalization cache entry of a non-persisted
+	// operation until ValidateOperation passes. A document that fails validation must not
+	// leave a usable cache entry.
+	pendingNormalizationCacheEntry *pendingNormalizationCacheEntry
+
 	// persistedOperationManifest is the manifest snapshot captured when the kit
 	// is created. The manifest poller replaces the store's manifest in the
 	// background, and custom IDs can keep their ID while their body changes, so
 	// every persisted operation lookup, cache key and variable metadata check in
 	// this request must read this snapshot instead of the live store.
-	persistedOperationManifest *pqlmanifest.Manifest
+	persistedOperationManifest *operationmanifest.Manifest
 }
 
 type GraphQLRequest struct {
@@ -504,6 +509,7 @@ func (o *OperationKit) FetchPersistedOperation(ctx context.Context, clientInfo *
 		return false, false, &httpGraphqlError{
 			message:    "could not resolve persisted query, feature is not configured",
 			statusCode: http.StatusOK,
+			kind:       errorKindPersistedQueryNotConfigured,
 		}
 	}
 	fromCache, includeOperationName, err := o.loadPersistedOperationFromCache(clientInfo.Name)
@@ -579,75 +585,76 @@ func (o *OperationKit) renewAPQTTL(ctx context.Context) error {
 }
 
 const (
-	schemaIntrospectionFieldName = "__schema"
-	typeIntrospectionFieldName   = "__type"
+	schemaIntrospectionFieldName   = "__schema"
+	typeIntrospectionFieldName     = "__type"
+	typenameIntrospectionFieldName = "__typename"
 )
 
-func (o *OperationKit) isIntrospectionQuery() (result bool, err error) {
-	var operationDefinitionRef = ast.InvalidRef
-	var possibleOperationDefinitionRefs = make([]int, 0)
-
-	for i := 0; i < len(o.kit.doc.RootNodes); i++ {
-		if o.kit.doc.RootNodes[i].Kind == ast.NodeKindOperationDefinition {
-			possibleOperationDefinitionRefs = append(possibleOperationDefinitionRefs, o.kit.doc.RootNodes[i].Ref)
+// introspectionRootFields inspects the root selections of the operation in the document.
+// It must be called after NormalizeOperation: normalization removes all operations except
+// the selected one and inlines fragments, so the document holds only the operation that the
+// router executes. When the document does not hold exactly one query operation, both results
+// are false.
+//
+// hasIntrospectionField is true when a root field is __schema or __type.
+// onlyIntrospectionFields is true when hasIntrospectionField is true and all root selections
+// are __schema, __type or __typename fields.
+func (o *OperationKit) introspectionRootFields() (hasIntrospectionField, onlyIntrospectionFields bool) {
+	operationDefinitionRef := ast.InvalidRef
+	for i := range o.kit.doc.RootNodes {
+		if o.kit.doc.RootNodes[i].Kind != ast.NodeKindOperationDefinition {
+			continue
 		}
-	}
-
-	if len(possibleOperationDefinitionRefs) == 0 {
-		return
-	} else if len(possibleOperationDefinitionRefs) == 1 {
-		operationDefinitionRef = possibleOperationDefinitionRefs[0]
-	} else {
-		for i := 0; i < len(possibleOperationDefinitionRefs); i++ {
-			ref := possibleOperationDefinitionRefs[i]
-			name := o.kit.doc.OperationDefinitionNameString(ref)
-
-			if o.isOperationNameLengthLimitExceeded(name) {
-				return false, &httpGraphqlError{
-					message: fmt.Sprintf("operation name of length %d exceeds max length of %d",
-						len(name), o.operationProcessor.operationNameLengthLimit),
-					statusCode: http.StatusBadRequest,
-				}
-			}
-
-			if o.parsedOperation.Request.OperationName == name {
-				operationDefinitionRef = ref
-				break
-			}
+		if operationDefinitionRef != ast.InvalidRef {
+			return false, false
 		}
+		operationDefinitionRef = o.kit.doc.RootNodes[i].Ref
 	}
-
 	if operationDefinitionRef == ast.InvalidRef {
-		return
+		return false, false
 	}
 
+	return o.operationIntrospectionRootFields(operationDefinitionRef)
+}
+
+// operationIntrospectionRootFields inspects the root selections of one operation definition.
+// The results have the same meaning as in introspectionRootFields. Before normalization,
+// it does not see fields in root fragments.
+func (o *OperationKit) operationIntrospectionRootFields(operationDefinitionRef int) (hasIntrospectionField, onlyIntrospectionFields bool) {
 	operationDef := o.kit.doc.OperationDefinitions[operationDefinitionRef]
-	if operationDef.OperationType != ast.OperationTypeQuery {
-		return
-	}
-	if !operationDef.HasSelections {
-		return
+	if operationDef.OperationType != ast.OperationTypeQuery || !operationDef.HasSelections {
+		return false, false
 	}
 
 	selectionSet := o.kit.doc.SelectionSets[operationDef.SelectionSet]
 	if len(selectionSet.SelectionRefs) == 0 {
-		return
+		return false, false
 	}
 
-	for i := 0; i < len(selectionSet.SelectionRefs); i++ {
-		selection := o.kit.doc.Selections[selectionSet.SelectionRefs[i]]
+	onlyIntrospectionFields = true
+	for _, selectionRef := range selectionSet.SelectionRefs {
+		selection := o.kit.doc.Selections[selectionRef]
 		if selection.Kind != ast.SelectionKindField {
+			onlyIntrospectionFields = false
 			continue
 		}
-
-		fieldName := o.kit.doc.FieldNameUnsafeString(selection.Ref)
-		switch fieldName {
+		switch o.kit.doc.FieldNameUnsafeString(selection.Ref) {
 		case schemaIntrospectionFieldName, typeIntrospectionFieldName:
-			return true, nil
+			hasIntrospectionField = true
+		case typenameIntrospectionFieldName:
+		default:
+			onlyIntrospectionFields = false
 		}
 	}
 
-	return false, nil
+	return hasIntrospectionField, hasIntrospectionField && onlyIntrospectionFields
+}
+
+// isIntrospectionOperation reports whether the normalized operation is a pure introspection
+// query. It must be called after NormalizeOperation.
+func (o *OperationKit) isIntrospectionOperation() bool {
+	_, onlyIntrospectionFields := o.introspectionRootFields()
+	return onlyIntrospectionFields
 }
 
 func (o *OperationKit) isOperationNameLengthLimitExceeded(operationName string) bool {
@@ -683,29 +690,6 @@ func (o *OperationKit) Parse() error {
 	if report.HasErrors() {
 		return &reportError{
 			report: report,
-		}
-	}
-
-	if !o.introspectionEnabled {
-		isIntrospection, err := o.isIntrospectionQuery()
-
-		if err != nil {
-			var httpGqlError *httpGraphqlError
-			if errors.As(err, &httpGqlError) {
-				return httpGqlError
-			}
-
-			return &httpGraphqlError{
-				message:    "could not determine if operation was an introspection query",
-				statusCode: http.StatusOK,
-			}
-		}
-
-		if isIntrospection {
-			return &httpGraphqlError{
-				message:    "GraphQL introspection is disabled by Cosmo Router, but the query contained __schema or __type. To enable introspection, set introspection_enabled: true in the Router configuration",
-				statusCode: http.StatusOK,
-			}
 		}
 	}
 
@@ -750,6 +734,7 @@ func (o *OperationKit) Parse() error {
 		return &httpGraphqlError{
 			message:    "operation name is required when multiple operations are defined",
 			statusCode: http.StatusOK,
+			kind:       errorKindInvalidOperationName,
 		}
 	}
 
@@ -757,6 +742,7 @@ func (o *OperationKit) Parse() error {
 		return &httpGraphqlError{
 			message:    fmt.Sprintf("operation with name '%s' not found", o.parsedOperation.Request.OperationName),
 			statusCode: http.StatusOK,
+			kind:       errorKindInvalidOperationName,
 		}
 	}
 
@@ -767,11 +753,13 @@ func (o *OperationKit) Parse() error {
 			return &httpGraphqlError{
 				message:    "operation name is required when multiple operations are defined",
 				statusCode: http.StatusOK,
+				kind:       errorKindInvalidOperationName,
 			}
 		} else {
 			return &httpGraphqlError{
 				message:    fmt.Sprintf("operation with name '%s' not found", o.parsedOperation.Request.OperationName),
 				statusCode: http.StatusOK,
+				kind:       errorKindInvalidOperationName,
 			}
 		}
 	}
@@ -787,6 +775,14 @@ func (o *OperationKit) Parse() error {
 		return &httpGraphqlError{
 			message:    "operation type not supported",
 			statusCode: http.StatusOK,
+		}
+	}
+
+	// Reject introspection early when it is disabled. NormalizeOperation checks again on the
+	// normalized operation, which also covers root fragments and persisted operations.
+	if !o.introspectionEnabled {
+		if hasIntrospectionField, _ := o.operationIntrospectionRootFields(o.operationDefinitionRef); hasIntrospectionField {
+			return errIntrospectionDisabled()
 		}
 	}
 
@@ -812,11 +808,48 @@ func (o *OperationKit) collectInlineArguments(result *astnormalization.Normaliza
 
 // NormalizeOperation normalizes the operation. After normalization the normalized representation of the operation
 // and variables is available. Also, the final operation ID is generated.
-func (o *OperationKit) NormalizeOperation(clientName string, isApq bool) (bool, error) {
+// When introspection is disabled, it rejects operations with a __schema or __type root field.
+func (o *OperationKit) NormalizeOperation(clientName string, isApq bool) (cached bool, err error) {
 	if o.parsedOperation.IsPersistedOperation {
-		return o.normalizePersistedOperation(clientName, isApq)
+		cached, err = o.normalizePersistedOperation(clientName, isApq)
+	} else {
+		cached, err = o.normalizeNonPersistedOperation()
 	}
-	return o.normalizeNonPersistedOperation()
+	if err != nil {
+		return cached, err
+	}
+
+	if !o.introspectionEnabled {
+		if hasIntrospectionField, _ := o.introspectionRootFields(); hasIntrospectionField {
+			return cached, errIntrospectionDisabled()
+		}
+	}
+
+	return cached, nil
+}
+
+func errIntrospectionDisabled() *httpGraphqlError {
+	return &httpGraphqlError{
+		message:    "GraphQL introspection is disabled by Cosmo Router, but the query contained __schema or __type. To enable introspection, set introspection_enabled: true in the Router configuration",
+		statusCode: http.StatusOK,
+		kind:       errorKindNoIntrospection,
+	}
+}
+
+type pendingNormalizationCacheEntry struct {
+	key   uint64
+	entry NormalizationCacheEntry
+}
+
+// commitNormalizationCacheEntry writes the pending normalization cache entry.
+// Call it only after the operation passed validation.
+func (o *OperationKit) commitNormalizationCacheEntry() {
+	pending := o.pendingNormalizationCacheEntry
+	o.pendingNormalizationCacheEntry = nil
+	if pending == nil || o.cache == nil || o.cache.normalizationCache == nil {
+		return
+	}
+	o.cache.normalizationCache.Set(pending.key, pending.entry, 1)
 }
 
 func (o *OperationKit) normalizePersistedOperation(clientName string, isApq bool) (cached bool, err error) {
@@ -899,12 +932,7 @@ type RemapVariablesCacheEntry struct {
 	remapVariables map[string]string
 }
 
-type ComplexityCacheEntry struct {
-	Depth            int
-	TotalFields      int
-	RootFields       int
-	RootFieldAliases int
-}
+type ComplexityCacheEntry = OperationComplexity
 
 func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error) {
 	skipIncludeVariableNames := o.conditionalsVariableNames()
@@ -989,7 +1017,8 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 			inlineArguments:                 o.parsedOperation.InlineArguments,
 			removedSkipIncludeVariableNames: removedSkipIncludeVariableNames,
 		}
-		o.cache.normalizationCache.Set(cacheKey, entry, 1)
+		// The entry is written by ValidateOperation, after validation passes.
+		o.pendingNormalizationCacheEntry = &pendingNormalizationCacheEntry{key: cacheKey, entry: entry}
 	}
 
 	return false, nil
@@ -1462,6 +1491,7 @@ func (o *OperationKit) ValidateOperation() (cacheHit bool, err error) {
 		if ok {
 			cacheHit = true
 			if valid {
+				o.commitNormalizationCacheEntry()
 				return cacheHit, nil
 			}
 		}
@@ -1472,10 +1502,12 @@ func (o *OperationKit) ValidateOperation() (cacheHit bool, err error) {
 		o.cache.validationCache.Set(cacheKey, !report.HasErrors(), 1)
 	}
 	if report.HasErrors() {
+		o.pendingNormalizationCacheEntry = nil
 		return cacheHit, &reportError{
 			report: report,
 		}
 	}
+	o.commitNormalizationCacheEntry()
 	return cacheHit, nil
 }
 
@@ -1497,6 +1529,7 @@ func (o *OperationKit) ValidateOperationVariables(skipLoader bool, remapVariable
 				extensionCode: invalidVarErr.ExtensionCode,
 				message:       invalidVarErr.Error(),
 				statusCode:    http.StatusOK,
+				kind:          errorKindInvalidVariables,
 			}
 			if apolloCompatibilityFlags != nil && apolloCompatibilityFlags.ReplaceValidationErrorStatus.Enabled {
 				graphqlErr.statusCode = http.StatusBadRequest
@@ -1506,6 +1539,7 @@ func (o *OperationKit) ValidateOperationVariables(skipLoader bool, remapVariable
 		return &httpGraphqlError{
 			message:    err.Error(),
 			statusCode: http.StatusOK,
+			kind:       errorKindInvalidVariables,
 		}
 	}
 	return nil
@@ -1527,20 +1561,7 @@ func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry Complexity
 		}
 	}
 
-	report := operationreport.Report{}
-	estimator := operation_complexity.NewOperationComplexityEstimator(limits.IgnoreIntrospection)
-	globalComplexity, rootFieldStats := estimator.Do(o.kit.doc, o.operationProcessor.executor.ClientSchema, &report)
-	cacheResult := ComplexityCacheEntry{
-		Depth:       globalComplexity.Depth,
-		TotalFields: globalComplexity.FieldCount,
-	}
-	for _, entry := range rootFieldStats {
-		if entry.Alias == "" {
-			cacheResult.RootFields += 1
-		} else {
-			cacheResult.RootFieldAliases += 1
-		}
-	}
+	cacheResult := estimateOperationComplexity(o.kit.doc, o.operationProcessor.executor.ClientSchema, limits.IgnoreIntrospection)
 
 	if o.cache != nil && o.cache.complexityCache != nil {
 		o.cache.complexityCache.Set(o.parsedOperation.InternalID, cacheResult, 1)
@@ -1551,6 +1572,26 @@ func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry Complexity
 	}
 
 	return false, cacheResult, o.runComplexityComparisons(limits, cacheResult, o.parsedOperation.IsPersistedOperation)
+}
+
+// estimateOperationComplexity measures a normalized operation against the client schema.
+// A root field selected under an alias counts as a root field alias, not as a root field.
+func estimateOperationComplexity(operation, clientSchema *ast.Document, ignoreIntrospection bool) ComplexityCacheEntry {
+	report := operationreport.Report{}
+	estimator := operation_complexity.NewOperationComplexityEstimator(ignoreIntrospection)
+	globalComplexity, rootFieldStats := estimator.Do(operation, clientSchema, &report)
+	complexity := ComplexityCacheEntry{
+		Depth:       globalComplexity.Depth,
+		TotalFields: globalComplexity.FieldCount,
+	}
+	for _, entry := range rootFieldStats {
+		if entry.Alias == "" {
+			complexity.RootFields += 1
+		} else {
+			complexity.RootFieldAliases += 1
+		}
+	}
+	return complexity
 }
 
 func (o *OperationKit) runComplexityComparisons(complexityLimitConfig *config.ComplexityLimits, cachedComplexity ComplexityCacheEntry, isPersisted bool) error {
@@ -1618,6 +1659,14 @@ func (o *OperationKit) ValidateStaticCost(opCtx *operationContext) error {
 		}
 	}
 
+	// A saturated estimate can exceed even the largest configurable limit.
+	if opCtx.costEstimated == math.MaxInt {
+		return &httpGraphqlError{
+			message:    fmt.Sprintf("The estimated query cost is too large to enforce the configured limit %d", costControl.MaxEstimatedLimit),
+			statusCode: http.StatusBadRequest,
+		}
+	}
+
 	if opCtx.costEstimated > costControl.MaxEstimatedLimit {
 		return &httpGraphqlError{
 			message:    fmt.Sprintf("The estimated query cost %d exceeds the maximum allowed limit %d", opCtx.costEstimated, costControl.MaxEstimatedLimit),
@@ -1680,14 +1729,16 @@ type parseKitOptions struct {
 	apolloCompatibilityFlags                               config.ApolloCompatibilityFlags
 	apolloRouterCompatibilityFlags                         config.ApolloRouterCompatibilityFlags
 	disableExposingVariablesContentOnValidationError       bool
+	allowInt64VariableValues                               bool
 	relaxSubgraphOperationFieldSelectionMergingNullability bool
 	allowStringLiteralsForEnums                            bool
 	enableDefer                                            bool
 	validateInlineArguments                                config.ValidateInlineArguments
+	normalizationLimits                                    astnormalization.Limits
 }
 
 func createParseKit(i int, options *parseKitOptions) *parseKit {
-	normalizationOptions := buildNormalizationOptions(options.enableDefer, options.validateInlineArguments)
+	normalizationOptions := buildNormalizationOptions(options.enableDefer, options.validateInlineArguments, options.normalizationLimits)
 
 	return &parseKit{
 		i:                   i,
@@ -1709,14 +1760,16 @@ func createParseKit(i int, options *parseKitOptions) *parseKit {
 				SkipNullVariablesError: options.apolloRouterCompatibilityFlags.SkipNullVariablesError.Enabled,
 			},
 			DisableExposingVariablesContent: options.disableExposingVariablesContentOnValidationError,
+			AllowInt64Values:                options.allowInt64VariableValues,
 		}),
 		inlineArgumentsIncludePersisted: options.validateInlineArguments.IncludePersistedOperations,
 		operationValidator:              createOperationValidator(options),
 	}
 }
 
-func buildNormalizationOptions(enableDefer bool, validateInlineArguments config.ValidateInlineArguments) []astnormalization.Option {
+func buildNormalizationOptions(enableDefer bool, validateInlineArguments config.ValidateInlineArguments, limits astnormalization.Limits) []astnormalization.Option {
 	opts := []astnormalization.Option{
+		astnormalization.WithLimits(limits),
 		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
 		astnormalization.WithInlineFragmentSpreads(),
 		astnormalization.WithRemoveFragmentDefinitions(),
@@ -1763,11 +1816,15 @@ func createOperationValidator(options *parseKitOptions) *astvalidation.Operation
 	return astvalidation.DefaultOperationValidator(opts...)
 }
 
-func NewOperationProcessor(opts OperationProcessorOptions) *OperationProcessor {
+func NewOperationProcessor(opts OperationProcessorOptions) (*OperationProcessor, error) {
+	if opts.Caches == nil {
+		return nil, errors.New("operation processor: Caches is required")
+	}
 	if opts.ParseKitPoolSize <= 0 {
 		opts.ParseKitPoolSize = 1
 	}
 	processor := &OperationProcessor{
+		caches:                   opts.Caches,
 		executor:                 opts.Executor,
 		maxOperationSizeInBytes:  opts.MaxOperationSizeInBytes,
 		persistedOperationClient: opts.PersistedOperationClient,
@@ -1783,34 +1840,37 @@ func NewOperationProcessor(opts OperationProcessorOptions) *OperationProcessor {
 			apolloCompatibilityFlags:                               opts.ApolloCompatibilityFlags,
 			apolloRouterCompatibilityFlags:                         opts.ApolloRouterCompatibilityFlags,
 			disableExposingVariablesContentOnValidationError:       opts.DisableExposingVariablesContentOnValidationError,
+			allowInt64VariableValues:                               opts.AllowInt64VariableValues,
 			relaxSubgraphOperationFieldSelectionMergingNullability: opts.RelaxSubgraphOperationFieldSelectionMergingNullability,
 			allowStringLiteralsForEnums:                            opts.AllowStringLiteralsForEnums,
 			validateInlineArguments:                                opts.ValidateInlineArguments,
+			normalizationLimits:                                    opts.NormalizationLimits,
 		},
 	}
 	for i := 0; i < opts.ParseKitPoolSize; i++ {
 		processor.parseKitSemaphore <- i
 		processor.parseKits[i] = createParseKit(i, processor.parseKitOptions)
 	}
-	if opts.NormalizationCache != nil || opts.ValidationCache != nil || opts.QueryDepthCache != nil || opts.OperationHashCache != nil || opts.EnablePersistedOperationsCache ||
-		opts.VariablesNormalizationCache != nil || opts.RemapVariablesCache != nil {
+	caches := opts.Caches
+	if caches.Normalization != nil || caches.Validation != nil || caches.ComplexityCalculation != nil || caches.OperationHash != nil || opts.EnablePersistedOperationsCache ||
+		caches.VariablesNormalization != nil || caches.RemapVariables != nil {
 		processor.operationCache = &OperationCache{
-			normalizationCache:          opts.NormalizationCache,
-			validationCache:             opts.ValidationCache,
-			complexityCache:             opts.QueryDepthCache,
-			operationHashCache:          opts.OperationHashCache,
-			variablesNormalizationCache: opts.VariablesNormalizationCache,
-			remapVariablesCache:         opts.RemapVariablesCache,
+			normalizationCache:          caches.Normalization,
+			validationCache:             caches.Validation,
+			complexityCache:             caches.ComplexityCalculation,
+			operationHashCache:          caches.OperationHash,
+			variablesNormalizationCache: caches.VariablesNormalization,
+			remapVariablesCache:         caches.RemapVariables,
 		}
 	}
 	if opts.EnablePersistedOperationsCache {
 		processor.operationCache.automaticPersistedOperationCacheTtl = float64(opts.AutomaticPersistedOperationCacheTtl)
 		processor.operationCache.persistedOperationVariableNames = map[string]persistedOperationVariableNames{}
 		processor.operationCache.persistedOperationVariableNamesLock = &sync.RWMutex{}
-		processor.operationCache.persistedOperationNormalizationCache = opts.PersistedOpsNormalizationCache
+		processor.operationCache.persistedOperationNormalizationCache = caches.PersistedOperation
 	}
 
-	return processor
+	return processor, nil
 }
 
 func (p *OperationProcessor) getKit() *parseKit {
@@ -1842,6 +1902,9 @@ func (p *OperationProcessor) ReadBody(reader io.Reader, buf *bytes.Buffer) ([]by
 				message:    fmt.Sprintf("request body too large, max size is %d bytes", p.maxOperationSizeInBytes),
 				statusCode: http.StatusRequestEntityTooLarge,
 			}
+		}
+		if isNetTimeoutError(err) {
+			return nil, newRequestBodyTimeoutError()
 		}
 		return nil, fmt.Errorf("failed to read request body: %w", err)
 	}

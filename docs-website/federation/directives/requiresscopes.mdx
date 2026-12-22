@@ -42,6 +42,15 @@ Each element in the AND scopes array should be an `openfed__Scope` Scalar, which
 defined in your authentication token.
 For example, `"read:field"`.
 
+### Empty scope alternatives
+
+Composition ignores empty inner arrays before it merges scopes.
+It issues one warning per `@requiresScopes` directive that contains one or more empty inner arrays.
+
+- `scopes: [["read:field"], [], []]` still requires `read:field` and produces one warning.
+- `scopes: [[]]` adds no authentication requirement and produces one warning.
+- `scopes: []` adds no authentication requirement and produces no warning.
+
 ## Declaration
 
 ### OR Scopes
@@ -115,40 +124,33 @@ query {
 }
 ```
 
-The behavior is similar for Interfaces.
-For example, given the following federated schema:
+#### Interface fields
 
 ```graphql
-interface Interface {
-  id: ID! @requiresScopes(scopes: [["read:id"]])
-  name: String!
+interface Document {
+  body: String! @requiresScopes(scopes: [["read:documents"]])
 }
 
-type Object implements Interface {
-  id: ID!
-  name: String!
+type Memo implements Document {
+  body: String!
 }
 
 type Query {
-  interfaces: [Interface!]!
-  objects: [Object!]!
+  memo: Memo
 }
 ```
 
-The field `Interface.id` would be protected in the following operation
-(but note that `@requiresScopes` declared on an Interface field does _not_ protect the fields of its implementations):
 ```graphql
-query {
-  interface {
-    id # this field requires scopes "read:id"
-    name # this field would not require any scopes
-  }
-  objects {
-    id # this field would not require any scopes
-    name # this field would not require any scopes
+query MemoBody {
+  memo {
+    body
   }
 }
 ```
+
+`Memo.body` inherits the `read:documents` scope from `Document.body`. The same scope applies when the operation selects `body` through `Document`.
+
+For the effect of additional scopes on an implementation, see [Authorization on interface fields](/federation/interface-field-authorization).
 
 ### Declaration on the "type level" (Enums, Interfaces, Objects, and Scalars)
 
@@ -259,7 +261,14 @@ When scopes are defined in multiple places (for example, on a field and on its r
 combined with every set from the other definition.
 
 <Warning>
-  The maximum total number of scopes that can apply to a single field both directly and indirectly is 16.
+  Each nonempty inner array represents one alternative, regardless of how many scopes it contains.
+  Composition removes duplicates and redundant supersets before counting alternatives.
+  For example, `[["read"], ["read", "write"]]` counts as one alternative because `"read"` alone is sufficient.
+
+  Composition warns once per field with 128 to 256 alternatives.
+  Composition fails if combining scope requirements produces more than 256 alternatives at any step,
+  even if another requirement would narrow the result.
+  These limits apply to both base graphs and contracts.
 </Warning>
 
 **Algorithm**

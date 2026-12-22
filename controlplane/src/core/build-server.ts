@@ -60,6 +60,7 @@ import {
   createDeactivateOrganizationWorker,
   DeactivateOrganizationQueue,
 } from './workers/DeactivateOrganizationWorker.js';
+import { AuditLogStreamQueue, createAuditLogStreamWorker } from './workers/AuditLogStreamWorker.js';
 import { createDeleteUserWorker, DeleteUserQueue } from './workers/DeleteUserQueue.js';
 import {
   createReactivateOrganizationWorker,
@@ -70,6 +71,8 @@ import {
   createDeleteBatchPublishJobDetailsWorker,
   DeleteBatchPublishJobDetailsQueue,
 } from './workers/DeleteBatchPublishJobDetailsWorker.js';
+import { StaffAccess } from './services/StaffAccess.js';
+import { OrganizationGroupRepository } from './repositories/OrganizationGroupRepository.js';
 import { configureComposeGraphsPool, destroyComposeGraphsPool } from './composition/composeGraphs.pool.js';
 
 export interface BuildConfig {
@@ -88,6 +91,7 @@ export interface BuildConfig {
   };
   prometheus?: MetricsOptions;
   openaiAPIKey?: string;
+  apolloAPIURL?: string;
   allowedOrigins?: string[];
   debugSQL?: boolean;
   production?: boolean;
@@ -173,6 +177,7 @@ export interface BuildConfig {
     httpVersion?: string;
     token?: string;
   };
+  staffAccessGroupId?: string;
 }
 
 export interface MetricsOptions {
@@ -307,12 +312,22 @@ export default async function build(opts: BuildConfig) {
   const oidcRepository = new OidcRepository(fastify.db);
   const namespaceLoginMethodRepository = new NamespaceLoginMethodRepository(fastify.db);
   const organizationLoginMethodRepository = new OrganizationLoginMethodRepository(fastify.db);
+  const staffAccess = new StaffAccess(
+    {
+      groupRepo: new OrganizationGroupRepository(fastify.db),
+      orgRepo: organizationRepository,
+      oidcRepo: oidcRepository,
+      orgLoginMethodRepo: organizationLoginMethodRepository,
+    },
+    opts.staffAccessGroupId,
+  );
   const accessTokenAuth = new AccessTokenAuthenticator(
     organizationRepository,
     authUtils,
     oidcRepository,
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
+    staffAccess,
   );
   const authenticator = new Authentication(
     webAuth,
@@ -323,6 +338,7 @@ export default async function build(opts: BuildConfig) {
     oidcRepository,
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
+    staffAccess,
     logger,
   );
 
@@ -440,6 +456,17 @@ export default async function build(opts: BuildConfig) {
       redisConnection: fastify.redisForWorker,
       db: fastify.db,
       logger,
+    }),
+  );
+
+  const auditLogStreamQueue = new AuditLogStreamQueue(logger, fastify.redisForQueue);
+  await auditLogStreamQueue.schedule();
+  bullWorkers.push(
+    createAuditLogStreamWorker({
+      redisConnection: fastify.redisForWorker,
+      db: fastify.db,
+      logger,
+      defaultBillingPlanId: opts.stripe?.defaultPlanId,
     }),
   );
 
@@ -573,6 +600,7 @@ export default async function build(opts: BuildConfig) {
     keycloakRealm: opts.keycloak.realm,
     platformWebhooks,
     defaultBillingPlanId: opts.stripe?.defaultPlanId,
+    staffAccess,
   });
 
   await fastify.register(ScimController, {
@@ -653,6 +681,7 @@ export default async function build(opts: BuildConfig) {
       mailerClient,
       billingDefaultPlanId: opts.stripe?.defaultPlanId,
       openaiApiKey: opts.openaiAPIKey,
+      apolloApiUrl: opts.apolloAPIURL,
       queues: {
         readmeQueue,
         deleteOrganizationQueue,

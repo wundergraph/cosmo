@@ -22,6 +22,7 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
 	rotel "github.com/wundergraph/cosmo/router/pkg/otel"
+	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	"github.com/wundergraph/cosmo/router/pkg/statistics"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
@@ -86,6 +87,8 @@ type HandlerOptions struct {
 	RateLimitConfig          *config.RateLimitConfiguration
 	SubgraphErrorPropagation config.SubgraphErrorPropagationConfiguration
 	EngineLoaderHooks        resolve.LoaderHooks
+	// SubscriptionOnEndHandlers are called once for each subscription that ends.
+	SubscriptionOnEndHandlers []func(ctx SubscriptionOnEndHandlerContext)
 
 	EnableCacheResponseHeaders      bool
 	EnableResponseHeaderPropagation bool
@@ -120,6 +123,7 @@ func NewGraphQLHandler(opts HandlerOptions) *GraphQLHandler {
 		rateLimitConfig:                          opts.RateLimitConfig,
 		subgraphErrorPropagation:                 opts.SubgraphErrorPropagation,
 		engineLoaderHooks:                        opts.EngineLoaderHooks,
+		subscriptionOnEndHandlers:                opts.SubscriptionOnEndHandlers,
 		apolloSubscriptionMultipartPrintBoundary: opts.ApolloSubscriptionMultipartPrintBoundary,
 		sseServerWriteTimeout:                    opts.SSEServerWriteTimeout,
 		headerPropagation:                        opts.HeaderPropagation,
@@ -199,6 +203,7 @@ type GraphQLHandler struct {
 	rateLimitConfig           *config.RateLimitConfiguration
 	subgraphErrorPropagation  config.SubgraphErrorPropagationConfiguration
 	engineLoaderHooks         resolve.LoaderHooks
+	subscriptionOnEndHandlers []func(ctx SubscriptionOnEndHandlerContext)
 	headerPropagation         *HeaderPropagation
 	responseCacheStore        caching.Cache
 	responseCacheErrorHandler func(error)
@@ -286,7 +291,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch p := reqCtx.operation.preparedPlan.preparedPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		setJSONResponseContentType(w, acceptsGraphQLResponseJSON(r))
 		h.setDebugCacheHeaders(w, reqCtx.operation)
 
 		if h.enableResponseHeaderPropagation {
@@ -404,15 +409,17 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer h.engineStats.ConnectionsDec()
 		}
 
-		err := h.executor.Resolver.ResolveGraphQLSubscription(resolveCtx, p.Response, writer)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.subscriptionOnEndHandlers, reqCtx)
+
+		err := h.executor.Resolver.ResolveGraphQLSubscription(resolveCtx, p.Response, writer, onSubscriptionEnd)
 		reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
 
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
+			switch {
+			case errors.Is(err, context.Canceled):
 				reqCtx.logger.Debug("context canceled: unable to resolve subscription response", zap.Error(err))
 				trackFinalResponseError(r.Context(), err)
-				return
-			} else if errors.Is(err, ErrUnauthorized) {
+			case errors.Is(err, ErrUnauthorized):
 				trackFinalResponseError(resolveCtx.Context(), err)
 				writeRequestErrors(writeRequestErrorsParams{
 					request:           r,
@@ -422,19 +429,24 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					logger:            reqCtx.logger,
 					headerPropagation: h.headerPropagation,
 				})
-				return
+			case getErrorType(err) == errorTypeDeliveryGuarantee:
+				// The subscription was rejected before it started, e.g. because the client asked
+				// for a guarantee this field can't serve or presented a cursor that no longer
+				// resumes. The reason, including its code, belongs in the response.
+				trackFinalResponseError(resolveCtx.Context(), err)
+				h.WriteTerminalError(resolveCtx, err, p.Response.Response, writer)
+			default:
+				reqCtx.logger.Error("unable to resolve subscription response", zap.Error(err))
+				trackFinalResponseError(resolveCtx.Context(), err)
+				writeRequestErrors(writeRequestErrorsParams{
+					request:           r,
+					writer:            w,
+					statusCode:        http.StatusInternalServerError,
+					requestErrors:     graphqlerrors.RequestErrorsFromError(errCouldNotResolveResponse),
+					logger:            reqCtx.logger,
+					headerPropagation: h.headerPropagation,
+				})
 			}
-
-			reqCtx.logger.Error("unable to resolve subscription response", zap.Error(err))
-			trackFinalResponseError(resolveCtx.Context(), err)
-			writeRequestErrors(writeRequestErrorsParams{
-				request:           r,
-				writer:            w,
-				statusCode:        http.StatusInternalServerError,
-				requestErrors:     graphqlerrors.RequestErrorsFromError(errCouldNotResolveResponse),
-				logger:            reqCtx.logger,
-				headerPropagation: h.headerPropagation,
-			})
 			return
 		}
 	case *plan.DeferResponsePlan:
@@ -473,7 +485,15 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				reqCtx.logger.Debug("context canceled: unable to resolve defer response", zap.Error(err))
 				trackFinalResponseError(r.Context(), err)
 				return
-			} else if errors.Is(err, ErrUnauthorized) {
+			}
+			// Once a part is on the wire, an error response would land inside the
+			// multipart stream. Leave it unterminated so the client sees it as incomplete.
+			if dw, ok := writer.(*HttpDeferWriter); ok && dw.Committed() {
+				reqCtx.logger.Error("unable to resolve defer response after streaming started", zap.Error(err))
+				trackFinalResponseError(resolveCtx.Context(), err)
+				return
+			}
+			if errors.Is(err, ErrUnauthorized) {
 				trackFinalResponseError(resolveCtx.Context(), err)
 				writeRequestErrors(writeRequestErrorsParams{
 					request:           r,
@@ -547,13 +567,16 @@ func (h *GraphQLHandler) configureRateLimiting(ctx *resolve.Context, opType Oper
 
 // WriteError writes the error to the response writer. This function must be concurrency-safe.
 // @TODO This function should be refactored to be a helper function for websocket and http error writing
-// In the websocket case, we call this function concurrently as part of the polling loop. This is error-prone.
 // WriteError is used by the resolver's AsyncErrorWriter and by request-scoped
 // handlers. For subscription writers it emits a non-terminal error frame
 // (inlined into a next/data frame) so the subscription stays alive - the
 // per-update contract in the resolver. Terminal subscription failures should
 // call WriteTerminalError instead.
 func (h *GraphQLHandler) WriteError(ctx *resolve.Context, err error, res *resolve.GraphQLResponse, w io.Writer) {
+	if writer, ok := w.(interface{ Reset() }); ok {
+		// The writer may hold partial, unflushed JSON. Clear it before writing the error response.
+		writer.Reset()
+	}
 	h.writeError(ctx, err, res, w, false)
 }
 
@@ -628,6 +651,24 @@ func (h *GraphQLHandler) writeError(ctx *resolve.Context, err error, res *resolv
 			response.Extensions = &Extensions{
 				Authorization: buf.Bytes(),
 			}
+		}
+		if isHttpResponseWriter {
+			httpWriter.WriteHeader(http.StatusOK) // Always return 200 OK when we return a well-formed response
+		}
+	case errorTypeDeliveryGuarantee:
+		guaranteeErr, ok := errors.AsType[*datasource.DeliveryGuaranteeError](err)
+		if !ok {
+			response.Errors[0].Message = "Internal server error"
+			break
+		}
+		supported := make([]string, 0, len(guaranteeErr.Supported))
+		for _, g := range guaranteeErr.Supported {
+			supported = append(supported, string(g))
+		}
+		response.Errors[0].Message = guaranteeErr.Message
+		response.Errors[0].Extensions = &Extensions{
+			Code:        guaranteeErr.Code,
+			CosmoCursor: &CosmoCursorExtension{Supported: supported},
 		}
 		if isHttpResponseWriter {
 			httpWriter.WriteHeader(http.StatusOK) // Always return 200 OK when we return a well-formed response

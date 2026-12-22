@@ -362,6 +362,13 @@ export const initializeCosmoUser = PlatformService.method.initializeCosmoUser;
 export const listOrganizations = PlatformService.method.listOrganizations;
 
 /**
+ * ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.ListAllOrganizations
+ */
+export const listAllOrganizations = PlatformService.method.listAllOrganizations;
+
+/**
  * GetFederatedGraphs returns the list of federated graphs.
  *
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs
@@ -732,6 +739,34 @@ export const updateIntegrationConfig = PlatformService.method.updateIntegrationC
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.DeleteIntegration
  */
 export const deleteIntegration = PlatformService.method.deleteIntegration;
+
+/**
+ * GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetAuditLogStreamConfig
+ */
+export const getAuditLogStreamConfig = PlatformService.method.getAuditLogStreamConfig;
+
+/**
+ * UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.UpsertAuditLogStreamConfig
+ */
+export const upsertAuditLogStreamConfig = PlatformService.method.upsertAuditLogStreamConfig;
+
+/**
+ * DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.DeleteAuditLogStreamConfig
+ */
+export const deleteAuditLogStreamConfig = PlatformService.method.deleteAuditLogStreamConfig;
+
+/**
+ * TestAuditLogStreamConfig sends a single test event to the configured collector
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.TestAuditLogStreamConfig
+ */
+export const testAuditLogStreamConfig = PlatformService.method.testAuditLogStreamConfig;
 
 /**
  * DeleteUser deletes the user
@@ -1194,6 +1229,13 @@ export const configureSubgraphCheckExtensions = PlatformService.method.configure
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetBillingPlans
  */
 export const getBillingPlans = PlatformService.method.getBillingPlans;
+
+/**
+ * Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling
+ */
+export const getOrganizationBilling = PlatformService.method.getOrganizationBilling;
 
 /**
  * Create a Stripe checkout session

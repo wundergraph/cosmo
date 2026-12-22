@@ -4,6 +4,116 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.193.4](https://github.com/wundergraph/cosmo/compare/studio@0.193.3...studio@0.193.4) (2026-12-19)
+
+**Note:** Version bump only for package studio
+
+## [0.193.3](https://github.com/wundergraph/cosmo/compare/studio@0.193.2...studio@0.193.3) (2026-12-14)
+
+### Bug Fixes
+
+* **studio:** keep Playground text readable after refresh ([#3726](https://github.com/wundergraph/cosmo/issues/3726)) ([eb8a4e3](https://github.com/wundergraph/cosmo/commit/eb8a4e36bb6867694f04a89408ad0eff4704ad8b)) (@endigma)
+
+## [0.193.2](https://github.com/wundergraph/cosmo/compare/studio@0.193.1...studio@0.193.2) (2026-12-11)
+
+**Note:** Version bump only for package studio
+
+## [0.193.1](https://github.com/wundergraph/cosmo/compare/studio@0.193.0...studio@0.193.1) (2026-12-11)
+
+### Bug Fixes
+
+* **studio:** resolve prettier tailwind plugin from studio ([#3713](https://github.com/wundergraph/cosmo/issues/3713)) ([a6e9f14](https://github.com/wundergraph/cosmo/commit/a6e9f14f1b13698c8ced16e195e343a296312aa5)) (@gausie)
+
+## [0.193.0](https://github.com/wundergraph/cosmo/compare/studio@0.192.3...studio@0.193.0) (2026-12-09)
+
+### Features
+
+* let namespace-wide check approvers ignore operations ([#3637](https://github.com/wundergraph/cosmo/issues/3637)) ([38a4b5f](https://github.com/wundergraph/cosmo/commit/38a4b5fc8f1690affef68fd852f8825738ec1203)) (@JivusAyrus)
+
+## [0.192.3](https://github.com/wundergraph/cosmo/compare/studio@0.192.2...studio@0.192.3) (2026-12-09)
+
+**Note:** Version bump only for package studio
+
+## [0.192.2](https://github.com/wundergraph/cosmo/compare/studio@0.192.1...studio@0.192.2) (2026-12-08)
+
+### Bug Fixes
+
+* **studio:** space the data retention icon and label ([#3646](https://github.com/wundergraph/cosmo/issues/3646)) ([2804f5a](https://github.com/wundergraph/cosmo/commit/2804f5a89587d9d16f57dd1b238d0b5b7427b1b8)) (@comatory)
+
+## [0.192.1](https://github.com/wundergraph/cosmo/compare/studio@0.192.0...studio@0.192.1) (2026-12-06)
+
+### Bug Fixes
+
+* tighten staff access and fix issues found reviewing it ([#3636](https://github.com/wundergraph/cosmo/issues/3636)) ([3972992](https://github.com/wundergraph/cosmo/commit/3972992eea3025db0e255a3e1d03ab6d65aaa5ae)) (@gausie)
+
+## [0.192.0](https://github.com/wundergraph/cosmo/compare/studio@0.191.1...studio@0.192.0) (2026-12-02)
+
+### Features
+
+* add HubSpot CSP rule and disable session recording by default ([#3624](https://github.com/wundergraph/cosmo/issues/3624)) ([e431c8f](https://github.com/wundergraph/cosmo/commit/e431c8f0dd7638b2907ee521800c4eb101168da2)) (@wilsonrivera)
+
+## [0.191.1](https://github.com/wundergraph/cosmo/compare/studio@0.191.0...studio@0.191.1) (2026-12-02)
+
+**Note:** Version bump only for package studio
+
+## [0.191.0](https://github.com/wundergraph/cosmo/compare/studio@0.190.0...studio@0.191.0) (2026-11-30)
+
+### Features
+
+* load `HubSpot` when available ([#3598](https://github.com/wundergraph/cosmo/issues/3598)) ([8d2689f](https://github.com/wundergraph/cosmo/commit/8d2689f5ca9788373dbf19c91f5ef989345725b7)) (@wilsonrivera)
+
+## [0.190.0](https://github.com/wundergraph/cosmo/compare/studio@0.189.0...studio@0.190.0) (2026-11-25)
+
+### Features
+
+* make public collection names unique ([#3582](https://github.com/wundergraph/cosmo/issues/3582)) ([1a072ba](https://github.com/wundergraph/cosmo/commit/1a072ba78c80cfd7ac704b2a36e6d5a18dd48891)) (@JivusAyrus)
+
+### Bug Fixes
+
+* show a new group and open its sheet right after creating it ([#3588](https://github.com/wundergraph/cosmo/issues/3588)) ([6e4c022](https://github.com/wundergraph/cosmo/commit/6e4c0224720220c837227a3d986f4c7b4761a575)) (@JivusAyrus)
+
+## [0.189.0](https://github.com/wundergraph/cosmo/compare/studio@0.188.0...studio@0.189.0) (2026-11-24)
+
+### Features
+
+* add subgraph-scoped check approver role ([#3532](https://github.com/wundergraph/cosmo/issues/3532)) ([9d9009a](https://github.com/wundergraph/cosmo/commit/9d9009a3a39289960d04d48dda3824a006092dcd)) (@JivusAyrus)
+
+## [0.188.0](https://github.com/wundergraph/cosmo/compare/studio@0.187.0...studio@0.188.0) (2026-11-23)
+
+### Features
+
+* **studio:** move Apollo migration into a tab on the create graph page ([#3566](https://github.com/wundergraph/cosmo/issues/3566)) ([d5e5b72](https://github.com/wundergraph/cosmo/commit/d5e5b72d99e2ffcb1dd6ce74004524be786e978d)) (@gausie)
+
+## [0.187.0](https://github.com/wundergraph/cosmo/compare/studio@0.186.10...studio@0.187.0) (2026-11-19)
+
+### Features
+
+* **studio:** add an export audit logs dialog for Splunk streaming ([#3541](https://github.com/wundergraph/cosmo/issues/3541)) ([b0e0dee](https://github.com/wundergraph/cosmo/commit/b0e0dee38ce5445b1be050e27c979d27ec1e9471)) (@gausie)
+
+## [0.186.10](https://github.com/wundergraph/cosmo/compare/studio@0.186.9...studio@0.186.10) (2026-11-19)
+
+### Bug Fixes
+
+* **studio:** upgrade Next.js to 15.5.29 for security advisories ([#3555](https://github.com/wundergraph/cosmo/issues/3555)) ([71859d5](https://github.com/wundergraph/cosmo/commit/71859d533e4da4d01edd31cb901bcc3c9037d991)) (@thisisnithin)
+
+## [0.186.9](https://github.com/wundergraph/cosmo/compare/studio@0.186.8...studio@0.186.9) (2026-11-18)
+
+**Note:** Version bump only for package studio
+
+## [0.186.8](https://github.com/wundergraph/cosmo/compare/studio@0.186.7...studio@0.186.8) (2026-11-16)
+
+**Note:** Version bump only for package studio
+
+## [0.186.7](https://github.com/wundergraph/cosmo/compare/studio@0.186.6...studio@0.186.7) (2026-11-13)
+
+**Note:** Version bump only for package studio
+
+## [0.186.6](https://github.com/wundergraph/cosmo/compare/studio@0.186.5...studio@0.186.6) (2026-11-12)
+
+### Bug Fixes
+
+* migrate all packages to Zod v4 ([#3511](https://github.com/wundergraph/cosmo/issues/3511)) ([68cc6a9](https://github.com/wundergraph/cosmo/commit/68cc6a9631b45ba4614963299dbc1186c661bdff)) (@comatory)
+
 ## [0.186.5](https://github.com/wundergraph/cosmo/compare/studio@0.186.4...studio@0.186.5) (2026-11-10)
 
 **Note:** Version bump only for package studio

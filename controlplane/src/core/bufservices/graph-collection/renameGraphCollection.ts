@@ -6,8 +6,8 @@ import {
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import type { PlainMessage } from '../../../types/index.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
-import { GraphCollectionsRepository } from '../../repositories/GraphCollectionsRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
+import { GraphCollectionsRepository, NameConflictError } from '../../repositories/GraphCollectionsRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { validateCollectionName } from '../../util/graph-collection/validation.js';
@@ -52,7 +52,24 @@ export function renameGraphCollection(
       throw new UnauthorizedError();
     }
 
-    await repo.renameCollection(req.id, name, req.federatedGraphId);
+    const result = await repo.renameCollection(req.id, name, req.federatedGraphId);
+    if (!result.ok) {
+      if (result.error instanceof NameConflictError) {
+        return {
+          response: {
+            code: result.error.code,
+            details: result.error.message,
+          },
+        };
+      }
+
+      return {
+        response: {
+          code: EnumStatusCode.ERR,
+          details: 'Could not rename the collection.',
+        },
+      };
+    }
 
     await new AuditLogRepository(opts.db).addAuditLog({
       organizationId: authContext.organizationId,
@@ -63,7 +80,7 @@ export function renameGraphCollection(
       auditableDisplayName: name,
       actorId: authContext.userId,
       actorDisplayName: authContext.userDisplayName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       apiKeyName: authContext.apiKeyName,
       targetId: collectionWithGraph!.federatedGraph.targetId,
       targetType: 'federated_graph',

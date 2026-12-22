@@ -6,6 +6,8 @@ import {
   ArgumentSource,
   AuthorizationConfigurationSchema,
   DataSourceCustomEventsSchema,
+  DeliveryGuaranteeMode,
+  DeliveryGuaranteesSchema,
   EngineEventConfigurationSchema,
   EntityInterfaceConfigurationSchema,
   EventType,
@@ -15,6 +17,7 @@ import {
   KafkaEventConfigurationSchema,
   NatsEventConfigurationSchema,
   NatsStreamConfigurationSchema,
+  PoliciesSchema,
   RedisEventConfigurationSchema,
   RequiredFieldSchema,
   ScopesSchema,
@@ -45,6 +48,7 @@ import type {
 
 import {
   ConfigurationData,
+  DeliveryGuaranteesConfiguration,
   FieldConfiguration as CompositionFieldConfiguration,
   NatsEventType as CompositionEventType,
   PROVIDER_TYPE_KAFKA,
@@ -119,6 +123,22 @@ export function addRequiredFields(
   }
 }
 
+function deliveryGuaranteesField(deliveryGuarantees?: DeliveryGuaranteesConfiguration) {
+  if (!deliveryGuarantees) {
+    return {};
+  }
+  switch (deliveryGuarantees.mode) {
+    case 'CURSOR': {
+      return {
+        deliveryGuarantees: create(DeliveryGuaranteesSchema, { mode: DeliveryGuaranteeMode.CURSOR }),
+      };
+    }
+    case 'OFF': {
+      return {};
+    }
+  }
+}
+
 function eventType(type: CompositionEventType) {
   switch (type) {
     case 'publish': {
@@ -186,6 +206,7 @@ export function configurationDatasToDataSourceConfiguration(
                 providerId: event.providerId,
                 type: eventType(event.type),
                 typeName,
+                ...deliveryGuaranteesField(event.deliveryGuarantees),
               }),
               topics: event.topics,
             }),
@@ -262,16 +283,17 @@ export function generateFieldConfigurations(
       compositionFieldConfiguration.requiredScopes?.map((andScopes: string[]) =>
         create(ScopesSchema, { requiredAndScopes: andScopes }),
       ) || [];
-    const requiredOrScopesByOr =
-      compositionFieldConfiguration.requiredScopesByOR?.map((andScopes: string[]) =>
-        create(ScopesSchema, { requiredAndScopes: andScopes }),
-      ) || [];
     const hasRequiredOrScopes = requiredOrScopes.length > 0;
-    if (compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes) {
+    const requiredOrPolicies =
+      compositionFieldConfiguration.requiredPolicies?.map((andPolicies: string[]) =>
+        create(PoliciesSchema, { requiredAndPolicies: andPolicies }),
+      ) || [];
+    // A policy decision does not need a token, so only scopes imply authentication.
+    if (compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes || requiredOrPolicies.length > 0) {
       fieldConfiguration.authorizationConfiguration = create(AuthorizationConfigurationSchema, {
         requiresAuthentication: compositionFieldConfiguration.requiresAuthentication || hasRequiredOrScopes,
         requiredOrScopes,
-        requiredOrScopesByOr,
+        requiredOrPolicies,
       });
     }
     if (compositionFieldConfiguration.subscriptionFilterCondition) {

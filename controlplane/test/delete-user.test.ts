@@ -163,6 +163,8 @@ const createTempUser = async (
       userDisplayName: userEmail,
       roles: ['organization-admin'],
       rbac: new RBACEvaluator([updatedOrgAdminGroup!], keycloakUserID),
+      hasStaffAccess: false,
+      isActingAsStaff: false,
     };
   } catch (error) {
     console.log(error);

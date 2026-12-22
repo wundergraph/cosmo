@@ -4,13 +4,16 @@ import {
   CreateOperationOverridesRequest,
   CreateOperationOverridesResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { OperationsRepository } from '../../repositories/OperationsRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import type { PlainMessage } from '../../../types/index.js';
+import { SchemaCheckRepository } from '../../repositories/SchemaCheckRepository.js';
+import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
+import { canOverrideOperationChanges } from '../../util/check/permissions.js';
 
 export function createOperationOverrides(
   opts: RouterOptions,
@@ -41,7 +44,17 @@ export function createOperationOverrides(
       };
     }
 
-    if (!authContext.rbac.hasFederatedGraphWriteAccess(graph)) {
+    if (
+      !(await canOverrideOperationChanges({
+        subgraphRepo: new SubgraphRepository(logger, opts.db, authContext.organizationId),
+        schemaCheckRepo: new SchemaCheckRepository(opts.db),
+        authContext,
+        graph,
+        checkId: req.checkId,
+        operationHash: req.operationHash,
+        changes: req.changes,
+      }))
+    ) {
       throw new UnauthorizedError();
     }
 
@@ -74,7 +87,7 @@ export function createOperationOverrides(
       auditableDisplayName: req.operationHash,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: graph.namespaceId,
       targetNamespaceDisplayName: graph.namespace,
     });

@@ -8,13 +8,13 @@ export const sentryEnvVariables = z.object({
     .string()
     .optional()
     .transform((val) => val === 'true')
-    .default('false'),
+    .default(false),
   SENTRY_DSN: z.string().optional(),
   SENTRY_SEND_DEFAULT_PII: z
     .string()
     .optional()
     .transform((val) => val === 'true')
-    .default('false'),
+    .default(false),
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().optional().default(1),
   SENTRY_PROFILE_SESSION_SAMPLE_RATE: z.coerce.number().optional().default(1),
   SENTRY_PROFILE_LIFECYCLE: z.enum(['manual', 'trace']).optional().default('manual'),
@@ -23,7 +23,7 @@ export const sentryEnvVariables = z.object({
     .string()
     .optional()
     .transform((val) => val === 'true')
-    .default('false'),
+    .default(false),
 });
 
 export const envVariables = z
@@ -56,7 +56,7 @@ export const envVariables = z
     PROMETHEUS_ENABLED: z
       .string()
       .transform((val) => val === 'true')
-      .default('false'),
+      .default(false),
     PROMETHEUS_HTTP_PATH: z.string().default('/metrics'),
     PROMETHEUS_PORT: z
       .string()
@@ -79,6 +79,7 @@ export const envVariables = z
      * OPEN AI
      */
     OPENAI_API_KEY: z.string().optional(),
+    APOLLO_API_URL: z.string().url().optional(),
     /**
      * Composition workers
      */
@@ -181,7 +182,7 @@ export const envVariables = z
     S3_FORCE_PATH_STYLE: z
       .string()
       .transform((val) => val === 'true')
-      .default('true'),
+      .default(true),
     /**
      * Whether to use individual deletes for S3 objects instead of bulking them.
      */
@@ -211,7 +212,7 @@ export const envVariables = z
     SMTP_ENABLED: z
       .string()
       .transform((val) => val === 'true')
-      .default('false'),
+      .default(false),
     SMTP_USERNAME: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     SMTP_HOST: z.string().optional(),
@@ -245,6 +246,13 @@ export const envVariables = z
     ),
     PROMPT_TO_QUERY_HTTP_VERSION: z.union([z.literal('1.1'), z.literal('2')]).optional(),
     PROMPT_TO_QUERY_TOKEN: emptyToUndefined(z.string().jwt()),
+    /**
+     * Staff access
+     *
+     * Members of this group, in the WunderGraph organization, have staff access to every organization. Leave it unset
+     * on self-hosted installs, where nobody has staff access.
+     */
+    STAFF_ACCESS_GROUP_ID: emptyToUndefined(z.string().uuid()),
   })
   .merge(sentryEnvVariables)
   .refine((input) => {

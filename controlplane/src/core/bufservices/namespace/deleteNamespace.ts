@@ -4,13 +4,13 @@ import {
   DeleteNamespaceRequest,
   DeleteNamespaceResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { SubgraphRepository } from '../../repositories/SubgraphRepository.js';
 import { RouterOptions } from '../../routes.js';
-import { enrichLogger, getLogger, handleError } from '../../util.js';
+import { assertOrganizationAdmin, enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import type { PlainMessage } from '../../../types/index.js';
 
@@ -55,24 +55,8 @@ export function deleteNamespace(
       throw new UnauthorizedError();
     }
 
-    const orgMember = await orgRepo.getOrganizationMember({
-      organizationID: authContext.organizationId,
-      userID: authContext.userId,
-    });
-
-    if (!orgMember) {
-      return {
-        response: {
-          code: EnumStatusCode.ERR,
-          details: 'User is not a part of this organization.',
-        },
-      };
-    }
-
-    // Ensure that only admin can delete a namespace because it will delete all underlying resources
-    if (!orgMember.rbac.isOrganizationAdmin) {
-      throw new UnauthorizedError();
-    }
+    // Ensure that only admin can delete a namespace because it will delete all underlying resources.
+    await assertOrganizationAdmin(orgRepo, authContext, authContext.userId);
 
     await opts.db.transaction(async (tx) => {
       const federatedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
@@ -112,7 +96,7 @@ export function deleteNamespace(
           auditableDisplayName: federatedGraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: federatedGraph.namespaceId,
           targetNamespaceDisplayName: federatedGraph.namespace,
         });
@@ -129,7 +113,7 @@ export function deleteNamespace(
           auditableDisplayName: subgraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
           targetNamespaceId: subgraph.namespaceId,
           targetNamespaceDisplayName: subgraph.namespace,
         });
@@ -145,7 +129,7 @@ export function deleteNamespace(
         auditableDisplayName: ns.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
       });
     });
 

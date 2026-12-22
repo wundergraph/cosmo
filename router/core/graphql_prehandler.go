@@ -79,6 +79,7 @@ type PreHandlerOptions struct {
 	ForceEnableInboundRequestDeduplication bool
 	HeaderPropagation                      *HeaderPropagation
 	SpanNameFormatter                      SpanNameFormatterFunc
+	GraphQLOverHTTPStatusCodes             config.GraphQLOverHTTPStatusCodes
 
 	// WaitForCacheWrites is set when Debug.SynchronousCacheWrites is enabled; it blocks until pending async operation-cache writes are applied.
 	WaitForCacheWrites func()
@@ -123,6 +124,7 @@ type PreHandler struct {
 	enableInboundRequestDeduplication      bool
 	forceEnableInboundRequestDeduplication bool
 	spanNameFormatter                      SpanNameFormatterFunc
+	graphqlOverHTTPStatusCodes             config.GraphQLOverHTTPStatusCodes
 	waitForCacheWrites                     func()
 }
 
@@ -190,6 +192,7 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 	if spanNameFormatter == nil {
 		spanNameFormatter = DefaultSpanNameFormatter
 	}
+
 	return &PreHandler{
 		log:                                opts.Logger,
 		executor:                           opts.Executor,
@@ -232,6 +235,7 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 		forceEnableInboundRequestDeduplication: opts.ForceEnableInboundRequestDeduplication,
 		headerPropagation:                      opts.HeaderPropagation,
 		spanNameFormatter:                      spanNameFormatter,
+		graphqlOverHTTPStatusCodes:             opts.GraphQLOverHTTPStatusCodes,
 		waitForCacheWrites:                     opts.WaitForCacheWrites,
 	}
 }
@@ -280,7 +284,7 @@ func (h *PreHandler) Handler(next http.Handler) http.Handler {
 			// Don't produce error logs here because these are client side errors
 			// e.g. too large body, slow client, aborted connection etc.
 			// The error is logged as debug log in the writeOperationError function
-			writeOperationError(s.r, s.ww, s.requestLogger, err, h.headerPropagation)
+			writeOperationError(s.r, s.ww, s.requestLogger, err, h.headerPropagation, h.graphqlOverHTTPStatusCodes)
 			return
 		}
 
@@ -404,6 +408,7 @@ func (s *handlerScope) readRequestBody() error {
 			return &httpGraphqlError{
 				message:    "file upload disabled",
 				statusCode: http.StatusOK,
+				kind:       errorKindFileUploadDisabled,
 			}
 		}
 		return s.readMultipartBody()
@@ -536,7 +541,7 @@ func (s *handlerScope) writeHandleOperationError(err error) {
 		s.ww.Header().Set(CostEstimatedHeader, strconv.Itoa(requestContext.operation.costEstimated))
 	}
 
-	writeOperationError(s.r, s.ww, s.requestLogger, err, s.h.headerPropagation)
+	writeOperationError(s.r, s.ww, s.requestLogger, err, s.h.headerPropagation, s.h.graphqlOverHTTPStatusCodes)
 }
 
 // prepareRequestForExecution sets the request that is passed to the next handler
@@ -616,6 +621,9 @@ func (h *PreHandler) shouldFetchPersistedOperation(operationKit *OperationKit) b
 
 // handleOperation reads, parses, normalizes, validates and plans the operation of the request.
 func (s *handlerScope) handleOperation() error {
+	release := s.h.operationProcessor.caches.Acquire()
+	defer release()
+
 	operationKit, err := s.h.operationProcessor.NewKit()
 	if err != nil {
 		return err
@@ -659,16 +667,20 @@ func (s *handlerScope) handleOperation() error {
 		}
 	}
 
-	if err := s.authorizeIntrospection(operationKit); err != nil {
-		return err
-	}
-
 	if err := s.identifyOperation(operationKit); err != nil {
 		return err
 	}
 
 	validation, err := s.normalizeOperation(operationKit, isApq)
 	if err != nil {
+		return err
+	}
+
+	// The introspection decision runs on the normalized operation: normalization removes all
+	// operations except the selected one and inlines fragments, so the decision applies to
+	// the operation that the router executes. It runs before the validation error is returned,
+	// so an unauthenticated client gets 401 for an invalid non-introspection document.
+	if err := s.authorizeIntrospection(operationKit); err != nil {
 		return err
 	}
 
@@ -926,6 +938,15 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 				err = nil
 			}
 		}
+		// With the safelist, an unknown hash of a query body means the query is not on the safelist
+		if err != nil && s.h.operationBlocker.safelistEnabled && operationKit.parsedOperation.Request.Query != "" && errors.As(err, &poNotFoundErr) {
+			err = &httpGraphqlError{
+				message:       "PersistedQueryNotFound",
+				extensionCode: ExtCodeErrPersistedQueryNotFound,
+				statusCode:    http.StatusOK,
+				kind:          errorKindNotOnSafelist,
+			}
+		}
 		if err != nil {
 			return false, false, err
 		}
@@ -958,11 +979,8 @@ func (s *handlerScope) authorizeIntrospection(operationKit *OperationKit) error 
 		return nil
 	}
 
-	isIntrospection, err := operationKit.isIntrospectionQuery()
-	if err != nil {
-		s.requestContext.logger.Error("failed to check if operation is introspection, treat it like non-introspection operation", zap.Error(err))
-		isIntrospection = false
-	}
+	// An operation is introspection only when all its root fields are __schema, __type or __typename.
+	isIntrospection := operationKit.isIntrospectionOperation()
 
 	// non-introspection queries are only allowed when authenticated via normal authentication
 	if !isIntrospection && s.authenticationPass != authenticationPassNormal {
@@ -1035,6 +1053,7 @@ func (s *handlerScope) identifyOperation(operationKit *OperationKit) error {
 		return &httpGraphqlError{
 			message:    "Mutations can only be sent over HTTP POST",
 			statusCode: http.StatusMethodNotAllowed,
+			kind:       errorKindMutationOverGET,
 		}
 	}
 
@@ -1045,6 +1064,7 @@ func (s *handlerScope) identifyOperation(operationKit *OperationKit) error {
 		return &httpGraphqlError{
 			message:    err.Error(),
 			statusCode: http.StatusOK,
+			kind:       errorKindBlocked,
 		}
 	}
 
@@ -1260,6 +1280,7 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 	// This check runs if they've configured a max query depth, and it can optionally be turned off for persisted operations
 	if s.h.complexityLimits != nil {
 		cacheHit, complexityCalcs, queryDepthErr := operationKit.ValidateQueryComplexity()
+		requestContext.operation.complexity = complexityResult{value: complexityCalcs, measured: true}
 		requestContext.expressionContext.Request.Operation.QueryDepth = complexityCalcs.Depth
 		stage.span.SetAttributes(otel.WgQueryDepth.Int(complexityCalcs.Depth))
 		requestContext.expressionContext.Request.Operation.QueryTotalFields = complexityCalcs.TotalFields
@@ -1406,22 +1427,24 @@ func (s *handlerScope) checkDeferAccept() error {
 
 	switch verdict, spec := deferAccept(s.r); verdict {
 	case deferAcceptNoMultipart:
-		return NewHttpGraphqlError(
-			"the router received a query with the @defer directive but the client does not accept "+
-				"multipart/mixed HTTP responses. To enable @defer support, add the HTTP header "+
+		return &httpGraphqlError{
+			message: "the router received a query with the @defer directive but the client does not accept " +
+				"multipart/mixed HTTP responses. To enable @defer support, add the HTTP header " +
 				"'Accept: multipart/mixed'",
-			ExtCodeErrDeferMultipartNotAccepted,
-			http.StatusOK,
-		)
+			extensionCode: ExtCodeErrDeferMultipartNotAccepted,
+			statusCode:    http.StatusOK,
+			kind:          errorKindInvalidDefer,
+		}
 	case deferAcceptUnsupportedSpec:
-		return NewHttpGraphqlError(
-			fmt.Sprintf("the router received a query with the @defer directive but the client requested the "+
+		return &httpGraphqlError{
+			message: fmt.Sprintf("the router received a query with the @defer directive but the client requested the "+
 				"incremental delivery format '%s', while the router implements 'incrementalSpec=%s'. "+
 				"Use a client that supports this format, for example Apollo Client with GraphQL17Alpha9Handler",
 				spec, deferIncrementalSpec),
-			ExtCodeErrDeferSpecNotSupported,
-			http.StatusOK,
-		)
+			extensionCode: ExtCodeErrDeferSpecNotSupported,
+			statusCode:    http.StatusOK,
+			kind:          errorKindInvalidDefer,
+		}
 	}
 
 	return nil
@@ -1471,7 +1494,7 @@ func (h *PreHandler) handleAuthenticationFailure(requestContext *requestContext,
 	writeOperationError(r, w, requestLogger, &httpGraphqlError{
 		message:    graphqlErr.Error(),
 		statusCode: http.StatusUnauthorized,
-	}, h.headerPropagation)
+	}, h.headerPropagation, h.graphqlOverHTTPStatusCodes)
 }
 
 func (h *PreHandler) flushMetrics(ctx context.Context, requestLogger *zap.Logger) {

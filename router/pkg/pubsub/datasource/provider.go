@@ -5,6 +5,7 @@ import (
 	"iter"
 	"slices"
 
+	streamsv1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/streams/v1"
 	"github.com/wundergraph/cosmo/router/pkg/metric"
 )
 
@@ -23,7 +24,7 @@ type Lifecycle interface {
 // to implement the basic functionality
 type Adapter interface {
 	Lifecycle
-	Subscribe(ctx context.Context, cfg SubscriptionEventConfiguration, updater SubscriptionEventUpdater) error
+	Subscribe(ctx context.Context, cfg SubscriptionEventConfiguration, guarantee DeliveryGuarantee, updater SubscriptionEventUpdater) error
 	Publish(ctx context.Context, cfg PublishEventConfiguration, events []StreamEvent) error
 }
 
@@ -88,6 +89,10 @@ type StreamEvent interface {
 	GetData() []byte
 	// Clone returns a mutable copy of the event.
 	Clone() MutableStreamEvent
+	// Cursor returns the unissued cursor of the event: the provider id and the broker position,
+	// or nil if the event has no position (adapters without cursor support, events created by hooks).
+	// IssuedAt and ClientBinding are set when the cursor is issued to a subscription client.
+	Cursor() *streamsv1.Cursor
 }
 
 // A MutableStreamEvent is a stream event that can be modified.
@@ -102,6 +107,8 @@ type SubscriptionEventConfiguration interface {
 	ProviderID() string
 	ProviderType() ProviderType
 	RootFieldName() string // the root field name of the subscription in the schema
+	// DeliveryGuaranteeMode is the message delivery mode declared in the schema for this subscription field.
+	DeliveryGuaranteeMode() DeliveryGuaranteeMode
 }
 
 // PublishEventConfiguration is the interface that all publish event configurations must implement

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"regexp"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/buger/jsonparser"
@@ -35,7 +33,6 @@ import (
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
-	"github.com/wundergraph/graphql-go-tools/v2/pkg/netpoll"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/atomic"
 	"go.uber.org/zap"
@@ -43,7 +40,7 @@ import (
 
 // errClientTerminatedConnection is returned by HandleMessage when the client
 // sends a terminate message. It surfaces as *wsproto.CloseError so the read
-// loops handle it via the same errors.As path as any other close-kind error.
+// loop handles it via the same errors.As path as any other close-kind error.
 var errClientTerminatedConnection = &wsproto.CloseError{
 	Err:  errors.New("client terminated connection"),
 	Kind: wsproto.CloseKindNormal,
@@ -61,10 +58,6 @@ type WebsocketMiddlewareOptions struct {
 	Stats              statistics.EngineStatistics
 	ReadTimeout        time.Duration
 	WriteTimeout       time.Duration
-
-	EnableNetPoll         bool
-	NetPollTimeout        time.Duration
-	NetPollConnBufferSize int
 
 	WebSocketConfiguration *config.WebSocketConfiguration
 	ClientHeader           config.ClientHeader
@@ -132,17 +125,6 @@ func NewWebsocketMiddleware(ctx context.Context, opts WebsocketMiddlewareOptions
 		handler.forwardQueryParamsConfig.withStaticAllowList = len(handler.forwardQueryParamsConfig.staticAllowList) > 0
 		handler.forwardQueryParamsConfig.withRegexAllowList = len(handler.forwardQueryParamsConfig.regexAllowList) > 0
 	}
-	if opts.EnableNetPoll {
-		poller, err := netpoll.NewPoller(opts.NetPollConnBufferSize, opts.NetPollTimeout)
-		if err == nil {
-			opts.Logger.Debug("Net poller is available")
-
-			handler.netPoll = poller
-			handler.connections = make(map[int]*WebSocketConnectionHandler)
-			go handler.runPoller()
-		}
-
-	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -161,22 +143,11 @@ type wsConnectionWrapper struct {
 	conn         net.Conn
 	mu           sync.Mutex
 	writeTimeout time.Duration
-	reader       wsReader
+	reader       *wsReader
 }
 
-type wsReader interface {
-	MarkInitialized()
-	ReadJSON(any) error
-	Close() error
-}
-
-type wsNetPollReader struct {
-	conn        net.Conn
-	readTimeout time.Duration
-}
-
-// wsGoroutineReader owns read-ahead, deadlines and cancellation for blocking reads.
-type wsGoroutineReader struct {
+// wsReader owns read-ahead, deadlines and cancellation for blocking reads.
+type wsReader struct {
 	conn                       net.Conn
 	readTimeout                time.Duration
 	handleControlFrame         func(ws.Header, io.Reader) error
@@ -186,24 +157,20 @@ type wsGoroutineReader struct {
 	initialized                bool
 }
 
-func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, writeTimeout time.Duration, useNetPoll bool) *wsConnectionWrapper {
+func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, writeTimeout time.Duration) *wsConnectionWrapper {
 	c := &wsConnectionWrapper{
 		conn:         conn,
 		writeTimeout: writeTimeout,
 	}
-	if useNetPoll {
-		c.reader = &wsNetPollReader{conn: conn, readTimeout: readTimeout}
-	} else {
-		c.reader = &wsGoroutineReader{
-			conn:               conn,
-			readTimeout:        readTimeout,
-			handleControlFrame: c.handleControlFrame,
-			reader:             bufio.NewReaderSize(conn, ws.MaxHeaderSize),
-			ctx:                ctx,
-			unregisterReadCancellation: context.AfterFunc(ctx, func() {
-				_ = conn.SetReadDeadline(time.Now())
-			}),
-		}
+	c.reader = &wsReader{
+		conn:               conn,
+		readTimeout:        readTimeout,
+		handleControlFrame: c.handleControlFrame,
+		reader:             bufio.NewReaderSize(conn, ws.MaxHeaderSize),
+		ctx:                ctx,
+		unregisterReadCancellation: context.AfterFunc(ctx, func() {
+			_ = conn.SetReadDeadline(time.Now())
+		}),
 	}
 	return c
 }
@@ -212,39 +179,16 @@ func (c *wsConnectionWrapper) ReadJSON(v any) error {
 	return c.reader.ReadJSON(v)
 }
 
-// Netpoll reads use the same deadline policy before and after initialization.
-func (c *wsNetPollReader) MarkInitialized() {}
-
-func (c *wsNetPollReader) Close() error {
-	return c.conn.Close()
-}
-
-func (c *wsNetPollReader) ReadJSON(v any) error {
-	if c.readTimeout > 0 {
-		err := c.conn.SetReadDeadline(time.Now().Add(c.readTimeout))
-		if err != nil {
-			return err
-		}
-	}
-
-	text, err := wsutil.ReadClientText(c.conn)
-	if err != nil {
-		return err
-	}
-
-	return json.Unmarshal(text, v)
-}
-
-func (c *wsGoroutineReader) MarkInitialized() {
+func (c *wsReader) MarkInitialized() {
 	c.initialized = true
 }
 
-func (c *wsGoroutineReader) Close() error {
+func (c *wsReader) Close() error {
 	c.unregisterReadCancellation()
 	return c.conn.Close()
 }
 
-func (c *wsGoroutineReader) ReadJSON(v any) error {
+func (c *wsReader) ReadJSON(v any) error {
 	// Initialization has one deadline for receiving connection_init, including
 	// any preceding control or binary frames and the entire initial message.
 	var initDeadline time.Time
@@ -294,7 +238,7 @@ func (c *wsGoroutineReader) ReadJSON(v any) error {
 }
 
 // Before initialization, all reads share the initial message's deadline.
-func (c *wsGoroutineReader) setReadDeadline(idle bool, initDeadline time.Time) error {
+func (c *wsReader) setReadDeadline(idle bool, initDeadline time.Time) error {
 	if c.readTimeout > 0 {
 		var deadline time.Time
 		if !c.initialized {
@@ -396,10 +340,6 @@ type WebsocketHandler struct {
 	accessController   *AccessController
 	logger             *zap.Logger
 
-	netPoll       netpoll.Poller
-	connections   map[int]*WebSocketConnectionHandler
-	connectionsMu sync.RWMutex
-
 	stats statistics.EngineStatistics
 
 	readTimeout  time.Duration
@@ -476,7 +416,7 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 	// After successful upgrade, we can't write to the response writer anymore
 	// because it's hijacked by the websocket connection
 
-	conn := newWSConnectionWrapper(h.ctx, c, h.readTimeout, h.writeTimeout, h.netPoll != nil)
+	conn := newWSConnectionWrapper(h.ctx, c, h.readTimeout, h.writeTimeout)
 	protocol, err := wsproto.NewProtocol(subProtocol, conn)
 	if err != nil {
 		requestLogger.Error("Create websocket protocol", zap.Error(err))
@@ -561,8 +501,9 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 			}
 		}
 
-		// Export the token from the initial payload to the request header
-		if fromInitialPayloadConfig.ExportToken.Enabled {
+		// Export the token from the initial payload to the request header.
+		// A connection without an initial payload or without a token has nothing to export.
+		if fromInitialPayloadConfig.ExportToken.Enabled && len(handler.initialPayload) > 0 {
 			var initialPayloadMap map[string]any
 			err := json.Unmarshal(handler.initialPayload, &initialPayloadMap)
 			if err != nil {
@@ -571,38 +512,28 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 				handler.Close(false, wsproto.CloseKindNormal)
 				return
 			}
-			jwtToken, ok := initialPayloadMap[fromInitialPayloadConfig.Key].(string)
-			if !ok {
-				err := fmt.Errorf("invalid JWT token in initial payload: JWT token is not a string")
-				requestLogger.Error(err.Error())
-				_ = handler.writeErrorMessage(requestID, err)
-				handler.Close(false, wsproto.CloseKindNormal)
-				return
+			if token, found := initialPayloadMap[fromInitialPayloadConfig.Key]; found {
+				jwtToken, ok := token.(string)
+				if !ok {
+					err := fmt.Errorf("invalid JWT token in initial payload: JWT token is not a string")
+					requestLogger.Error(err.Error())
+					_ = handler.writeErrorMessage(requestID, err)
+					handler.Close(false, wsproto.CloseKindNormal)
+					return
+				}
+				handler.request.Header.Set(fromInitialPayloadConfig.ExportToken.HeaderKey, jwtToken)
 			}
-			handler.request.Header.Set(fromInitialPayloadConfig.ExportToken.HeaderKey, jwtToken)
 		}
 
 		requestContext.expressionContext.Request.Auth = expr.LoadAuth(handler.request.Context())
 	}
 
 	conn.reader.MarkInitialized()
-
-	// Only when epoll/kqueue is available. On Windows, epoll is not available
-	if h.netPoll != nil {
-		err = h.addConnection(c, handler)
-		if err != nil {
-			requestLogger.Error("Adding connection to net poller", zap.Error(err))
-			handler.Close(true, wsproto.CloseKindNormal)
-		}
-		return
-	}
-
-	// Handle messages on a goroutine when the manual poller is not available.
 	go h.handleConnectionSync(handler)
 }
 
 func (h *WebsocketHandler) closeKind(err error) wsproto.CloseKind {
-	if h.netPoll == nil && h.ctx.Err() != nil {
+	if h.ctx.Err() != nil {
 		return wsproto.CloseKindGoingAway
 	}
 	return wsproto.CloseKindOf(err)
@@ -631,150 +562,6 @@ func (h *WebsocketHandler) handleConnectionSync(handler *WebSocketConnectionHand
 		}
 	}
 	return nil
-}
-
-func (h *WebsocketHandler) addConnection(conn net.Conn, handler *WebSocketConnectionHandler) error {
-	h.stats.ConnectionsInc()
-	h.connectionsMu.Lock()
-	defer h.connectionsMu.Unlock()
-	fd := socketFd(conn)
-	if fd == 0 {
-		return fmt.Errorf("unable to get socket fd for conn: %d", handler.connectionID)
-	}
-	h.connections[fd] = handler
-	return h.netPoll.Add(underlyingConn(conn))
-}
-
-func (h *WebsocketHandler) removeConnection(conn net.Conn, handler *WebSocketConnectionHandler, fd int, closeKind wsproto.CloseKind) {
-	h.stats.ConnectionsDec()
-	h.connectionsMu.Lock()
-	delete(h.connections, fd)
-	h.connectionsMu.Unlock()
-	err := h.netPoll.Remove(conn)
-	if err != nil {
-		h.logger.Warn("Removing connection from net poller", zap.Error(err))
-	}
-	handler.Close(true, closeKind)
-}
-
-// underlyingConn unwraps a *tls.Conn to the network connection it wraps. wss
-// connections are presented as *tls.Conn, which implements neither syscall.Conn
-// nor netpoll.ConnImpl, so its socket fd can only be resolved via the underlying
-// connection. Non-TLS connections are returned unchanged.
-func underlyingConn(conn net.Conn) net.Conn {
-	if tlsConn, ok := conn.(*tls.Conn); ok {
-		return tlsConn.NetConn()
-	}
-	return conn
-}
-
-func socketFd(conn net.Conn) int {
-	conn = underlyingConn(conn)
-	if con, ok := conn.(syscall.Conn); ok {
-		raw, err := con.SyscallConn()
-		if err != nil {
-			return 0
-		}
-		sfd := 0
-		_ = raw.Control(func(fd uintptr) {
-			sfd = int(fd)
-		})
-		return sfd
-	}
-	if con, ok := conn.(netpoll.ConnImpl); ok {
-		return con.GetFD()
-	}
-	return 0
-}
-
-func isReadTimeout(err error) bool {
-	if err == nil {
-		return false
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
-		return netErr.Timeout()
-	}
-	return false
-}
-
-func (h *WebsocketHandler) runPoller() {
-	done := h.ctx.Done()
-	defer func() {
-		_ = h.netPoll.Close(false)
-	}()
-	for {
-		select {
-		case <-done:
-			h.closeAllConnections()
-			return
-		default:
-			connections, err := h.netPoll.Wait(128)
-			if err != nil {
-				h.logger.Warn("Net Poller wait", zap.Error(err))
-				continue
-			}
-			for i := range len(connections) {
-				if connections[i] == nil {
-					continue
-				}
-				conn := connections[i].(netpoll.ConnImpl)
-				// check if the connection is still valid
-				fd := socketFd(conn)
-				h.connectionsMu.RLock()
-				handler, exists := h.connections[fd]
-				h.connectionsMu.RUnlock()
-
-				if !exists {
-					h.logger.Debug("Connection not found", zap.Int("fd", fd))
-					continue
-				}
-
-				if fd == 0 {
-					h.logger.Debug("Invalid socket fd", zap.Int("fd", fd))
-					h.removeConnection(conn, handler, fd, wsproto.CloseKindNormal)
-					continue
-				}
-
-				msg, err := handler.protocol.ReadMessage()
-				if err != nil {
-					if isReadTimeout(err) {
-						continue
-					}
-					h.logger.Debug("Client closed connection", zap.Error(err))
-					h.removeConnection(conn, handler, fd, wsproto.CloseKindOf(err))
-					continue
-				}
-				err = h.HandleMessage(handler, msg)
-				if err != nil {
-					h.logger.Debug("Handling websocket message", zap.Error(err))
-
-					// Only closeErr closes, which is why we're not using wsproto.CloseKindOf,
-					// which defaults to CloseKindNormal
-					var closeErr *wsproto.CloseError
-					if errors.As(err, &closeErr) {
-						h.removeConnection(conn, handler, fd, closeErr.Kind)
-						continue
-					}
-				}
-			}
-		}
-	}
-}
-
-func (h *WebsocketHandler) closeAllConnections() {
-	h.connectionsMu.Lock()
-	handlers := make([]*WebSocketConnectionHandler, 0, len(h.connections))
-	for fd, handler := range h.connections {
-		handlers = append(handlers, handler)
-		delete(h.connections, fd)
-	}
-	h.connectionsMu.Unlock()
-
-	for _, handler := range handlers {
-		h.stats.ConnectionsDec()
-		handler.Close(true, wsproto.CloseKindGoingAway)
-	}
 }
 
 type websocketResponseWriter struct {
@@ -864,6 +651,11 @@ func (rw *websocketResponseWriter) Error(data []byte) {
 	}
 }
 
+// Reset clears the pending frame without sending a message.
+func (rw *websocketResponseWriter) Reset() {
+	rw.buf.Reset()
+}
+
 func (rw *websocketResponseWriter) Write(data []byte) (int, error) {
 	rw.writtenBytes += len(data)
 	return rw.buf.Write(data)
@@ -895,7 +687,7 @@ func (rw *websocketResponseWriter) Flush() error {
 		}
 
 		err = rw.protocol.WriteGraphQLData(rw.id, payload, extensions)
-		rw.buf.Reset()
+		rw.Reset()
 		if err != nil {
 			return err
 		}
@@ -1050,6 +842,9 @@ func (h *WebSocketConnectionHandler) writeErrorMessage(operationID string, err e
 }
 
 func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegistration) (*ParsedOperation, *operationContext, error) {
+	release := h.operationProcessor.caches.Acquire()
+	defer release()
+
 	operationKit, err := h.operationProcessor.NewKit()
 	if err != nil {
 		return nil, nil, err
@@ -1185,7 +980,12 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 		return nil, nil, operationValidationErr
 	}
 
-	_, _, err = operationKit.ValidateQueryComplexity()
+	var complexity OperationComplexity
+	_, complexity, err = operationKit.ValidateQueryComplexity()
+	opContext.complexity = complexityResult{
+		value:    complexity,
+		measured: h.operationProcessor.complexityLimits != nil,
+	}
 	if err != nil {
 		opContext.validationTime = time.Since(startValidation)
 		return nil, nil, err
@@ -1264,6 +1064,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		}
 	}
 	reqContext := buildRequestContext(requestContextOptions{
+		executionConfig:     ExecutionConfigFromContext(registration.clientRequest.Context()),
+		subgraphResolver:    subgraphResolverFromContext(registration.clientRequest.Context()),
 		operationContext:    operationCtx,
 		requestLogger:       h.logger,
 		metricSetAttributes: nil,
@@ -1295,6 +1097,9 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 	}
 
 	if origCtx := getRequestContext(h.request.Context()); origCtx != nil {
+		if renderer := origCtx.customFieldValueRenderer; renderer != nil {
+			resolveCtx.SetFieldValueRenderer(renderer)
+		}
 		reqContext.expressionContext = *origCtx.expressionContext.Clone()
 		if h.graphqlHandler.headerPropagation != nil {
 			resolveCtx.SubgraphHeadersBuilder = SubgraphHeadersBuilder(
@@ -1352,7 +1157,8 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		_ = rw.Flush()
 		rw.Complete()
 	case *plan.SubscriptionResponsePlan:
-		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id)
+		onSubscriptionEnd := newSubscriptionOnEndHook(h.graphqlHandler.subscriptionOnEndHandlers, reqContext)
+		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id, onSubscriptionEnd)
 		if err != nil {
 			h.logger.Warn("Resolving GraphQL subscription", zap.Error(err))
 			// Subscription setup failed so no updates will follow. Send a terminal

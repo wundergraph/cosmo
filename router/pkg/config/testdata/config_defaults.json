@@ -184,11 +184,14 @@
         "Enabled": false
       },
       "Subgraphs": null
-    }
+    },
+    "Watch": false,
+    "WatchInterval": 1000000000
   },
   "CacheControl": {
     "Enabled": false,
     "Value": "",
+    "MissingNoStore": false,
     "Subgraphs": null
   },
   "MCP": {
@@ -204,7 +207,9 @@
       }
     },
     "Storage": {
-      "ProviderID": ""
+      "ProviderID": "",
+      "ObjectPath": "",
+      "PollInterval": 10000000000
     },
     "Session": {
       "Stateless": true
@@ -236,7 +241,9 @@
     "ResourceDocumentation": "",
     "OutputSchema": {
       "Enabled": false
-    }
+    },
+    "Servers": null,
+    "ServersOnly": false
   },
   "ConnectRPC": {
     "Enabled": false,
@@ -296,7 +303,11 @@
       "MaxRequestBodyBytes": 5000000,
       "MaxHeaderBytes": 0,
       "DecompressionEnabled": true,
-      "ResponseCompressionMinSize": 4096
+      "ResponseCompressionMinSize": 4096,
+      "RequestReadTimeout": 60000000000,
+      "RequestHeaderReadTimeout": 0,
+      "IdleTimeout": 0,
+      "WriteTimeout": 0
     },
     "Subgraphs": null
   },
@@ -437,6 +448,13 @@
       "BeforeEventsDispatch": {
         "HandlerTimeout": 5000000000
       }
+    },
+    "DeliveryGuarantees": {
+      "CursorResume": {
+        "IdentityClaim": "sub",
+        "Keys": null,
+        "MaxResumeWindow": 10800000000000
+      }
     }
   },
   "CacheWarmup": {
@@ -524,6 +542,9 @@
       "ApproximateDepthLimit": 200,
       "TotalFieldsLimit": 3500
     },
+    "NormalizationLimits": {
+      "MaxSelections": 10000
+    },
     "OperationNameLengthLimit": 512
   },
   "EngineExecutionConfiguration": {
@@ -555,7 +576,7 @@
     "ForceUnauthenticatedRequestTracing": false,
     "EnableExecutionPlanCacheResponseHeader": false,
     "MaxConcurrentResolvers": 1024,
-    "EnableNetPoll": false,
+    "EnableNetPoll": null,
     "ExecutionPlanCacheSize": 1024,
     "SlowPlanCacheSize": 300,
     "SlowPlanCacheThreshold": 100000000,
@@ -580,8 +601,8 @@
     "EnableGRPCWireEncoding": true,
     "WebSocketServerReadTimeout": 5000000000,
     "WebSocketServerWriteTimeout": 10000000000,
-    "WebSocketServerPollTimeout": 1000000000,
-    "WebSocketServerConnBufferSize": 128,
+    "WebSocketServerPollTimeout": null,
+    "WebSocketServerConnBufferSize": null,
     "WebSocketClientWriteTimeout": 10000000000,
     "WebSocketClientReadLimit": 1000000,
     "WebSocketClientPingInterval": 15000000000,
@@ -771,11 +792,25 @@
     },
     "SkipNullVariablesError": {
       "Enabled": false
+    },
+    "CacheControlAnyPublic": {
+      "Enabled": false
     }
+  },
+  "GraphQLOverHTTP": {
+    "StatusCodes": "legacy"
   },
   "ClientHeader": {
     "Name": "",
     "Version": ""
+  },
+  "BackwardsCompatibility": {
+    "PersistedOperations": {
+      "AllowMismatchedSHA256IDs": false
+    },
+    "VariablesValidation": {
+      "AllowInt64Values": false
+    }
   },
   "Plugins": {
     "Enabled": false,

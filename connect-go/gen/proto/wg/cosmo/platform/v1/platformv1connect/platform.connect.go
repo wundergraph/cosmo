@@ -205,6 +205,9 @@ const (
 	// PlatformServiceListOrganizationsProcedure is the fully-qualified name of the PlatformService's
 	// ListOrganizations RPC.
 	PlatformServiceListOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListOrganizations"
+	// PlatformServiceListAllOrganizationsProcedure is the fully-qualified name of the PlatformService's
+	// ListAllOrganizations RPC.
+	PlatformServiceListAllOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListAllOrganizations"
 	// PlatformServiceGetFederatedGraphsProcedure is the fully-qualified name of the PlatformService's
 	// GetFederatedGraphs RPC.
 	PlatformServiceGetFederatedGraphsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetFederatedGraphs"
@@ -364,6 +367,18 @@ const (
 	// PlatformServiceDeleteIntegrationProcedure is the fully-qualified name of the PlatformService's
 	// DeleteIntegration RPC.
 	PlatformServiceDeleteIntegrationProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteIntegration"
+	// PlatformServiceGetAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's GetAuditLogStreamConfig RPC.
+	PlatformServiceGetAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/GetAuditLogStreamConfig"
+	// PlatformServiceUpsertAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's UpsertAuditLogStreamConfig RPC.
+	PlatformServiceUpsertAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/UpsertAuditLogStreamConfig"
+	// PlatformServiceDeleteAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's DeleteAuditLogStreamConfig RPC.
+	PlatformServiceDeleteAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteAuditLogStreamConfig"
+	// PlatformServiceTestAuditLogStreamConfigProcedure is the fully-qualified name of the
+	// PlatformService's TestAuditLogStreamConfig RPC.
+	PlatformServiceTestAuditLogStreamConfigProcedure = "/wg.cosmo.platform.v1.PlatformService/TestAuditLogStreamConfig"
 	// PlatformServiceDeleteUserProcedure is the fully-qualified name of the PlatformService's
 	// DeleteUser RPC.
 	PlatformServiceDeleteUserProcedure = "/wg.cosmo.platform.v1.PlatformService/DeleteUser"
@@ -571,6 +586,9 @@ const (
 	// PlatformServiceGetBillingPlansProcedure is the fully-qualified name of the PlatformService's
 	// GetBillingPlans RPC.
 	PlatformServiceGetBillingPlansProcedure = "/wg.cosmo.platform.v1.PlatformService/GetBillingPlans"
+	// PlatformServiceGetOrganizationBillingProcedure is the fully-qualified name of the
+	// PlatformService's GetOrganizationBilling RPC.
+	PlatformServiceGetOrganizationBillingProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOrganizationBilling"
 	// PlatformServiceCreateCheckoutSessionProcedure is the fully-qualified name of the
 	// PlatformService's CreateCheckoutSession RPC.
 	PlatformServiceCreateCheckoutSessionProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateCheckoutSession"
@@ -758,6 +776,8 @@ type PlatformServiceClient interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -865,6 +885,14 @@ type PlatformServiceClient interface {
 	UpdateIntegrationConfig(context.Context, *connect.Request[v1.UpdateIntegrationConfigRequest]) (*connect.Response[v1.UpdateIntegrationConfigResponse], error)
 	// DeleteIntegration deletes an organization web integration hook
 	DeleteIntegration(context.Context, *connect.Request[v1.DeleteIntegrationRequest]) (*connect.Response[v1.DeleteIntegrationResponse], error)
+	// GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
+	GetAuditLogStreamConfig(context.Context, *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error)
+	// UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
+	UpsertAuditLogStreamConfig(context.Context, *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error)
+	// DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
+	DeleteAuditLogStreamConfig(context.Context, *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error)
+	// TestAuditLogStreamConfig sends a single test event to the configured collector
+	TestAuditLogStreamConfig(context.Context, *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error)
 	// DeleteUser deletes the user
 	DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error)
 	// DeleteOrganization deletes an organization
@@ -989,10 +1017,13 @@ type PlatformServiceClient interface {
 	DeleteCacheWarmerOperation(context.Context, *connect.Request[v1.DeleteCacheWarmerOperationRequest]) (*connect.Response[v1.DeleteCacheWarmerOperationResponse], error)
 	GetSubgraphCheckExtensionsConfig(context.Context, *connect.Request[v1.GetSubgraphCheckExtensionsConfigRequest]) (*connect.Response[v1.GetSubgraphCheckExtensionsConfigResponse], error)
 	ConfigureSubgraphCheckExtensions(context.Context, *connect.Request[v1.ConfigureSubgraphCheckExtensionsRequest]) (*connect.Response[v1.ConfigureSubgraphCheckExtensionsResponse], error)
+	//
 	// Billing
-	// -----------------------------------------------------------------------------------------------------------------------------
+	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -1407,6 +1438,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
 			connect.WithClientOptions(opts...),
 		),
+		listAllOrganizations: connect.NewClient[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse](
+			httpClient,
+			baseURL+PlatformServiceListAllOrganizationsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
+			connect.WithClientOptions(opts...),
+		),
 		getFederatedGraphs: connect.NewClient[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse](
 			httpClient,
 			baseURL+PlatformServiceGetFederatedGraphsProcedure,
@@ -1723,6 +1760,30 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceDeleteIntegrationProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("DeleteIntegration")),
+			connect.WithClientOptions(opts...),
+		),
+		getAuditLogStreamConfig: connect.NewClient[v1.GetAuditLogStreamConfigRequest, v1.GetAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceGetAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogStreamConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		upsertAuditLogStreamConfig: connect.NewClient[v1.UpsertAuditLogStreamConfigRequest, v1.UpsertAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceUpsertAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("UpsertAuditLogStreamConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteAuditLogStreamConfig: connect.NewClient[v1.DeleteAuditLogStreamConfigRequest, v1.DeleteAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceDeleteAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("DeleteAuditLogStreamConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		testAuditLogStreamConfig: connect.NewClient[v1.TestAuditLogStreamConfigRequest, v1.TestAuditLogStreamConfigResponse](
+			httpClient,
+			baseURL+PlatformServiceTestAuditLogStreamConfigProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("TestAuditLogStreamConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteUser: connect.NewClient[v1.DeleteUserRequest, v1.DeleteUserResponse](
@@ -2147,6 +2208,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
 			connect.WithClientOptions(opts...),
 		),
+		getOrganizationBilling: connect.NewClient[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse](
+			httpClient,
+			baseURL+PlatformServiceGetOrganizationBillingProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+			connect.WithClientOptions(opts...),
+		),
 		createCheckoutSession: connect.NewClient[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateCheckoutSessionProcedure,
@@ -2389,6 +2456,7 @@ type platformServiceClient struct {
 	getAuditLogs                                       *connect.Client[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse]
 	initializeCosmoUser                                *connect.Client[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse]
 	listOrganizations                                  *connect.Client[v1.ListOrganizationsRequest, v1.ListOrganizationsResponse]
+	listAllOrganizations                               *connect.Client[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse]
 	getFederatedGraphs                                 *connect.Client[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse]
 	getFederatedGraphsBySubgraphLabels                 *connect.Client[v1.GetFederatedGraphsBySubgraphLabelsRequest, v1.GetFederatedGraphsBySubgraphLabelsResponse]
 	getFederatedGraphByName                            *connect.Client[v1.GetFederatedGraphByNameRequest, v1.GetFederatedGraphByNameResponse]
@@ -2442,6 +2510,10 @@ type platformServiceClient struct {
 	getOrganizationIntegrations                        *connect.Client[v1.GetOrganizationIntegrationsRequest, v1.GetOrganizationIntegrationsResponse]
 	updateIntegrationConfig                            *connect.Client[v1.UpdateIntegrationConfigRequest, v1.UpdateIntegrationConfigResponse]
 	deleteIntegration                                  *connect.Client[v1.DeleteIntegrationRequest, v1.DeleteIntegrationResponse]
+	getAuditLogStreamConfig                            *connect.Client[v1.GetAuditLogStreamConfigRequest, v1.GetAuditLogStreamConfigResponse]
+	upsertAuditLogStreamConfig                         *connect.Client[v1.UpsertAuditLogStreamConfigRequest, v1.UpsertAuditLogStreamConfigResponse]
+	deleteAuditLogStreamConfig                         *connect.Client[v1.DeleteAuditLogStreamConfigRequest, v1.DeleteAuditLogStreamConfigResponse]
+	testAuditLogStreamConfig                           *connect.Client[v1.TestAuditLogStreamConfigRequest, v1.TestAuditLogStreamConfigResponse]
 	deleteUser                                         *connect.Client[v1.DeleteUserRequest, v1.DeleteUserResponse]
 	deleteOrganization                                 *connect.Client[v1.DeleteOrganizationRequest, v1.DeleteOrganizationResponse]
 	restoreOrganization                                *connect.Client[v1.RestoreOrganizationRequest, v1.RestoreOrganizationResponse]
@@ -2511,6 +2583,7 @@ type platformServiceClient struct {
 	getSubgraphCheckExtensionsConfig                   *connect.Client[v1.GetSubgraphCheckExtensionsConfigRequest, v1.GetSubgraphCheckExtensionsConfigResponse]
 	configureSubgraphCheckExtensions                   *connect.Client[v1.ConfigureSubgraphCheckExtensionsRequest, v1.ConfigureSubgraphCheckExtensionsResponse]
 	getBillingPlans                                    *connect.Client[v1.GetBillingPlansRequest, v1.GetBillingPlansResponse]
+	getOrganizationBilling                             *connect.Client[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse]
 	createCheckoutSession                              *connect.Client[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse]
 	createBillingPortalSession                         *connect.Client[v1.CreateBillingPortalSessionRequest, v1.CreateBillingPortalSessionResponse]
 	upgradePlan                                        *connect.Client[v1.UpgradePlanRequest, v1.UpgradePlanResponse]
@@ -2837,6 +2910,11 @@ func (c *platformServiceClient) ListOrganizations(ctx context.Context, req *conn
 	return c.listOrganizations.CallUnary(ctx, req)
 }
 
+// ListAllOrganizations calls wg.cosmo.platform.v1.PlatformService.ListAllOrganizations.
+func (c *platformServiceClient) ListAllOrganizations(ctx context.Context, req *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return c.listAllOrganizations.CallUnary(ctx, req)
+}
+
 // GetFederatedGraphs calls wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs.
 func (c *platformServiceClient) GetFederatedGraphs(ctx context.Context, req *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error) {
 	return c.getFederatedGraphs.CallUnary(ctx, req)
@@ -3115,6 +3193,26 @@ func (c *platformServiceClient) UpdateIntegrationConfig(ctx context.Context, req
 // DeleteIntegration calls wg.cosmo.platform.v1.PlatformService.DeleteIntegration.
 func (c *platformServiceClient) DeleteIntegration(ctx context.Context, req *connect.Request[v1.DeleteIntegrationRequest]) (*connect.Response[v1.DeleteIntegrationResponse], error) {
 	return c.deleteIntegration.CallUnary(ctx, req)
+}
+
+// GetAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.GetAuditLogStreamConfig.
+func (c *platformServiceClient) GetAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error) {
+	return c.getAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
+// UpsertAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.UpsertAuditLogStreamConfig.
+func (c *platformServiceClient) UpsertAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error) {
+	return c.upsertAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
+// DeleteAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.DeleteAuditLogStreamConfig.
+func (c *platformServiceClient) DeleteAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error) {
+	return c.deleteAuditLogStreamConfig.CallUnary(ctx, req)
+}
+
+// TestAuditLogStreamConfig calls wg.cosmo.platform.v1.PlatformService.TestAuditLogStreamConfig.
+func (c *platformServiceClient) TestAuditLogStreamConfig(ctx context.Context, req *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error) {
+	return c.testAuditLogStreamConfig.CallUnary(ctx, req)
 }
 
 // DeleteUser calls wg.cosmo.platform.v1.PlatformService.DeleteUser.
@@ -3478,6 +3576,11 @@ func (c *platformServiceClient) GetBillingPlans(ctx context.Context, req *connec
 	return c.getBillingPlans.CallUnary(ctx, req)
 }
 
+// GetOrganizationBilling calls wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling.
+func (c *platformServiceClient) GetOrganizationBilling(ctx context.Context, req *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return c.getOrganizationBilling.CallUnary(ctx, req)
+}
+
 // CreateCheckoutSession calls wg.cosmo.platform.v1.PlatformService.CreateCheckoutSession.
 func (c *platformServiceClient) CreateCheckoutSession(ctx context.Context, req *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {
 	return c.createCheckoutSession.CallUnary(ctx, req)
@@ -3732,6 +3835,8 @@ type PlatformServiceHandler interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -3839,6 +3944,14 @@ type PlatformServiceHandler interface {
 	UpdateIntegrationConfig(context.Context, *connect.Request[v1.UpdateIntegrationConfigRequest]) (*connect.Response[v1.UpdateIntegrationConfigResponse], error)
 	// DeleteIntegration deletes an organization web integration hook
 	DeleteIntegration(context.Context, *connect.Request[v1.DeleteIntegrationRequest]) (*connect.Response[v1.DeleteIntegrationResponse], error)
+	// GetAuditLogStreamConfig returns the organization's audit log stream (Splunk HEC) configuration
+	GetAuditLogStreamConfig(context.Context, *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error)
+	// UpsertAuditLogStreamConfig creates or updates the organization's audit log stream configuration
+	UpsertAuditLogStreamConfig(context.Context, *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error)
+	// DeleteAuditLogStreamConfig removes the organization's audit log stream configuration
+	DeleteAuditLogStreamConfig(context.Context, *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error)
+	// TestAuditLogStreamConfig sends a single test event to the configured collector
+	TestAuditLogStreamConfig(context.Context, *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error)
 	// DeleteUser deletes the user
 	DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error)
 	// DeleteOrganization deletes an organization
@@ -3963,10 +4076,13 @@ type PlatformServiceHandler interface {
 	DeleteCacheWarmerOperation(context.Context, *connect.Request[v1.DeleteCacheWarmerOperationRequest]) (*connect.Response[v1.DeleteCacheWarmerOperationResponse], error)
 	GetSubgraphCheckExtensionsConfig(context.Context, *connect.Request[v1.GetSubgraphCheckExtensionsConfigRequest]) (*connect.Response[v1.GetSubgraphCheckExtensionsConfigResponse], error)
 	ConfigureSubgraphCheckExtensions(context.Context, *connect.Request[v1.ConfigureSubgraphCheckExtensionsRequest]) (*connect.Response[v1.ConfigureSubgraphCheckExtensionsResponse], error)
+	//
 	// Billing
-	// -----------------------------------------------------------------------------------------------------------------------------
+	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -4377,6 +4493,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceListAllOrganizationsHandler := connect.NewUnaryHandler(
+		PlatformServiceListAllOrganizationsProcedure,
+		svc.ListAllOrganizations,
+		connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
+		connect.WithHandlerOptions(opts...),
+	)
 	platformServiceGetFederatedGraphsHandler := connect.NewUnaryHandler(
 		PlatformServiceGetFederatedGraphsProcedure,
 		svc.GetFederatedGraphs,
@@ -4693,6 +4815,30 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceDeleteIntegrationProcedure,
 		svc.DeleteIntegration,
 		connect.WithSchema(platformServiceMethods.ByName("DeleteIntegration")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceGetAuditLogStreamConfigProcedure,
+		svc.GetAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogStreamConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceUpsertAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceUpsertAuditLogStreamConfigProcedure,
+		svc.UpsertAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("UpsertAuditLogStreamConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceDeleteAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceDeleteAuditLogStreamConfigProcedure,
+		svc.DeleteAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("DeleteAuditLogStreamConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceTestAuditLogStreamConfigHandler := connect.NewUnaryHandler(
+		PlatformServiceTestAuditLogStreamConfigProcedure,
+		svc.TestAuditLogStreamConfig,
+		connect.WithSchema(platformServiceMethods.ByName("TestAuditLogStreamConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceDeleteUserHandler := connect.NewUnaryHandler(
@@ -5117,6 +5263,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceGetOrganizationBillingHandler := connect.NewUnaryHandler(
+		PlatformServiceGetOrganizationBillingProcedure,
+		svc.GetOrganizationBilling,
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+		connect.WithHandlerOptions(opts...),
+	)
 	platformServiceCreateCheckoutSessionHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateCheckoutSessionProcedure,
 		svc.CreateCheckoutSession,
@@ -5413,6 +5565,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceInitializeCosmoUserHandler.ServeHTTP(w, r)
 		case PlatformServiceListOrganizationsProcedure:
 			platformServiceListOrganizationsHandler.ServeHTTP(w, r)
+		case PlatformServiceListAllOrganizationsProcedure:
+			platformServiceListAllOrganizationsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsProcedure:
 			platformServiceGetFederatedGraphsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure:
@@ -5519,6 +5673,14 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceUpdateIntegrationConfigHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteIntegrationProcedure:
 			platformServiceDeleteIntegrationHandler.ServeHTTP(w, r)
+		case PlatformServiceGetAuditLogStreamConfigProcedure:
+			platformServiceGetAuditLogStreamConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceUpsertAuditLogStreamConfigProcedure:
+			platformServiceUpsertAuditLogStreamConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceDeleteAuditLogStreamConfigProcedure:
+			platformServiceDeleteAuditLogStreamConfigHandler.ServeHTTP(w, r)
+		case PlatformServiceTestAuditLogStreamConfigProcedure:
+			platformServiceTestAuditLogStreamConfigHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteUserProcedure:
 			platformServiceDeleteUserHandler.ServeHTTP(w, r)
 		case PlatformServiceDeleteOrganizationProcedure:
@@ -5657,6 +5819,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceConfigureSubgraphCheckExtensionsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetBillingPlansProcedure:
 			platformServiceGetBillingPlansHandler.ServeHTTP(w, r)
+		case PlatformServiceGetOrganizationBillingProcedure:
+			platformServiceGetOrganizationBillingHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateCheckoutSessionProcedure:
 			platformServiceCreateCheckoutSessionHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateBillingPortalSessionProcedure:
@@ -5954,6 +6118,10 @@ func (UnimplementedPlatformServiceHandler) ListOrganizations(context.Context, *c
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListOrganizations is not implemented"))
 }
 
+func (UnimplementedPlatformServiceHandler) ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListAllOrganizations is not implemented"))
+}
+
 func (UnimplementedPlatformServiceHandler) GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs is not implemented"))
 }
@@ -6164,6 +6332,22 @@ func (UnimplementedPlatformServiceHandler) UpdateIntegrationConfig(context.Conte
 
 func (UnimplementedPlatformServiceHandler) DeleteIntegration(context.Context, *connect.Request[v1.DeleteIntegrationRequest]) (*connect.Response[v1.DeleteIntegrationResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteIntegration is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetAuditLogStreamConfig(context.Context, *connect.Request[v1.GetAuditLogStreamConfigRequest]) (*connect.Response[v1.GetAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetAuditLogStreamConfig is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) UpsertAuditLogStreamConfig(context.Context, *connect.Request[v1.UpsertAuditLogStreamConfigRequest]) (*connect.Response[v1.UpsertAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.UpsertAuditLogStreamConfig is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) DeleteAuditLogStreamConfig(context.Context, *connect.Request[v1.DeleteAuditLogStreamConfigRequest]) (*connect.Response[v1.DeleteAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeleteAuditLogStreamConfig is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) TestAuditLogStreamConfig(context.Context, *connect.Request[v1.TestAuditLogStreamConfigRequest]) (*connect.Response[v1.TestAuditLogStreamConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.TestAuditLogStreamConfig is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[v1.DeleteUserResponse], error) {
@@ -6440,6 +6624,10 @@ func (UnimplementedPlatformServiceHandler) ConfigureSubgraphCheckExtensions(cont
 
 func (UnimplementedPlatformServiceHandler) GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetBillingPlans is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {

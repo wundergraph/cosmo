@@ -6,6 +6,7 @@ import {
   type FieldName,
   type TypeName,
 } from '../types/types';
+import { type CURSOR_UPPER, type OFF_UPPER } from '../utils/string-constants';
 
 export type NatsEventType = 'subscribe' | 'publish' | 'request';
 
@@ -19,12 +20,23 @@ export type StreamConfiguration = {
   streamName: string;
 };
 
+export type DeliveryGuaranteeMode = typeof OFF_UPPER | typeof CURSOR_UPPER;
+
+export type DeliveryGuaranteesConfiguration = {
+  mode: DeliveryGuaranteeMode;
+};
+
+export type DeliveryGuarantees = {
+  deliveryGuarantees?: DeliveryGuaranteesConfiguration;
+};
+
 export type KafkaEventConfiguration = {
   fieldName: string;
   providerId: string;
   providerType: 'kafka';
   topics: string[];
   type: KafkaEventType;
+  deliveryGuarantees?: DeliveryGuaranteesConfiguration;
 };
 
 export type NatsEventConfiguration = {
@@ -66,8 +78,8 @@ export type FieldConfiguration = {
   typeName: string;
   subscriptionFilterCondition?: SubscriptionCondition;
   requiresAuthentication?: boolean;
+  requiredPolicies?: Array<Array<string>>;
   requiredScopes?: Array<Array<string>>;
-  requiredScopesByOR?: Array<Array<string>>;
 };
 
 export type FieldSetConditionData = {
@@ -139,8 +151,9 @@ export type CachePopulateConfiguration = {
 };
 
 export type CacheTagConfiguration = {
-  fieldName: FieldName;
-  // This is the normalized format; a placeholder contains no whitespace, e.g., "products-{$args.filter.category}".
+  // Absent for an entity.
+  fieldName?: FieldName;
+  // This is the normalized format; a placeholder contains no whitespace, e.g., "products-{$args.filter.category}" or "product-{$key.id}".
   format: string;
   typeName: TypeName;
 };
@@ -150,7 +163,7 @@ export type EntityCachingConfiguration = {
   cacheInvalidateConfigurations: Array<CacheInvalidateConfiguration>;
   // Attached to the Mutation/Subscription type's ConfigurationData from @openfed__cachePopulate.
   cachePopulateConfigurations: Array<CachePopulateConfiguration>;
-  // Attached to the Query root type's ConfigurationData from @cacheTag.
+  // Attached to the Query root type's or an entity type's ConfigurationData from @cacheTag.
   cacheTagConfigurations: Array<CacheTagConfiguration>;
   // Attached to an entity type's ConfigurationData (e.g. "Product") from @openfed__entityCache.
   entityCacheConfigurations: Array<EntityCacheConfiguration>;

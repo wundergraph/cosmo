@@ -26,12 +26,72 @@ type PubSubSubscriptionDataSource[C SubscriptionEventConfiguration] struct {
 	hooks            Hooks
 	logger           *zap.Logger
 	eventBuilder     EventBuilderFn
+	cursors          Cursors
 }
 
 func (s *PubSubSubscriptionDataSource[C]) SubscriptionEventConfiguration(input []byte) (SubscriptionEventConfiguration, error) {
 	var subscriptionConfiguration C
-	err := json.Unmarshal(input, &subscriptionConfiguration)
-	return subscriptionConfiguration, err
+	if err := json.Unmarshal(input, &subscriptionConfiguration); err != nil {
+		return subscriptionConfiguration, err
+	}
+	return subscriptionConfiguration, nil
+}
+
+// Negotiate rejects clients whose requested delivery guarantee can't be served
+// and returns what was negotiated for the client.
+// It gets the context of the subscribing client, unlike Start, which only gets the context
+// of the first subscriber of a trigger.
+func (s *PubSubSubscriptionDataSource[C]) Negotiate(ctx *resolve.Context, input []byte) (resolve.NegotiatedParams, error) {
+	var zero resolve.NegotiatedParams
+
+	var subscriptionConfiguration C
+	if err := json.Unmarshal(input, &subscriptionConfiguration); err != nil {
+		return zero, err
+	}
+
+	negotiatedGuarantee, err := NegotiateDeliveryGuarantee(subscriptionConfiguration.DeliveryGuaranteeMode(), input)
+	if err != nil {
+		return zero, err
+	}
+
+	if negotiatedGuarantee == DeliveryGuaranteeCursor {
+		// TODO: Accept the cursor guarantee once emitted updates carry cursors. Until then a client
+		// that negotiated it could never resume, so it's rejected even if the keyring is configured.
+		return zero, &DeliveryGuaranteeError{
+			Code:      DeliveryGuaranteeErrorCodeUnsatisfiable,
+			Supported: []DeliveryGuarantee{DeliveryGuaranteeAtMostOnce},
+			Message:   "The requested delivery guarantee can't be satisfied",
+		}
+	}
+
+	return resolve.NegotiatedParams{SubscriptionCursor: resolve.SubscriptionCursorNegotiatedParams{Guarantee: string(negotiatedGuarantee)}}, nil
+}
+
+// validateCursorBinding resolves the cursor binding up front, so a client that can't be
+// issued cursors fails before it receives any event. The binding is also what a resume cursor
+// is verified against, so identity and request data are computed once.
+func (s *PubSubSubscriptionDataSource[C]) validateCursorBinding(ctx *resolve.Context, subscriptionConfiguration C) (cursorBinding, error) { //nolint:unused // used again when Negotiate accepts cursors
+	unsatisfiable := &DeliveryGuaranteeError{
+		Code:      DeliveryGuaranteeErrorCodeUnsatisfiable,
+		Supported: SupportedDeliveryGuarantees(subscriptionConfiguration.DeliveryGuaranteeMode()),
+		Message:   "The requested delivery guarantee can't be satisfied",
+	}
+	if !s.cursors.Enabled() {
+		return cursorBinding{}, unsatisfiable
+	}
+
+	binding, err := newCursorBinding(ctx.Context(), s.cursors.SubscriberBinding, subscriptionConfiguration)
+	if err != nil {
+		if guaranteeErr, ok := errors.AsType[*DeliveryGuaranteeError](err); ok {
+			if guaranteeErr.Supported == nil {
+				guaranteeErr.Supported = unsatisfiable.Supported
+			}
+			return cursorBinding{}, guaranteeErr
+		}
+		s.logger.Error("Resolving cursor binding failed", zap.Error(err))
+		return cursorBinding{}, unsatisfiable
+	}
+	return binding, nil
 }
 
 func (s *PubSubSubscriptionDataSource[C]) Start(ctx *resolve.Context, header http.Header, input []byte, updater resolve.SubscriptionUpdater) error {
@@ -45,14 +105,30 @@ func (s *PubSubSubscriptionDataSource[C]) Start(ctx *resolve.Context, header htt
 		return errors.New("invalid subscription configuration")
 	}
 
+	negotiated := ctx.NegotiatedParams()
+	negotiatedGuarantee := DeliveryGuarantee(negotiated.SubscriptionCursor.Guarantee)
+	if negotiatedGuarantee == "" {
+		// Hypothetical fallback. In practice the guarantee should already be set by the engine.
+		negotiatedGuarantee, err = NegotiateDeliveryGuarantee(conf.DeliveryGuaranteeMode(), input)
+		if err != nil {
+			return err
+		}
+	}
+
 	logger := s.logger.With(
 		zap.String("component", "subscription_event_updater"),
 		zap.String("provider_id", conf.ProviderID()),
 		zap.String("provider_type", string(conf.ProviderType())),
+		zap.String("delivery_guarantee", string(negotiatedGuarantee)),
 		zap.String("field_name", conf.RootFieldName()),
 	)
 
-	return s.pubSub.Subscribe(ctx.Context(), conf, NewSubscriptionEventUpdater(conf, s.hooks, updater, logger, s.eventBuilder))
+	eventUpdater := newSubscriptionEventUpdater(conf, s.hooks, updater, logger, s.eventBuilder)
+	if negotiatedGuarantee == DeliveryGuaranteeCursor {
+		eventUpdater.enableCursors(s.cursors)
+	}
+
+	return s.pubSub.Subscribe(ctx.Context(), conf, negotiatedGuarantee, eventUpdater)
 }
 
 func (s *PubSubSubscriptionDataSource[C]) SubscriptionOnStart(ctx resolve.StartupHookContext, input []byte) (err error) {
@@ -88,6 +164,10 @@ func (s *PubSubSubscriptionDataSource[C]) SubscriptionOnStart(ctx resolve.Startu
 
 func (s *PubSubSubscriptionDataSource[C]) SetHooks(hooks Hooks) {
 	s.hooks = hooks
+}
+
+func (s *PubSubSubscriptionDataSource[C]) SetCursors(cursors Cursors) {
+	s.cursors = cursors
 }
 
 func (s *PubSubSubscriptionDataSource[C]) HashTriggerInput(input []byte, xxh *xxhash.Digest) error {

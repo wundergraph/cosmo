@@ -127,6 +127,137 @@ router_config_path: "config.json"
 	require.Equal(t, 5*time.Second, cfg.Config.EffectiveDrainPeriod())
 }
 
+func TestGraphQLOverHTTPStatusCodesFromEnv(t *testing.T) {
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+
+	t.Run("loads a valid value", func(t *testing.T) {
+		t.Setenv("GRAPHQL_OVER_HTTP_STATUS_CODES", "September2026")
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, GraphQLOverHTTPStatusCodesSeptember2026, cfg.Config.GraphQLOverHTTP.StatusCodes)
+	})
+
+	t.Run("falls back to legacy for an empty value", func(t *testing.T) {
+		t.Setenv("GRAPHQL_OVER_HTTP_STATUS_CODES", "")
+
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, GraphQLOverHTTPStatusCodesLegacy, cfg.Config.GraphQLOverHTTP.StatusCodes)
+	})
+
+	t.Run("fails for an invalid value", func(t *testing.T) {
+		t.Setenv("GRAPHQL_OVER_HTTP_STATUS_CODES", "september2026")
+
+		_, err := LoadConfig([]string{f})
+		require.ErrorContains(t, err, `graphql_over_http.status_codes must be "legacy" or "September2026", got "september2026"`)
+	})
+}
+
+func TestRouterTrafficTimeouts(t *testing.T) {
+	t.Run("defaults keep the 60s read timeout", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, 60*time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+		require.Zero(t, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+		require.Zero(t, cfg.Config.TrafficShaping.Router.IdleTimeout)
+		require.Zero(t, cfg.Config.TrafficShaping.Router.WriteTimeout)
+	})
+
+	t.Run("from yaml", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+
+traffic_shaping:
+  router:
+    request_read_timeout: 30s
+    request_header_read_timeout: 5s
+    idle_timeout: 2m
+    write_timeout: 3m
+`)
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		require.Equal(t, 30*time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+		require.Equal(t, 5*time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+		require.Equal(t, 2*time.Minute, cfg.Config.TrafficShaping.Router.IdleTimeout)
+		require.Equal(t, 3*time.Minute, cfg.Config.TrafficShaping.Router.WriteTimeout)
+	})
+
+	t.Run("read timeout below minimum is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+
+traffic_shaping:
+  router:
+    request_read_timeout: 0s
+`)
+		_, err := LoadConfig([]string{f})
+		var js *jsonschema.ValidationError
+		require.ErrorAs(t, err, &js)
+		require.Equal(t, "at '/traffic_shaping/router/request_read_timeout': duration must be greater or equal than 1s", js.Causes[0].Error())
+	})
+}
+
+func TestRouterTrafficTimeoutsFromEnv(t *testing.T) {
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_READ_TIMEOUT", "20s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_HEADER_READ_TIMEOUT", "3s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_IDLE_TIMEOUT", "45s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_WRITE_TIMEOUT", "50s")
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+	cfg, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+	require.Equal(t, 20*time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+	require.Equal(t, 3*time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+	require.Equal(t, 45*time.Second, cfg.Config.TrafficShaping.Router.IdleTimeout)
+	require.Equal(t, 50*time.Second, cfg.Config.TrafficShaping.Router.WriteTimeout)
+}
+
+// Environment variables don't go through the JSON schema validation, so negative durations are
+// loaded as-is. The HTTP server guards against them, see TestNewServer_NegativeTimeoutsFromEnv in
+// router/core.
+func TestRouterTrafficTimeoutsFromEnvAreNotValidated(t *testing.T) {
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_READ_TIMEOUT", "-1s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_REQUEST_HEADER_READ_TIMEOUT", "-1s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_IDLE_TIMEOUT", "-1s")
+	t.Setenv("TRAFFIC_SHAPING_ROUTER_WRITE_TIMEOUT", "-1s")
+
+	f := createTempFileFromFixture(t, `
+version: "1"
+
+router_config_path: "config.json"
+`)
+	cfg, err := LoadConfig([]string{f})
+	require.NoError(t, err)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.RequestReadTimeout)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.RequestHeaderReadTimeout)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.IdleTimeout)
+	require.Equal(t, -time.Second, cfg.Config.TrafficShaping.Router.WriteTimeout)
+}
+
 func TestCustomBytesExtension(t *testing.T) {
 	t.Parallel()
 
@@ -347,6 +478,230 @@ graph:
 		cfg, err := LoadConfig([]string{f})
 		require.NoError(t, err)
 		require.False(t, cfg.Config.Events.SkipUnavailableProviders)
+	})
+}
+
+func TestEventsCursorResumeConfigLoading(t *testing.T) {
+	t.Parallel()
+
+	const secret32 = "0123456789abcdef0123456789abcdef"
+
+	load := func(t *testing.T, cursorResume string) (*LoadResult, error) {
+		t.Helper()
+
+		content := `
+version: "1"
+
+graph:
+  token: "token"
+`
+		if cursorResume != "" {
+			content += `
+events:
+  delivery_guarantees:
+    cursor_resume:
+` + cursorResume
+		}
+		return LoadConfig([]string{createTempFileFromFixture(t, content)})
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("omitted block applies the defaults and has no keys", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, "")
+			require.NoError(t, err)
+
+			cursorResume := res.Config.Events.DeliveryGuarantees.CursorResume
+			require.Equal(t, "sub", cursorResume.IdentityClaim)
+			require.Equal(t, 3*time.Hour, cursorResume.MaxResumeWindow)
+			require.Empty(t, cursorResume.Keys)
+		})
+
+		t.Run("minimal key", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, `
+      keys:
+        - id: 1
+          secret: "`+secret32+`"
+`)
+			require.NoError(t, err)
+
+			keys := res.Config.Events.DeliveryGuarantees.CursorResume.Keys
+			require.Len(t, keys, 1)
+			require.Equal(t, uint8(1), keys[0].ID)
+			require.Equal(t, secret32, keys[0].Secret)
+			require.True(t, keys[0].ExpiresAt.IsZero())
+		})
+
+		t.Run("expires_at as RFC 3339 timestamp", func(t *testing.T) {
+			t.Parallel()
+
+			cases := map[string]time.Time{
+				"2026-12-31T00:00:00Z":      time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+				"2026-12-31T02:00:00+02:00": time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+			}
+			for value, expected := range cases {
+				t.Run(value, func(t *testing.T) {
+					t.Parallel()
+
+					res, err := load(t, `
+      keys:
+        - id: 1
+          secret: "`+secret32+`"
+          expires_at: `+value+`
+`)
+					require.NoError(t, err)
+
+					keys := res.Config.Events.DeliveryGuarantees.CursorResume.Keys
+					require.Len(t, keys, 1)
+					require.True(t, expected.Equal(keys[0].ExpiresAt), "expected %s, got %s", expected, keys[0].ExpiresAt)
+				})
+			}
+		})
+
+		t.Run("multiple keys keep their order", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, `
+      keys:
+        - id: 2
+          secret: "`+secret32+`"
+        - id: 1
+          secret: "another-`+secret32+`"
+`)
+			require.NoError(t, err)
+
+			keys := res.Config.Events.DeliveryGuarantees.CursorResume.Keys
+			require.Len(t, keys, 2)
+			require.Equal(t, uint8(2), keys[0].ID)
+			require.Equal(t, secret32, keys[0].Secret)
+			require.Equal(t, uint8(1), keys[1].ID)
+			require.Equal(t, "another-"+secret32, keys[1].Secret)
+		})
+
+		t.Run("custom identity_claim", func(t *testing.T) {
+			t.Parallel()
+
+			res, err := load(t, `
+      identity_claim: "https://example.com/user_id"
+`)
+			require.NoError(t, err)
+			require.Equal(t, "https://example.com/user_id", res.Config.Events.DeliveryGuarantees.CursorResume.IdentityClaim)
+		})
+	})
+
+	t.Run("invalid", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name         string
+			cursorResume string
+			errContains  string
+		}{
+			{
+				name: "key without id",
+				cursorResume: `
+      keys:
+        - secret: "` + secret32 + `"
+`,
+				errContains: "missing property 'id'",
+			},
+			{
+				name: "key without secret",
+				cursorResume: `
+      keys:
+        - id: 1
+`,
+				errContains: "missing property 'secret'",
+			},
+			{
+				name: "key id below 0",
+				cursorResume: `
+      keys:
+        - id: -1
+          secret: "` + secret32 + `"
+`,
+				errContains: "cannot unmarshal -1 into Go value of type uint8",
+			},
+			{
+				name: "key id above 255",
+				cursorResume: `
+      keys:
+        - id: 256
+          secret: "` + secret32 + `"
+`,
+				errContains: "cannot unmarshal 256 into Go value of type uint8",
+			},
+			{
+				name: "secret one character short of 32",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32[:31] + `"
+`,
+				errContains: "/keys/0/secret': minLength: got 31, want 32",
+			},
+			{
+				name: "empty secret",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: ""
+`,
+				errContains: "/keys/0/secret': minLength: got 0, want 32",
+			},
+			{
+				name: "empty identity_claim",
+				cursorResume: `
+      identity_claim: ""
+`,
+				errContains: "/cursor_resume/identity_claim': minLength: got 0, want 1",
+			},
+			{
+				name: "expires_at date without time",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32 + `"
+          expires_at: "2026-12-31"
+`,
+				errContains: "/keys/0/expires_at': '2026-12-31' is not valid date-time",
+			},
+			{
+				name: "expires_at in a non RFC 3339 format",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32 + `"
+          expires_at: "31.12.2026"
+`,
+				errContains: "/keys/0/expires_at': '31.12.2026' is not valid date-time",
+			},
+			{
+				name: "expires_at is not a timestamp",
+				cursorResume: `
+      keys:
+        - id: 1
+          secret: "` + secret32 + `"
+          expires_at: "tomorrow"
+`,
+				errContains: "/keys/0/expires_at': 'tomorrow' is not valid date-time",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := load(t, tc.cursorResume)
+				require.Error(t, err)
+				require.ErrorContains(t, err, tc.errContains)
+			})
+		}
 	})
 }
 
@@ -1569,6 +1924,9 @@ func TestConfigMerging(t *testing.T) {
 			SubgraphErrorPropagation: SubgraphErrorPropagationConfiguration{
 				Mode: "wrapped",
 			},
+			GraphQLOverHTTP: GraphQLOverHTTPConfiguration{
+				StatusCodes: GraphQLOverHTTPStatusCodesLegacy,
+			},
 			ExecutionConfig: ExecutionConfig{
 				File: ExecutionConfigFile{
 					Path: "ee",
@@ -2698,6 +3056,29 @@ mcp:
 		require.Equal(t, "My Commerce API", cfg.Config.MCP.Server.Title)
 		require.Equal(t, "Query products, orders and customers.", cfg.Config.MCP.Server.Description)
 	})
+
+	t.Run("rejects a manifest poll interval below one second", func(t *testing.T) {
+		t.Parallel()
+
+		f := createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  storage:
+    provider_id: mcp
+    object_path: manifest.json
+    poll_interval: 500ms
+`)
+		_, err := LoadConfig([]string{f})
+
+		var js *jsonschema.ValidationError
+		require.ErrorAs(t, err, &js)
+		require.Equal(t, "at '/mcp/storage/poll_interval': duration must be greater or equal than 1s", js.Causes[0].Error())
+	})
 }
 
 func TestMCPOAuthAuthorizationServerURLs(t *testing.T) {
@@ -3019,6 +3400,29 @@ version: "1"
 // entry never passes through env parsing, so it is explicit, and nothing under
 // all leaks into it.
 func TestResponseCacheSubgraphConfig(t *testing.T) {
+	t.Run("explicit zero survives loading from YAML and env", func(t *testing.T) {
+		cases := []struct{ env, all string }{
+			{"0s", "{}"},
+			{"30s", "{fallback_ttl: 0s}"},
+		}
+
+		for _, tc := range cases {
+			t.Setenv("RESPONSE_CACHE_ALL_FALLBACK_TTL", tc.env)
+			f := createTempFileFromFixture(t, `version: "1"
+response_cache:
+  all: `+tc.all+`
+  subgraphs:
+    mood: {enabled: true, fallback_ttl: 0s}
+    employees: {enabled: true}
+`)
+			cfg, err := LoadConfig([]string{f})
+			require.NoError(t, err)
+			assert.Equal(t, new(time.Duration), cfg.Config.ResponseCache.All.FallbackTTL)
+			assert.Equal(t, new(time.Duration), cfg.Config.ResponseCache.Subgraphs["mood"].FallbackTTL)
+			assert.Nil(t, cfg.Config.ResponseCache.Subgraphs["employees"].FallbackTTL)
+		}
+	})
+
 	t.Run("a map entry is explicit, nothing is defaulted or taken from all", func(t *testing.T) {
 		f := createTempFileFromFixture(t, `
 version: "1"
@@ -3039,21 +3443,21 @@ response_cache:
 		require.NoError(t, err)
 
 		rc := cfg.Config.ResponseCache
-		require.True(t, rc.All.Enabled)
-		require.Equal(t, 2*time.Minute, rc.All.FallbackTTL)
+		assert.True(t, rc.All.Enabled)
+		assert.Equal(t, new(2*time.Minute), rc.All.FallbackTTL)
 
 		products := rc.Subgraphs["products"]
-		require.False(t, products.Enabled, "a fallback_ttl alone does not enable an entry")
-		require.Equal(t, 5*time.Minute, products.FallbackTTL)
-		require.Empty(t, products.PrivateID, "nothing is inherited from all")
+		assert.False(t, products.Enabled, "a fallback_ttl alone does not enable an entry")
+		assert.Equal(t, new(5*time.Minute), products.FallbackTTL)
+		assert.Empty(t, products.PrivateID, "nothing is inherited from all")
 
 		inventory := rc.Subgraphs["inventory"]
-		require.False(t, inventory.Enabled)
-		require.Zero(t, inventory.FallbackTTL, "no default, and not all's 2m")
+		assert.False(t, inventory.Enabled)
+		assert.Nil(t, inventory.FallbackTTL, "no default, and not all's 2m")
 
 		reviews := rc.Subgraphs["reviews"]
-		require.True(t, reviews.Enabled)
-		require.Equal(t, 10*time.Second, reviews.FallbackTTL)
+		assert.True(t, reviews.Enabled)
+		assert.Equal(t, new(10*time.Second), reviews.FallbackTTL)
 
 	})
 
@@ -3067,8 +3471,8 @@ response_cache:
 `)
 		cfg, err := LoadConfig([]string{f})
 		require.NoError(t, err)
-		require.Equal(t, 5*time.Minute, cfg.Config.ResponseCache.All.FallbackTTL)
-		require.Equal(t, "request.auth.claims.sub", cfg.Config.ResponseCache.All.PrivateID)
+		assert.Equal(t, new(5*time.Minute), cfg.Config.ResponseCache.All.FallbackTTL)
+		assert.Equal(t, "request.auth.claims.sub", cfg.Config.ResponseCache.All.PrivateID)
 	})
 
 	t.Run("all is reachable from env", func(t *testing.T) {
@@ -3093,16 +3497,36 @@ response_cache:
 		require.ErrorContains(t, err, "at '/response_cache'")
 	})
 
-	t.Run("a too short subgraph fallback_ttl is refused", func(t *testing.T) {
+	t.Run("sub-second fallback TTLs are accepted", func(t *testing.T) {
 		f := createTempFileFromFixture(t, `
 version: "1"
 response_cache:
+  all:
+    fallback_ttl: 0.5s
   subgraphs:
     products:
-      fallback_ttl: 500ms
+      enabled: true
+      fallback_ttl: 1ns
 `)
-		_, err := LoadConfig([]string{f})
-		require.ErrorContains(t, err, "at '/response_cache/subgraphs/products/fallback_ttl'")
+		cfg, err := LoadConfig([]string{f})
+		require.NoError(t, err)
+		assert.Equal(t, new(500*time.Millisecond), cfg.Config.ResponseCache.All.FallbackTTL)
+		assert.Equal(t, new(time.Nanosecond), cfg.Config.ResponseCache.Subgraphs["products"].FallbackTTL)
+	})
+
+	t.Run("negative fallback TTLs are rejected", func(t *testing.T) {
+		cases := []struct{ settings, path string }{
+			{"all: {fallback_ttl: -1ns}", "/response_cache/all/fallback_ttl"},
+			{"subgraphs: {products: {fallback_ttl: -1ns}}", "/response_cache/subgraphs/products/fallback_ttl"},
+		}
+
+		for _, tc := range cases {
+			f := createTempFileFromFixture(t, `version: "1"
+response_cache:
+  `+tc.settings)
+			_, err := LoadConfig([]string{f})
+			assert.ErrorContains(t, err, tc.path)
+		}
 	})
 
 	t.Run("an unknown key in a subgraph entry is refused", func(t *testing.T) {
@@ -3300,4 +3724,107 @@ response_cache:
 			require.ErrorContains(t, err, "/response_cache/cache_tag_header/")
 		})
 	}
+}
+
+func TestMCPServers(t *testing.T) {
+	t.Parallel()
+
+	load := func(t *testing.T, servers string) (*LoadResult, error) {
+		t.Helper()
+		return LoadConfig([]string{createTempFileFromFixture(t, `
+version: "1"
+
+graph:
+  token: "token"
+
+mcp:
+  enabled: true
+  servers:
+`+servers)})
+	}
+
+	rejected := map[string]string{
+		"rejects a server name that contains a slash":         "    support/admin: {}",
+		"rejects a server option that only the top level has": "    support:\n      graph_name: helpdesk",
+	}
+	for name, servers := range rejected {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := load(t, servers)
+			var js *jsonschema.ValidationError
+			require.ErrorAs(t, err, &js)
+		})
+	}
+}
+
+func TestMCPServersByPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns the top-level options on /mcp when servers has no entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := MCPConfiguration{GraphName: "mygraph", Storage: MCPStorageConfig{ProviderID: "ops"}}
+
+		require.Equal(t, map[string]MCPConfiguration{"/mcp": cfg}, cfg.ServersByPath())
+	})
+
+	t.Run("returns each server on /mcp/<name> next to the top-level options on /mcp when servers has entries", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := MCPConfiguration{
+			Storage: MCPStorageConfig{ProviderID: "ops"},
+			Servers: map[string]MCPServerEntry{"support": {}, "billing": {}},
+		}
+		servers := cfg.ServersByPath()
+
+		require.Len(t, servers, 3)
+		require.Equal(t, cfg, servers["/mcp"])
+		require.Contains(t, servers, "/mcp/support")
+		require.Contains(t, servers, "/mcp/billing")
+	})
+
+	t.Run("returns no server on /mcp when servers only is set", func(t *testing.T) {
+		t.Parallel()
+
+		servers := MCPConfiguration{
+			ServersOnly: true,
+			Servers:     map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()
+
+		require.Len(t, servers, 1)
+		require.Contains(t, servers, "/mcp/support")
+	})
+
+	t.Run("replaces the top-level value of each option that a server has", func(t *testing.T) {
+		t.Parallel()
+
+		server := MCPConfiguration{
+			GraphName: "mygraph",
+			Storage:   MCPStorageConfig{ProviderID: "ops", ObjectPath: "manifest.json", PollInterval: 10 * time.Second},
+			OAuth:     MCPOAuthConfiguration{Enabled: true, MaxScopeCombinations: 2048},
+			Servers: map[string]MCPServerEntry{
+				"support": {Storage: MCPStorageConfig{ProviderID: "support-ops"}},
+			},
+		}.ServersByPath()["/mcp/support"]
+
+		require.Equal(t, "support", server.GraphName)
+		require.Equal(t, MCPStorageConfig{ProviderID: "support-ops", PollInterval: 10 * time.Second}, server.Storage)
+		require.Equal(t, MCPOAuthConfiguration{MaxScopeCombinations: 2048}, server.OAuth)
+	})
+
+	t.Run("keeps the top-level value of each option that a server does not have", func(t *testing.T) {
+		t.Parallel()
+
+		server := MCPConfiguration{
+			ExcludeMutations: true,
+			Session:          MCPSessionConfig{Stateless: true},
+			Server:           MCPServer{Title: "My Graph"},
+			Servers:          map[string]MCPServerEntry{"support": {}},
+		}.ServersByPath()["/mcp/support"]
+
+		require.True(t, server.ExcludeMutations)
+		require.True(t, server.Session.Stateless)
+		require.Equal(t, "My Graph", server.Server.Title)
+	})
 }

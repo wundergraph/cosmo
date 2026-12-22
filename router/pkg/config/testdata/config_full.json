@@ -253,11 +253,14 @@
           "Enabled": true
         }
       }
-    }
+    },
+    "Watch": true,
+    "WatchInterval": 5000000000
   },
   "CacheControl": {
     "Enabled": true,
     "Value": "max-age=180, public",
+    "MissingNoStore": true,
     "Subgraphs": [
       {
         "Name": "products",
@@ -278,7 +281,9 @@
       }
     },
     "Storage": {
-      "ProviderID": "mcp"
+      "ProviderID": "mcp",
+      "ObjectPath": "mcp/manifest.json",
+      "PollInterval": 30000000000
     },
     "Session": {
       "Stateless": true
@@ -310,7 +315,9 @@
     "ResourceDocumentation": "",
     "OutputSchema": {
       "Enabled": true
-    }
+    },
+    "Servers": null,
+    "ServersOnly": false
   },
   "ConnectRPC": {
     "Enabled": false,
@@ -559,7 +566,11 @@
       "MaxRequestBodyBytes": 5000000,
       "MaxHeaderBytes": 4194304,
       "DecompressionEnabled": false,
-      "ResponseCompressionMinSize": 4096
+      "ResponseCompressionMinSize": 4096,
+      "RequestReadTimeout": 30000000000,
+      "RequestHeaderReadTimeout": 5000000000,
+      "IdleTimeout": 90000000000,
+      "WriteTimeout": 120000000000
     },
     "Subgraphs": {
       "products": {
@@ -898,6 +909,24 @@
       "BeforeEventsDispatch": {
         "HandlerTimeout": 5000000000
       }
+    },
+    "DeliveryGuarantees": {
+      "CursorResume": {
+        "IdentityClaim": "sub",
+        "Keys": [
+          {
+            "ID": 1,
+            "Secret": "first-secret-at-least-32-bytes-long",
+            "ExpiresAt": "2026-12-31T00:00:00Z"
+          },
+          {
+            "ID": 2,
+            "Secret": "second-secret-at-least-32-bytes-long",
+            "ExpiresAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "MaxResumeWindow": 21600000000000
+      }
     }
   },
   "CacheWarmup": {
@@ -951,7 +980,7 @@
     "Subgraphs": {
       "inventory": {
         "Enabled": false,
-        "FallbackTTL": 0,
+        "FallbackTTL": null,
         "PrivateID": ""
       },
       "products": {
@@ -1035,6 +1064,9 @@
     "ParserLimits": {
       "ApproximateDepthLimit": 200,
       "TotalFieldsLimit": 3500
+    },
+    "NormalizationLimits": {
+      "MaxSelections": 20000
     },
     "OperationNameLengthLimit": 2000
   },
@@ -1314,11 +1346,25 @@
     },
     "SkipNullVariablesError": {
       "Enabled": false
+    },
+    "CacheControlAnyPublic": {
+      "Enabled": true
     }
+  },
+  "GraphQLOverHTTP": {
+    "StatusCodes": "September2026"
   },
   "ClientHeader": {
     "Name": "Client-Name",
     "Version": "Client_Version"
+  },
+  "BackwardsCompatibility": {
+    "PersistedOperations": {
+      "AllowMismatchedSHA256IDs": false
+    },
+    "VariablesValidation": {
+      "AllowInt64Values": false
+    }
   },
   "Plugins": {
     "Enabled": true,
