@@ -8,9 +8,9 @@ This guide shows how to use a preview build of `wgc` and the Cosmo Router with a
 | **Input field masks** | The router lists the input fields the client supplied, so your service can tell "leave unchanged" (omitted) from "clear" (explicit `null`). |
 | **Custom scalar mappings** | You choose the Protobuf type for each GraphQL custom scalar, such as `DateTime` to `google.protobuf.Timestamp` or `Decimal` to `google.type.Decimal`. |
 
-Sections 1 to 6 build a small working example. [Section 7](#7-apply-it-to-your-own-service) covers what to check when you apply it to your own service.
+Sections 1 to 5 build a small working example. [Section 6](#6-apply-it-to-your-own-service) covers what to check when you apply it to your own service.
 
-> **This is a preview.** Use it for evaluation, not production. In this build `wgc` does not generate input field masks yet, so [step 3](#3-add-the-input-field-masks) adds them with a short script. The router already supports them.
+> **This is a preview.** Use it for evaluation, not production.
 
 ## Before you start
 
@@ -20,8 +20,8 @@ You need Docker, `protoc`, Go 1.26 or later, `curl` and a GitHub account. The ex
 
 ### wgc
 
-1. Sign in to GitHub and open the [preview build](https://github.com/wundergraph/cosmo/actions/runs/50870739179).
-2. Under **Artifacts**, download the file for your platform: `wgc-darwin-arm64`, `wgc-darwin-x64`, `wgc-linux-x64`, `wgc-linux-arm64` or `wgc-windows-x64.exe`. The artifacts are available until 21 March 2027.
+1. Sign in to GitHub and open the [preview build](https://github.com/wundergraph/cosmo/actions/runs/51086596198).
+2. Under **Artifacts**, download the file for your platform: `wgc-darwin-arm64`, `wgc-darwin-x64`, `wgc-linux-x64`, `wgc-linux-arm64` or `wgc-windows-x64.exe`. The artifacts are available until 22 March 2027.
 3. Unzip it and make it executable. For example, on a Mac with Apple silicon:
 
 ```bash
@@ -43,19 +43,19 @@ mv wgc-darwin-arm64 cosmo-preview/wgc-preview
 cd cosmo-preview
 ```
 
-Run all the remaining commands from `cosmo-preview`. To confirm that you have the right build, check that this prints the two `--custom-scalar-mapping` options:
+Run all the remaining commands from `cosmo-preview`. To confirm that you have the right build, check that this prints the `--input-field-mask` option:
 
 ```bash
-./wgc-preview grpc-service generate --help | grep custom-scalar-mapping
+./wgc-preview grpc-service generate --help | grep input-field-mask
 ```
 
 ### Router
 
 ```bash
-docker pull --platform linux/amd64 ghcr.io/wundergraph/cosmo/router-qp:sha-b4241c7d83b001b0759118e0f3a9201011848166
+docker pull ghcr.io/wundergraph/cosmo/router:sha-ab702f0a089f17b23f3ff0acae8322a0121c65ed
 ```
 
-The image is built for `linux/amd64` only. On an ARM machine, such as a Mac with Apple silicon, Docker runs it under emulation. Keep the `--platform` flag there.
+The image is available for `linux/amd64` and `linux/arm64`.
 
 ## 2. Generate the Protobuf definition
 
@@ -107,7 +107,8 @@ Generate the service definition:
   --input schema.graphql \
   --output generated \
   --go-package "example.com/products/gen;productv1" \
-  --custom-scalar-mapping-file scalars.json
+  --custom-scalar-mapping-file scalars.json \
+  --input-field-mask
 ```
 
 This writes `service.proto`, `mapping.json` and `service.proto.lock.json` to `generated`. In `service.proto`, the input now looks like this:
@@ -119,60 +120,17 @@ message UpdateProductInput {
   optional int32 stock = 3;
   google.type.Decimal price = 4;
   google.protobuf.Timestamp available_from = 5;
+  google.protobuf.FieldMask input_field_mask = 6;
 }
 ```
 
 Nullable `String` and `Int` fields are `optional`. The mapped scalars are Protobuf messages, which can already be unset, so they need no `optional`.
 
-## 3. Add the input field masks
+`--input-field-mask` adds the `input_field_mask` field. `optional` alone cannot tell an omitted input field from an explicit `null`, because both arrive unset. The mask lists the fields the client supplied, including those set to `null`. The router fills it in automatically. You don't need to change the GraphQL schema or the router configuration.
 
-`optional` alone cannot tell an omitted input field from an explicit `null`: both arrive unset. To tell them apart, add this field to the input message:
+Keep `service.proto.lock.json` in version control. `wgc` uses it to keep field numbers stable when you change the schema and generate again.
 
-```protobuf
-google.protobuf.FieldMask input_field_mask = 1000;
-```
-
-The router recognizes the field by its exact name and type and fills it in. You don't need to change `mapping.json`, the GraphQL schema or the router configuration.
-
-`wgc` rewrites `service.proto` every time it generates, so script this step. Save this as `add-input-field-masks.sh`:
-
-```sh
-#!/bin/sh
-# Usage: add-input-field-masks.sh <service.proto> <InputMessage>...
-set -eu
-proto=$1
-shift
-
-if grep -q 'input_field_mask' "$proto"; then
-  echo "$proto already contains input_field_mask. Run wgc generate first." >&2
-  exit 1
-fi
-
-for message in "$@"; do
-  if ! grep -q "^message $message {" "$proto"; then
-    echo "message $message not found in $proto" >&2
-    exit 1
-  fi
-done
-
-awk -v messages="$*" '
-  BEGIN { n = split(messages, list, " "); for (i = 1; i <= n; i++) wanted[list[i]] = 1 }
-  { print }
-  /^package / { print ""; print "import \"google/protobuf/field_mask.proto\";" }
-  /^message / && ($2 in wanted) { print "  google.protobuf.FieldMask input_field_mask = 1000;" }
-' "$proto" > "$proto.tmp"
-mv "$proto.tmp" "$proto"
-```
-
-Run it with the name of every input message that needs a mask:
-
-```bash
-sh add-input-field-masks.sh generated/service.proto UpdateProductInput
-```
-
-The field number 1000 is a deliberate choice. `wgc` assigns low numbers in sequence, so a high number stays free when you add fields to your schema later.
-
-## 4. Implement the service
+## 3. Implement the service
 
 `google/type/decimal.proto` does not ship with `protoc`, so download it. Then install the Go plugins into a local directory and generate the code:
 
@@ -305,7 +263,7 @@ Start it and leave it running:
 ./bin/products
 ```
 
-## 5. Compose and run the router
+## 4. Compose and run the router
 
 Save this as `graph.yaml`:
 
@@ -329,19 +287,19 @@ In a second terminal, in the same directory, compose the router configuration:
 Start the router:
 
 ```bash
-docker run --rm --name cosmo-router-preview --platform linux/amd64 \
+docker run --rm --name cosmo-router-preview \
   --add-host=host.docker.internal:host-gateway \
   -p 3002:3002 \
   -v "$PWD/config.json:/config.json:ro" \
   -e EXECUTION_CONFIG_FILE_PATH=/config.json \
   -e LISTEN_ADDR=0.0.0.0:3002 \
   -e DEV_MODE=true \
-  ghcr.io/wundergraph/cosmo/router-qp:sha-b4241c7d83b001b0759118e0f3a9201011848166
+  ghcr.io/wundergraph/cosmo/router:sha-ab702f0a089f17b23f3ff0acae8322a0121c65ed
 ```
 
 `DEV_MODE` is for local testing only. You can also explore the API in the playground at <http://localhost:3002>.
 
-## 6. Try it
+## 5. Try it
 
 Run these in a third terminal, in order. Each one changes the stored product.
 
@@ -404,11 +362,11 @@ curl -s http://localhost:3002/graphql -H 'Content-Type: application/json' -d '{
 
 When you are done, press `Ctrl+C` in the router and service terminals.
 
-## 7. Apply it to your own service
+## 6. Apply it to your own service
 
 ### Nullability and masks
 
-With a mask on the input message, your service can tell these cases apart:
+With `--input-field-mask`, your service can tell these cases apart:
 
 | Client sends | In the mask? | Go value of `Description` | Usual meaning |
 | --- | --- | --- | --- |
@@ -417,10 +375,12 @@ With a mask on the input message, your service can tell these cases apart:
 | `{ "description": "" }` | Yes | Pointer to `""` | Set to an empty string |
 
 - **Omitted variables count as omitted.** For `input: { description: $d }`, the mask leaves out `description` when the client does not send `$d`. If `$d` has a default value in the operation, the mask includes it.
-- **Each message has its own mask.** A mask lists only the direct fields of its message. For nested input objects and lists of input objects, pass every input type to the script, such as `UpdateProductInput PriceInput`. Each list item then carries its own mask.
-- **Top-level arguments work too.** To see which arguments were supplied, pass the request message, such as `MutationUpdateProductRequest`.
+- **Each message has its own mask.** `wgc` adds one to every input object and to every query or mutation request that has arguments. A mask lists only the direct fields of its message. Nested input objects and each item in a list carry their own.
+- **Field resolver arguments have no mask.** This includes the arguments of `@requires` fields.
 - **Handle a missing mask.** A mask that is present but empty means that no fields were supplied. No mask at all means that the caller does not send one. The `supplied` function in the example handles both.
-- **Run the script after every `generate`.** Without it, the mask disappears from `service.proto` and the router stops sending it. Keep `service.proto.lock.json` in version control so that the other field numbers stay stable.
+- **Pass the flag every time you generate.** If you generate once without it, the mask is removed and its field number is reserved. The next run with the flag gives the mask a new number, so you must regenerate the service code and deploy it again.
+- **`--with-operations` is not supported.** Masks need generation from the GraphQL schema, as in this guide.
+- **The name is reserved.** Generation fails if an argument or input field in your schema is already called `inputFieldMask`.
 
 ### Custom scalar types
 
@@ -454,7 +414,7 @@ Changing the Protobuf type of an existing field changes the wire format. Regener
 - map a scalar that was a `string` before.
 - move from a `wgc` version that generated wrapper types such as `google.protobuf.StringValue` for nullable scalars. To keep the wrapper types, add `--legacy-wrapper-types` to the `generate` command. Masks and scalar mappings work with either form.
 
-Adding a mask field on its own is safe, because Protobuf services ignore fields they don't know.
+Adding masks on its own is safe. Existing fields keep their numbers as long as you keep the lock file, and Protobuf services ignore fields they don't know.
 
 This guide composes the configuration locally. Please talk to us before you publish a subgraph generated with the preview to a graph that serves real traffic.
 
@@ -462,7 +422,7 @@ This guide composes the configuration locally. Please talk to us before you publ
 
 | Problem | Fix |
 | --- | --- |
-| `unknown option '--input-field-mask'` | This build has no such option. Use the script in [step 3](#3-add-the-input-field-masks). |
-| The service receives no mask, or `null` no longer clears a field | Run the script again, then `protoc`, then `wgc-preview router compose`, and restart both the service and the router. |
+| `unknown option '--input-field-mask'` | You are running a different `wgc`. Use `./wgc-preview` from [step 1](#1-get-the-preview-builds). |
+| The service receives no mask, or `null` no longer clears a field | Generate again with `--input-field-mask`, then run `protoc` and `wgc-preview router compose`, and restart both the service and the router. |
 | `google/type/decimal.proto: File not found` | Pass the directory that contains `google/type/decimal.proto` to `protoc` with `-I`. |
 | `Failed to fetch from Subgraph` with a connection error | Check that the service is running on port 4011 and that the router can reach `host.docker.internal`. |
