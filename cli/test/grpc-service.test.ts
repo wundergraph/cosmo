@@ -55,7 +55,7 @@ describe('gRPC Generate Command', () => {
     },
   );
 
-  test('should generate proto and mapping files', async (testContext) => {
+  test('Enabling input field masks locks the next field number in each message and preserves the mapping', async (testContext) => {
     const client: Client = {
       platform: createClient(PlatformService, mockPlatformTransport()),
     };
@@ -72,14 +72,21 @@ describe('gRPC Generate Command', () => {
 
     const schemaPath = resolve(__dirname, 'fixtures', 'full-schema.graphql');
 
-    await program.parseAsync(['generate', 'testservice', '-i', schemaPath, '-o', tmpDir], {
-      from: 'user',
-    });
+    const args = ['generate', 'testservice', '-i', schemaPath, '-o', tmpDir];
+    await program.parseAsync(args, { from: 'user' });
+    const readOutput = (name: string) => readFileSync(join(tmpDir, name), 'utf8');
+    const mapping = readOutput('mapping.json');
+    const lock = JSON.parse(readOutput('service.proto.lock.json'));
+    expect(readOutput('service.proto')).not.toContain('input_field_mask');
 
-    // Verify the output files exist
-    expect(existsSync(join(tmpDir, 'mapping.json'))).toBe(true);
-    expect(existsSync(join(tmpDir, 'service.proto'))).toBe(true);
-    expect(existsSync(join(tmpDir, 'service.proto.lock.json'))).toBe(true);
+    await program.parseAsync([...args, '--input-field-mask'], { from: 'user' });
+    expect(readOutput('service.proto')).toContain('google.protobuf.FieldMask input_field_mask = 6;');
+    expect(readOutput('mapping.json')).toBe(mapping);
+    const updatedLock = JSON.parse(readOutput('service.proto.lock.json'));
+    expect(updatedLock).toMatchObject(lock);
+    expect(updatedLock.messages.MutationAddProjectRequest.fields.input_field_mask).toBe(2);
+    // The lock file stores input object fields by GraphQL name.
+    expect(updatedLock.messages.ProjectInput.fields.inputFieldMask).toBe(6);
   });
 
   test('should create output directory if it does not exist', async () => {
