@@ -1356,6 +1356,10 @@ describe('Authorization directives tests', () => {
         expectStaffAndEngineerRequirements([foab, foaa]);
       });
 
+      test('that composition combines scope and policy requirements on interface and object extensions', () => {
+        expectStaffAndEngineerRequirements([foac]);
+      });
+
       test('that an implementation field requires its own scope with each Interface field alternative', () => {
         const { fieldConfigurations } = federateSubgraphsSuccess([foab], ROUTER_COMPATIBILITY_VERSION_ONE);
         const requiredScopes = [
@@ -4587,6 +4591,40 @@ const foab: Subgraph = {
 
     type Query {
       staffRoles: [StaffRole!]!
+    }
+  `),
+};
+
+const foac: Subgraph = {
+  name: 'foac',
+  url: '',
+  definitions: parse(`
+    interface RoleType {
+      title: String!
+    }
+
+    interface StaffRole {
+      id: ID!
+    }
+
+    extend interface StaffRole {
+      title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
+    }
+
+    type Engineer implements RoleType & StaffRole {
+      id: ID!
+    }
+
+    extend type Engineer {
+      title: String! @requiresScopes(scopes: [["engineer"]]) @policy(policies: [["engineer"]])
+    }
+
+    type Operator implements RoleType {
+      title: String!
+    }
+
+    type Query {
+      roles: [RoleType!]!
     }
   `),
 };
