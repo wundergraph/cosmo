@@ -213,16 +213,79 @@ describe('PromptToQueryAllotmentRepository', () => {
     expect(results.map((result) => remainingAfter(result))).toEqual([0, false]);
   });
 
-  test('A member with an allotment uses it instead of the feature limit', async () => {
-    const organizationId = await createOrganization(1);
+  test('A member with requests left in their allotment is refused once other members have used up the feature limit', async () => {
+    const organizationId = await createOrganization(100);
+    const repo = repositoryFor(organizationId);
+    const members: { userId: string; allotmentId: string }[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { userId, memberId } = await createMember(organizationId);
+      const allotmentId = await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 50 });
+      members.push({ userId, allotmentId });
+    }
+    const [firstMember, secondMember, thirdMember] = members;
+
+    const results = [
+      ...(await reserveRequests(repo, firstMember.userId, 50)),
+      ...(await reserveRequests(repo, secondMember.userId, 50)),
+    ];
+    expect(results.every((result) => result.ok)).toBe(true);
+
+    const usage = await organizationUsageOf(organizationId);
+    const resetsAt = new Date(usage.windowStartedAt.getTime() + organizationResetWindowSeconds * 1000);
+    expect(usage.used).toBe(100);
+    expect(await repo.reserveRequest(thirdMember.userId)).toEqual({
+      ok: false,
+      details: `Prompt to Query limit of 100 requests reached. It resets at ${resetsAt.toISOString()}.`,
+    });
+    expect(await allotmentUsageOf(thirdMember.allotmentId)).toBeUndefined();
+    expect(remainingAfter(await repo.reserveRequest(undefined))).toBe(false);
+  });
+
+  test('A request refused by the member allotment is not counted toward the feature limit', async () => {
+    const organizationId = await createOrganization(5);
     const { userId, memberId } = await createMember(organizationId);
-    await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 3 });
+    await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 2 });
     const repo = repositoryFor(organizationId);
 
-    const results = await reserveRequests(repo, userId, 4);
+    const results = await reserveRequests(repo, userId, 3);
 
-    expect(results.map((result) => remainingAfter(result))).toEqual([2, 1, 0, false]);
-    expect(remainingAfter(await repo.reserveRequest(undefined))).toBe(0);
+    expect(results.map((result) => remainingAfter(result))).toEqual([1, 0, false]);
+    expect((await organizationUsageOf(organizationId)).used).toBe(2);
+  });
+
+  test('A member request reports the requests left in the feature limit when the member allotment has more left', async () => {
+    const organizationId = await createOrganization(2);
+    const { userId, memberId } = await createMember(organizationId);
+    await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 10 });
+
+    const results = await reserveRequests(repositoryFor(organizationId), userId, 3);
+
+    expect(results.map((result) => remainingAfter(result))).toEqual([1, 0, false]);
+  });
+
+  test('A member with an allotment is refused when the feature limit is 0', async () => {
+    const organizationId = await createOrganization(0);
+    const { userId, memberId } = await createMember(organizationId);
+    const allotmentId = await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 5 });
+
+    expect((await repositoryFor(organizationId).reserveRequest(userId)).ok).toBe(false);
+    expect(await allotmentUsageOf(allotmentId)).toBeUndefined();
+  });
+
+  test('A refusal reports the reset time of the feature limit when it resets after the member allotment and both are reached', async () => {
+    const organizationId = await createOrganization(1);
+    const { userId, memberId } = await createMember(organizationId);
+    await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 1, resetWindowSeconds: 60 });
+    const repo = repositoryFor(organizationId);
+
+    await repo.reserveRequest(userId);
+
+    const usage = await organizationUsageOf(organizationId);
+    const resetsAt = new Date(usage.windowStartedAt.getTime() + organizationResetWindowSeconds * 1000);
+    expect(await repo.reserveRequest(userId)).toEqual({
+      ok: false,
+      details: `Prompt to Query limit of 1 requests reached. It resets at ${resetsAt.toISOString()}.`,
+    });
   });
 
   test('A member with an allotment is limited by it even when the feature sets no limit', async () => {
@@ -349,7 +412,7 @@ describe('PromptToQueryAllotmentRepository', () => {
     expect(remainingAfter(await repo.reserveRequest(undefined))).toBe(0);
   });
 
-  test('A refunded member request gives the request back to the member allotment, not the feature limit', async () => {
+  test('A refunded member request gives the request back to both the member allotment and the feature limit', async () => {
     const organizationId = await createOrganization(5);
     const { userId, memberId } = await createMember(organizationId);
     const allotmentId = await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 2 });
@@ -385,6 +448,24 @@ describe('PromptToQueryAllotmentRepository', () => {
     const repo = repositoryFor(organizationId);
 
     const results = await Promise.all(Array.from({ length: 20 }, () => repo.reserveRequest(undefined)));
+
+    expect(results.filter((result) => result.ok)).toHaveLength(5);
+    expect((await organizationUsageOf(organizationId)).used).toBe(5);
+  });
+
+  test('Concurrent requests of members with allotments never reserve more requests than the feature limit', async () => {
+    const organizationId = await createOrganization(5);
+    const repo = repositoryFor(organizationId);
+    const userIds: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { userId, memberId } = await createMember(organizationId);
+      await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 5 });
+      userIds.push(userId);
+    }
+
+    const results = await Promise.all(
+      userIds.flatMap((userId) => Array.from({ length: 5 }, () => repo.reserveRequest(userId))),
+    );
 
     expect(results.filter((result) => result.ok)).toHaveLength(5);
     expect((await organizationUsageOf(organizationId)).used).toBe(5);

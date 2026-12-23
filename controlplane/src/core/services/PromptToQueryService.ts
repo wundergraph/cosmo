@@ -248,7 +248,7 @@ export class PromptToQueryService {
       await allotmentRepo.refundRequest(reservation);
     } catch (e) {
       this.logger.error(
-        { err: e, allotmentId: reservation.allotmentId },
+        { err: e, usageIds: reservation.usages.map(({ usageId }) => usageId) },
         'Failed to refund a Prompt to Query request after the service failed',
       );
     }
