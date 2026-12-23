@@ -33,11 +33,6 @@ lint-fix:
 clean-testcache:
 	go clean -testcache
 
-bump-engine:
-	go get github.com/wundergraph/graphql-go-tools/v2@upgrade
-	go mod tidy
-	cd ../router-tests && make bump-deps
-
 VERSION?=dev
 # RFC3339 format
 DATE?=$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')
@@ -54,4 +49,4 @@ build-custom:
 generate-mocks:
 	mockery
 
-.PHONY: dev test test-coverage build lint bump-engine update-snapshot
+.PHONY: dev test test-coverage build lint update-snapshot

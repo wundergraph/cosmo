@@ -1,0 +1,4 @@
+# The router builds with the engine of this repository.
+*
+!router
+!graphql-go-tools

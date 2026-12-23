@@ -17,6 +17,7 @@ on:
       - 'composition/src/**/*'
       - 'connect/**/*'
       - 'router/**/*'
+      - 'graphql-go-tools/**/*'
       - 'pnpm-lock.yaml'
 env:
   CI: true
@@ -75,7 +76,7 @@ jobs:
             });
             const hasLabel = labels.data.some(label => label.name === 'query-planner-skip');
             core.setOutput('has_label', hasLabel ? 'true' : 'false');
-      - name: Check for version bump in graphql-go-tools (engine)
+      - name: Check for changes in graphql-go-tools (engine)
         id: check_engine_changes
         working-directory: router
         env:
@@ -94,6 +95,9 @@ jobs:
           if [ "$current_engine_version" != "$previous_engine_version" ]; then
             echo "engine_changed=true" >> $GITHUB_OUTPUT
             echo "Engine has been changed from $previous_engine_version to $current_engine_version"
+          elif ! git diff --quiet HEAD^1 HEAD -- ':/graphql-go-tools' ':(top,exclude)*_test.go' ':(top,exclude)*.md'; then
+            echo "engine_changed=true" >> $GITHUB_OUTPUT
+            echo "The engine sources in graphql-go-tools have been changed"
           else
             echo "engine_changed=false" >> $GITHUB_OUTPUT
             echo "Engine has not been changed"
@@ -129,6 +133,7 @@ jobs:
             router:
               - 'demo/**/*'
               - 'router/**/*'
+              - 'graphql-go-tools/**/*'
               - 'router-tests/**/*'
               - 'connect/**/*'
               - '.github/workflows/router-ci.yaml'
@@ -155,7 +160,7 @@ jobs:
         with:
           docker_username: ${{secrets.DOCKER_USERNAME}}
           docker_password: ${{secrets.DOCKER_PASSWORD}}
-          docker_context: router
+          docker_context: .
           dockerfile: router/Dockerfile
           token: ${{secrets.GITHUB_TOKEN}}
           image_name: router-qp

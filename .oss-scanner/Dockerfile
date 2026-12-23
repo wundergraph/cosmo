@@ -19,7 +19,7 @@ RUN pnpm install --frozen-lockfile \
     && pnpm -r --filter '{./controlplane}...' --filter '{./cli}...' --filter '{./studio}...' --filter '{./cdn-server}...' --filter '{./admission-server}...' run build \
     && rm -rf /root/.local/share/pnpm/store /var/lib/apt/lists/*
 
-RUN for module in router router-tests graphqlmetrics demo demo/pkg/subgraphs/projects aws-lambda-router router-plugin speedtrap connect-go; do \
+RUN for module in graphql-go-tools router router-tests graphqlmetrics demo demo/pkg/subgraphs/projects aws-lambda-router router-plugin speedtrap connect-go; do \
       (cd "$module" && go mod download) || exit 1; \
     done
 

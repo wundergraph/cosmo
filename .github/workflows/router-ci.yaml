@@ -5,6 +5,7 @@ on:
       - 'pnpm-lock.yaml'
       - 'demo/**/*'
       - 'router/**/*'
+      - 'graphql-go-tools/**/*'
       - 'router-plugin/**/*'
       - 'router-tests/**/*'
       - 'connect/**/*'
@@ -110,7 +111,7 @@ jobs:
 
       - uses: ./.github/actions/build-push-image
         with:
-          docker_context: router
+          docker_context: .
           dockerfile: router/Dockerfile
           docker_build_target: ${{ matrix.docker_build_target }}
           token: ${{secrets.GITHUB_TOKEN}}
@@ -416,7 +417,7 @@ jobs:
         with:
           docker_username: ${{secrets.DOCKER_USERNAME}}
           docker_password: ${{secrets.DOCKER_PASSWORD}}
-          docker_context: router
+          docker_context: .
           dockerfile: router/Dockerfile
           docker_build_target: ${{ matrix.docker_build_target }}
           token: ${{secrets.GITHUB_TOKEN}}
@@ -448,7 +449,7 @@ jobs:
         with:
           docker_username: ${{secrets.DOCKER_USERNAME}}
           docker_password: ${{secrets.DOCKER_PASSWORD}}
-          docker_context: router
+          docker_context: .
           dockerfile: router/Dockerfile
           docker_build_target: ${{ matrix.docker_build_target }}
           token: ${{secrets.GITHUB_TOKEN}}

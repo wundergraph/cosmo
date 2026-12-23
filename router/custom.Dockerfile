@@ -12,16 +12,18 @@ ENV COMMIT=$COMMIT
 
 ENV DATE=$DATE
 
-WORKDIR /app/
+WORKDIR /app/router
 
 # Copy only the files required for go mod download
-COPY ./go.* .
+COPY router/go.* ./
+COPY graphql-go-tools/go.* ../graphql-go-tools/
 
 # Download dependencies
 RUN go mod download
 
 # Copy the rest of the files
-COPY . .
+COPY graphql-go-tools ../graphql-go-tools
+COPY router .
 
 # Run tests
 RUN go test -v ./...
@@ -36,7 +38,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 
 FROM gcr.io/distroless/static:latest
 
-COPY --from=builder /app/router /router
+COPY --from=builder /app/router/router /router
 
 ENTRYPOINT ["/router"]
 

@@ -1,0 +1,54 @@
+name: graphql-go-tools CI
+on:
+  pull_request:
+    paths:
+      - 'graphql-go-tools/**/*'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/go/**'
+      - '.github/actions/mise/**'
+      - '.github/actions/go-linter/**'
+      - '.github/workflows/graphql-go-tools-ci.yaml'
+
+concurrency:
+  group: ${{github.workflow}}-${{github.head_ref}}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # test-quick also runs every benchmark once, test runs with the race detector.
+        target: [test-quick, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go
+        with:
+          cache-dependency-path: graphql-go-tools/go.sum
+      - name: Run make ${{ matrix.target }}
+        working-directory: ./graphql-go-tools
+        run: make ${{ matrix.target }}
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go
+        with:
+          cache-dependency-path: graphql-go-tools/go.sum
+      - uses: ./.github/actions/go-mod-tidy
+        with:
+          working-directory: ./graphql-go-tools
+      - name: Run golangci-lint
+        working-directory: ./graphql-go-tools
+        run: golangci-lint run

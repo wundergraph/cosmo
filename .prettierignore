@@ -26,6 +26,7 @@ CHANGELOG
 .husky
 **/testdata
 docs-website
+graphql-go-tools
 
 # Package-level .prettierignore files only apply when prettier runs from that package,
 # but the pre-commit hook runs from the root.

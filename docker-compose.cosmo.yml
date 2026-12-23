@@ -49,8 +49,8 @@ services:
   router:
     image: ghcr.io/wundergraph/cosmo/router:${DC_ROUTER_VERSION:-latest}
     build:
-      context: router
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: router/Dockerfile
       cache_from:
         - ghcr.io/wundergraph/cosmo/router:buildcache
       args:

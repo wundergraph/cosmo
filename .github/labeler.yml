@@ -9,6 +9,7 @@ cli:
   - "cli/**/*"
 router:
   - "router/**/*"
+  - "graphql-go-tools/**/*"
 connect:
   - "connect/**/*"
 protocol:

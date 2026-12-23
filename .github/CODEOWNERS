@@ -9,6 +9,7 @@
 /connect/           @wundergraph/Router
 /connect-go/        @wundergraph/Router
 /controlplane/      @wundergraph/Cosmo
+/graphql-go-tools/  @wundergraph/Router
 /graphqlmetrics/    @wundergraph/Platform @wundergraph/Router
 /helm/              @wundergraph/Platform
 /infrastructure/    @wundergraph/Platform

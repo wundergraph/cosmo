@@ -1,0 +1,297 @@
+package plan
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/wundergraph/astjson"
+
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/unsafeparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/operationreport"
+)
+
+func TestComputeSelectionDemandAndAncestorClosure(t *testing.T) {
+	const schemaSDL = `
+		type Query {
+			product: Product
+		}
+		type Product {
+			id: ID!
+			dimensions: Dimensions
+			shipping: String
+		}
+		type Dimensions {
+			weight: Int!
+			height: Int!
+		}
+	`
+	const opSrc = `
+		query Q($show: Boolean!, $ship: Boolean!) {
+			product {
+				id
+				dimensions @include(if: $show) {
+					weight
+					height
+				}
+				shipping @include(if: $ship)
+			}
+		}
+	`
+
+	def := unsafeparser.ParseGraphqlDocumentString(schemaSDL)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(opSrc)
+
+	normalizer := astnormalization.NewWithOpts(
+		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
+		astnormalization.WithInlineFragmentSpreads(),
+		astnormalization.WithRemoveFragmentDefinitions(),
+		astnormalization.WithPreserveConditionals(),
+	)
+	var report operationreport.Report
+	normalizer.NormalizeNamedOperation(&op, &def, []byte("Q"), &report)
+	require.False(t, report.HasErrors())
+
+	// Locate field refs by name.
+	findField := func(name string) int {
+		for ref := range op.Fields {
+			if op.FieldNameString(ref) == name {
+				return ref
+			}
+		}
+		t.Fatalf("field %s not found", name)
+		return -1
+	}
+
+	dimensionsRef := findField("dimensions")
+	weightRef := findField("weight")
+	heightRef := findField("height")
+	shippingRef := findField("shipping")
+
+	// Simulate federation @requires(fields: "dimensions { weight }") on shipping.
+	selectionsConfig := &NodeSelectionResult{
+		fieldRefDependsOn: map[int][]int{
+			shippingRef: {weightRef},
+		},
+	}
+
+	state := newConditionalPlanningState(0)
+	err := ComputeSelectionDemand(&op, &def, state, selectionsConfig, nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, state.Table)
+
+	// Evaluate all 4 (show, ship) assignments and verify Visibility vs Execution!
+	cases := []struct {
+		show, ship bool
+		dimVis     bool
+		dimExec    bool
+		weightVis  bool
+		weightExec bool
+		heightVis  bool
+		heightExec bool
+		shipVis    bool
+		shipExec   bool
+	}{
+		{false, false, false, false, false, false, false, false, false, false},
+		{false, true, false, true, false, true, false, false, true, true},
+		{true, false, true, true, true, true, true, true, false, false},
+		{true, true, true, true, true, true, true, true, true, true},
+	}
+
+	for _, tc := range cases {
+		raw := `{"show":false,"ship":false}`
+		switch {
+		case tc.show && tc.ship:
+			raw = `{"show":true,"ship":true}`
+		case tc.show:
+			raw = `{"show":true,"ship":false}`
+		case tc.ship:
+			raw = `{"show":false,"ship":true}`
+		}
+		mask, evalErr := resolve.EvaluateConditions(state.Table, resolve.NewVariablesView(astjson.MustParse(raw), nil))
+		require.NoError(t, evalErr)
+
+		require.Equal(t, tc.dimVis, mask.IsTrue(state.FieldVisibility(dimensionsRef)), "dimensions visibility %+v", tc)
+		require.Equal(t, tc.dimExec, mask.IsTrue(state.FieldExecution(dimensionsRef)), "dimensions execution %+v", tc)
+		require.Equal(t, tc.weightVis, mask.IsTrue(state.FieldVisibility(weightRef)), "weight visibility %+v", tc)
+		require.Equal(t, tc.weightExec, mask.IsTrue(state.FieldExecution(weightRef)), "weight execution %+v", tc)
+		require.Equal(t, tc.heightVis, mask.IsTrue(state.FieldVisibility(heightRef)), "height visibility %+v", tc)
+		require.Equal(t, tc.heightExec, mask.IsTrue(state.FieldExecution(heightRef)), "height execution %+v", tc)
+		require.Equal(t, tc.shipVis, mask.IsTrue(state.FieldVisibility(shippingRef)), "shipping visibility %+v", tc)
+		require.Equal(t, tc.shipExec, mask.IsTrue(state.FieldExecution(shippingRef)), "shipping execution %+v", tc)
+	}
+
+	// Verify provider-to-consumer provenance was recorded for weight -> shipping.
+	require.NotEmpty(t, state.ProviderConsumers[weightRef])
+	require.Equal(t, "shipping", state.ProviderConsumers[weightRef][0].ConsumerFieldName)
+}
+
+func TestComputeSelectionDemandDetectsRequirementCycle(t *testing.T) {
+	const schemaSDL = `type Query { a: String b: String }`
+	def := unsafeparser.ParseGraphqlDocumentString(schemaSDL)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(`query Q { a b }`)
+
+	var aRef, bRef int
+	for ref := range op.Fields {
+		if op.FieldNameString(ref) == "a" {
+			aRef = ref
+		}
+		if op.FieldNameString(ref) == "b" {
+			bRef = ref
+		}
+	}
+
+	state := newConditionalPlanningState(0)
+	err := ComputeSelectionDemand(&op, &def, state, &NodeSelectionResult{
+		fieldRefDependsOn: map[int][]int{
+			aRef: {bRef},
+			bRef: {aRef},
+		},
+	}, nil, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "cyclic requirement demand graph")
+}
+
+func TestPlannerOwnedDeferPreparationRecordsConditions(t *testing.T) {
+	const schemaSDL = `
+		type Query {
+			product: Product
+		}
+		type Product {
+			name: String
+			price: Int
+			reviews: String
+		}
+	`
+	const opSrc = `
+		query Q($d: Boolean, $vis: Boolean!) {
+			product {
+				name
+				... @defer(if: $d, label: "details") @include(if: $vis) {
+					price
+				}
+				... @defer(if: false, label: "inlineNow") {
+					reviews
+				}
+			}
+		}
+	`
+
+	def := unsafeparser.ParseGraphqlDocumentString(schemaSDL)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(opSrc)
+
+	normalizer := astnormalization.NewWithOpts(
+		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
+		astnormalization.WithInlineFragmentSpreads(),
+		astnormalization.WithRemoveFragmentDefinitions(),
+		astnormalization.WithEnableDefer(),
+		astnormalization.WithPreserveConditionals(),
+	)
+	var report operationreport.Report
+	normalizer.NormalizeNamedOperation(&op, &def, []byte("Q"), &report)
+	require.False(t, report.HasErrors())
+
+	p, err := NewPlanner(Configuration{
+		EnableConditionalPlanning: true,
+		EnableDefer:               true,
+	})
+	require.NoError(t, err)
+
+	state := newConditionalPlanningState(0)
+	p.prepareOperationWithConditions(&op, &def, state, &report)
+	require.False(t, report.HasErrors())
+
+	// Only the dynamic @defer(if: $d) creates a descriptor; static @defer(if: false) is inlined cleanly.
+	require.Len(t, p.deferInfoCollector.descriptors, 1)
+	desc, ok := p.deferInfoCollector.descriptors[1]
+	require.True(t, ok)
+	require.Equal(t, "details", desc.Label)
+	require.NotEqual(t, resolve.ConditionAlwaysTrue, desc.DeferConditionID)
+	require.NotEqual(t, resolve.ConditionAlwaysTrue, desc.VisibilityConditionID)
+
+	table, err := state.Builder.Build()
+	require.NoError(t, err)
+
+	// When $d is omitted (nullable Boolean with @defer default true) and $vis=true -> active defer!
+	mask, err := resolve.EvaluateConditions(table, resolve.NewVariablesView(astjson.MustParse(`{"vis":true}`), nil))
+	require.NoError(t, err)
+	require.True(t, mask.IsTrue(desc.DeferConditionID))
+	require.True(t, mask.IsTrue(desc.VisibilityConditionID))
+
+	// When $d is false -> DeferConditionID is false (will promote inline!).
+	mask, err = resolve.EvaluateConditions(table, resolve.NewVariablesView(astjson.MustParse(`{"d":false,"vis":true}`), nil))
+	require.NoError(t, err)
+	require.False(t, mask.IsTrue(desc.DeferConditionID))
+	require.True(t, mask.IsTrue(desc.VisibilityConditionID))
+
+	// Raw @defer must be stripped from the prepared AST.
+	printed, err := astprinter.PrintString(&op)
+	require.NoError(t, err)
+	require.NotContains(t, printed, "@defer(")
+	require.Contains(t, printed, "@__defer_internal")
+}
+
+func TestAbstractSelectionRewriterPreservesConditionalDirectives(t *testing.T) {
+	const schemaSDL = `
+		type Query {
+			search: [SearchResult]
+		}
+		union SearchResult = Product | User
+		type Product { id: ID! name: String }
+		type User { id: ID! email: String }
+	`
+	const opSrc = `
+		query Q($showProduct: Boolean!) {
+			search {
+				... on Product @include(if: $showProduct) {
+					name
+				}
+				... on User {
+					email
+				}
+			}
+		}
+	`
+	def := unsafeparser.ParseGraphqlDocumentString(schemaSDL)
+	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&def))
+	op := unsafeparser.ParseGraphqlDocumentString(opSrc)
+
+	dsCfg := dsb().
+		Id("ds1").
+		RootNode("Query", "search").
+		RootNode("Product", "id", "name").
+		RootNode("User", "id", "email").
+		SchemaMergedWithBase(schemaSDL).
+		DS()
+
+	// Force rewrite to exercise flattenFragments -> createFragmentSelection with directives.
+	rewriter := &fieldSelectionRewriter{
+		operation:          &op,
+		definition:         &def,
+		upstreamDefinition: &def,
+		dsConfiguration:    dsCfg,
+		alwaysRewrite:      true,
+	}
+	searchRef := -1
+	for ref := range op.Fields {
+		if op.FieldNameString(ref) == "search" {
+			searchRef = ref
+			break
+		}
+	}
+	require.GreaterOrEqual(t, searchRef, 0)
+	queryNode, _ := def.NodeByNameStr("Query")
+	res, err := rewriter.RewriteFieldSelection(searchRef, queryNode)
+	require.NoError(t, err)
+	require.True(t, res.rewritten)
+
+	printed, err := astprinter.PrintString(&op)
+	require.NoError(t, err)
+	require.Contains(t, printed, `@include(if: $showProduct)`, "rewriting abstract selections must preserve @include directives on inline fragments")
+}
