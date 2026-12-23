@@ -774,6 +774,11 @@ func TestFlakyConfigHotReloadPoller(t *testing.T) {
 				err := metricReader.Collect(context.Background(), &rm)
 				require.NoError(collectT, err)
 				scopeMetricAfterUpdate := *testutils.GetMetricScopeByName(rm.ScopeMetrics, "cosmo.router")
+				// The new handler can serve requests before the old graph unregisters its metrics.
+				gauge, ok := scopeMetricAfterUpdate.Metrics[6].Data.(metricdata.Gauge[int64])
+				require.True(collectT, ok)
+				require.Len(collectT, gauge.DataPoints, 1)
+
 				afterUpdate := metricdata.Metrics{
 					Name:        "router.info",
 					Description: "Router configuration info.",
