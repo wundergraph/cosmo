@@ -88,7 +88,7 @@
   "devDependencies": {
     "@types/bun": "1.2.3",
     "@types/cli-progress": "3.11.5",
-    "@types/cli-table": "0.3.1",
+    "@types/cli-table": "0.3.4",
     "@types/env-ci": "3.1.4",
     "@types/fs-extra": "11.0.4",
     "@types/inquirer": "9.0.3",
