@@ -35,6 +35,8 @@ type OperationPlanner struct {
 	slowPlanCache  *slowplancache.Cache[*planWithMetaData]
 	executor       *Executor
 	trackUsageInfo bool
+	// trackInputUsageInfo adds the usage of arguments and input fields to trackUsageInfo.
+	trackInputUsageInfo bool
 
 	// planningDurationOverride, when set, replaces the measured planning duration.
 	// This is used in tests to simulate slow queries.
@@ -66,6 +68,7 @@ func NewOperationPlanner(
 		planCache:                planCache,
 		executor:                 executor,
 		trackUsageInfo:           executor.TrackUsageInfo,
+		trackInputUsageInfo:      executor.TrackInputUsageInfo,
 		slowPlanCache:            fallbackCache,
 		planningDurationOverride: planningDurationOverride,
 	}
@@ -126,6 +129,8 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 
 	if p.trackUsageInfo {
 		out.typeFieldUsageInfo = graphqlschemausage.GetTypeFieldUsageInfo(out.preparedPlan)
+	}
+	if p.trackInputUsageInfo {
 		out.argumentUsageInfo, err = graphqlschemausage.GetArgumentUsageInfo(out.operationDocument, p.executor.RouterSchema, ctx.variables, out.preparedPlan, ctx.remapVariables)
 		if err != nil {
 			return nil, err
@@ -160,6 +165,8 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 		opContext.preparedPlan = prepared
 		if options.TrackSchemaUsageInfo {
 			opContext.typeFieldUsageInfo = prepared.typeFieldUsageInfo
+		}
+		if options.TrackSchemaUsageInfo && p.trackInputUsageInfo {
 			opContext.argumentUsageInfo = prepared.argumentUsageInfo
 			opContext.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(prepared.operationDocument, p.executor.RouterSchema, opContext.variables, prepared.preparedPlan, opContext.remapVariables)
 			if err != nil {
@@ -219,6 +226,8 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 	}
 	if options.TrackSchemaUsageInfo {
 		opContext.typeFieldUsageInfo = opContext.preparedPlan.typeFieldUsageInfo
+	}
+	if options.TrackSchemaUsageInfo && p.trackInputUsageInfo {
 		opContext.argumentUsageInfo = opContext.preparedPlan.argumentUsageInfo
 		opContext.inputUsageInfo, err = graphqlschemausage.GetInputUsageInfo(opContext.preparedPlan.operationDocument, p.executor.RouterSchema, opContext.variables, opContext.preparedPlan.preparedPlan, opContext.remapVariables)
 		if err != nil {
