@@ -18,6 +18,7 @@ import {
   PiGraphLight,
   PiKey,
   PiLockKey,
+  PiMagicWand,
   PiReceipt,
   PiUserGear,
   PiUsers,
@@ -35,6 +36,7 @@ import { useStarBannerDisabled } from '@/hooks/use-star-banner-disabled';
 import { useBannerCount } from '@/hooks/use-banner-count';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { buildUrl } from '@/lib/build-url';
+import { isPromptToQueryActive } from '@/lib/prompt-to-query-allotments';
 
 export const StarBanner = ({
   isDisabled,
@@ -131,6 +133,7 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
   const isAdmin = checkUserAccess({ rolesToBe: ['organization-admin'] });
   const isAdminOrDeveloper = checkUserAccess({ rolesToBe: ['organization-admin', 'organization-developer'] });
   const isApiKeyManager = checkUserAccess({ rolesToBe: ['organization-apikey-manager'] });
+  const canManagePromptToQuery = isAdmin && isPromptToQueryActive(user?.currentOrganization);
   const bannerCount = useBannerCount();
 
   const plans = useQuery(
@@ -200,6 +203,14 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
         icon: <UserGroupIcon className="size-4" />,
       },
     );
+
+    if (canManagePromptToQuery) {
+      navigation.push({
+        title: 'Prompt-to-Query',
+        href: basePath + '/prompt-to-query',
+        icon: <PiMagicWand className="size-4" />,
+      });
+    }
 
     if (isAdminOrDeveloper || isApiKeyManager) {
       navigation.push({
@@ -298,6 +309,7 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
     isAdmin,
     isAdminOrDeveloper,
     isApiKeyManager,
+    canManagePromptToQuery,
     user?.invitations,
   ]);
 

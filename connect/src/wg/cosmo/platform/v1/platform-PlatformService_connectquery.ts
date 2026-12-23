@@ -1455,3 +1455,8 @@ export const upsertPromptToQueryAllotment = PlatformService.method.upsertPromptT
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.DeletePromptToQueryAllotment
  */
 export const deletePromptToQueryAllotment = PlatformService.method.deletePromptToQueryAllotment;
+
+/**
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetPromptToQueryAllotments
+ */
+export const getPromptToQueryAllotments = PlatformService.method.getPromptToQueryAllotments;

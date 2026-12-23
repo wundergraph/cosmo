@@ -291,4 +291,73 @@ describe('Prompt to Query member allotments', () => {
       { limit: 25, resetWindowSeconds: 86_400 },
     ]);
   });
+
+  test('Listing allotments returns every member, with an allotment only for the member who has one', async (testContext) => {
+    const { client, server, users } = await setup();
+    testContext.onTestFinished(() => server.close());
+    const member = users.devJoeCompanyA!;
+    await client.upsertPromptToQueryAllotment({
+      orgMemberUserId: member.userId,
+      limit: 0,
+      resetWindowSeconds: 86_400,
+    });
+
+    const response = await client.getPromptToQueryAllotments({ pagination: { limit: 50, offset: 0 } });
+
+    expect(response.response?.code).toBe(EnumStatusCode.OK);
+    expect(response.members).toHaveLength(response.totalCount);
+    const joe = response.members.find((m) => m.orgMemberUserId === member.userId);
+    expect(joe).toMatchObject({ email: member.email, allotment: { limit: 0, resetWindowSeconds: 86_400 } });
+    const alice = response.members.find((m) => m.orgMemberUserId === users.adminAliceCompanyA!.userId);
+    expect(alice).toBeDefined();
+    expect(alice?.allotment).toBeUndefined();
+  });
+
+  test('Listing allotments returns one page of members with the total count of all pages', async (testContext) => {
+    const { client, server } = await setup();
+    testContext.onTestFinished(() => server.close());
+
+    const firstPage = await client.getPromptToQueryAllotments({ pagination: { limit: 1, offset: 0 } });
+    const secondPage = await client.getPromptToQueryAllotments({ pagination: { limit: 1, offset: 1 } });
+
+    expect(firstPage.members).toHaveLength(1);
+    expect(secondPage.members).toHaveLength(1);
+    expect(firstPage.totalCount).toBeGreaterThan(1);
+    expect(secondPage.members[0].orgMemberUserId).not.toBe(firstPage.members[0].orgMemberUserId);
+  });
+
+  test('Searching allotments by a member email returns only that member', async (testContext) => {
+    const { client, server, users } = await setup();
+    testContext.onTestFinished(() => server.close());
+    const member = users.devJoeCompanyA!;
+
+    const response = await client.getPromptToQueryAllotments({
+      pagination: { limit: 50, offset: 0 },
+      search: member.email,
+    });
+
+    expect(response.totalCount).toBe(1);
+    expect(response.members.map((m) => m.orgMemberUserId)).toEqual([member.userId]);
+  });
+
+  test('An organization developer cannot list the member allotments', async (testContext) => {
+    const { authenticator, client, server, users } = await setup();
+    testContext.onTestFinished(() => server.close());
+    authenticator.changeUserWithSuppliedContext(users.devJoeCompanyA!);
+
+    const response = await client.getPromptToQueryAllotments({ pagination: { limit: 50, offset: 0 } });
+
+    expect(response.response?.code).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+    expect(response.members).toEqual([]);
+  });
+
+  test('Listing allotments is refused when the organization does not have the Prompt to Query feature enabled', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname, enableMultiUsers: true });
+    testContext.onTestFinished(() => server.close());
+
+    const response = await client.getPromptToQueryAllotments({ pagination: { limit: 50, offset: 0 } });
+
+    expect(response.response?.code).toBe(EnumStatusCode.ERR_UPGRADE_PLAN);
+    expect(response.members).toEqual([]);
+  });
 });

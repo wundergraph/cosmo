@@ -5,11 +5,13 @@ export const DEFAULT_PAGE_SIZE = 10;
 
 export const pageParam = parseAsInteger.withDefault(1);
 
+export const searchParam = parseAsString.withDefault('');
+
 export const usePaginationParams = ({ defaultPageSize = DEFAULT_PAGE_SIZE }: { defaultPageSize?: number } = {}) => {
   const [{ page, pageSize: rawPageSize, search }] = useQueryStates({
     page: pageParam,
     pageSize: parseAsInteger.withDefault(defaultPageSize),
-    search: parseAsString.withDefault(''),
+    search: searchParam,
   });
 
   const pageNumber = Math.max(page, 1);
