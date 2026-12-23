@@ -30,4 +30,5 @@ The test harness must register a backend named `"subgraph-a"`.
 | `StartDataCompleteRoundTrip` | Full lifecycle: client `start` is translated to upstream `subscribe`, upstream `next` arrives as client `data`, upstream `complete` arrives as client `complete` |
 | `MultipleDataMessagesBeforeComplete` | Three upstream `next` messages arrive as three `data` messages on the client, in order |
 | `StopCancelsSubscription` | Client `stop` is translated to upstream `complete` with the remapped upstream ID |
+| `StopAfterServerCompleteIsIgnored` | A client `stop` for an operation the server already completed gets no reply, and other subscriptions on the connection keep working |
 | `ServerErrorInDataPayload` | Upstream `error` is delivered to the client as a `data` message with `{"errors":[...]}` in the payload (per the subscriptions-transport-ws convention) |

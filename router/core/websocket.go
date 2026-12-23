@@ -177,7 +177,14 @@ func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, wri
 }
 
 func (c *wsConnectionWrapper) ReadJSON(v any) error {
-	return c.reader.ReadJSON(v)
+	err := c.reader.ReadJSON(v)
+	// Only a read timeout means that connection_init is late. The error can also
+	// come from writing a pong.
+	opErr, ok := errors.AsType[*net.OpError](err)
+	if ok && opErr.Op == "read" && opErr.Timeout() && !c.reader.initialized {
+		return &wsproto.CloseError{Err: err, Kind: wsproto.CloseKindInitTimeout}
+	}
+	return err
 }
 
 func (c *wsReader) MarkInitialized() {
@@ -234,7 +241,10 @@ func (c *wsReader) ReadJSON(v any) error {
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal(text, v)
+		if err := json.Unmarshal(text, v); err != nil {
+			return &wsproto.CloseError{Err: err, Kind: wsproto.CloseKindInvalidMessage}
+		}
+		return nil
 	}
 }
 
@@ -275,20 +285,6 @@ func (c *wsConnectionWrapper) handleControlFrame(header ws.Header, reader io.Rea
 		}
 	}
 	return wsutil.ControlFrameHandler(c.conn, ws.StateServerSide)(header, bytes.NewReader(data))
-}
-
-func (c *wsConnectionWrapper) WriteText(text string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.writeTimeout > 0 {
-		err := c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout))
-		if err != nil {
-			return err
-		}
-	}
-
-	return wsutil.WriteServerText(c.conn, []byte(text))
 }
 
 func (c *wsConnectionWrapper) WriteJSON(v any) error {
@@ -813,15 +809,6 @@ func NewWebsocketConnectionHandler(ctx context.Context, opts WebSocketConnection
 	}
 }
 
-func (h *WebSocketConnectionHandler) requestError(err error) error {
-	if errors.As(err, &wsutil.ClosedError{}) {
-		h.logger.Debug("Client closed connection")
-		return err
-	}
-	h.logger.Warn("Handling websocket connection", zap.Error(err))
-	return h.conn.WriteText(err.Error())
-}
-
 func (h *WebSocketConnectionHandler) writeErrorMessage(operationID string, err error) error {
 	var gqlErr graphqlError
 
@@ -1220,12 +1207,14 @@ func (h *WebSocketConnectionHandler) registerSubscription(msg *wsproto.Message) 
 func (h *WebSocketConnectionHandler) handleComplete(msg *wsproto.Message) error {
 	value, exists := h.subscriptions.Load(msg.ID)
 	if !exists {
-		return h.requestError(fmt.Errorf("no subscription was registered for ID %q", msg.ID))
+		// The client's complete can cross the router's own, so the protocol
+		// requires ignoring one for an operation that has already ended.
+		return nil
 	}
 	h.subscriptions.Delete(msg.ID)
 	subscriptionID, ok := value.(int64)
 	if !ok {
-		return h.requestError(fmt.Errorf("invalid subscription state for ID %q", msg.ID))
+		return fmt.Errorf("invalid subscription state for ID %q", msg.ID)
 	}
 	id := resolve.SubscriptionIdentifier{
 		ConnectionID:   h.connectionID,
@@ -1271,7 +1260,10 @@ func (h *WebsocketHandler) HandleMessage(handler *WebSocketConnectionHandler, ms
 			h.logger.Warn("Handling complete", zap.Error(err))
 		}
 	default:
-		return handler.requestError(fmt.Errorf("unsupported message type %d", msg.Type))
+		return &wsproto.CloseError{
+			Err:  fmt.Errorf("unsupported message type %d", msg.Type),
+			Kind: wsproto.CloseKindInvalidMessageType,
+		}
 	}
 	return nil
 }
@@ -1280,7 +1272,6 @@ func (h *WebSocketConnectionHandler) Initialize() (err error) {
 	h.logger.Debug("Websocket connection", zap.String("protocol", h.protocol.Subprotocol()))
 	h.initialPayload, err = h.protocol.Initialize()
 	if err != nil {
-		_ = h.requestError(fmt.Errorf("error initializing session: %w", err))
 		return err
 	}
 
