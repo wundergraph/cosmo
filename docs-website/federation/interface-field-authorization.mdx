@@ -63,6 +63,11 @@ Composition combines the requirements of all implementations for that field. Oth
 
 The requirements for `Document.body` are fixed at composition time. A result containing only memos does not reduce them. The rules on `body` do not apply to `Document.id`.
 
+How the router enforces these requirements depends on its [authorization mode](/router/authentication-and-authorization#pre-fetch-field-authorization):
+
+- With pre-fetch field authorization enabled, the router checks `Document.body` once against the combined requirements. This also applies when the result contains only memos.
+- By default, the router checks each returned object against the requirements of its own type. A request that satisfies only the requirements of `Memo.body` receives every `body` when the result contains only memos. When the result contains an expense report, the router denies its `body` and returns an error. `body` and the list items are non-nullable in this schema, so the response then contains no data.
+
 ## Direct selections on implementations
 
 ```graphql
@@ -156,6 +161,12 @@ query PublicResult {
   }
 }
 ```
+
+The result of `NoteResult` depends on the [authorization mode](/router/authentication-and-authorization#pre-fetch-field-authorization) of the router:
+
+- With pre-fetch field authorization enabled, the router requires `read:private` for every result of `NoteResult`.
+- By default, the router checks each returned object against the requirements of its own type. A request with a token receives the `id` of a public note without `read:private`.
+- By default, a request without a token does not receive the `id` of a public note through `NoteResult`. The selection goes through `Note.id`, which requires a scope, so the router denies it for every returned object. This does not apply when all protected fields of an operation require only policies. The router then returns a field without requirements that is selected through the interface.
 
 After recomposition, existing operations can require additional authorization if they select fields on a protected object or matching fields on an interface, including selections in fragments on unions.
 
