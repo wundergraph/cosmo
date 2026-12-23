@@ -611,10 +611,10 @@ export class CompositionService {
   }
 
   /**
-   * Deploy step for {@link recomposeAndDeployAffectedBatch}: persist all composition results to the DB sequentially
-   * (schema versions + router config hashes), then upload the router configs and run the admission webhooks in
-   * parallel. Mappers are only scheduled here; the caller rebuilds them once all hashes are committed. Splitting DB
-   * writes from uploads is what lets the uploads run fully in parallel without any per-graph grouping.
+   * Deploy step for {@link recomposeAndDeployAffectedBatch}: persist all schema versions to the DB sequentially, then
+   * upload the router configs and run the admission webhooks in parallel. Each router config hash is saved right
+   * after its upload, under that config's lock (see {@link uploadRouterConfigAndSaveHash}). Mappers are only
+   * scheduled here; the caller rebuilds them once all hashes are committed.
    */
   private async persistAndUploadBatch({
     actorId,
@@ -757,7 +757,7 @@ export class CompositionService {
       }
 
       if (isFeatureFlagComposition) {
-        await this.persistAndQueueFeatureFlagUploads({
+        this.queueFeatureFlagUploads({
           actorId,
           graph,
           featureFlagRouterExecutionConfigByFeatureFlagName:
@@ -778,7 +778,7 @@ export class CompositionService {
           );
         }
 
-        await this.persistAndQueueBaseUpload({
+        this.queueFederatedGraphUpload({
           actorId,
           graph,
           routerExecutionConfig: baseCompositionData.routerExecutionConfig,
@@ -797,7 +797,7 @@ export class CompositionService {
           throw new Error(`Unexpected: Contract graph with id "${contractId}" not found after latest composition`);
         }
 
-        await this.persistAndQueueBaseUpload({
+        this.queueFederatedGraphUpload({
           actorId,
           graph: contractDTO,
           routerExecutionConfig,
@@ -818,11 +818,37 @@ export class CompositionService {
     }
   }
 
+  private uploadRouterConfigAndSaveHash({
+    graph,
+    featureFlag,
+    routerExecutionConfig,
+    serializedRouterConfig,
+    upload,
+  }: {
+    graph: FederatedGraphDTO;
+    featureFlag?: Pick<FeatureFlagDTO, 'name' | 'namespaceId'>;
+    routerExecutionConfig: RouterConfig;
+    serializedRouterConfig?: Buffer;
+    upload: () => Promise<{ errors: Error[] }>;
+  }): Promise<{ errors: Error[] }> {
+    return this.mapperUpdater.withRouterConfigLock(
+      { federatedGraphId: graph.id, featureFlagName: featureFlag?.name },
+      async () => {
+        const { errors } = await upload();
+        if (errors.length === 0) {
+          await this.saveRouterConfigHash(graph.id, featureFlag, routerExecutionConfig, serializedRouterConfig);
+        }
+
+        return { errors };
+      },
+    );
+  }
+
   /**
-   * Writes the base/contract router config hash (DB) and queues the config upload + admission webhook (deferred,
+   * Queues the base/contract config upload + admission webhook and the hash write that follows it (deferred,
    * parallel). The split-config equivalent of {@link deployGraph}, minus the mapper rebuild.
    */
-  private async persistAndQueueBaseUpload({
+  private queueFederatedGraphUpload({
     actorId,
     graph,
     routerExecutionConfig,
@@ -838,7 +864,7 @@ export class CompositionService {
     composer: Composer;
     result: ComposeAndDeployResult;
     uploadTasks: Array<() => Promise<void>>;
-  }): Promise<void> {
+  }): void {
     const manifestBasePath = this.getManifestBasePath(graph.id);
     const readyPathOverride = this.getLatestPath(graph);
     if (!readyPathOverride) {
@@ -851,29 +877,34 @@ export class CompositionService {
     }
 
     const serializedRouterConfig = serializeRouterConfig(routerExecutionConfig);
-    await this.saveRouterConfigHash(graph.id, undefined, routerExecutionConfig, serializedRouterConfig);
 
     uploadTasks.push(async () => {
-      const { errors: uploadErrors } = await composer.composeAndUploadRouterConfig({
-        admissionConfig: {
-          cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
-          jwtSecret: this.admissionConfig.webhookJWTSecret,
-        },
-        baseCompositionRouterExecutionConfig: routerExecutionConfig,
+      const { errors: uploadErrors } = await this.uploadRouterConfigAndSaveHash({
+        graph,
+        routerExecutionConfig,
         serializedRouterConfig,
-        baseCompositionSchemaVersionId: schemaVersionId,
-        blobStorage: this.blobStorage,
-        // The router config is split, so feature flags are uploaded separately.
-        featureFlagRouterExecutionConfigByFeatureFlagName: new Map<string, FeatureFlagRouterExecutionConfig>(),
-        federatedGraphId: graph.id,
-        organizationId: this.organizationId,
-        federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
-        federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
-        actorId,
-        pathOverride: {
-          ready: `${manifestBasePath}/${readyPathOverride}`,
-          draft: `${manifestBasePath}/draft.json`,
-        },
+        upload: () =>
+          composer.composeAndUploadRouterConfig({
+            admissionConfig: {
+              cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
+              jwtSecret: this.admissionConfig.webhookJWTSecret,
+            },
+            baseCompositionRouterExecutionConfig: routerExecutionConfig,
+            serializedRouterConfig,
+            baseCompositionSchemaVersionId: schemaVersionId,
+            blobStorage: this.blobStorage,
+            // The router config is split, so feature flags are uploaded separately.
+            featureFlagRouterExecutionConfigByFeatureFlagName: new Map<string, FeatureFlagRouterExecutionConfig>(),
+            federatedGraphId: graph.id,
+            organizationId: this.organizationId,
+            federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
+            federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
+            actorId,
+            pathOverride: {
+              ready: `${manifestBasePath}/${readyPathOverride}`,
+              draft: `${manifestBasePath}/draft.json`,
+            },
+          }),
       });
 
       result.deploymentErrors.push(
@@ -885,10 +916,10 @@ export class CompositionService {
   }
 
   /**
-   * Writes each feature-flag router config hash (DB) and queues the config upload + admission webhook (deferred,
+   * Queues each feature-flag config upload + admission webhook and the hash write that follows it (deferred,
    * parallel). The deferred equivalent of {@link deployFeatureFlags}.
    */
-  private async persistAndQueueFeatureFlagUploads({
+  private queueFeatureFlagUploads({
     actorId,
     graph,
     featureFlagRouterExecutionConfigByFeatureFlagName,
@@ -902,7 +933,7 @@ export class CompositionService {
     composer: Composer;
     result: ComposeAndDeployResult;
     uploadTasks: Array<() => Promise<void>>;
-  }): Promise<void> {
+  }): void {
     const baseManifestPath = this.getManifestBasePath(graph.id);
     for (const [
       featureFlagName,
@@ -915,34 +946,33 @@ export class CompositionService {
 
       const serializedRouterConfig = serializeRouterConfig(routerExecutionConfig);
 
-      // Hash write stays in the sequential DB phase; only the upload + webhook is deferred to the parallel phase.
-      await this.saveRouterConfigHash(
-        graph.id,
-        { name: featureFlagName, namespaceId: graph.namespaceId },
-        routerExecutionConfig,
-        serializedRouterConfig,
-      );
-
       uploadTasks.push(async () => {
-        const { errors: uploadErrors } = await composer.composeAndUploadRouterConfig({
-          admissionConfig: {
-            cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
-            jwtSecret: this.admissionConfig.webhookJWTSecret,
-          },
-          baseCompositionRouterExecutionConfig: routerExecutionConfig,
+        const { errors: uploadErrors } = await this.uploadRouterConfigAndSaveHash({
+          graph,
+          featureFlag: { name: featureFlagName, namespaceId: graph.namespaceId },
+          routerExecutionConfig,
           serializedRouterConfig,
-          baseCompositionSchemaVersionId: '',
-          blobStorage: this.blobStorage,
-          featureFlagRouterExecutionConfigByFeatureFlagName: new Map(),
-          federatedGraphId: graph.id,
-          organizationId: this.organizationId,
-          federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
-          federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
-          actorId,
-          pathOverride: {
-            ready: `${baseManifestPath}/feature-flags/${featureFlagName}.json`,
-            draft: `${baseManifestPath}/feature-flags/${featureFlagName}.draft.json`,
-          },
+          upload: () =>
+            composer.composeAndUploadRouterConfig({
+              admissionConfig: {
+                cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
+                jwtSecret: this.admissionConfig.webhookJWTSecret,
+              },
+              baseCompositionRouterExecutionConfig: routerExecutionConfig,
+              serializedRouterConfig,
+              baseCompositionSchemaVersionId: '',
+              blobStorage: this.blobStorage,
+              featureFlagRouterExecutionConfigByFeatureFlagName: new Map(),
+              federatedGraphId: graph.id,
+              organizationId: this.organizationId,
+              federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
+              federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
+              actorId,
+              pathOverride: {
+                ready: `${baseManifestPath}/feature-flags/${featureFlagName}.json`,
+                draft: `${baseManifestPath}/feature-flags/${featureFlagName}.draft.json`,
+              },
+            }),
         });
 
         result.deploymentErrors.push(
@@ -1499,33 +1529,34 @@ export class CompositionService {
     const manifestBasePath = this.getManifestBasePath(graph.id);
     const readyPathOverride = this.getLatestPath(graph);
     if (readyPathOverride) {
-      const { errors: uploadErrors } = await composer.composeAndUploadRouterConfig({
-        admissionConfig: {
-          cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
-          jwtSecret: this.admissionConfig.webhookJWTSecret,
-        },
-        baseCompositionRouterExecutionConfig: routerExecutionConfig,
-        baseCompositionSchemaVersionId: schemaVersionId,
-        blobStorage: this.blobStorage,
-        featureFlagRouterExecutionConfigByFeatureFlagName: splitConfigEnabled
-          ? new Map<string, FeatureFlagRouterExecutionConfig>() // Do not populate feature flags when the router config is being split
-          : featureFlagRouterExecutionConfigByFeatureFlagName,
-        federatedGraphId: graph.id,
-        organizationId: this.organizationId,
-        federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
-        federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
-        actorId,
-        pathOverride: splitConfigEnabled
-          ? {
-              ready: `${manifestBasePath}/${readyPathOverride}`,
-              draft: `${manifestBasePath}/draft.json`,
-            }
-          : undefined,
-      });
+      const upload = () =>
+        composer.composeAndUploadRouterConfig({
+          admissionConfig: {
+            cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
+            jwtSecret: this.admissionConfig.webhookJWTSecret,
+          },
+          baseCompositionRouterExecutionConfig: routerExecutionConfig,
+          baseCompositionSchemaVersionId: schemaVersionId,
+          blobStorage: this.blobStorage,
+          featureFlagRouterExecutionConfigByFeatureFlagName: splitConfigEnabled
+            ? new Map<string, FeatureFlagRouterExecutionConfig>() // Do not populate feature flags when the router config is being split
+            : featureFlagRouterExecutionConfigByFeatureFlagName,
+          federatedGraphId: graph.id,
+          organizationId: this.organizationId,
+          federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
+          federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
+          actorId,
+          pathOverride: splitConfigEnabled
+            ? {
+                ready: `${manifestBasePath}/${readyPathOverride}`,
+                draft: `${manifestBasePath}/draft.json`,
+              }
+            : undefined,
+        });
 
-      if (splitConfigEnabled) {
-        await this.saveRouterConfigHash(graph.id, undefined, routerExecutionConfig);
-      }
+      const { errors: uploadErrors } = splitConfigEnabled
+        ? await this.uploadRouterConfigAndSaveHash({ graph, routerExecutionConfig, upload })
+        : await upload();
 
       result.deploymentErrors.push(
         ...uploadErrors
@@ -1574,31 +1605,32 @@ export class CompositionService {
         compatibilityVersion: graph.routerCompatibilityVersion,
       });
 
-      const { errors: uploadErrors } = await composer.composeAndUploadRouterConfig({
-        admissionConfig: {
-          cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
-          jwtSecret: this.admissionConfig.webhookJWTSecret,
-        },
-        baseCompositionRouterExecutionConfig: routerExecutionConfig,
-        baseCompositionSchemaVersionId,
-        blobStorage: this.blobStorage,
-        featureFlagRouterExecutionConfigByFeatureFlagName: new Map(),
-        federatedGraphId: graph.id,
-        organizationId: this.organizationId,
-        federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
-        federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
-        actorId,
-        pathOverride: {
-          ready: `${baseManifestPath}/feature-flags/${featureFlagName}.json`,
-          draft: `${baseManifestPath}/feature-flags/${featureFlagName}.draft.json`,
-        },
+      const { errors: uploadErrors } = await this.uploadRouterConfigAndSaveHash({
+        graph,
+        featureFlag: { name: featureFlagName, namespaceId: graph.namespaceId },
+        routerExecutionConfig,
+        upload: () =>
+          composer.composeAndUploadRouterConfig({
+            admissionConfig: {
+              cdnBaseUrl: this.admissionConfig.cdnBaseUrl,
+              jwtSecret: this.admissionConfig.webhookJWTSecret,
+            },
+            baseCompositionRouterExecutionConfig: routerExecutionConfig,
+            baseCompositionSchemaVersionId,
+            blobStorage: this.blobStorage,
+            featureFlagRouterExecutionConfigByFeatureFlagName: new Map(),
+            federatedGraphId: graph.id,
+            organizationId: this.organizationId,
+            federatedGraphAdmissionWebhookURL: graph.admissionWebhookURL,
+            federatedGraphAdmissionWebhookSecret: graph.admissionWebhookSecret,
+            actorId,
+            pathOverride: {
+              ready: `${baseManifestPath}/feature-flags/${featureFlagName}.json`,
+              draft: `${baseManifestPath}/feature-flags/${featureFlagName}.draft.json`,
+            },
+          }),
       });
 
-      await this.saveRouterConfigHash(
-        graph.id,
-        { name: featureFlagName, namespaceId: graph.namespaceId },
-        routerExecutionConfig,
-      );
       result.deploymentErrors.push(
         ...uploadErrors
           .filter((e) => e instanceof AdmissionError || e instanceof RouterConfigUploadError)
