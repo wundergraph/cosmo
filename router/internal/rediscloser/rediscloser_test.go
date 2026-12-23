@@ -35,7 +35,7 @@ func TestRedisCloser(t *testing.T) {
 		isFunctioning, err := IsFunctioningClient(context.Background(), cl)
 		require.True(t, isFunctioning)
 		require.NoError(t, err)
-		require.False(t, isClusterClient(cl))
+		require.False(t, isClusterClient(context.Background(), cl))
 	})
 
 	t.Run("Works with auth", func(t *testing.T) {
@@ -53,7 +53,7 @@ func TestRedisCloser(t *testing.T) {
 		isFunctioning, err := IsFunctioningClient(context.Background(), cl)
 		require.True(t, isFunctioning)
 		require.NoError(t, err)
-		require.False(t, isClusterClient(cl))
+		require.False(t, isClusterClient(context.Background(), cl))
 	})
 
 	t.Run("Unresponsive redis fails", func(t *testing.T) {

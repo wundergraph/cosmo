@@ -171,6 +171,8 @@ sum by (wg_response_cache_operation, wg_error_type) (
 )
 ```
 
+`not_connected` is a router that started while [Redis was unreachable](/router/response-cache/configuration#redis) and has not connected yet. Every lookup and write fails with it until the cache connects, and requests are served from the subgraphs. It does not appear once the cache is connected.
+
 Entries that were not written:
 
 ```promql

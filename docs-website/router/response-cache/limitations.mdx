@@ -9,7 +9,7 @@ icon: "triangle-exclamation"
 
 ### Redis is in the request path
 
-- **Startup depends on Redis.** The router does not start while Redis is unreachable. See [Redis](/router/response-cache/configuration#redis).
+- **Startup does not depend on Redis by default.** The router starts while Redis is unreachable and serves from its subgraphs until it connects. With `storage.required_to_start: true` it does not start. See [Redis](/router/response-cache/configuration#redis).
 - **Writes are synchronous.** The client response waits for each cache write. Keep Redis close to the router, and watch the write duration under [Cache health](/router/response-cache/observability#cache-health).
 - **There is no cache-specific timeout.** Without limits on the Redis URL, an unresponsive Redis holds every cacheable fetch for seconds. See [Redis timeouts](/router/response-cache/configuration#redis-timeouts).
 - **Failures fall back to the subgraph.** While Redis is down, every fetch goes to its subgraph. Your subgraphs must be able to take the full traffic.
