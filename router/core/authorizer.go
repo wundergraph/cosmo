@@ -191,6 +191,9 @@ func (a *CosmoAuthorizer) validateScopes(ctx *resolve.Context, coordinate resolv
 	if len(requiredOrScopes) == 0 {
 		return nil
 	}
+	if hasWildcardScope(ctx.Context()) {
+		return nil
+	}
 	if a.satisfiesAnyGroup(a.requiredAndScopes(requiredOrScopes), actual) {
 		return nil
 	}
