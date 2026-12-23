@@ -216,6 +216,12 @@ Note that if no `ignore_query_params_list` is specified, "variables" is ignored 
 
 In addition to the default fields, you can extend the log with custom fields. These can include values extracted from request headers or additional information generated after the GraphQL operation has been processed.
 
+### Logging values from custom modules
+
+A custom module can set a request header with `ctx.Request().Header.Set` in `RouterOnRequest` or `Middleware`. Router access-log fields can read it with `value_from.request_header` or an expression such as `request.header.Get('x-tenant')`. `Header.Set` replaces a client-sent value; `Header.Add` appends, and `Get` returns the first value. A matching `headers.all.request` rule also forwards the header to subgraphs.
+
+`Middleware` does not run for requests rejected during validation. If the request includes a client-sent header with the same name, the router access log records it as-is; the configured default is used only when the header is absent. `RouterOnRequest` still runs before operation context is available. `ctx.Set` values are not available to access logs, and `value_from.response_header` applies only to subgraph access logs.
+
 Let's take the following example:
 
 ```yaml
