@@ -60,6 +60,8 @@ type WebsocketMiddlewareOptions struct {
 	ReadTimeout        time.Duration
 	WriteTimeout       time.Duration
 
+	MaxRequestBodyBytes int64
+
 	WebSocketConfiguration *config.WebSocketConfiguration
 	ClientHeader           config.ClientHeader
 
@@ -69,6 +71,9 @@ type WebsocketMiddlewareOptions struct {
 }
 
 func NewWebsocketMiddleware(ctx context.Context, opts WebsocketMiddlewareOptions) func(http.Handler) http.Handler {
+	if opts.MaxRequestBodyBytes <= 0 {
+		opts.MaxRequestBodyBytes = defaultMaxRequestBodyBytes
+	}
 	handler := &WebsocketHandler{
 		ctx:                       ctx,
 		operationProcessor:        opts.OperationProcessor,
@@ -80,6 +85,7 @@ func NewWebsocketMiddleware(ctx context.Context, opts WebsocketMiddlewareOptions
 		accessController:          opts.AccessController,
 		logger:                    opts.Logger,
 		stats:                     opts.Stats,
+		readLimit:                 opts.MaxRequestBodyBytes,
 		readTimeout:               opts.ReadTimeout,
 		writeTimeout:              opts.WriteTimeout,
 		config:                    opts.WebSocketConfiguration,
@@ -150,6 +156,7 @@ type wsConnectionWrapper struct {
 // wsReader owns read-ahead, deadlines and cancellation for blocking reads.
 type wsReader struct {
 	conn                       net.Conn
+	readLimit                  int64
 	readTimeout                time.Duration
 	handleControlFrame         func(ws.Header, io.Reader) error
 	reader                     *bufio.Reader
@@ -158,13 +165,14 @@ type wsReader struct {
 	initialized                bool
 }
 
-func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, writeTimeout time.Duration) *wsConnectionWrapper {
+func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, writeTimeout time.Duration, readLimit int64) *wsConnectionWrapper {
 	c := &wsConnectionWrapper{
 		conn:         conn,
 		writeTimeout: writeTimeout,
 	}
 	c.reader = &wsReader{
 		conn:               conn,
+		readLimit:          readLimit,
 		readTimeout:        readTimeout,
 		handleControlFrame: c.handleControlFrame,
 		reader:             bufio.NewReaderSize(conn, ws.MaxHeaderSize),
@@ -177,7 +185,11 @@ func newWSConnectionWrapper(ctx context.Context, conn net.Conn, readTimeout, wri
 }
 
 func (c *wsConnectionWrapper) ReadJSON(v any) error {
-	return c.reader.ReadJSON(v)
+	err := c.reader.ReadJSON(v)
+	if errors.Is(err, wsutil.ErrFrameTooLarge) {
+		return &wsproto.CloseError{Err: err, Kind: wsproto.CloseKindMessageTooBig}
+	}
+	return err
 }
 
 func (c *wsReader) MarkInitialized() {
@@ -201,6 +213,7 @@ func (c *wsReader) ReadJSON(v any) error {
 		Source:         c.reader,
 		State:          ws.StateServerSide,
 		CheckUTF8:      true,
+		MaxFrameSize:   c.readLimit,
 		OnIntermediate: controlHandler,
 	}
 	for {
@@ -223,6 +236,19 @@ func (c *wsReader) ReadJSON(v any) error {
 				return err
 			}
 			continue
+		}
+		// MaxFrameSize checks each frame independently. Check the remaining
+		// message budget before reading each continuation's payload. Control
+		// frames between fragments do not count toward the message size.
+		if !header.Fin {
+			remaining := c.readLimit - header.Length
+			reader.OnContinuation = func(h ws.Header, _ io.Reader) error {
+				if h.Length > remaining {
+					return wsutil.ErrFrameTooLarge
+				}
+				remaining -= h.Length
+				return nil
+			}
 		}
 		if header.OpCode != ws.OpText {
 			if err := reader.Discard(); err != nil {
@@ -343,6 +369,7 @@ type WebsocketHandler struct {
 
 	stats statistics.EngineStatistics
 
+	readLimit    int64
 	readTimeout  time.Duration
 	writeTimeout time.Duration
 
@@ -417,7 +444,7 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 	// After successful upgrade, we can't write to the response writer anymore
 	// because it's hijacked by the websocket connection
 
-	conn := newWSConnectionWrapper(h.ctx, c, h.readTimeout, h.writeTimeout)
+	conn := newWSConnectionWrapper(h.ctx, c, h.readTimeout, h.writeTimeout, h.readLimit)
 	protocol, err := wsproto.NewProtocol(subProtocol, conn)
 	if err != nil {
 		requestLogger.Error("Create websocket protocol", zap.Error(err))
@@ -466,16 +493,7 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 		DisableVariablesRemapping:    h.disableVariablesRemapping,
 		ApolloCompatibilityFlags:     h.apolloCompatibilityFlags,
 	})
-	err = handler.Initialize()
-	if err != nil {
-
-		// Don't produce errors logs here because it can only be client side errors
-		// e.g. slow client, aborted connection, invalid JSON, etc.
-		// We log it as debug because it's not a server side error
-
-		requestLogger.Debug("Initializing websocket connection", zap.Error(err))
-
-		handler.Close(false, h.closeKind(err))
+	if !h.initializeConnection(handler) {
 		return
 	}
 
@@ -531,6 +549,16 @@ func (h *WebsocketHandler) handleUpgradeRequest(w http.ResponseWriter, r *http.R
 
 	conn.reader.MarkInitialized()
 	go h.handleConnectionSync(handler)
+}
+
+func (h *WebsocketHandler) initializeConnection(handler *WebSocketConnectionHandler) bool {
+	if err := handler.Initialize(); err != nil {
+		// Client errors during initialization are expected, e.g. a timeout or invalid JSON.
+		handler.logger.Debug("Initializing websocket connection", zap.Error(err))
+		handler.Close(false, h.closeKind(err))
+		return false
+	}
+	return true
 }
 
 func (h *WebsocketHandler) closeKind(err error) wsproto.CloseKind {
@@ -1280,7 +1308,9 @@ func (h *WebSocketConnectionHandler) Initialize() (err error) {
 	h.logger.Debug("Websocket connection", zap.String("protocol", h.protocol.Subprotocol()))
 	h.initialPayload, err = h.protocol.Initialize()
 	if err != nil {
-		_ = h.requestError(fmt.Errorf("error initializing session: %w", err))
+		if !errors.Is(err, wsutil.ErrFrameTooLarge) {
+			_ = h.requestError(fmt.Errorf("error initializing session: %w", err))
+		}
 		return err
 	}
 

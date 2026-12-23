@@ -2174,7 +2174,7 @@
               "bytes": {
                 "minimum": "1MB"
               },
-              "description": "The maximum request body size. The size is specified as a string with a number and a unit, e.g. 10KB, 1MB, 1GB. The supported units are 'KB', 'MB', 'GB'."
+              "description": "Maximum size of an HTTP request body (except multipart/form-data) or a single WebSocket message from a client, including all fragments. Use file_upload.max_file_size and file_upload.max_files to limit the size and number of uploaded files. Specify a byte size such as 1MB or 5MB."
             },
             "max_header_bytes": {
               "type": "string",
