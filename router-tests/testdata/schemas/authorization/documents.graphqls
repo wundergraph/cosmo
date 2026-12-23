@@ -18,6 +18,26 @@ type Query {
   payroll: Payroll
   auditLog: [String!] @policy(policies: [["auditor"]])
   attachments: [Attachment!]
+
+  contracts: [Contract!]
+  draftContracts: [DraftContract!]
+  signedContracts: [SignedContract!]
+
+  archivables: [Archivable!]
+  scrapbooks: [Scrapbook!]
+
+  notes: [Note!]
+  privateNotes: [PrivateNote!]
+  publicNotes: [PublicNote!]
+  search: [SearchResult!]
+
+  devices: [Device!]
+  guestDevices: [GuestDevice!]
+  hardware: [Hardware!]
+
+  folders: [Folder!]
+  sharedFolders: [SharedFolder!]
+  bookmarks: [Bookmark!]
 }
 
 # An entity interface. The audit subgraph adds auditTrail to it through an interface object.
@@ -87,3 +107,121 @@ type Image implements Attachment {
   id: ID!
   name: String
 }
+
+# Contract declares no directive. Each field of SignedContract declares one kind of requirement:
+# scopes, a policy, scopes with a policy, and @authenticated. DraftContract declares none.
+interface Contract {
+  id: ID!
+  parties: String
+  terms: String
+  value: String
+  status: String
+}
+
+type DraftContract implements Contract {
+  id: ID!
+  parties: String
+  terms: String
+  value: String
+  status: String
+}
+
+type SignedContract implements Contract {
+  id: ID!
+  parties: String @requiresScopes(scopes: [["read:parties"], ["read:legal"]])
+  terms: String @policy(policies: [["legalTeam"]])
+  value: String
+    @requiresScopes(scopes: [["read:value"]])
+    @policy(policies: [["financeTeam"]])
+  status: String @authenticated
+}
+
+# Retained declares one kind of requirement per field. Archivable declares no directive.
+# Ledger implements both interfaces and Scrapbook implements only Archivable.
+interface Retained {
+  id: ID!
+  location: String @requiresScopes(scopes: [["read:archive"]])
+  custodian: String @policy(policies: [["recordsManager"]])
+  contents: String
+    @requiresScopes(scopes: [["read:archive"]])
+    @policy(policies: [["recordsManager"]])
+  sealedBy: String @authenticated
+}
+
+interface Archivable {
+  id: ID!
+  location: String
+  custodian: String
+  contents: String
+  sealedBy: String
+}
+
+type Ledger implements Archivable & Retained {
+  id: ID!
+  location: String
+  custodian: String
+  contents: String
+  sealedBy: String
+}
+
+type Scrapbook implements Archivable {
+  id: ID!
+  location: String
+  custodian: String
+  contents: String
+  sealedBy: String
+}
+
+# Note declares no directive. PrivateNote declares a scope on the object type.
+interface Note {
+  id: ID!
+  title: String
+}
+
+type PrivateNote implements Note @requiresScopes(scopes: [["read:private"]]) {
+  id: ID!
+  title: String @requiresScopes(scopes: [["read:title"]])
+}
+
+type PublicNote implements Note {
+  id: ID!
+  title: String
+}
+
+union SearchResult = PrivateNote | PublicNote
+
+# Device declares no directive. ManagedDevice declares @authenticated on the object type.
+interface Device {
+  id: ID!
+  name: String
+}
+
+type ManagedDevice implements Device @authenticated {
+  id: ID!
+  name: String
+}
+
+type GuestDevice implements Device {
+  id: ID!
+  name: String
+}
+
+union Hardware = ManagedDevice | GuestDevice
+
+# Folder declares no directive. RestrictedFolder declares a policy on the object type.
+interface Folder {
+  id: ID!
+  name: String
+}
+
+type RestrictedFolder implements Folder @policy(policies: [["folderOwner"]]) {
+  id: ID!
+  name: String
+}
+
+type SharedFolder implements Folder {
+  id: ID!
+  name: String
+}
+
+union Bookmark = RestrictedFolder | SharedFolder
