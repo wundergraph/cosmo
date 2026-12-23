@@ -89,7 +89,8 @@ You can use the `-print-report` option to generate a report in addition to the i
                 "root_fields":1,
                 "root_field_aliases":0
             },
-            "variations_count":8
+            "variations_count":8,
+            "plan_size_bytes":26860
         },
         {
             "file_name": "[...]",
@@ -109,7 +110,13 @@ The `complexity` object gives the depth, total field count, root field count and
 
 `variations_count` counts Boolean value combinations for the distinct variables used by `@skip` and `@include` in the selected operation and its reachable fragments. Three variables give 8 combinations. Zero variables give 1. Reusing a variable adds no combinations. With 64 or more variables the max int is reached.
 
-Operations that fail validation omit these measurements.
+`plan_size_bytes` estimates the memory, in bytes, that the plan takes in the router's plan cache, where a plan is stored together with its parsed operation. The estimate is usually within a few percent of the memory the router allocates. The cache size set with `engine.execution_plan_cache_size` is a number of plans, so the plan sizes tell how much memory that number of plans needs.
+
+<Note>
+  The estimate leaves out the schema usage data that the router stores with each cached plan. The router stores it when `graphql_metrics.enabled` is `true`, which is the default, or when `telemetry.metrics.prometheus.schema_usage.enabled` is `true`. Expect a cached plan to take about 10% more memory than `plan_size_bytes` in that case.
+</Note>
+
+Operations that fail validation omit these measurements. Operations that fail planning omit `plan_size_bytes`.
 
 ### Fail on planning error
 
