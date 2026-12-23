@@ -494,6 +494,130 @@ Important Notes:
 					})
 				})
 
+				t.Run("Split arbitrary operations into execute_graphql_query and execute_graphql_mutation", func(t *testing.T) {
+					t.Run("Lists execute_graphql_query as read-only and execute_graphql_mutation as destructive in place of execute_graphql", func(t *testing.T) {
+						testenv.Run(t, &testenv.Config{
+							MCP: config.MCPConfiguration{
+								Enabled:                   true,
+								EnableArbitraryOperations: true,
+								SplitArbitraryOperations:  true,
+							},
+						}, func(t *testing.T, xEnv *testenv.Environment) {
+							resp, err := xEnv.MCPClient.ListTools(xEnv.Context, mcp.ListToolsRequest{})
+							require.NoError(t, err)
+
+							for _, tool := range resp.Tools {
+								require.NotEqual(t, "execute_graphql", tool.Name)
+							}
+
+							queryTool := toolByName(t, resp.Tools, "execute_graphql_query")
+							assert.Equal(t, mcp.ToolAnnotation{
+								Title:           "Execute GraphQL Query",
+								ReadOnlyHint:    new(true),
+								DestructiveHint: new(false),
+								IdempotentHint:  new(true),
+								OpenWorldHint:   new(true),
+							}, queryTool.Annotations)
+
+							mutationTool := toolByName(t, resp.Tools, "execute_graphql_mutation")
+							assert.Equal(t, mcp.ToolAnnotation{
+								Title:           "Execute GraphQL Mutation",
+								ReadOnlyHint:    new(false),
+								DestructiveHint: new(true),
+								IdempotentHint:  new(false),
+								OpenWorldHint:   new(true),
+							}, mutationTool.Annotations)
+						})
+					})
+
+					t.Run("Does not list execute_graphql_mutation when mutations are excluded", func(t *testing.T) {
+						testenv.Run(t, &testenv.Config{
+							MCP: config.MCPConfiguration{
+								Enabled:                   true,
+								EnableArbitraryOperations: true,
+								SplitArbitraryOperations:  true,
+								ExcludeMutations:          true,
+							},
+						}, func(t *testing.T, xEnv *testenv.Environment) {
+							resp, err := xEnv.MCPClient.ListTools(xEnv.Context, mcp.ListToolsRequest{})
+							require.NoError(t, err)
+
+							toolByName(t, resp.Tools, "execute_graphql_query")
+							for _, tool := range resp.Tools {
+								require.NotEqual(t, "execute_graphql_mutation", tool.Name)
+							}
+						})
+					})
+
+					t.Run("Runs a query with execute_graphql_query and a mutation with execute_graphql_mutation", func(t *testing.T) {
+						testenv.Run(t, &testenv.Config{
+							MCP: config.MCPConfiguration{
+								Enabled:                   true,
+								EnableArbitraryOperations: true,
+								SplitArbitraryOperations:  true,
+							},
+						}, func(t *testing.T, xEnv *testenv.Environment) {
+							queryReq := mcp.CallToolRequest{}
+							queryReq.Params.Name = "execute_graphql_query"
+							queryReq.Params.Arguments = map[string]any{"query": `query { employee(id: 1) { id } }`}
+
+							resp, err := xEnv.MCPClient.CallTool(xEnv.Context, queryReq)
+							require.NoError(t, err)
+							require.False(t, resp.IsError)
+							require.Len(t, resp.Content, 1)
+							content, ok := resp.Content[0].(mcp.TextContent)
+							require.True(t, ok)
+							assert.Equal(t, `{"data":{"employee":{"id":1}}}`, content.Text)
+
+							mutationReq := mcp.CallToolRequest{}
+							mutationReq.Params.Name = "execute_graphql_mutation"
+							mutationReq.Params.Arguments = map[string]any{"query": `mutation { updateEmployeeTag(id: 1, tag: "test") { id tag } }`}
+
+							resp, err = xEnv.MCPClient.CallTool(xEnv.Context, mutationReq)
+							require.NoError(t, err)
+							require.False(t, resp.IsError)
+							require.Len(t, resp.Content, 1)
+							content, ok = resp.Content[0].(mcp.TextContent)
+							require.True(t, ok)
+							assert.Equal(t, `{"data":{"updateEmployeeTag":{"id":1,"tag":"test"}}}`, content.Text)
+						})
+					})
+
+					t.Run("Rejects a mutation in execute_graphql_query and a query in execute_graphql_mutation", func(t *testing.T) {
+						testenv.Run(t, &testenv.Config{
+							MCP: config.MCPConfiguration{
+								Enabled:                   true,
+								EnableArbitraryOperations: true,
+								SplitArbitraryOperations:  true,
+							},
+						}, func(t *testing.T, xEnv *testenv.Environment) {
+							queryReq := mcp.CallToolRequest{}
+							queryReq.Params.Name = "execute_graphql_query"
+							queryReq.Params.Arguments = map[string]any{"query": `mutation { updateEmployeeTag(id: 1, tag: "test") { id } }`}
+
+							resp, err := xEnv.MCPClient.CallTool(xEnv.Context, queryReq)
+							require.NoError(t, err)
+							require.True(t, resp.IsError)
+							require.Len(t, resp.Content, 1)
+							content, ok := resp.Content[0].(mcp.TextContent)
+							require.True(t, ok)
+							assert.Equal(t, "execute_graphql_query runs only queries, use execute_graphql_mutation for mutations", content.Text)
+
+							mutationReq := mcp.CallToolRequest{}
+							mutationReq.Params.Name = "execute_graphql_mutation"
+							mutationReq.Params.Arguments = map[string]any{"query": `query { employees { id } }`}
+
+							resp, err = xEnv.MCPClient.CallTool(xEnv.Context, mutationReq)
+							require.NoError(t, err)
+							require.True(t, resp.IsError)
+							require.Len(t, resp.Content, 1)
+							content, ok = resp.Content[0].(mcp.TextContent)
+							require.True(t, ok)
+							assert.Equal(t, "execute_graphql_mutation runs only mutations, use execute_graphql_query for queries", content.Text)
+						})
+					})
+				})
+
 				t.Run("Get the full graph schema of the base graph", func(t *testing.T) {
 					testenv.Run(t, &testenv.Config{
 						MCP: config.MCPConfiguration{

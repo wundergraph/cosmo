@@ -1630,6 +1630,7 @@ type MCPConfiguration struct {
 	ExcludeMutations          bool             `yaml:"exclude_mutations" envDefault:"false" env:"MCP_EXCLUDE_MUTATIONS"`
 	EnableArbitraryOperations bool             `yaml:"enable_arbitrary_operations" envDefault:"false" env:"MCP_ENABLE_ARBITRARY_OPERATIONS"`
 	ExposeSchema              bool             `yaml:"expose_schema" envDefault:"false" env:"MCP_EXPOSE_SCHEMA"`
+	SplitArbitraryOperations  bool             `yaml:"split_arbitrary_operations" envDefault:"false" env:"MCP_SPLIT_ARBITRARY_OPERATIONS"`
 	RouterURL                 string           `yaml:"router_url,omitempty" env:"MCP_ROUTER_URL"`
 	// OmitToolNamePrefix removes the "execute_operation_" prefix from MCP tool names.
 	// When enabled, GetUser becomes get_user. When disabled (default), GetUser becomes execute_operation_get_user.
@@ -1742,6 +1743,12 @@ type MCPOAuthScopesConfiguration struct {
 	// ExecuteGraphQL specifies scopes required to call the execute_graphql built-in tool.
 	// Additive to tools_call scopes. Only relevant when enable_arbitrary_operations is true.
 	ExecuteGraphQL []string `yaml:"execute_graphql,omitempty" env:"EXECUTE_GRAPHQL"`
+	// ExecuteGraphQLQuery specifies scopes required to call the execute_graphql_query built-in tool.
+	// Additive to tools_call scopes. Falls back to execute_graphql scopes when empty.
+	ExecuteGraphQLQuery []string `yaml:"execute_graphql_query,omitempty" env:"EXECUTE_GRAPHQL_QUERY"`
+	// ExecuteGraphQLMutation specifies scopes required to call the execute_graphql_mutation built-in tool.
+	// Additive to tools_call scopes. Falls back to execute_graphql scopes when empty.
+	ExecuteGraphQLMutation []string `yaml:"execute_graphql_mutation,omitempty" env:"EXECUTE_GRAPHQL_MUTATION"`
 	// GetOperationInfo specifies scopes required to call the get_operation_info built-in tool.
 	// Additive to tools_call scopes.
 	GetOperationInfo []string `yaml:"get_operation_info,omitempty" env:"GET_OPERATION_INFO"`

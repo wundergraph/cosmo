@@ -94,6 +94,16 @@ func (m *MCPAuthMiddleware) getBuiltinToolScopes(toolName string) []string {
 	switch toolName {
 	case "execute_graphql":
 		return m.scopes.ExecuteGraphQL
+	case "execute_graphql_query":
+		if len(m.scopes.ExecuteGraphQLQuery) > 0 {
+			return m.scopes.ExecuteGraphQLQuery
+		}
+		return m.scopes.ExecuteGraphQL
+	case "execute_graphql_mutation":
+		if len(m.scopes.ExecuteGraphQLMutation) > 0 {
+			return m.scopes.ExecuteGraphQLMutation
+		}
+		return m.scopes.ExecuteGraphQL
 	case "get_operation_info":
 		return m.scopes.GetOperationInfo
 	case "get_schema":
@@ -208,12 +218,12 @@ func (m *MCPAuthMiddleware) HTTPMiddleware(next http.Handler) http.Handler {
 						}
 					}
 
-					// Runtime scope check for execute_graphql: parse the query and
+					// Runtime scope check for the execute_graphql tools: parse the query and
 					// extract @requiresScopes at the HTTP level (proper 403 + WWW-Authenticate)
-					if toolName == "execute_graphql" && len(jsonRPCReq.Params.Arguments) > 0 {
+					if isExecuteGraphQLTool(toolName) && len(jsonRPCReq.Params.Arguments) > 0 {
 						if extractor := m.getScopeExtractor(); extractor != nil {
 							if challengeScopes := m.checkExecuteGraphQLScopes(tokenScopes, tokenScopeSet, jsonRPCReq.Params.Arguments, extractor); len(challengeScopes) > 0 {
-								m.sendPerToolInsufficientScopeResponse(w, claims, challengeScopes, "execute_graphql")
+								m.sendPerToolInsufficientScopeResponse(w, claims, challengeScopes, toolName)
 								return
 							}
 						}
@@ -298,6 +308,16 @@ func (m *MCPAuthMiddleware) writeScopeChallenge(w http.ResponseWriter, claims au
 
 	w.Header().Set("WWW-Authenticate", authHeader)
 	w.WriteHeader(http.StatusForbidden)
+}
+
+// isExecuteGraphQLTool reports whether the tool runs arbitrary GraphQL operations.
+func isExecuteGraphQLTool(toolName string) bool {
+	switch toolName {
+	case "execute_graphql", "execute_graphql_query", "execute_graphql_mutation":
+		return true
+	default:
+		return false
+	}
 }
 
 // checkExecuteGraphQLScopes parses the GraphQL query from execute_graphql arguments,

@@ -1499,6 +1499,7 @@ func (r *Router) buildMCPServer(ctx context.Context, path string, cfg config.MCP
 		mcpserver.WithExcludeMutations(cfg.ExcludeMutations),
 		mcpserver.WithEnableArbitraryOperations(cfg.EnableArbitraryOperations),
 		mcpserver.WithExposeSchema(cfg.ExposeSchema),
+		mcpserver.WithSplitArbitraryOperations(cfg.SplitArbitraryOperations),
 		mcpserver.WithOmitToolNamePrefix(cfg.OmitToolNamePrefix),
 		mcpserver.WithOmitToolTitlePrefix(cfg.OmitToolTitlePrefix),
 		mcpserver.WithOutputSchemaEnabled(cfg.OutputSchema.Enabled),

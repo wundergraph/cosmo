@@ -2921,6 +2921,11 @@
           "default": false,
           "description": "Expose the full GraphQL schema through MCP. When enabled, AI models can request the complete schema of your API."
         },
+        "split_arbitrary_operations": {
+          "type": "boolean",
+          "default": false,
+          "description": "Replace the execute_graphql tool with two tools: execute_graphql_query, which runs only queries and is annotated read-only, and execute_graphql_mutation, which runs only mutations and is annotated destructive. execute_graphql_mutation is listed only when exclude_mutations is false. Only relevant when enable_arbitrary_operations is true."
+        },
         "omit_tool_name_prefix": {
           "type": "boolean",
           "default": false,
@@ -3016,6 +3021,16 @@
                 "execute_graphql": {
                   "type": "array",
                   "description": "Scopes required to call the execute_graphql built-in tool. Additive to tools_call scopes. Only relevant when enable_arbitrary_operations is true.",
+                  "items": { "type": "string" }
+                },
+                "execute_graphql_query": {
+                  "type": "array",
+                  "description": "Scopes required to call the execute_graphql_query built-in tool. Additive to tools_call scopes. When empty, the tool requires the execute_graphql scopes. Only relevant when split_arbitrary_operations is true.",
+                  "items": { "type": "string" }
+                },
+                "execute_graphql_mutation": {
+                  "type": "array",
+                  "description": "Scopes required to call the execute_graphql_mutation built-in tool. Additive to tools_call scopes. When empty, the tool requires the execute_graphql scopes. Only relevant when split_arbitrary_operations is true.",
                   "items": { "type": "string" }
                 },
                 "get_operation_info": {

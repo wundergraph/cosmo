@@ -292,6 +292,7 @@
     "ExcludeMutations": false,
     "EnableArbitraryOperations": false,
     "ExposeSchema": false,
+    "SplitArbitraryOperations": false,
     "RouterURL": "https://cosmo-router.wundergraph.com",
     "OmitToolNamePrefix": false,
     "OmitToolTitlePrefix": false,
@@ -305,6 +306,8 @@
         "ToolsList": null,
         "ToolsCall": null,
         "ExecuteGraphQL": null,
+        "ExecuteGraphQLQuery": null,
+        "ExecuteGraphQLMutation": null,
         "GetOperationInfo": null,
         "GetSchema": null,
         "GenerateQuery": null
