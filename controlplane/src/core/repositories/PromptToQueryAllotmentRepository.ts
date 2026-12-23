@@ -17,14 +17,20 @@ export const allotmentSchema = z.object({
   resetWindowSeconds: z.number().int().min(1, 'The reset window must be at least 1 second.'),
 });
 
-export type EffectivePromptToQueryAllotment =
-  | {
-      readonly kind: 'member';
-      readonly allotmentId: string;
-      readonly limit: number;
-      readonly resetWindowSeconds: number;
-    }
-  | { readonly kind: 'organization'; readonly limit: number | undefined; readonly resetWindowSeconds: number };
+/** A limit that a request counts toward. */
+type RequestLimit = {
+  /** `null` for the organization's limit. */
+  readonly allotmentId: string | null;
+  readonly limit: number;
+  readonly resetWindowSeconds: number;
+};
+
+type CurrentUsage = {
+  readonly id: string;
+  readonly used: number;
+  readonly windowStartedAt: Date;
+  readonly windowEnded: boolean;
+};
 
 export type WindowUsage = {
   /** The requests used in the current window. */
@@ -42,9 +48,9 @@ export type MemberAllotment = {
 };
 
 export type ReservationInfo = {
-  readonly usageId: string;
-  readonly allotmentId: string | null;
-  readonly windowStartedAt: Date;
+  /** The usage of every limit the request was counted toward, each with the window it was counted in. */
+  readonly usages: readonly { readonly usageId: string; readonly windowStartedAt: Date }[];
+  /** The requests left before the first of those limits is reached. */
   readonly remaining: number;
 };
 
@@ -164,96 +170,96 @@ export class PromptToQueryAllotmentRepository {
     return this.windowUsage(usage, organizationResetWindowSeconds);
   }
 
-  async reserveRequest(memberId?: string): Promise<RequestReservationResult> {
-    const effectiveLimit = await this.getEffectiveLimit(memberId);
-    if (typeof effectiveLimit?.limit !== 'number') {
+  /**
+   * Counts a request toward the organization's limit and, when the member has an allotment, toward that allotment too.
+   * The request is refused, and counted toward neither, when either limit has no requests left.
+   */
+  async reserveRequest(userId?: string): Promise<RequestReservationResult> {
+    const limits = await this.getRequestLimits(userId);
+    if (limits.length === 0) {
       // We don't have an applicable limit, this could be because the organization member doesn't have any allotment
       // configured and the organization doesn't have a limit for generation
       return { ok: true };
     }
 
-    if (effectiveLimit.limit <= 0) {
+    if (limits.some(({ limit }) => limit <= 0)) {
       return {
         ok: false,
         details: 'Prompt to Query is not available to you in this organization.',
       };
     }
 
-    const allotmentId = effectiveLimit.kind === 'member' ? effectiveLimit.allotmentId : null;
-    return this.withUsageLock<RequestReservationResult>(allotmentId, async () => {
-      const [usage] = await this.db
-        .select({
-          id: promptToQueryUsages.id,
-          windowStartedAt: promptToQueryUsages.windowStartedAt,
-          used: promptToQueryUsages.used,
-          windowEnded: this.windowEnded(sql`${effectiveLimit.resetWindowSeconds}`),
-        })
-        .from(promptToQueryUsages)
-        .where(this.usageOf(allotmentId));
+    return this.withUsageTransaction<RequestReservationResult>(async (tx) => {
+      const currentUsages: { requestLimit: RequestLimit; usage: CurrentUsage | undefined }[] = [];
+      for (const requestLimit of limits) {
+        currentUsages.push({ requestLimit, usage: await this.getUsage(tx, requestLimit) });
+      }
 
-      if (usage && !usage.windowEnded) {
-        if (usage.used >= effectiveLimit.limit!) {
-          const resetsAt = new Date(usage.windowStartedAt.getTime() + effectiveLimit.resetWindowSeconds * 1000);
-          return {
-            ok: false,
-            details: `Prompt to Query limit of ${effectiveLimit.limit} requests reached. It resets at ${resetsAt.toISOString()}.`,
-          };
-        }
-
-        await this.db
-          .update(promptToQueryUsages)
-          .set({ used: usage.used + 1 })
-          .where(eq(promptToQueryUsages.id, usage.id));
-
+      // When both limits are reached, the one that resets last decides when the next request is allowed.
+      const [reachedLimit] = currentUsages
+        .flatMap(({ requestLimit, usage }) =>
+          usage && !usage.windowEnded && usage.used >= requestLimit.limit
+            ? [
+                {
+                  limit: requestLimit.limit,
+                  resetsAt: new Date(usage.windowStartedAt.getTime() + requestLimit.resetWindowSeconds * 1000),
+                },
+              ]
+            : [],
+        )
+        .sort((a, b) => b.resetsAt.getTime() - a.resetsAt.getTime());
+      if (reachedLimit) {
         return {
-          ok: true,
-          reservation: {
-            usageId: usage.id,
-            allotmentId,
-            windowStartedAt: usage.windowStartedAt,
-            remaining: effectiveLimit.limit! - usage.used - 1,
-          },
+          ok: false,
+          details: `Prompt to Query limit of ${reachedLimit.limit} requests reached. It resets at ${reachedLimit.resetsAt.toISOString()}.`,
         };
       }
 
-      // A window starts at a whole millisecond, so a `Date` holds it exactly and `refundRequest` can match it.
-      const windowStartedAt = sql`date_trunc('milliseconds', now())`;
-      const [startedWindow] = usage
-        ? await this.db
-            .update(promptToQueryUsages)
-            .set({ windowStartedAt, used: 1 })
-            .where(eq(promptToQueryUsages.id, usage.id))
-            .returning({ id: promptToQueryUsages.id, windowStartedAt: promptToQueryUsages.windowStartedAt })
-        : await this.db
-            .insert(promptToQueryUsages)
-            .values({ organizationId: this.organizationId, allotmentId, windowStartedAt, used: 1 })
-            .returning({ id: promptToQueryUsages.id, windowStartedAt: promptToQueryUsages.windowStartedAt });
+      const usages: { usageId: string; windowStartedAt: Date }[] = [];
+      let remaining = Number.POSITIVE_INFINITY;
+      for (const { requestLimit, usage } of currentUsages) {
+        const { used, ...reservedUsage } = await this.countRequest(tx, requestLimit.allotmentId, usage);
+        usages.push(reservedUsage);
+        remaining = Math.min(remaining, requestLimit.limit - used);
+      }
 
-      return {
-        ok: true,
-        reservation: {
-          usageId: startedWindow.id,
-          allotmentId,
-          windowStartedAt: startedWindow.windowStartedAt,
-          remaining: effectiveLimit.limit! - 1,
-        },
-      };
+      return { ok: true, reservation: { usages, remaining } };
     });
   }
 
+  /** Gives the request back to every limit it was counted toward, except those whose window has ended since. */
   public async refundRequest(reservation: ReservationInfo): Promise<void> {
-    await this.withUsageLock(reservation.allotmentId, () =>
-      this.db
-        .update(promptToQueryUsages)
-        .set({ used: sql`${promptToQueryUsages.used} - 1` })
-        .where(
-          and(
-            eq(promptToQueryUsages.id, reservation.usageId),
-            eq(promptToQueryUsages.windowStartedAt, reservation.windowStartedAt),
-            gt(promptToQueryUsages.used, 0),
-          ),
-        ),
-    );
+    await this.withUsageTransaction(async (tx) => {
+      for (const { usageId, windowStartedAt } of reservation.usages) {
+        await tx
+          .update(promptToQueryUsages)
+          .set({ used: sql`${promptToQueryUsages.used} - 1` })
+          .where(
+            and(
+              eq(promptToQueryUsages.id, usageId),
+              eq(promptToQueryUsages.windowStartedAt, windowStartedAt),
+              gt(promptToQueryUsages.used, 0),
+            ),
+          );
+      }
+    });
+  }
+
+  private async getUsage(
+    tx: PostgresJsDatabase<typeof schema>,
+    { allotmentId, resetWindowSeconds }: RequestLimit,
+  ): Promise<CurrentUsage | undefined> {
+    const [usage] = await tx
+      .select({
+        id: promptToQueryUsages.id,
+        used: promptToQueryUsages.used,
+        windowStartedAt: promptToQueryUsages.windowStartedAt,
+        windowEnded: this.windowEnded(sql`${resetWindowSeconds}`),
+      })
+      .from(promptToQueryUsages)
+      .where(this.usageOf(allotmentId));
+
+    return usage;
   }
 
   private windowEnded(resetWindowSeconds: SQLWrapper) {
@@ -278,18 +284,64 @@ export class PromptToQueryAllotmentRepository {
     );
   }
 
-  private withUsageLock<Result>(allotmentId: string | null, fn: () => Promise<Result>): Promise<Result> {
+  /** Counts one request in the current window, or starts a new window when there is none or it has ended. */
+  private async countRequest(
+    tx: PostgresJsDatabase<typeof schema>,
+    allotmentId: string | null,
+    usage: CurrentUsage | undefined,
+  ) {
+    const countedUsage = {
+      usageId: promptToQueryUsages.id,
+      windowStartedAt: promptToQueryUsages.windowStartedAt,
+      used: promptToQueryUsages.used,
+    };
+
+    // A window starts at a whole millisecond, so a `Date` holds it exactly and `refundRequest` can match it.
+    const newWindow = { windowStartedAt: sql`date_trunc('milliseconds', now())`, used: 1 };
+    const [counted] = usage
+      ? await tx
+          .update(promptToQueryUsages)
+          .set(usage.windowEnded ? newWindow : { used: usage.used + 1 })
+          .where(eq(promptToQueryUsages.id, usage.id))
+          .returning(countedUsage)
+      : await tx
+          .insert(promptToQueryUsages)
+          .values({ organizationId: this.organizationId, allotmentId, ...newWindow })
+          .returning(countedUsage);
+
+    return counted;
+  }
+
+  /**
+   * Runs `fn` in a transaction that commits before the lock is released. Requests of all members count toward the
+   * organization's limit, so there is a single lock for the organization.
+   */
+  private withUsageTransaction<Result>(
+    fn: (tx: PostgresJsDatabase<typeof schema>) => Promise<Result>,
+  ): Promise<Result> {
     return this.lockAdapter.using(
-      [`controlplane:prompt-to-query-usage:${this.organizationId}:${allotmentId ?? 'organization'}`],
+      [`controlplane:prompt-to-query-usage:${this.organizationId}`],
       lockDurationMs,
       lockRetry,
-      fn,
+      () => this.db.transaction(fn),
     );
   }
 
-  private async getEffectiveLimit(memberId: string | undefined): Promise<EffectivePromptToQueryAllotment> {
-    if (memberId) {
-      const [allotment] = await this.db
+  /** The organization's limit, when it has one, and the allotment of the member, when they have one. */
+  private async getRequestLimits(userId: string | undefined): Promise<RequestLimit[]> {
+    const limits: RequestLimit[] = [];
+
+    const orgRepo = new OrganizationRepository(this.logger, this.db, this.defaultBillingPlanId);
+    const { limit } = await orgRepo.getEffectiveFeature({
+      organizationId: this.organizationId,
+      featureId: 'prompt-to-query',
+    });
+    if (typeof limit === 'number') {
+      limits.push({ allotmentId: null, limit, resetWindowSeconds: organizationResetWindowSeconds });
+    }
+
+    if (userId) {
+      const memberAllotments = await this.db
         .select({
           allotmentId: promptToQueryAllotments.id,
           limit: promptToQueryAllotments.limit,
@@ -298,26 +350,11 @@ export class PromptToQueryAllotmentRepository {
         .from(promptToQueryAllotments)
         .innerJoin(organizationsMembers, eq(organizationsMembers.id, promptToQueryAllotments.organizationMemberId))
         .where(
-          and(
-            eq(promptToQueryAllotments.organizationId, this.organizationId),
-            eq(organizationsMembers.userId, memberId),
-          ),
+          and(eq(promptToQueryAllotments.organizationId, this.organizationId), eq(organizationsMembers.userId, userId)),
         );
-
-      if (allotment) {
-        return { kind: 'member', ...allotment };
-      }
+      limits.push(...memberAllotments);
     }
 
-    const orgRepo = new OrganizationRepository(this.logger, this.db, this.defaultBillingPlanId);
-    const effectiveFeature = await orgRepo.getEffectiveFeature({
-      organizationId: this.organizationId,
-      featureId: 'prompt-to-query',
-    });
-    return {
-      kind: 'organization',
-      limit: effectiveFeature?.limit,
-      resetWindowSeconds: organizationResetWindowSeconds,
-    };
+    return limits;
   }
 }

@@ -395,7 +395,12 @@
   "Authorization": {
     "RequireAuthentication": false,
     "RejectOperationIfUnauthorized": false,
-    "EnablePreFetchFieldAuthorization": false
+    "EnablePreFetchFieldAuthorization": false,
+    "Policies": {
+      "Module": {
+        "Enabled": false
+      }
+    }
   },
   "RateLimit": {
     "Enabled": false,

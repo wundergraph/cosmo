@@ -65,7 +65,7 @@ const createMockService = (overrides: Partial<Client<typeof PtQService>> = {}) =
   );
 };
 
-const reservation = { usageId: 'usage-id', allotmentId: null, windowStartedAt: new Date(), remaining: 9 };
+const reservation = { usages: [{ usageId: 'usage-id', windowStartedAt: new Date() }], remaining: 9 };
 
 const resolvedQuery = () =>
   Promise.resolve(
