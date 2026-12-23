@@ -22,6 +22,6 @@
   },
   "dependencies": {},
   "overrides": {
-    "minimatch": "10.2.4"
+    "minimatch": "11.0.8"
   }
 }
