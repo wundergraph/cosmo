@@ -24,7 +24,8 @@ import {
   subgraphValidationError,
   unknownSubgraphNameError,
 } from '../../../errors/errors';
-import { subtractSet, upsertAuthorizationData, upsertEntityData } from '../../utils/utils';
+import { upsertAuthorizationDataBatch } from '../../utils/authorization';
+import { subtractSet, upsertEntityData } from '../../utils/utils';
 import { addIterableToSet, getOrThrowError, getValueOrDefault, mergeSetValueMap } from '../../../utils/utils';
 import { upsertFederatedDirectiveData } from '../utils';
 import { invalidOverrideTargetSubgraphNameWarning } from '../../warnings/warnings';
@@ -218,6 +219,7 @@ export class BatchNormalizer {
     }
 
     const internalGraph = new Graph();
+    const declarations: AuthorizationData[] = [];
     for (const subgraph of this.subgraphs) {
       const subgraphName = subgraph.name;
       const normalizationResult = normalizeSubgraph({
@@ -237,7 +239,7 @@ export class BatchNormalizer {
       this.handleLinkImports(normalizationResult.importDataByDirectiveName);
 
       for (const authorizationData of normalizationResult.authorizationDataByParentTypeName.values()) {
-        upsertAuthorizationData(this.authorizationDataByParentTypeName, authorizationData, this.invalidORScopesCoords);
+        declarations.push(authorizationData);
       }
       for (const [namedTypeName, fieldCoords] of normalizationResult.fieldCoordsByNamedTypeName) {
         addIterableToSet({
@@ -270,6 +272,7 @@ export class BatchNormalizer {
         subgraphName,
       });
     }
+    upsertAuthorizationDataBatch(this.authorizationDataByParentTypeName, declarations, this.invalidORScopesCoords);
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
     }
