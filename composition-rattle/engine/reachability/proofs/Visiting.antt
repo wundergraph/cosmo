@@ -1,0 +1,125 @@
+-- A visit to one place.
+mod Visiting where
+
+from Prim.Native.Nat use ℕ
+from Rattle.reachability.crate.proofs.Following use Goes, both
+from Rattle.reachability.crate.proofs.Growing use covers_same, still_covers, twice, weakened
+from Rattle.reachability.crate.proofs.Members use among_returns, field_of_return
+from Rattle.reachability.specs use
+    Among, AreCovered, Covers, Enters, Grows, IsAtHand, IsBelow, IsClosure, IsFine, IsNext, IsStuck, by_key,
+    fields_of, has, keys_of, node_at, stays, ways_of
+from Rattle.reachability.types use Abstract, Field, Graph, Key, Leaf, Object, Search, Way
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use refl, sym, transport, ◌∙◌, ◌≡◌
+
+mod _ (graph : Graph) (node : ℕ) (holders : ℕ → Bool) where
+  -- What a step from here leads to.
+  abbrev pub Below : Way → ℕ → Type 0
+  Below way subgraph = (graph.sets.at way.holders subgraph ≡ true) × IsAtHand graph node holders subgraph
+
+  abbrev pub IsFineField : Search → Field → Type 0
+  IsFineField search field =
+      ((subgraph : ℕ) × IsAtHand graph node holders subgraph × (graph.sets.at field.resolvers subgraph ≡ true))
+      × ((way : Way) → Among way field.returns → Covers search way.node (Below way))
+
+  abbrev pub IsKnown : (at_hand : ℕ → Bool) → Type 0
+  IsKnown at_hand = (subgraph : ℕ) → (at_hand subgraph ≡ true) ↔ IsAtHand graph node holders subgraph
+
+  -- `left` are the fields that were not looked at yet.
+  abbrev pub Visited : (start : Search) (fields : List Field) (now : Search) → (left : List Field) → Type 0
+  Visited start fields now left =
+      Grows (IsBelow graph node holders) start now
+      × ((field : Field) → Among field left → Among field fields)
+      × ((field : Field) → Among field fields → Among field left ⊎ IsFineField now field)
+
+  mod _ {at_hand : ℕ → Bool} (known : IsKnown at_hand) where
+    pub below : {ways : List Way} → ((way : Way) → Among way ways → Among way (ways_of (node_at graph node)))
+        → (other : ℕ) (other_holders : ℕ → Bool) → IsNext graph.sets ways at_hand other other_holders
+        → IsBelow graph node holders other other_holders
+    below is_way other other_holders (way , among , same_node , same , some) =
+        ( way , is_way way among , same_node
+        , (λ subgraph. ( (λ is. let (here , there) = both _ _ (sym (same subgraph) ∙ is) in (there , (known subgraph).0 here))
+            , λ (there , here). grind only (same subgraph, there, (known subgraph).1 here) ))
+        , some )
+
+    pub covered_below : {search : Search} {way : Way} → Covers search way.node (Goes graph.sets at_hand way)
+        → Covers search way.node (Below way)
+    covered_below {search} {way} = covers_same {search = search} {node = way.node}
+        (λ subgraph (here , there). (there , (known subgraph).0 here))
+        (λ subgraph (there , here). ((known subgraph).1 here , there))
+
+    mod _ (start : Search) {now : Search} (fields : List Field) (keys : List Key) (is : node_at graph node ≡ Object fields keys) where
+      pub field_done : (field : Field) (rest : List Field) → Visited start fields now (field ∷ rest) → {after : Search}
+          → (subgraph : ℕ) × (at_hand subgraph ≡ true) × (graph.sets.at field.resolvers subgraph ≡ true)
+          → Grows (IsNext graph.sets field.returns at_hand) now after → AreCovered after graph.sets field.returns at_hand
+          → Visited start fields after rest
+      field_done field rest so_far {after} (resolver , here , resolves) grows covered =
+          ( twice so_far.0 (weakened (below is_way) grows)
+          , (λ other later. so_far.1 other (inr later))
+          , λ other is_field. elim (so_far.2 other is_field) [
+              inl (inl same) ↦ inr (transport (λ i. IsFineField after (sym same i))
+                ( (resolver , (known resolver).0 here , resolves)
+                , λ way is_return. covered_below {search = after} {way = way} (covered way is_return) ))
+            | inl (inr later) ↦ inl later
+            | inr (resolved , covers) ↦ inr (resolved , λ way is_return. still_covers grows way.node (Below way) (covers way is_return)) ] )
+        where
+          is_way : (way : Way) → Among way field.returns → Among way (ways_of (node_at graph node))
+          is_way way is_return = transport (λ i. Among way (ways_of (sym is i)))
+            (among_returns fields (so_far.1 field (inl refl)) is_return)
+
+      pub all_visited : Visited start fields now [] → IsFine graph now node holders
+      all_visited so_far = record {
+        resolved = λ field is_field. (fine field (transport (λ i. Among field (fields_of (is i))) is_field)).0;
+        covered = λ way is_way.
+          let (field , is_field , is_return) = field_of_return fields (transport (λ i. Among way (ways_of (is i))) is_way) in
+          (fine field is_field).1 way is_return;
+      }
+        where
+          fine : (field : Field) → Among field fields → IsFineField now field
+          fine field is_field = elim (so_far.2 field is_field) [ inl nothing ↦ absurd nothing | inr is ↦ is ]
+
+      pub stuck : {left : List Field} (field : Field) → Visited start fields now (field ∷ left)
+          → ((subgraph : ℕ) → at_hand subgraph ≡ true → graph.sets.at field.resolvers subgraph ≡ false)
+          → IsStuck graph node holders
+      stuck field so_far none =
+          ( field , transport (λ i. Among field (fields_of (sym is i))) (so_far.1 field (inl refl))
+          , λ subgraph here resolves. absurd (grind only (none subgraph ((known subgraph).1 here), resolves)) )
+
+  pub at_leaf : (search : Search) → node_at graph node ≡ Leaf → IsFine graph search node holders
+  at_leaf search is = record {
+    resolved = λ field there. absurd (transport (λ i. Among field (fields_of (is i))) there);
+    covered = λ way there. absurd (transport (λ i. Among way (ways_of (is i))) there);
+  }
+
+  mod _ (ways : List Way) (is : node_at graph node ≡ Abstract ways) where
+    pub known_itself : IsKnown holders
+    known_itself subgraph =
+        ( (λ here. (subgraph , here , stays))
+        , λ (from , here , enters). transport (λ i. holders (no_keys (transport (λ i. Enters graph.sets (keys i) from subgraph) enters) i) ≡ true) here )
+      where
+        keys : keys_of (node_at graph node) ≡ []
+        keys i = keys_of (is i)
+        no_keys : {from to : ℕ} → Enters graph.sets [] from to → from ≡ to
+        no_keys stays = refl
+        no_keys (by_key key enters is_key provides continues) = absurd is_key
+
+    pub at_abstract : {before after : Search} → Grows (IsNext graph.sets ways holders) before after
+        → AreCovered after graph.sets ways holders
+        → Grows (IsBelow graph node holders) before after × IsFine graph after node holders
+    at_abstract {before} {after} grows covered =
+        ( weakened (below known_itself (λ way there. transport (λ i. Among way (ways_of (sym is i))) there)) grows
+        , record {
+            resolved = λ field there. absurd (transport (λ i. Among field (fields_of (is i))) there);
+            covered = λ way there. covered_below known_itself {search = after} {way = way} (covered way (transport (λ i. Among way (ways_of (is i))) there));
+          } )
+
+  pub known_closure : (fields : List Field) (keys : List Key) → node_at graph node ≡ Object fields keys
+      → (copied closed : List ℕ) → ((subgraph : ℕ) → has copied subgraph ≡ holders subgraph)
+      → IsClosure graph.sets keys copied closed → IsKnown (has closed)
+  known_closure fields keys is copied closed same closure subgraph =
+      ( (λ there. let (from , begins , enters) = (closure subgraph).0 there in
+          (from , sym (same from) ∙ begins , transport (λ i. Enters graph.sets (keys_of (sym is i)) from subgraph) enters))
+      , λ (from , holds , enters). (closure subgraph).1
+          (from , same from ∙ holds , transport (λ i. Enters graph.sets (keys_of (is i)) from subgraph) enters) )

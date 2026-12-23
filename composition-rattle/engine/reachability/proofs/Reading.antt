@@ -1,0 +1,112 @@
+-- How facts are read from ways.
+mod Reading where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.reachability.crate.proofs.Collecting use at_node
+from Rattle.lists.specs use among_last, among_left, among_right
+from Rattle.reachability.specs use Among, AreAdded, IsCommon, has
+from Rattle.reachability.types use Fact
+from native.Bits use zero-test_bit
+from native.Decide use dec_lt, ℕ_discrete
+from native.List use get_or-eq_default, length
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+-- The facts from some elements of a list, of which `left` were not read yet.
+pub record AreRead {A : Type 0} (IsFrom : A → Fact → Type 0) (elements left : List A) (start now : List Fact) : Type 0 where
+  pub known : (element : A) → Among element left → Among element elements
+  pub sound : (fact : Fact) → Among fact now → Among fact start ⊎ ((element : A) × Among element elements × IsFrom element fact)
+  pub keeps : (fact : Fact) → Among fact start → Among fact now
+  pub complete : (fact : Fact) (element : A) → Among element elements → IsFrom element fact → Among element left ⊎ Among fact now
+
+mod _ {A : Type 0} {IsFrom : A → Fact → Type 0} {elements : List A} {start : List Fact} where
+  pub nothing_read : AreRead IsFrom elements elements start start
+  nothing_read = record {
+    known = λ element there. there;
+    sound = λ fact there. inl there;
+    keeps = λ fact there. there;
+    complete = λ fact element there is. inl there;
+  }
+
+  pub one_read : {rest : List A} {now after : List Fact} (element : A) → AreRead IsFrom elements (element ∷ rest) start now
+      → AreAdded now after (IsFrom element) → AreRead IsFrom elements rest start after
+  one_read element so_far added = record {
+    known = λ other later. so_far.known other (inr later);
+    sound = λ fact there. elim ((added fact).0 there) [
+        inl before ↦ so_far.sound fact before
+      | inr is ↦ inr (element , so_far.known element (inl refl) , is) ];
+    keeps = λ fact there. (added fact).1 (inl (so_far.keeps fact there));
+    complete = λ fact other there is. elim (so_far.complete fact other there is) [
+        inl (inl same) ↦ inr ((added fact).1 (inr (transport (λ i. IsFrom (same i) fact) is)))
+      | inl (inr later) ↦ inl later
+      | inr before ↦ inr ((added fact).1 (inl before)) ];
+  }
+
+  pub all_read : {now : List Fact} → AreRead IsFrom elements [] start now
+      → AreAdded start now (λ fact. (element : A) × Among element elements × IsFrom element fact)
+  all_read so_far fact =
+      ( so_far.sound fact
+      , λ found. elim found [
+          inl before ↦ so_far.keeps fact before
+        | inr (element , there , is) ↦ elim (so_far.complete fact element there is) [ inl nothing ↦ absurd nothing | inr read ↦ read ] ] )
+
+-- The same for subgraphs, of which those from `left` on were not read yet.
+pub record IsAdding (start now : List Fact) (left node : ℕ) (first second : ℕ → Bool) : Type 0 where
+  pub sound : (fact : Fact) → Among fact now → Among fact start ⊎ IsCommon node first second fact
+  pub keeps : (fact : Fact) → Among fact start → Among fact now
+  pub complete : (fact : Fact) → IsCommon node first second fact → (left ≤ fact.subgraph) ⊎ Among fact now
+
+pub nothing_added : {start : List Fact} {node : ℕ} {first second : ℕ → Bool} → IsAdding start start 0 node first second
+nothing_added = record {
+  sound = λ fact there. inl there;
+  keeps = λ fact there. there;
+  complete = λ fact is. inl (grind);
+}
+
+mod _ {start now : List Fact} {left node : ℕ} {first second : ℕ → Bool} (so_far : IsAdding start now left node first second) where
+  pub one_added : first left ≡ true → second left ≡ true → IsAdding start (now ++ [ at_node node left ]) (left + 1) node first second
+  one_added in_first in_second = record {
+    sound = λ fact there. elim (among_last now _ there) [
+        inl before ↦ so_far.sound fact before
+      | inr is ↦ inr
+          ( (λ i. (is i).node) , (λ i. first (is i).subgraph) ∙ in_first , (λ i. second (is i).subgraph) ∙ in_second ) ];
+    keeps = λ fact there. among_left now _ (so_far.keeps fact there);
+    complete = λ fact is. elim (so_far.complete fact is) [
+        inl later ↦ elim (ℕ_discrete fact.subgraph left) [
+            yes same ↦ inr (among_right now _ (inl λ i. at_node (is.0 i) (same i)))
+          | no different ↦ inl (grind (later, different)) ]
+      | inr there ↦ inr (among_left now _ there) ];
+  }
+
+  pub none_added : (first left ≡ false) ⊎ (second left ≡ false) → IsAdding start now (left + 1) node first second
+  none_added missing = record {
+    sound = so_far.sound;
+    keeps = so_far.keeps;
+    complete = λ fact is. elim (so_far.complete fact is) [
+        inl later ↦ elim (ℕ_discrete fact.subgraph left) [
+            yes same ↦ elim missing [
+                inl not ↦ absurd (false≢true (sym not ∙ ap first (sym same) ∙ is.1))
+              | inr not ↦ absurd (false≢true (sym not ∙ ap second (sym same) ∙ is.2)) ]
+          | no different ↦ inl (grind (later, different)) ]
+      | inr there ↦ inr there ];
+  }
+
+pub in_words : (words : List ℕ) (number : ℕ) → has words number ≡ true → number < length words * 64
+in_words words number is = elim (dec_lt number (length words * 64)) [
+    yes fits ↦ fits
+  | no outside ↦ absurd (false≢true (sym (beyond (grind (outside))) ∙ is)) ]
+  where
+    beyond : length words ≤ number / 64 → has words number ≡ false
+    beyond outside = grind (get_or-eq_default words 0 outside, zero-test_bit)
+
+pub all_added : {start now : List Fact} {left node : ℕ} (words : List ℕ) {second : ℕ → Bool} → length words * 64 ≤ left
+    → IsAdding start now left node (has words) second → AreAdded start now (IsCommon node (has words) second)
+all_added words is_end so_far fact =
+    ( so_far.sound fact
+    , λ found. elim found [
+        inl before ↦ so_far.keeps fact before
+      | inr is ↦ elim (so_far.complete fact is) [
+          inl later ↦ absurd (grind (in_words words fact.subgraph is.1, later, is_end))
+        | inr there ↦ there ] ] )

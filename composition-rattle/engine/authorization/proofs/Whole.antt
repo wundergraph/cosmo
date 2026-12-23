@@ -1,0 +1,42 @@
+-- Merging as a whole: a place lets in exactly those who meet everything that any subgraph requires there.
+mod Whole where
+
+from Prim.Native.Nat use ℕ
+from Rattle.authorization.specs use AreAdded, AreMerged, IsLinked, IsOwn, IsRequired, Viewer, admits, at
+from Rattle.authorization.types use Link, Requirement
+from std.Bool use true
+from std.List use List
+from std.Logic use inl, inr, ◌↔◌
+from std.Path use refl, transport, ◌≡◌
+
+mod _ {definitions : List Requirement} {links copies returns : List Link} {merged own all : List Requirement}
+    (are_merged : AreMerged definitions links merged) (are_copied : AreAdded merged copies merged own)
+    (are_inherited : AreAdded own returns own all) (viewer : Viewer) where
+  abbrev pub MeetsEach : (ℕ → Type 0) → Type 0
+  MeetsEach IsDemanded = (definition : ℕ) → IsDemanded definition → admits viewer (at definitions definition) ≡ true
+
+  at_merged : (place : ℕ) → (admits viewer (at merged place) ≡ true) ↔ MeetsEach (IsLinked links place)
+  at_merged place =
+      ( (λ is definition (link , there , at_place , same).
+          transport (λ i. admits viewer (at definitions (same i)) ≡ true) ((are_merged viewer place).0 is link there at_place))
+      , λ each. (are_merged viewer place).1 (λ link there at_place. each link.source (link , there , at_place , refl)) )
+
+  pub at_own : (place : ℕ) → (admits viewer (at own place) ≡ true) ↔ MeetsEach (IsOwn links copies place)
+  at_own place =
+      ( (λ is definition demanded. elim demanded [
+          inl linked ↦ (at_merged place).0 ((are_copied viewer place).0 is).0 definition linked
+        | inr (copy , there , at_place , linked) ↦ (at_merged copy.source).0 (((are_copied viewer place).0 is).1 copy there at_place) definition linked ])
+      , λ each. (are_copied viewer place).1
+          ( (at_merged place).1 (λ definition linked. each definition (inl linked))
+          , λ copy there at_place. (at_merged copy.source).1 (λ definition linked. each definition (inr (copy , there , at_place , linked))) ) )
+
+  pub at_all : (place : ℕ) → (admits viewer (at all place) ≡ true) ↔ MeetsEach (IsRequired links copies returns place)
+  at_all place =
+      ( (λ is definition demanded. elim demanded [
+          inl demanded ↦ (at_own place).0 ((are_inherited viewer place).0 is).0 definition demanded
+        | inr (returned , there , at_place , demanded) ↦
+            (at_own returned.source).0 (((are_inherited viewer place).0 is).1 returned there at_place) definition demanded ])
+      , λ each. (are_inherited viewer place).1
+          ( (at_own place).1 (λ definition demanded. each definition (inl demanded))
+          , λ returned there at_place.
+              (at_own returned.source).1 (λ definition demanded. each definition (inr (returned , there , at_place , demanded))) ) )

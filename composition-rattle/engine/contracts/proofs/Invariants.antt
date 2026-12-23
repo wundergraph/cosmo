@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.contracts.crate.given use exclude-given, exclude_arguments-given, has_tagged-given, include-given
+from Rattle.contracts.crate.proofs.Marking use AreHiddenUntil, IsMarking
+from Rattle.contracts.specs use Each, IsChildNotIncluded, IsChildExcluded, IsExcluded, IsIncluded
+from std.Bool use false
+from std.Path use ◌≡◌
+
+abbrev pub include {𝓁} : include-given {𝓁, _}
+include = record {
+  loop-position = λ now. IsMarking IsIncluded now.args.children.old now.children.old now.position
+      × (now.is_any_left ≡ false → AreHiddenUntil now.position now.children.old);
+}
+
+abbrev pub exclude {𝓁} : exclude-given {𝓁, _}
+exclude = record {
+  loop-position = λ now. IsMarking IsChildExcluded now.args.children.old now.children.old now.position
+      × (now.is_any_left ≡ false → AreHiddenUntil now.position now.children.old);
+}
+
+abbrev pub exclude_arguments {𝓁} : exclude_arguments-given {𝓁, _}
+exclude_arguments = record {
+  loop-position = λ now. IsMarking IsExcluded now.args.arguments.old now.arguments.old now.position;
+}
+
+-- The children that were read aren't included.
+abbrev pub has_tagged {𝓁} : has_tagged-given {𝓁, _}
+has_tagged = record {
+  loop-child = λ now. Each IsChildNotIncluded now.child-iterator → Each IsChildNotIncluded now.children.now;
+}

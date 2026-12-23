@@ -1,0 +1,39 @@
+-- The search over all root fields.
+mod Finding where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Traits.Clone use AreClones, Equal, or_itself
+from Rattle.reachability.specs use Among, IsDone, Resolvable, fields_of, node_at
+from Rattle.reachability.types use Field, Graph, Search
+from native.List use get_or, replicate
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, transport, ◌≡◌
+
+-- All fields of a node lead only to fields that are resolved.
+abbrev pub IsResolvable : Graph → ℕ → Type 0
+IsResolvable graph root = (field : Field) → Among field (fields_of (node_at graph root)) → Resolvable graph field.returns
+
+no_elements : {clone : List ℕ} → AreClones (Equal {A = ℕ}) [] clone → clone ≡ []
+no_elements {clone = []} is_clone = refl
+no_elements {clone = first ∷ rest} is_clone = absurd is_clone
+
+pub all_empty : (count : ℕ) (lists : List (List ℕ)) → AreClones (or_itself (AreClones (Equal {A = ℕ}))) (replicate count []) lists
+    → (position : ℕ) → get_or lists position [] ≡ []
+unfolding replicate
+all_empty count [] clones position = refl
+all_empty zero (first ∷ rest) clones position = absurd clones
+all_empty (suc count) (first ∷ rest) (inl same , clones) zero = same
+all_empty (suc count) (first ∷ rest) (inr clone , clones) zero = no_elements clone
+all_empty (suc count) (first ∷ rest) (_ , clones) (suc position) = all_empty count rest clones position
+
+pub nothing_done : (graph : Graph) (search : Search) → search.pending ≡ []
+    → ((node : ℕ) → get_or search.visited node [] ≡ []) → IsDone graph search
+nothing_done graph search nothing_waits nothing_visited = record {
+  valid = record {
+    known = λ node set there. absurd (transport (λ i. Among set (nothing_visited node i)) there);
+    waits = λ place there. absurd (transport (λ i. Among place (nothing_waits i)) there);
+  };
+  nothing_waits = nothing_waits;
+  fine = λ node set there. absurd (transport (λ i. Among set (nothing_visited node i)) there);
+}

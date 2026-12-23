@@ -1,0 +1,33 @@
+-- Who gets access, as a function of the scopes that someone holds.
+mod specs where
+
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌, So
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Whether someone has all of the scopes. `held` says which ones they hold.
+abbrev pub grants : (ℕ → Bool) → List ℕ → Bool
+grants held [] = true
+grants held (scope ∷ rest) = held scope && grants held rest
+
+-- Whether one of the alternatives is met.
+abbrev pub suffices : (ℕ → Bool) → List (List ℕ) → Bool
+suffices held [] = false
+suffices held (scopes ∷ rest) = grants held scopes || suffices held rest
+
+-- Whoever has all of `wide` has all of `narrow`.
+abbrev pub Implies : List ℕ → List ℕ → Type 0
+Implies wide narrow = (held : ℕ → Bool) → So (grants held wide) → So (grants held narrow)
+
+-- `merged` lets in exactly those whom `first` or `second` lets in.
+abbrev pub IsEither : (first second merged : List (List ℕ)) → Type 0
+IsEither first second merged = (held : ℕ → Bool) → suffices held merged ≡ (suffices held first || suffices held second)
+
+-- `merged` lets in exactly those whom both let in.
+abbrev pub IsBoth : (first second merged : List (List ℕ)) → Type 0
+IsBoth first second merged = (held : ℕ → Bool) → suffices held merged ≡ (suffices held first && suffices held second)
+
+-- Whoever has the scopes of `merged` has those of `first` and `second`, and the other way around.
+abbrev pub IsJoined : (first second merged : List ℕ) → Type 0
+IsJoined first second merged = (held : ℕ → Bool) → grants held merged ≡ (grants held first && grants held second)

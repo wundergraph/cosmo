@@ -1,0 +1,28 @@
+[
+  {
+    "reason": "These read maps that the TypeScript code passes between its own steps and that no result for a user contains. The engine keeps that state in another form. What follows from it is compared in other tests.",
+    "tests": [
+      "v1/normalization.test.ts > Normalization tests that the correct keyFieldSetsByEntityTypeNameByFieldCoords is generated",
+      "v1/normalization.test.ts > Normalization tests that named type data is generated correctly",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that authentication is merged correctly #1",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that authentication is merged correctly #2",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that required scopes are merged correctly #1",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that required scopes are merged correctly #2",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that authentication and required scopes are merged correctly",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that merged scopes remove any superfluous scopes #1",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that merged scopes remove any superfluous scopes #2",
+      "v1/directives/authorization-directives.test.ts > Authorization directives tests Normalization Tests that merged scopes remove any superfluous scopes #3",
+      "v1/directives/provides.test.ts > @provides directive tests Normalization tests that a @provides directive produces the correct conditional field datas",
+      "v1/directives/provides.test.ts > @provides directive tests Normalization tests that a @provides directive on a renamed root type produces the correct conditional field datas",
+      "v1/types/enums.test.ts > Enum tests Federation tests that an Enum has subgraphs data",
+      "v1/types/scalars.test.ts > Scalar tests Federation tests that a Scalar has subgraphs data",
+      "v1/types/unions.test.ts > Union tests Federation tests that a Union has subgraphs data"
+    ]
+  },
+  {
+    "reason": "The TypeScript package throws an unexpected error for an undefined type. The engine reports it as a composition error.",
+    "tests": [
+      "v1/directives/cache-tag.test.ts > @cacheTag tests field definition tests that an \"$args\" path that traverses an argument of an undefined type adds no error"
+    ]
+  }
+]

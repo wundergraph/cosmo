@@ -1,0 +1,4 @@
+/out
+/rattle
+/bazel-*
+/MODULE.bazel.lock

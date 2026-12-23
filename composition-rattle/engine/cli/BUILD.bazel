@@ -1,0 +1,25 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+DEPS = [
+    "//syntax",
+    "//messages",
+    "//normalize",
+    "//interchange",
+    "//compose",
+    "@rattle//library/std",
+]
+
+rattle_binary(
+    name = "cli",
+    const_eval = True,
+    deps = DEPS,
+)
+
+# The release build, which is verified too.
+rattle_binary(
+    name = "cli.o3",
+    const_eval = True,
+    o3 = True,
+    whole_program = True,
+    deps = DEPS,
+)

@@ -1,0 +1,38 @@
+-- Sets of numbers as lists of words with 64 bits.
+mod specs where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌≤◌
+from native.Bits use test_bit
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, true
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub has : List ℕ → ℕ → Bool
+has words number = test_bit (get_or words (number / 64) 0) (number % 64)
+
+abbrev pub Within : (inner outer : List ℕ) → Type 0
+Within inner outer = (number : ℕ) → has inner number ≡ true → has outer number ≡ true
+
+abbrev pub Same : (first second : ℕ → Bool) → Type 0
+Same first second = (number : ℕ) → first number ≡ second number
+
+-- Many sets: `at` says what is in the set that begins at a position.
+pub record Store : Type 0 where
+  pub width : ℕ
+  pub size : ℕ
+  pub at : ℕ → ℕ → Bool
+
+abbrev pub store : ℕ → List ℕ → Store
+store width words = record {
+  width = width;
+  size = length words;
+  at = λ set. has (take width (drop set words));
+}
+
+abbrev pub Known : Store → ℕ → Type 0
+Known sets set = set + sets.width ≤ sets.size
+
+-- Adding sets changes none that are known.
+abbrev pub Keeps : (before after : Store) → Type 0
+Keeps before after = (set : ℕ) → Known before set → Known after set × Same (after.at set) (before.at set)

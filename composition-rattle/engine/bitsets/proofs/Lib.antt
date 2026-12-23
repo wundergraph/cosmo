@@ -1,0 +1,118 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Words
+
+from Rattle.bitsets.crate.needs use
+    clear-loop-word-preserved-goal, clear-returns-goal, contains-returns-goal,
+    impl-Sets-add-returns-clause-keeps-goal, impl-Sets-add-returns-goal,
+    impl-Sets-add_among-returns-then-is_subset-goal, impl-Sets-empty-returns-goal, impl-Sets-get-returns-goal,
+    insert-returns-goal, intersect-loop-word-preserved-goal, intersect-returns-goal,
+    intersects-returns-clause-none-goal, intersects-returns-then-common-ne0-clause-some-goal,
+    is_subset-returns-goal, unite-loop-word-preserved-goal, unite-returns-goal
+from Rattle.bitsets.crate.proofs.Words use
+    all_both, all_either, all_within, common_number, inserted, last_set, no_words, nothing, nothing_common, one_bit,
+    one_more, part_of, still_known, within_both
+from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.bitsets.specs use Keeps, has, store
+from native.Bits use test_bit, two-pow-lt-two-pow
+from native.List use drop, take, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from std.List use List, ◌++◌
+from std.Path use ap, refl, sym, transport, ◌≡◌, ◌∙◌
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+
+pub insert-returns {𝓁} : insert-returns-goal {𝓁}
+insert-returns known other =
+    ap (λ words. has words other) written ∙ inserted known.args.set.old known.args.number other fits
+  where
+    fits : known.args.number / 64 < length known.args.set.old
+    fits = grind
+    written : known.args.set.new
+        ≡ set known.args.set.old (known.args.number / 64)
+            (bit_or (get_or known.args.set.old (known.args.number / 64) 0) (2 ^ (known.args.number % 64)))
+    written = grind (default_tactic, one_shifted, two-pow-lt-two-pow)
+
+pub intersects-returns-then-common-ne0-clause-some {𝓁} : intersects-returns-then-common-ne0-clause-some-goal {𝓁}
+intersects-returns-then-common-ne0-clause-some known _ =
+    common_number (grind) known.loop-word.word (grind (default_tactic)) (grind (default_tactic))
+
+pub intersects-returns-clause-none {𝓁} : intersects-returns-clause-none-goal {𝓁}
+intersects-returns-clause-none known _ = nothing_common (grind) (grind)
+
+pub is_subset-returns {𝓁} : is_subset-returns-goal {𝓁}
+is_subset-returns known _ = all_within (grind) (grind)
+
+pub clear-returns {𝓁} : clear-returns-goal {𝓁}
+clear-returns known = nothing _ (grind)
+
+pub unite-returns {𝓁} : unite-returns-goal {𝓁}
+unite-returns known = all_either (grind) _ (grind) (grind)
+
+pub intersect-returns {𝓁} : intersect-returns-goal {𝓁}
+intersect-returns known = all_both (grind) _ (grind) (grind)
+
+pub clear-loop-word-preserved {𝓁} : clear-loop-word-preserved-goal {𝓁}
+clear-loop-word-preserved known = (grind (length-set) , λ other small.
+    one_more (λ _ word. word ≡ 0) known.loop-word.set known.loop-word.word 0 (grind) (grind) refl other (grind))
+
+pub unite-loop-word-preserved {𝓁} : unite-loop-word-preserved-goal {𝓁}
+unite-loop-word-preserved known =
+    (grind (length-set)
+    , (λ other small. one_more (λ at word. word ≡ bit_or (get_or before at 0) (get_or known.args.other.now at 0))
+        known.loop-word.target known.loop-word.word known.both.result (grind) (grind) (grind (default_tactic)) other (grind))
+    , λ other large. grind (get_or-set-ne))
+  where
+    before : List ℕ
+    before = known.args.target.old
+
+pub intersect-loop-word-preserved {𝓁} : intersect-loop-word-preserved-goal {𝓁}
+intersect-loop-word-preserved known =
+    (grind (length-set)
+    , λ other small. one_more (λ at word. word ≡ bit_and (get_or known.args.first.now at 0) (get_or known.args.second.now at 0))
+        known.loop-word.target known.loop-word.word known.common.result (grind) (grind) (grind (default_tactic)) other (grind))
+
+pub contains-returns {𝓁} : contains-returns-goal {𝓁}
+contains-returns known =
+    one_bit known.element-set.value (known.args.number % 64) ∙ ap (λ word. test_bit word (known.args.number % 64)) read
+  where
+    read : known.element-set.value ≡ get_or known.args.set.now (known.args.number / 64) 0
+    read = grind (default_tactic)
+
+pub impl-Sets-empty-returns {𝓁} : impl-Sets-empty-returns-goal {𝓁}
+impl-Sets-empty-returns known number =
+    ap (λ words. has words number) known.vec!from_zero.ensures.elements ∙ no_words _ number
+
+pub impl-Sets-get-returns {𝓁} : impl-Sets-get-returns-goal {𝓁}
+impl-Sets-get-returns known number = 
+    ap (λ words. has words number) found ∙ ap (λ self. self.at known.args.set number) (sym known.fields_of-self.is)
+  where
+    found : known.checked_subslice.result.now ≡ take known.fields_of-self.width (drop known.args.set known.fields_of-self.words)
+    found = known.checked_subslice.ensures.picks
+      ∙ ap (λ words. drop known.start.result (take (known.start.result + known.fields_of-self.width) words)) known.deref.ensures.value
+      ∙ part_of known.fields_of-self.words known.start.result known.fields_of-self.width
+      ∙ ap (λ start. take known.fields_of-self.width (drop start known.fields_of-self.words)) known.start.is
+
+pub impl-Sets-add-returns {𝓁} : impl-Sets-add-returns-goal {𝓁}
+impl-Sets-add-returns known number =
+    ap (λ self. self.at (known.len-start.result % 2 ^ 32) number) end
+      ∙ ap (λ start. (store known.fields_of-self.width (known.fields_of-self.words ++ known.args.set.now)).at start number) start
+      ∙ last_set known.fields_of-self.words known.args.set.now known.fields_of-self.width (grind) number
+  where
+    start : known.len-start.result % 2 ^ 32 ≡ length known.fields_of-self.words
+    start = grind
+    end : known.args.self.new ≡ store known.fields_of-self.width (known.fields_of-self.words ++ known.args.set.now)
+    end = known.end-self ∙ ap (store known.fields_of-self.width) (grind (default_tactic))
+
+pub impl-Sets-add-returns-clause-keeps {𝓁} : impl-Sets-add-returns-clause-keeps-goal {𝓁}
+impl-Sets-add-returns-clause-keeps known =
+    transport (λ i. Keeps (sym known.fields_of-self.is i) (sym end i))
+      (still_known known.fields_of-self.words known.args.set.now known.fields_of-self.width)
+  where
+    end : known.args.self.new ≡ store known.fields_of-self.width (known.fields_of-self.words ++ known.args.set.now)
+    end = known.end-self ∙ ap (store known.fields_of-self.width) (grind (default_tactic))
+
+pub impl-Sets-add_among-returns-then-is_subset {𝓁} : impl-Sets-add_among-returns-then-is_subset-goal {𝓁}
+impl-Sets-add_among-returns-then-is_subset known number =
+    ap (λ self. self.at known.in-Some.field-0.now number) known.end-self ∙ sym (known.get-other.ensures.value number)
+      ∙ within_both (known.is_subset.ensures.value known.if-is_subset.is) (known.is_subset-then-is_subset.ensures.value known.if-is_subset-then-is_subset.is) number

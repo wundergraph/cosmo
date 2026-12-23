@@ -1,0 +1,61 @@
+-- Steps from one place.
+mod Following where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Same, Store
+from Rattle.reachability.crate.proofs.Growing use New, covers_same, still_covers, twice, weakened
+from Rattle.reachability.specs use Among, Covers, Grows, IsNext, IsPlace
+from Rattle.reachability.types use Search, Way
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+pub both : (first second : Bool) → (first && second) ≡ true → (first ≡ true) × (second ≡ true)
+both true true is = (refl , refl)
+both true false is = absurd (grind only (is))
+both false second is = absurd (grind only (is))
+
+abbrev pub Goes : Store → (at_hand : ℕ → Bool) → Way → ℕ → Type 0
+Goes sets at_hand way subgraph = (at_hand subgraph ≡ true) × (sets.at way.holders subgraph ≡ true)
+
+mod _ (sets : Store) (ways : List Way) (at_hand : ℕ → Bool) (start : Search) where
+  -- `left` are the steps that were not taken yet.
+  abbrev pub Followed : (now : Search) → (left : List Way) → Type 0
+  Followed now left =
+      Grows (IsNext sets ways at_hand) start now
+      × ((way : Way) → Among way left → Among way ways)
+      × ((way : Way) → Among way ways → Among way left ⊎ Covers now way.node (Goes sets at_hand way))
+
+  mod _ {now : Search} (way : Way) (rest : List Way) (so_far : Followed now (way ∷ rest)) (next : ℕ → Bool)
+      (meets : Same next (λ subgraph. at_hand subgraph && sets.at way.holders subgraph)) where
+    joins : (subgraph : ℕ) → Goes sets at_hand way subgraph → next subgraph ≡ true
+    joins subgraph (here , there) = grind only (meets subgraph, here, there)
+
+    splits : (subgraph : ℕ) → next subgraph ≡ true → Goes sets at_hand way subgraph
+    splits subgraph is = both _ _ (sym (meets subgraph) ∙ is)
+
+    pub step_taken : {after : Search} → (subgraph : ℕ) × (next subgraph ≡ true) → Grows (IsPlace way.node next) now after
+        → Covers after way.node (λ subgraph. next subgraph ≡ true) → Followed after rest
+    step_taken {after} (some , has_some) grows covers =
+        ( twice so_far.0 (weakened is_next grows)
+        , (λ other later. so_far.1 other (inr later))
+        , λ other is_way. elim (so_far.2 other is_way) [
+            inl (inl same) ↦ inr (transport (λ i. Covers after (sym same i).node (Goes sets at_hand (sym same i))) (covers_same {search = after} {node = way.node} splits joins covers))
+          | inl (inr later) ↦ inl later
+          | inr covered ↦ inr (still_covers grows other.node (Goes sets at_hand other) covered) ] )
+      where
+        is_next : (node : ℕ) (holders : ℕ → Bool) → IsPlace way.node next node holders → IsNext sets ways at_hand node holders
+        is_next node holders (same_node , same) =
+            ( way , so_far.1 way (inl refl) , same_node , (λ subgraph. same subgraph ∙ meets subgraph)
+            , (some , same some ∙ has_some) )
+
+    pub step_skipped : ((subgraph : ℕ) → next subgraph ≡ false) → Followed now rest
+    step_skipped none =
+        ( so_far.0
+        , (λ other later. so_far.1 other (inr later))
+        , λ other is_way. elim (so_far.2 other is_way) [
+            inl (inl same) ↦ inr λ subgraph goes.
+              absurd (grind only (none subgraph, joins subgraph (transport (λ i. Goes sets at_hand (same i) subgraph) goes)))
+          | inl (inr later) ↦ inl later
+          | inr covered ↦ inr covered ] )

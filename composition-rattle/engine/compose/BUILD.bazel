@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "compose",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "//messages",
+        "//subgraph",
+        "//normalize",
+        "//merge",
+        "//supergraph",
+        "//resolvability",
+        "@rattle//library/std",
+    ],
+)

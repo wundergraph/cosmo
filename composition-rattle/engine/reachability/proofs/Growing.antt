@@ -1,0 +1,132 @@
+-- What stays true of the search as it goes on.
+mod Growing where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.bitsets.specs use Keeps, Known, Same, Store
+from Rattle.lists.specs use among_last, among_left, among_right
+from Rattle.reachability.crate.proofs.Members use before_or_added, now_among, still_among
+from Rattle.reachability.specs use Among, Covers, Grows, IsFine, IsPlace, IsValid, visited_at
+from Rattle.reachability.types use Graph, Place, Search
+from native.List use get_or, length, set
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, transport, ◌∙◌, ◌≡◌
+
+abbrev pub New : Type 1
+New = ℕ → (ℕ → Bool) → Type 0
+
+pub at : {first second : ℕ → Bool} → first ≡ second → (subgraph : ℕ) → first subgraph ≡ second subgraph
+at same subgraph i = same i subgraph
+
+pub unchanged : {IsNew : New} (search : Search) → IsValid search → Grows IsNew search search
+unchanged search valid = record {
+  valid = valid;
+  keeps = λ node set there. (there , refl);
+  waits = λ place there. there;
+  adds = λ node set there. inl there;
+  new = λ place there. inl there;
+}
+
+pub twice : {IsNew : New} {first second third : Search} → Grows IsNew first second → Grows IsNew second third → Grows IsNew first third
+twice {IsNew} once again = record {
+  valid = again.valid;
+  keeps = λ node set there.
+    let (then , same) = once.keeps node set there in
+    let (now , same_again) = again.keeps node set then in
+    (now , same_again ∙ same);
+  waits = λ place there. again.waits place (once.waits place there);
+  adds = λ node set there. elim (again.adds node set there) [
+      inl then ↦ elim (once.adds node set then) [ inl before ↦ inl before | inr waits ↦ inr (again.waits _ waits) ]
+    | inr waits ↦ inr waits ];
+  new = λ place there. elim (again.new place there) [
+      inl then ↦ elim (once.new place then) [
+          inl before ↦ inl before
+        | inr is_new ↦
+            let same = (again.keeps place.node place.set (once.valid.waits place then)).1 in
+            inr (transport (λ i. IsNew place.node (sym same i)) is_new) ]
+    | inr is_new ↦ inr is_new ];
+}
+
+pub weakened : {IsNew IsNewer : New} {before after : Search}
+    → ((node : ℕ) (holders : ℕ → Bool) → IsNew node holders → IsNewer node holders)
+    → Grows IsNew before after → Grows IsNewer before after
+weakened implies grows = record {
+  valid = grows.valid;
+  keeps = grows.keeps;
+  waits = grows.waits;
+  adds = grows.adds;
+  new = λ place there. elim (grows.new place there) [ inl before ↦ inl before | inr is_new ↦ inr (implies _ _ is_new) ];
+}
+
+mod _ {IsNew : New} {before after : Search} (grows : Grows IsNew before after) where
+  pub still_covers : (node : ℕ) (IsHolder : ℕ → Type 0) → Covers before node IsHolder → Covers after node IsHolder
+  still_covers node IsHolder covers subgraph holds =
+      let (set , there , has_it , only) = covers subgraph holds in
+      let (now , same) = grows.keeps node set there in
+      (set , now , at same subgraph ∙ has_it , λ other is. only other (sym (at same other) ∙ is))
+
+  pub still_fine : (graph : Graph) (node : ℕ) (holders : ℕ → Bool) → IsFine graph before node holders → IsFine graph after node holders
+  still_fine graph node holders fine = record {
+    resolved = fine.resolved;
+    covered = λ way is_way. still_covers way.node _ (fine.covered way is_way);
+  }
+
+pub covers_same : {search : Search} {node : ℕ} {First Second : ℕ → Type 0}
+    → ((subgraph : ℕ) → First subgraph → Second subgraph) → ((subgraph : ℕ) → Second subgraph → First subgraph)
+    → Covers search node First → Covers search node Second
+covers_same to from covers subgraph holds =
+    let (set , there , has_it , only) = covers subgraph (from subgraph holds) in
+    (set , there , has_it , λ other is. to other (only other is))
+
+-- A set was added that no set so far covers.
+mod _ (before : Search) (valid : IsValid before) (node set : ℕ) (fits : node < length before.visited)
+    (reached : Store) (keeps : Keeps before.reached reached) (known : Known reached set)
+    (holders : ℕ → Bool) (same : Same (reached.at set) holders) (covered : List ℕ) where
+  abbrev pub extended : Search
+  extended = record {
+    reached = reached;
+    visited = native.List.set before.visited node (visited_at before node ++ [ set ]);
+    pending = before.pending ++ [ record { node = node; set = set } ];
+    covered = covered;
+  }
+
+  pub holders_at : reached.at set ≡ holders
+  holders_at i subgraph = same subgraph i
+
+  pub extended_grows : Grows (IsPlace node holders) before extended
+  extended_grows = record {
+    valid = record {
+      known = λ other x there. elim (split other x there) [
+          inl old ↦ (keeps x (valid.known other x old)).0
+        | inr (_ , is) ↦ transport (λ i. Known reached (sym is i)) known ];
+      waits = λ place there. elim (among_last before.pending _ there) [
+          inl old ↦ still place.node place.set (valid.waits place old)
+        | inr is ↦ transport (λ i. Among (sym is i).set (visited_at extended (sym is i).node)) here ];
+    };
+    keeps = λ other x there. (still other x there , λ i subgraph. (keeps x (valid.known other x there)).1 subgraph i);
+    waits = λ place there. among_left before.pending _ there;
+    adds = λ other x there. elim (split other x there) [
+        inl old ↦ inl old
+      | inr (same_node , is) ↦ inr (among_right before.pending _ (inl λ i. record { node = same_node i; set = is i })) ];
+    new = λ place there. elim (among_last before.pending _ there) [
+        inl old ↦ inl old
+      | inr is ↦ inr ((λ i. (is i).node) , λ subgraph. (λ i. reached.at (is i).set subgraph) ∙ same subgraph) ];
+  }
+    where
+      split : (other x : ℕ) → Among x (visited_at extended other) → Among x (visited_at before other) ⊎ ((other ≡ node) × (x ≡ set))
+      split = before_or_added before.visited node fits set
+      still : (other x : ℕ) → Among x (visited_at before other) → Among x (visited_at extended other)
+      still = still_among before.visited node fits set
+      here : Among set (visited_at extended node)
+      here = now_among before.visited node fits set
+
+  pub extended_covers : Covers extended node (λ subgraph. holders subgraph ≡ true)
+  extended_covers subgraph holds =
+      (set , now_among before.visited node fits set , same subgraph ∙ holds , λ other is. sym (same other) ∙ is)
+
+  pub added : (after : Search) → after ≡ extended
+      → Grows (IsPlace node holders) before after × Covers after node (λ subgraph. holders subgraph ≡ true)
+  added after is =
+      ( transport (λ i. Grows (IsPlace node holders) before (sym is i)) extended_grows
+      , transport (λ i. Covers (sym is i) node (λ subgraph. holders subgraph ≡ true)) extended_covers )

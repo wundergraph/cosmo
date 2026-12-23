@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.lists.specs use Among
+from Rattle.merging.crate.given use allows_all-given, is_any_required-given, is_known-given, is_known_to_all-given
+from Rattle.merging.specs use IsAnyRequired, IsKnown, requires
+from std.Bool use true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub allows_all {𝓁} : allows_all-given {𝓁, _}
+allows_all = record {
+  loop-level = λ now. (level : ℕ) → level < now.level → requires now.loose level ≡ true → requires now.strict level ≡ true;
+}
+
+abbrev pub is_known {𝓁} : is_known-given {𝓁, _}
+is_known = record {
+  loop-definition = λ now. (IsKnown now.definition-iterator now.subgraph → IsKnown now.definitions.now now.subgraph)
+      × (IsKnown now.definitions.now now.subgraph → IsKnown now.definition-iterator now.subgraph);
+}
+
+abbrev pub is_any_required {𝓁} : is_any_required-given {𝓁, _}
+is_any_required = record {
+  loop-definition = λ now. (IsAnyRequired now.definition-iterator → IsAnyRequired now.definitions.now)
+      × (IsAnyRequired now.definitions.now → IsAnyRequired now.definition-iterator);
+}
+
+abbrev pub is_known_to_all {𝓁} : is_known_to_all-given {𝓁, _}
+is_known_to_all = record {
+  loop-holder = λ now. ((holder : ℕ) → Among holder now.holder-iterator → Among holder now.holders.now)
+      × ((holder : ℕ) → Among holder now.holders.now → IsKnown now.definitions.now holder ⊎ Among holder now.holder-iterator);
+}

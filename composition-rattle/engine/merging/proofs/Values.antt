@@ -1,0 +1,83 @@
+-- What one type allows and another doesn't.
+mod Values where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌, bit_and
+from Rattle.lists.specs use Among
+from Rattle.merging.specs use Allows, AllowsAll, Value, list, named, null, requires
+from Rattle.merging.types use Definition, Wrapping
+from native.Bits use bit_and-one, test_bit, test_bit_def
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+not_required : (first second : Bool) → (first ≡ true → second ≡ true) → second ≡ false → first ≡ false
+not_required false second follows is = refl
+not_required true second follows is = absurd (false≢true (sym is ∙ follows refl))
+
+mod _ (loose strict : Wrapping) (same_lists : loose.lists ≡ strict.lists) where
+  allowed : ((level : ℕ) → level < suc strict.lists → requires loose level ≡ true → requires strict level ≡ true)
+      → (value : Value) (level : ℕ) → level < suc strict.lists → Allows strict level value → Allows loose level value
+  allowed follows null level fits is = not_required _ _ (follows level fits) is
+  allowed follows named level fits is = is ∙ sym same_lists
+  allowed follows (list count items) level fits (below , each) =
+      (grind (below, same_lists) , λ position small. allowed follows (items position) (suc level) (grind (below)) (each position small))
+
+  pub allows_everything : ((level : ℕ) → level < suc strict.lists → requires loose level ≡ true → requires strict level ≡ true) → AllowsAll loose strict
+  allows_everything follows value is = allowed follows value 0 (grind) is
+
+-- A value inside as many lists.
+pub inside : ℕ → Value → Value
+inside zero value = value
+inside (suc depth) value = list 1 (λ position. inside depth value)
+
+mod _ (of_type : Wrapping) (value : Value) where
+  pub allows_inside : (depth level : ℕ) → level + depth ≤ of_type.lists → Allows of_type (level + depth) value
+      → Allows of_type level (inside depth value)
+  unfolding inside
+  allows_inside zero level fits is = transport (λ i. Allows of_type (same i) value) is
+    where
+      same : level + 0 ≡ level
+      same = grind
+  allows_inside (suc depth) level fits is =
+      (grind (fits) , λ position small. allows_inside depth (suc level) (grind (fits)) (transport (λ i. Allows of_type (same i) value) is))
+    where
+      same : level + suc depth ≡ suc level + depth
+      same = grind
+
+  pub allowed_inside : (depth level : ℕ) → Allows of_type level (inside depth value) → Allows of_type (level + depth) value
+  unfolding inside
+  allowed_inside zero level is = transport (λ i. Allows of_type (same i) value) is
+    where
+      same : level ≡ level + 0
+      same = grind
+  allowed_inside (suc depth) level (below , each) = transport (λ i. Allows of_type (same i) value) (allowed_inside depth (suc level) (each 0 (grind)))
+    where
+      same : suc level + depth ≡ level + suc depth
+      same = grind
+
+mod _ (loose strict : Wrapping) (all : AllowsAll loose strict) where
+  from_start : (level : ℕ) → 0 + level ≡ level
+  from_start level = grind
+
+  pub same_depth : loose.lists ≡ strict.lists
+  same_depth = sym (sym (from_start strict.lists)
+      ∙ allowed_inside loose named strict.lists 0 (all _ (allows_inside strict named strict.lists 0 (grind) (from_start strict.lists))))
+
+  pub null_follows : (level : ℕ) → level ≤ strict.lists → requires strict level ≡ false → requires loose level ≡ false
+  null_follows level fits is = ap (requires loose) (sym (from_start level))
+      ∙ allowed_inside loose null level 0
+          (all _ (allows_inside strict null level 0 (grind (fits)) (ap (requires strict) (from_start level) ∙ is)))
+
+-- The last bit of a number that was shifted.
+pub bit_of : (word bit : ℕ) → eqb (bit_and (word / (2 ^ bit)) 1) 1 ≡ test_bit word bit
+bit_of word bit = grind (bit_and-one, test_bit_def)
+
+pub found_at : {definitions : List Definition} {position : ℕ} {definition : Definition}
+    → get_elem? definitions position ≡ some definition → Among definition definitions
+found_at {definitions = []} is = absurd (none-ne-some _ is)
+found_at {definitions = first ∷ rest} {position = zero} is = inl (sym (some-injective _ _ is))
+found_at {definitions = first ∷ rest} {position = suc position} is = inr (found_at {position = position} is)
