@@ -1195,7 +1195,7 @@ func (r *Router) setupTelemetry(ctx context.Context) error {
 			connect.WithSendGzip(),
 		)
 		ge, err := graphqlmetrics.NewGraphQLMetricsExporter(
-			r.logger,
+			r.logger.With(zap.String("collector_endpoint", r.graphqlMetricsConfig.CollectorEndpoint)),
 			client,
 			r.graphApiToken,
 			exporter.NewDefaultExporterSettings(),
@@ -1205,7 +1205,13 @@ func (r *Router) setupTelemetry(ctx context.Context) error {
 		}
 		r.gqlMetricsExporter = ge
 
-		r.logger.Info("GraphQL schema coverage metrics enabled")
+		r.logger.Info(graphqlmetrics.LogPrefix+"GraphQL schema coverage metrics enabled",
+			zap.String("collector_endpoint", r.graphqlMetricsConfig.CollectorEndpoint),
+		)
+	} else {
+		r.logger.Info(graphqlmetrics.LogPrefix+"GraphQL schema coverage metrics disabled, no schema usage will be sent",
+			zap.Bool("graph_token_provided", r.graphApiToken != ""),
+		)
 	}
 
 	// Create Prometheus metrics exporter for schema field usage
