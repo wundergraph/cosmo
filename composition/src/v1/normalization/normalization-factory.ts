@@ -56,11 +56,13 @@ import {
 import {
   BASE_SCALARS,
   DIRECTIVE_DEFINITION_BY_NAME,
+  MAX_OR_POLICIES,
   MAX_OR_SCOPES,
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
+import { newAuthorizationData, newFieldAuthorizationData } from '../utils/authorization';
+import { reduceScopes, type ScopesResult } from '../utils/scopes';
 import {
-  addScopes,
   fieldDatasToSimpleFieldDatas,
   isCompositeOutputNodeKind,
   isObjectDefinitionData,
@@ -68,8 +70,6 @@ import {
   isUnionDefinitionData,
   kindToConvertedTypeString,
   mapToArrayOfValues,
-  newAuthorizationData,
-  newFieldAuthorizationData,
 } from '../utils/utils';
 import {
   blankCacheTagFormatErrorMessage,
@@ -166,6 +166,7 @@ import {
   nonRootFieldCacheTagErrorMessage,
   oneOfRequiredFieldsError,
   operationDefinitionError,
+  orPoliciesLimitError,
   orScopesLimitError,
   selfImplementationError,
   semanticNonNullArgumentErrorMessage,
@@ -219,8 +220,10 @@ import {
 } from '../../router-configuration/types';
 import { printTypeNode } from '@graphql-tools/merge';
 import {
+  coercedScopesArgumentWarning,
   composedOneOfDirectiveWarning,
   consumerInactiveThresholdInvalidValueWarning,
+  emptyScopeAlternativeWarning,
   externalEntityExtensionKeyFieldWarning,
   externalInterfaceFieldsWarning,
   fieldAlreadyProvidedWarning,
@@ -367,6 +370,8 @@ import {
   OPERATION_TO_DEFAULT,
   OVERRIDE,
   PARTIAL_CACHE_LOAD,
+  POLICIES,
+  POLICY,
   PROPAGATE,
   PROVIDER_ID,
   PROVIDER_TYPE_KAFKA,
@@ -421,12 +426,12 @@ import {
   type ComposeDirectiveNode,
   type ConditionalFieldSetValidationResult,
   type EntityCacheDirectiveNode,
+  type ExtractAuthorizationRequirementsParams,
   type ExtractDirectiveArgumentDataResult,
   type FieldSetData,
   type HandleCostDirectiveParams,
   type HandleListSizeDirectiveParams,
   type HandleOverrideDirectiveParams,
-  type HandleRequiresScopesDirectiveParams,
   type HandleSemanticNonNullDirectiveParams,
   type KeyFieldSetData,
   type LinkImportData,
@@ -450,6 +455,7 @@ import {
   type TypeName,
 } from '../../types/types';
 import {
+  type CoerceAuthorizationArgumentParams,
   type GetFieldSetParentParams,
   type HandleFieldInheritableDirectivesParams,
   type HandleNonExternalConditionalFieldParams,
@@ -531,6 +537,7 @@ export class NormalizationFactory {
   interfaceImplementationTypeNamesByInterfaceTypeName = new Map<InterfaceTypeName, Set<InterfaceTypeName>>();
   internalGraph: Graph;
   invalidConfigureDescriptionNodeDatas: Array<NodeData> = [];
+  invalidORPoliciesCoords = new Set<string>();
   invalidORScopesCoords = new Set<string>();
   invalidRepeatedDirectiveNameByCoords = new Map<string, Set<string>>();
   isParentObjectExternal = false;
@@ -699,6 +706,7 @@ export class NormalizationFactory {
     const isField = isFieldData(data);
     const isListSize = directiveName === LIST_SIZE;
     const isOverride = directiveName === OVERRIDE;
+    const isPolicy = directiveName === POLICY;
     const isRequiresScopes = directiveName === REQUIRES_SCOPES;
     const isSemanticNonNull = directiveName === SEMANTIC_NON_NULL;
     if (!directiveNode.arguments || directiveNode.arguments.length < 1) {
@@ -737,7 +745,7 @@ export class NormalizationFactory {
     const definedArgumentNames = new Set<ArgumentName>();
     const duplicateArgumentNames = new Set<ArgumentName>();
     const unexpectedArgumentNames = new Set<ArgumentName>();
-    const requiredScopes: Array<Set<string>> = [];
+    let requirements: Array<Set<string>> = [];
     for (const argumentNode of directiveNode.arguments) {
       const argumentName = argumentNode.name.value;
       if (definedArgumentNames.has(argumentName)) {
@@ -798,15 +806,28 @@ export class NormalizationFactory {
         });
         continue;
       }
-      if (!isRequiresScopes || argumentName !== SCOPES) {
+      const isScopesArgument = isRequiresScopes && argumentName === SCOPES;
+      const isPoliciesArgument = isPolicy && argumentName === POLICIES;
+      if (!isScopesArgument && !isPoliciesArgument) {
         continue;
       }
-      this.extractRequiredScopes({
+      const result = this.extractAuthorizationRequirements({
         directiveCoords,
-        // Casts are safe because invalid arguments would short circuit
-        orScopes: (argumentNode.value as ListValueNode).values,
-        requiredScopes,
+        directiveName,
+        requirementNodes: this.#coerceAuthorizationArgument({
+          argumentName,
+          value: argumentNode.value,
+          directiveCoords,
+          directiveName,
+        }),
       });
+      if (result.success) {
+        requirements = result.scopes;
+      } else if (isPolicy) {
+        this.invalidORPoliciesCoords.add(directiveCoords);
+      } else if (isRequiresScopes) {
+        this.invalidORScopesCoords.add(directiveCoords);
+      }
     }
     if (isCost) {
       this.handleCostDirective({ data, directiveCoords, directiveNode, errorMessages });
@@ -829,21 +850,25 @@ export class NormalizationFactory {
         undefinedRequiredArgumentsErrorMessage(directiveName, requiredArgumentNames, undefinedArgumentNames),
       );
     }
-    if (errorMessages.length > 0 || !isRequiresScopes) {
+    if (!isRequiresScopes && !isPolicy) {
       return errorMessages;
     }
+    if (errorMessages.length > 0) {
+      return errorMessages;
+    }
+    const requirementsKey = isPolicy ? 'requiredPolicies' : 'requiredScopes';
     const parentAuthorizationData = getValueOrDefault(this.authorizationDataByParentTypeName, parentTypeName, () =>
       newAuthorizationData(parentTypeName),
     );
     if (data.kind !== Kind.FIELD_DEFINITION) {
       this.parentTypeNamesWithAuthDirectives.add(parentTypeName);
-      parentAuthorizationData.requiredScopes.push(...requiredScopes);
+      parentAuthorizationData[requirementsKey].push(...requirements);
     } else {
       const fieldAuthData = getValueOrDefault(parentAuthorizationData.fieldAuthDataByFieldName, data.name, () =>
         newFieldAuthorizationData(data.name),
       );
-      fieldAuthData.inheritedData.requiredScopes.push(...requiredScopes);
-      fieldAuthData.originalData.requiredScopes.push(...requiredScopes);
+      fieldAuthData.inheritedData[requirementsKey].push(...requirements);
+      fieldAuthData.originalData[requirementsKey].push(...requirements);
     }
     return errorMessages;
   }
@@ -3118,21 +3143,59 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
-  extractRequiredScopes({ directiveCoords, orScopes, requiredScopes }: HandleRequiresScopesDirectiveParams) {
-    if (orScopes.length > MAX_OR_SCOPES) {
-      this.invalidORScopesCoords.add(directiveCoords);
-      return;
-    }
-    for (const scopes of orScopes) {
-      const newANDScopes = new Set<string>();
-      for (const scope of (scopes as ListValueNode).values) {
-        newANDScopes.add((scope as StringValueNode).value);
-      }
-      if (newANDScopes.size < 1) {
+  #coerceAuthorizationArgument({
+    argumentName,
+    value,
+    directiveCoords,
+    directiveName,
+  }: CoerceAuthorizationArgumentParams): ReadonlyArray<ListValueNode> {
+    const groups = value.kind === Kind.LIST ? value.values : [value];
+    let coerced: ConstValueNode[] | undefined;
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      if (group.kind === Kind.LIST) {
+        coerced?.push(group);
         continue;
       }
-      addScopes(requiredScopes, newANDScopes);
+      coerced ??= groups.slice(0, i);
+      coerced.push({ kind: Kind.LIST, values: [group] });
     }
+    if (coerced) {
+      this.warnings.push(
+        coercedScopesArgumentWarning({
+          argumentName,
+          coords: directiveCoords,
+          directiveName,
+          subgraphName: this.subgraphName,
+          originalValue: print(value),
+          coercedValue: print({ kind: Kind.LIST, values: coerced }),
+        }),
+      );
+    }
+    return (coerced ?? groups) as ReadonlyArray<ListValueNode>;
+  }
+
+  extractAuthorizationRequirements({
+    directiveCoords,
+    directiveName,
+    requirementNodes,
+  }: ExtractAuthorizationRequirementsParams): ScopesResult {
+    const alternatives: Array<Set<string>> = [];
+    for (const { values } of requirementNodes) {
+      // An empty set would discard every other alternative during reduction.
+      if (values.length === 0) {
+        continue;
+      }
+      const scopes = new Set<string>();
+      for (const scope of values) {
+        scopes.add((scope as StringValueNode).value);
+      }
+      alternatives.push(scopes);
+    }
+    if (alternatives.length < requirementNodes.length) {
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName, directiveName));
+    }
+    return reduceScopes(alternatives, MAX_OR_SCOPES);
   }
 
   getKafkaPublishConfiguration(
@@ -5018,6 +5081,9 @@ export class NormalizationFactory {
     }
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
+    }
+    if (this.invalidORPoliciesCoords.size > 0) {
+      this.errors.push(orPoliciesLimitError(MAX_OR_POLICIES, [...this.invalidORPoliciesCoords]));
     }
     /*
      * Sometimes an @openfed__configureDescription directive is defined before a description is, e.g., on an extension.

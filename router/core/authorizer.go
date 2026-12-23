@@ -9,6 +9,7 @@ import (
 
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/pkg/authentication"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
@@ -22,6 +23,7 @@ type CosmoAuthorizerOptions struct {
 	// EnablePreFetchFieldAuthorization authorizes protected fields in a single batch before any
 	// subgraph fetch runs, instead of filtering them out of the response afterwards.
 	EnablePreFetchFieldAuthorization bool
+	PolicyDecider                    PolicyDecider
 }
 
 func NewCosmoAuthorizer(opts *CosmoAuthorizerOptions) *CosmoAuthorizer {
@@ -29,16 +31,19 @@ func NewCosmoAuthorizer(opts *CosmoAuthorizerOptions) *CosmoAuthorizer {
 		fieldConfigurations:              opts.FieldConfigurations,
 		rejectUnauthorized:               opts.RejectOperationIfUnauthorized,
 		enablePreFetchFieldAuthorization: opts.EnablePreFetchFieldAuthorization,
+		policyDecider:                    opts.PolicyDecider,
 	}
 }
 
-// CosmoAuthorizer enforces field-level authorization (@authenticated and @requiresScopes) against
-// the scopes of the authenticated request. It implements resolve.Authorizer and, when pre-fetch
-// field authorization is enabled, resolve.BatchAuthorizer.
+// CosmoAuthorizer enforces field-level authorization (@authenticated, @requiresScopes and @policy). It checks
+// scopes against the scopes of the authenticated request, and policies against the policies that the policy
+// decider granted. It implements resolve.Authorizer and, when pre-fetch field authorization is enabled,
+// resolve.BatchAuthorizer.
 type CosmoAuthorizer struct {
 	fieldConfigurations              []*nodev1.FieldConfiguration
 	rejectUnauthorized               bool
 	enablePreFetchFieldAuthorization bool
+	policyDecider                    PolicyDecider
 }
 
 // IsPreFetchFieldAuthorizationEnabled reports whether the engine should authorize protected fields
@@ -51,7 +56,7 @@ func (a *CosmoAuthorizer) IsPreFetchFieldAuthorizationEnabled() bool {
 // should be rendered into the response extensions.
 func (a *CosmoAuthorizer) HasResponseExtensionData(ctx *resolve.Context) bool {
 	extension := a.getAuthorizationExtension(ctx)
-	return extension != nil && len(extension.MissingScopes) > 0
+	return extension != nil && (len(extension.MissingScopes) > 0 || len(extension.MissingPolicies) > 0)
 }
 
 // RenderResponseExtension writes the collected authorization extension (missing and actual scopes)
@@ -96,16 +101,14 @@ func (a *CosmoAuthorizer) handleRejectUnauthorized(result *resolve.Authorization
 // which matters for mutations where filtering the response afterwards would not stop the write.
 func (a *CosmoAuthorizer) AuthorizePreFetch(ctx *resolve.Context, dataSourceID string, input json.RawMessage, coordinate resolve.GraphCoordinate) (result *resolve.AuthorizationDeny, err error) {
 	isAuthenticated, actual := a.getAuth(ctx.Context())
-	required := a.requiredScopesForField(coordinate)
-	return a.handleRejectUnauthorized(a.validateScopes(ctx, coordinate, required, isAuthenticated, actual))
+	return a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, isAuthenticated, actual))
 }
 
 // AuthorizeObjectField authorizes a field against the already-fetched response object. A deny filters
 // the field out of the response but cannot prevent the fetch.
 func (a *CosmoAuthorizer) AuthorizeObjectField(ctx *resolve.Context, dataSourceID string, object json.RawMessage, coordinate resolve.GraphCoordinate) (result *resolve.AuthorizationDeny, err error) {
 	isAuthenticated, actual := a.getAuth(ctx.Context())
-	required := a.requiredScopesForField(coordinate)
-	return a.handleRejectUnauthorized(a.validateScopes(ctx, coordinate, required, isAuthenticated, actual))
+	return a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, isAuthenticated, actual))
 }
 
 // AuthorizeFields authorizes every protected field coordinate of an operation in one call, before any
@@ -116,8 +119,7 @@ func (a *CosmoAuthorizer) AuthorizeFields(ctx *resolve.Context, coordinates []re
 	isAuthenticated, actual := a.getAuth(ctx.Context())
 
 	for i, coordinate := range coordinates {
-		required := a.requiredScopesForField(coordinate)
-		deny, err := a.handleRejectUnauthorized(a.validateScopes(ctx, coordinate, required, isAuthenticated, actual))
+		deny, err := a.handleRejectUnauthorized(a.validateAuthorization(ctx, coordinate, isAuthenticated, actual))
 		if err != nil {
 			return nil, err
 		}
@@ -138,6 +140,44 @@ func (a *CosmoAuthorizer) AuthorizeFields(ctx *resolve.Context, coordinates []re
 	return decisions, nil
 }
 
+// validateAuthorization checks the policies of a field first, then its authentication and its scopes.
+// Policy grants do not imply authentication, so a field with policies only skips the authentication check.
+func (a *CosmoAuthorizer) validateAuthorization(ctx *resolve.Context, coordinate resolve.GraphCoordinate, isAuthenticated bool, actual []string) *resolve.AuthorizationDeny {
+	authorization := a.authorizationForField(coordinate)
+	policies, scopes := authorization.GetRequiredOrPolicies(), authorization.GetRequiredOrScopes()
+	needsToken := len(scopes) > 0 || authorization.GetRequiresAuthentication()
+	if len(policies) > 0 {
+		if deny := a.validatePolicies(ctx, coordinate, policies, actual); deny != nil {
+			return deny
+		}
+		if !needsToken {
+			return nil
+		}
+	} else if !needsToken {
+		if policyRulesOnly, _ := ctx.Context().Value(policyRulesOnlyKey{}).(bool); policyRulesOnly {
+			return nil
+		}
+	}
+	return a.validateScopes(ctx, coordinate, scopes, isAuthenticated, actual)
+}
+
+// validatePolicies checks the policies that the policy decider granted against a field's required
+// policies, an OR of ANDs like the required scopes. Denials are recorded via addPolicyDenial.
+func (a *CosmoAuthorizer) validatePolicies(ctx *resolve.Context, coordinate resolve.GraphCoordinate, requiredOrPolicies []*nodev1.Policies, actual []string) *resolve.AuthorizationDeny {
+	granted, _ := ctx.Context().Value(grantedPoliciesKey{}).([]string)
+	required := make([][]string, 0, len(requiredOrPolicies))
+	for _, group := range requiredOrPolicies {
+		required = append(required, group.GetRequiredAndPolicies())
+	}
+	if a.satisfiesAnyGroup(required, granted) {
+		return nil
+	}
+	a.addPolicyDenial(ctx, coordinate, required, granted, actual)
+	return &resolve.AuthorizationDeny{
+		Reason: "missing policies",
+	}
+}
+
 // validateScopes checks the actual scopes against a field's required scopes. requiredOrScopes is a
 // disjunction: the field is authorized if all scopes of any one entry are present (OR of ANDs). An
 // unauthenticated request is always denied; a field with no required scopes is allowed. Denials are
@@ -154,13 +194,7 @@ func (a *CosmoAuthorizer) validateScopes(ctx *resolve.Context, coordinate resolv
 	if hasWildcardScope(ctx.Context()) {
 		return nil
 	}
-WithNext:
-	for _, requiredOrScope := range requiredOrScopes {
-		for i := range requiredOrScope.RequiredAndScopes {
-			if !slices.Contains(actual, requiredOrScope.RequiredAndScopes[i]) {
-				continue WithNext
-			}
-		}
+	if a.satisfiesAnyGroup(a.requiredAndScopes(requiredOrScopes), actual) {
 		return nil
 	}
 	a.addMissingScopes(ctx, coordinate, requiredOrScopes, actual)
@@ -195,6 +229,39 @@ func (a *CosmoAuthorizer) addMissingScopes(ctx *resolve.Context, coordinate reso
 	extension.mux.Unlock()
 }
 
+// addPolicyDenial records a field that its policies denied, the granted policies and the request's actual
+// scopes on the authorization extension context, deduplicating by coordinate. It is a no-op when no
+// extension context is attached.
+func (a *CosmoAuthorizer) addPolicyDenial(ctx *resolve.Context, coordinate resolve.GraphCoordinate, required [][]string, granted, actual []string) {
+	extensionCtx := ctx.Context().Value(authorizationExtensionKey{})
+	if extensionCtx == nil {
+		return
+	}
+	authCtx := extensionCtx.(*authorizationExtensionCtx)
+	authCtx.mux.Lock()
+	defer authCtx.mux.Unlock()
+	if authCtx.extension.ActualScopes == nil {
+		authCtx.extension.ActualScopes = actual
+		if len(actual) == 0 {
+			authCtx.extension.ActualScopes = []string{}
+		}
+	}
+	if authCtx.extension.GrantedPolicies == nil {
+		authCtx.extension.GrantedPolicies = granted
+	}
+	// The loader and the resolvable report the same field with different HasAuthorizationRule flags,
+	// so the comparison takes the type and the field only.
+	if slices.ContainsFunc(authCtx.extension.MissingPolicies, func(existing MissingPoliciesError) bool {
+		return existing.Coordinate.TypeName == coordinate.TypeName && existing.Coordinate.FieldName == coordinate.FieldName
+	}) {
+		return
+	}
+	authCtx.extension.MissingPolicies = append(authCtx.extension.MissingPolicies, MissingPoliciesError{
+		Coordinate:         coordinate,
+		RequiredOrPolicies: required,
+	})
+}
+
 // getAuthorizationExtension returns the authorization extension accumulated on the context, or nil if
 // none was attached via WithAuthorizationExtension.
 func (a *CosmoAuthorizer) getAuthorizationExtension(ctx *resolve.Context) *AuthorizationExtension {
@@ -226,6 +293,17 @@ func WithAuthorizationExtension(ctx *resolve.Context) *resolve.Context {
 type AuthorizationExtension struct {
 	MissingScopes []MissingScopesError `json:"missingScopes,omitempty"`
 	ActualScopes  []string             `json:"actualScopes"`
+	// MissingPolicies lists the fields that their policies denied.
+	MissingPolicies []MissingPoliciesError `json:"missingPolicies,omitempty"`
+	// GrantedPolicies lists the policies that the policy decider granted to the request.
+	// It is omitted when the decider granted no policy.
+	GrantedPolicies []string `json:"grantedPolicies,omitempty"`
+}
+
+// MissingPoliciesError reports a field that was denied and the policies it required (an OR of ANDs).
+type MissingPoliciesError struct {
+	Coordinate         resolve.GraphCoordinate `json:"coordinate"`
+	RequiredOrPolicies [][]string              `json:"required"`
 }
 
 // MissingScopesError reports a field that was denied and the scopes it required (an OR of ANDs).
@@ -255,13 +333,81 @@ func (a *CosmoAuthorizer) requiredAndScopes(requiredOrScopes []*nodev1.Scopes) [
 	return result
 }
 
-// requiredScopesForField returns the required-or-scopes configured for a field coordinate, or nil when
-// the field has no authorization configuration.
-func (a *CosmoAuthorizer) requiredScopesForField(coordinate resolve.GraphCoordinate) []*nodev1.Scopes {
+// authorizationForField returns the authorization configuration of a field coordinate, or nil when the
+// field has none.
+func (a *CosmoAuthorizer) authorizationForField(coordinate resolve.GraphCoordinate) *nodev1.AuthorizationConfiguration {
 	for i := range a.fieldConfigurations {
 		if a.fieldConfigurations[i].TypeName == coordinate.TypeName && a.fieldConfigurations[i].FieldName == coordinate.FieldName {
-			return a.fieldConfigurations[i].AuthorizationConfiguration.RequiredOrScopes
+			return a.fieldConfigurations[i].AuthorizationConfiguration
 		}
 	}
 	return nil
+}
+
+// satisfiesAnyGroup reports whether actual holds all values of at least one group of required (OR of ANDs).
+func (a *CosmoAuthorizer) satisfiesAnyGroup(required [][]string, actual []string) bool {
+next:
+	for _, group := range required {
+		for _, value := range group {
+			if !slices.Contains(actual, value) {
+				continue next
+			}
+		}
+		return true
+	}
+	return false
+}
+
+type grantedPoliciesKey struct{}
+
+// policyRulesOnlyKey holds true for an operation whose authorization rules are all policy rules,
+// so no rule of the operation needs a token.
+type policyRulesOnlyKey struct{}
+
+// decidePolicies asks the policy decider once for all policies of the operation and stores the
+// granted policies on the returned context, where the per-field checks read them. It also stores
+// whether the operation has policy rules only.
+func (a *CosmoAuthorizer) decidePolicies(ctx context.Context, prepared plan.Plan) (context.Context, error) {
+	var info *resolve.GraphQLResponseInfo
+	switch p := prepared.(type) {
+	case *plan.SynchronousResponsePlan:
+		info = p.Response.Info
+	case *plan.SubscriptionResponsePlan:
+		info = p.Response.Response.Info
+	case *plan.DeferResponsePlan:
+		info = p.Response.Response.Info
+	}
+	// An operation with no protected field needs no decision. The field checks read a missing value as no
+	// grants and as false, so the context needs no values.
+	if info == nil || len(info.AuthorizationCoordinates) == 0 {
+		return ctx, nil
+	}
+	var required []string
+	policyRulesOnly := true
+	for _, coordinate := range info.AuthorizationCoordinates {
+		authorization := a.authorizationForField(coordinate.Coordinate)
+		requiredOrPolicies := authorization.GetRequiredOrPolicies()
+		if len(requiredOrPolicies) == 0 || len(authorization.GetRequiredOrScopes()) > 0 || authorization.GetRequiresAuthentication() {
+			policyRulesOnly = false
+		}
+		for _, group := range requiredOrPolicies {
+			required = append(required, group.GetRequiredAndPolicies()...)
+		}
+	}
+	slices.Sort(required)
+	required = slices.Compact(required)
+	var granted []string
+	if len(required) > 0 && a.policyDecider != nil {
+		decided, err := a.policyDecider.Decide(ctx, required)
+		if err != nil {
+			return ctx, err
+		}
+		// A decider can return more than the required policies, and the response extension shows the
+		// granted ones to the client. The filter runs on a clone, because the decider owns its slice.
+		granted = slices.DeleteFunc(slices.Clone(decided), func(policy string) bool {
+			return !slices.Contains(required, policy)
+		})
+	}
+	ctx = context.WithValue(ctx, grantedPoliciesKey{}, granted)
+	return context.WithValue(ctx, policyRulesOnlyKey{}, policyRulesOnly), nil
 }

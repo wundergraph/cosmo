@@ -7,6 +7,7 @@ import type {
   TypeName,
 } from '../../../types/types';
 import { type AuthorizationData, type EntityData } from '../../../schema-building/types/types';
+import { getRenamedRootTypeName, isInterfaceDefinitionData } from '../../../schema-building/utils';
 import type { InternalSubgraph, Subgraph } from '../../../subgraph/types';
 import type { Warning } from '../../../warnings/types';
 import type { BatchNormalizeParams } from '../types/params';
@@ -20,15 +21,17 @@ import {
   nonEqualComposeDirectiveMajorVersionError,
   nonEqualCoreFeatureComposeDirectiveError,
   noSubgraphNameError,
+  orPoliciesLimitError,
   orScopesLimitError,
   subgraphValidationError,
   unknownSubgraphNameError,
 } from '../../../errors/errors';
-import { subtractSet, upsertAuthorizationData, upsertEntityData } from '../../utils/utils';
+import { upsertAuthorizationDataBatch } from '../../utils/authorization';
+import { subtractSet, upsertEntityData } from '../../utils/utils';
 import { addIterableToSet, getOrThrowError, getValueOrDefault, mergeSetValueMap } from '../../../utils/utils';
 import { upsertFederatedDirectiveData } from '../utils';
 import { invalidOverrideTargetSubgraphNameWarning } from '../../warnings/warnings';
-import { MAX_OR_SCOPES } from '../../constants/constants';
+import { MAX_OR_POLICIES, MAX_OR_SCOPES } from '../../constants/constants';
 import { normalizeSubgraph } from '../normalization-factory';
 import { type LinkImportData } from '../types/types';
 import { type HandleOverridesParams } from './types/params';
@@ -49,6 +52,7 @@ export class BatchNormalizer {
   overrideSourceSubgraphNamesByFieldCoords = new Map<string, Array<SubgraphName>>();
   duplicateOverriddenFieldCoords = new Set<string>();
   subgraphNames = new Set<SubgraphName>();
+  invalidORPoliciesCoords = new Set<string>();
   invalidORScopesCoords = new Set<string>();
   fieldCoordsByNamedTypeName = new Map<TypeName, Set<string>>();
   subgraphs: Array<Subgraph>;
@@ -218,6 +222,8 @@ export class BatchNormalizer {
     }
 
     const internalGraph = new Graph();
+    const declarations: AuthorizationData[] = [];
+    const federatedImplementationsByInterfaceName = new Map<InterfaceTypeName, Set<TypeName>>();
     for (const subgraph of this.subgraphs) {
       const subgraphName = subgraph.name;
       const normalizationResult = normalizeSubgraph({
@@ -236,14 +242,37 @@ export class BatchNormalizer {
 
       this.handleLinkImports(normalizationResult.importDataByDirectiveName);
 
+      // Resolve root names before merging subgraphs. A name such as Root can denote the query root in
+      // one subgraph and an unrelated object in another.
+      const { operationTypes } = normalizationResult;
       for (const authorizationData of normalizationResult.authorizationDataByParentTypeName.values()) {
-        upsertAuthorizationData(this.authorizationDataByParentTypeName, authorizationData, this.invalidORScopesCoords);
+        const typeName = getRenamedRootTypeName(authorizationData.typeName, operationTypes);
+        declarations.push(
+          typeName === authorizationData.typeName ? authorizationData : { ...authorizationData, typeName },
+        );
       }
       for (const [namedTypeName, fieldCoords] of normalizationResult.fieldCoordsByNamedTypeName) {
+        const returnTypeName = getRenamedRootTypeName(namedTypeName, operationTypes);
         addIterableToSet({
           source: fieldCoords,
-          target: getValueOrDefault(this.fieldCoordsByNamedTypeName, namedTypeName, () => new Set<string>()),
+          target: getValueOrDefault(this.fieldCoordsByNamedTypeName, returnTypeName, () => new Set<string>()),
         });
+      }
+      // Index implementations by their federated names for authorization. Validation and entity metadata
+      // still use the local type names in concreteTypeNamesByAbstractTypeName.
+      for (const [abstractTypeName, concreteTypeNames] of normalizationResult.concreteTypeNamesByAbstractTypeName) {
+        const abstractType = normalizationResult.parentDefinitionDataByTypeName.get(abstractTypeName);
+        if (abstractType && !isInterfaceDefinitionData(abstractType)) {
+          continue;
+        }
+        const implementations = getValueOrDefault(
+          federatedImplementationsByInterfaceName,
+          abstractTypeName,
+          () => new Set<TypeName>(),
+        );
+        for (const concreteTypeName of concreteTypeNames) {
+          implementations.add(getRenamedRootTypeName(concreteTypeName, operationTypes));
+        }
       }
       mergeSetValueMap({
         source: normalizationResult.concreteTypeNamesByAbstractTypeName,
@@ -270,8 +299,17 @@ export class BatchNormalizer {
         subgraphName,
       });
     }
+    upsertAuthorizationDataBatch({
+      authorizationDataByParentTypeName: this.authorizationDataByParentTypeName,
+      declarations,
+      invalidORScopesCoords: this.invalidORScopesCoords,
+      invalidORPoliciesCoords: this.invalidORPoliciesCoords,
+    });
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
+    }
+    if (this.invalidORPoliciesCoords.size > 0) {
+      this.errors.push(orPoliciesLimitError(MAX_OR_POLICIES, [...this.invalidORPoliciesCoords]));
     }
     if (this.duplicateOverriddenFieldCoords.size > 0) {
       const duplicateOverriddenFieldErrorMessages: string[] = [];
@@ -323,6 +361,7 @@ export class BatchNormalizer {
       entityDataByTypeName: this.entityDataByTypeName,
       executableDirectiveDatasByName: this.executableDirectiveDatasByName,
       federatedDirectiveDataByName: this.federatedDirectiveDataByName,
+      federatedImplementationsByInterfaceName,
       fieldCoordsByNamedTypeName: this.fieldCoordsByNamedTypeName,
       interfaceImplementationTypeNamesByInterfaceTypeName: this.interfaceImplementationTypeNamesByInterfaceTypeName,
       internalSubgraphByName: this.internalSubgraphBySubgraphName,

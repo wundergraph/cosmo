@@ -800,7 +800,18 @@ type AuthorizationConfiguration struct {
 	// batch call before any subgraph fetch executes (scope-only, independent of the returned data),
 	// instead of filtering them out of the response after the fetch. This avoids fetching data that the
 	// client is not authorized to see.
-	EnablePreFetchFieldAuthorization bool `yaml:"enable_pre_fetch_field_authorization" envDefault:"false" env:"ENABLE_PRE_FETCH_FIELD_AUTHORIZATION"`
+	EnablePreFetchFieldAuthorization bool                `yaml:"enable_pre_fetch_field_authorization" envDefault:"false" env:"ENABLE_PRE_FETCH_FIELD_AUTHORIZATION"`
+	Policies                         PolicyConfiguration `yaml:"policies"`
+}
+
+// PolicyConfiguration configures the decision sources for fields with @policy.
+type PolicyConfiguration struct {
+	Module PolicyModuleConfiguration `yaml:"module"`
+}
+
+// PolicyModuleConfiguration enables the custom module that implements core.PolicyDecisionHandler as the decision source.
+type PolicyModuleConfiguration struct {
+	Enabled bool `yaml:"enabled" envDefault:"false" env:"AUTHORIZATION_POLICIES_MODULE_ENABLED"`
 }
 
 type RateLimitConfiguration struct {
