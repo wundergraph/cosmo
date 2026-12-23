@@ -426,13 +426,6 @@ export class SchemaCheckRepository {
     return result[0].id;
   }
 
-  // Usage stored before the federated graph was tracked has no graph id, so it is kept for every graph of the check
-  private operationUsageOfFederatedGraph(federatedGraphId: string) {
-    return or(
-      eq(schema.schemaCheckChangeActionOperationUsage.federatedGraphId, federatedGraphId),
-      isNull(schema.schemaCheckChangeActionOperationUsage.federatedGraphId),
-    );
-  }
 
   /**
    * Returns the operations of the given federated graph that are affected by the breaking changes of a check.
@@ -495,7 +488,7 @@ export class SchemaCheckRepository {
         .where(
           and(
             inArray(schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId, changeActionIds),
-            this.operationUsageOfFederatedGraph(federatedGraphId),
+            eq(schema.schemaCheckChangeActionOperationUsage.federatedGraphId, federatedGraphId),
             ...conditions,
           ),
         )
@@ -558,7 +551,7 @@ export class SchemaCheckRepository {
         .where(
           and(
             inArray(schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId, changeActionIds),
-            this.operationUsageOfFederatedGraph(federatedGraphId),
+            eq(schema.schemaCheckChangeActionOperationUsage.federatedGraphId, federatedGraphId),
             ...conditions,
           ),
         )
