@@ -46,6 +46,10 @@ export const ChangesTable = ({
   const { checkId, slug } = useCheckParams();
   const { pageSize: limit, offset } = usePaginationParams();
 
+  if (changes.length === 0) {
+    return <p className="py-4 text-center text-sm text-muted-foreground">No changes found</p>;
+  }
+
   return (
     <TableWrapper>
       <Table>
