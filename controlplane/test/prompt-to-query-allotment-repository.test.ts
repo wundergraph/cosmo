@@ -5,7 +5,7 @@ import { Redis } from 'ioredis';
 import { pino } from 'pino';
 import postgres from 'postgres';
 import Redlock from 'redlock';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { RunMigration } from '../src/core/migrate.js';
 import {
   organizationResetWindowSeconds,
@@ -26,6 +26,11 @@ async function reserveRequests(repo: PromptToQueryAllotmentRepository, userId: s
 /** The requests left after a reservation, `undefined` when no limit applies, or `false` when it was refused. */
 function remainingAfter(result: RequestReservationResult) {
   return result.ok ? result.reservation?.remaining : false;
+}
+
+/** Stands in for `Redlock.using`: runs the routine, its last argument, without taking a lock. */
+function runWithoutLock(...args: unknown[]) {
+  return (args.at(-1) as () => Promise<unknown>)();
 }
 
 describe('PromptToQueryAllotmentRepository', () => {
@@ -54,6 +59,12 @@ describe('PromptToQueryAllotmentRepository', () => {
 
   function repositoryFor(organizationId: string, defaultBillingPlanId?: string) {
     return new PromptToQueryAllotmentRepository(logger, db, organizationId, lockAdapter, defaultBillingPlanId);
+  }
+
+  /** A repository whose Redis lock never excludes other requests, as when the lock is lost during a transaction. */
+  function repositoryWithoutRedisLock(organizationId: string) {
+    const lostLockAdapter = Object.assign(new Redlock([redis]), { using: runWithoutLock }) as Redlock;
+    return new PromptToQueryAllotmentRepository(logger, db, organizationId, lostLockAdapter, undefined);
   }
 
   async function createPlan(promptToQueryLimit: number) {
@@ -469,6 +480,60 @@ describe('PromptToQueryAllotmentRepository', () => {
 
     expect(results.filter((result) => result.ok)).toHaveLength(5);
     expect((await organizationUsageOf(organizationId)).used).toBe(5);
+  });
+
+  test('Concurrent first requests never reserve more requests than the feature limit when the Redis lock is lost', async () => {
+    const organizationId = await createOrganization(5);
+    const { userId, memberId } = await createMember(organizationId);
+    const allotmentId = await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 5 });
+    const repo = repositoryWithoutRedisLock(organizationId);
+
+    const results = await Promise.all(Array.from({ length: 20 }, () => repo.reserveRequest(userId)));
+
+    expect(results.filter((result) => result.ok)).toHaveLength(5);
+    expect((await organizationUsageOf(organizationId)).used).toBe(5);
+    expect((await allotmentUsageOf(allotmentId)).used).toBe(5);
+  });
+
+  test('Concurrent requests in a running window count every reserved request when the Redis lock is lost', async () => {
+    const organizationId = await createOrganization(10);
+    const repo = repositoryWithoutRedisLock(organizationId);
+    await repo.reserveRequest(undefined);
+
+    const results = await Promise.all(Array.from({ length: 20 }, () => repo.reserveRequest(undefined)));
+
+    expect(results.filter((result) => result.ok)).toHaveLength(9);
+    expect((await organizationUsageOf(organizationId)).used).toBe(10);
+  });
+
+  test('A committed reservation is returned and counted once when releasing the usage lock fails', async () => {
+    const organizationId = await createOrganization(5);
+    const release = vi.fn(() => Promise.reject(new Error('redis unavailable')));
+    const failingLockAdapter = Object.assign(new Redlock([redis]), { release });
+    const repo = new PromptToQueryAllotmentRepository(logger, db, organizationId, failingLockAdapter, undefined);
+
+    const result = await repo.reserveRequest(undefined);
+
+    const usage = await organizationUsageOf(organizationId);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      ok: true,
+      reservation: { usages: [{ usageId: usage.id, windowStartedAt: usage.windowStartedAt }], remaining: 4 },
+    });
+    expect(usage.used).toBe(1);
+  });
+
+  test('A reservation whose transaction fails is rejected with the transaction error and not counted', async () => {
+    const organizationId = await createOrganization(5);
+    const transaction = vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('database unavailable'));
+
+    try {
+      await expect(repositoryFor(organizationId).reserveRequest(undefined)).rejects.toThrow('database unavailable');
+    } finally {
+      transaction.mockRestore();
+    }
+
+    expect(await organizationUsageOf(organizationId)).toBeUndefined();
   });
 
   test('A member cannot have a second allotment', async () => {

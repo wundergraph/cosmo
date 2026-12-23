@@ -224,16 +224,38 @@ export class PromptToQueryAllotmentRepository {
   /**
    * Runs `fn` in a transaction that commits before the lock is released. Requests of all members count toward the
    * organization's limit, so there is a single lock for the organization.
+   *
+   * The Redis lock can be lost while the transaction runs, so the transaction also takes a database lock. It covers the
+   * first request too, which has no usage row to lock yet.
+   *
+   * Once the transaction has committed, its result is returned even when the lock cannot be released. The lock then
+   * expires on its own.
    */
-  private withUsageTransaction<Result>(
+  private async withUsageTransaction<Result>(
     fn: (tx: PostgresJsDatabase<typeof schema>) => Promise<Result>,
   ): Promise<Result> {
-    return this.lockAdapter.using(
-      [`controlplane:prompt-to-query-usage:${this.organizationId}`],
-      lockDurationMs,
-      lockRetry,
-      () => this.db.transaction(fn),
-    );
+    const lockKey = `controlplane:prompt-to-query-usage:${this.organizationId}`;
+    const transaction: { committed?: { result: Result } } = {};
+    try {
+      await this.lockAdapter.using([lockKey], lockDurationMs, lockRetry, async () => {
+        const result = await this.db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
+          return fn(tx);
+        });
+        transaction.committed = { result };
+      });
+    } catch (e) {
+      if (!transaction.committed) {
+        throw e;
+      }
+
+      this.logger.warn(
+        { err: e, organizationId: this.organizationId },
+        'Failed to release the Prompt to Query usage lock after the transaction committed',
+      );
+    }
+
+    return transaction.committed!.result;
   }
 
   /** The organization's limit, when it has one, and the allotment of the member, when they have one. */
