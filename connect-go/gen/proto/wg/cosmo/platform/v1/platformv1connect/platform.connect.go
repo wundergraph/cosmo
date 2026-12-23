@@ -685,6 +685,9 @@ const (
 	// PlatformServiceDeletePromptToQueryAllotmentProcedure is the fully-qualified name of the
 	// PlatformService's DeletePromptToQueryAllotment RPC.
 	PlatformServiceDeletePromptToQueryAllotmentProcedure = "/wg.cosmo.platform.v1.PlatformService/DeletePromptToQueryAllotment"
+	// PlatformServiceGetPromptToQueryAllotmentsProcedure is the fully-qualified name of the
+	// PlatformService's GetPromptToQueryAllotments RPC.
+	PlatformServiceGetPromptToQueryAllotmentsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetPromptToQueryAllotments"
 )
 
 // PlatformServiceClient is a client for the wg.cosmo.platform.v1.PlatformService service.
@@ -1092,6 +1095,7 @@ type PlatformServiceClient interface {
 	// Prompt to Query allotments
 	UpsertPromptToQueryAllotment(context.Context, *connect.Request[v1.UpsertPromptToQueryAllotmentRequest]) (*connect.Response[v1.UpsertPromptToQueryAllotmentResponse], error)
 	DeletePromptToQueryAllotment(context.Context, *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error)
+	GetPromptToQueryAllotments(context.Context, *connect.Request[v1.GetPromptToQueryAllotmentsRequest]) (*connect.Response[v1.GetPromptToQueryAllotmentsResponse], error)
 }
 
 // NewPlatformServiceClient constructs a client for the wg.cosmo.platform.v1.PlatformService
@@ -2415,6 +2419,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(platformServiceMethods.ByName("DeletePromptToQueryAllotment")),
 			connect.WithClientOptions(opts...),
 		),
+		getPromptToQueryAllotments: connect.NewClient[v1.GetPromptToQueryAllotmentsRequest, v1.GetPromptToQueryAllotmentsResponse](
+			httpClient,
+			baseURL+PlatformServiceGetPromptToQueryAllotmentsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetPromptToQueryAllotments")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -2637,6 +2647,7 @@ type platformServiceClient struct {
 	finishOnboarding                                   *connect.Client[v1.FinishOnboardingRequest, v1.FinishOnboardingResponse]
 	upsertPromptToQueryAllotment                       *connect.Client[v1.UpsertPromptToQueryAllotmentRequest, v1.UpsertPromptToQueryAllotmentResponse]
 	deletePromptToQueryAllotment                       *connect.Client[v1.DeletePromptToQueryAllotmentRequest, v1.DeletePromptToQueryAllotmentResponse]
+	getPromptToQueryAllotments                         *connect.Client[v1.GetPromptToQueryAllotmentsRequest, v1.GetPromptToQueryAllotmentsResponse]
 }
 
 // CreatePlaygroundScript calls wg.cosmo.platform.v1.PlatformService.CreatePlaygroundScript.
@@ -3775,6 +3786,11 @@ func (c *platformServiceClient) DeletePromptToQueryAllotment(ctx context.Context
 	return c.deletePromptToQueryAllotment.CallUnary(ctx, req)
 }
 
+// GetPromptToQueryAllotments calls wg.cosmo.platform.v1.PlatformService.GetPromptToQueryAllotments.
+func (c *platformServiceClient) GetPromptToQueryAllotments(ctx context.Context, req *connect.Request[v1.GetPromptToQueryAllotmentsRequest]) (*connect.Response[v1.GetPromptToQueryAllotmentsResponse], error) {
+	return c.getPromptToQueryAllotments.CallUnary(ctx, req)
+}
+
 // PlatformServiceHandler is an implementation of the wg.cosmo.platform.v1.PlatformService service.
 type PlatformServiceHandler interface {
 	// PlaygroundScripts
@@ -4180,6 +4196,7 @@ type PlatformServiceHandler interface {
 	// Prompt to Query allotments
 	UpsertPromptToQueryAllotment(context.Context, *connect.Request[v1.UpsertPromptToQueryAllotmentRequest]) (*connect.Response[v1.UpsertPromptToQueryAllotmentResponse], error)
 	DeletePromptToQueryAllotment(context.Context, *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error)
+	GetPromptToQueryAllotments(context.Context, *connect.Request[v1.GetPromptToQueryAllotmentsRequest]) (*connect.Response[v1.GetPromptToQueryAllotmentsResponse], error)
 }
 
 // NewPlatformServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -5499,6 +5516,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithSchema(platformServiceMethods.ByName("DeletePromptToQueryAllotment")),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceGetPromptToQueryAllotmentsHandler := connect.NewUnaryHandler(
+		PlatformServiceGetPromptToQueryAllotmentsProcedure,
+		svc.GetPromptToQueryAllotments,
+		connect.WithSchema(platformServiceMethods.ByName("GetPromptToQueryAllotments")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/wg.cosmo.platform.v1.PlatformService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PlatformServiceCreatePlaygroundScriptProcedure:
@@ -5935,6 +5958,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceUpsertPromptToQueryAllotmentHandler.ServeHTTP(w, r)
 		case PlatformServiceDeletePromptToQueryAllotmentProcedure:
 			platformServiceDeletePromptToQueryAllotmentHandler.ServeHTTP(w, r)
+		case PlatformServiceGetPromptToQueryAllotmentsProcedure:
+			platformServiceGetPromptToQueryAllotmentsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -6810,4 +6835,8 @@ func (UnimplementedPlatformServiceHandler) UpsertPromptToQueryAllotment(context.
 
 func (UnimplementedPlatformServiceHandler) DeletePromptToQueryAllotment(context.Context, *connect.Request[v1.DeletePromptToQueryAllotmentRequest]) (*connect.Response[v1.DeletePromptToQueryAllotmentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.DeletePromptToQueryAllotment is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetPromptToQueryAllotments(context.Context, *connect.Request[v1.GetPromptToQueryAllotmentsRequest]) (*connect.Response[v1.GetPromptToQueryAllotmentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetPromptToQueryAllotments is not implemented"))
 }

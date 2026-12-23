@@ -3930,6 +3930,36 @@ message DeletePromptToQueryAllotmentResponse {
   Response response = 1;
 }
 
+message GetPromptToQueryAllotmentsRequest {
+  Pagination pagination = 1;
+  optional string search = 2;
+}
+
+message PromptToQueryAllotment {
+  int32 limit = 1;
+  int32 reset_window_seconds = 2;
+  // The requests used in the current window.
+  int32 used = 3;
+  // When the current window ends, as an ISO 8601 date. Unset when no window is running, since the next request starts one.
+  optional string resets_at = 4;
+}
+
+message PromptToQueryMemberAllotment {
+  string org_member_user_id = 1;
+  string email = 2;
+  bool active = 3;
+  // Unset when the member has no allotment of their own and shares the organization's limit.
+  optional PromptToQueryAllotment allotment = 4;
+}
+
+message GetPromptToQueryAllotmentsResponse {
+  Response response = 1;
+  repeated PromptToQueryMemberAllotment members = 2;
+  int32 total_count = 3;
+  // The limit that the requests of every member and router count toward. Unset when the organization has no limit.
+  optional PromptToQueryAllotment organization_allotment = 4;
+}
+
 service PlatformService {
   // PlaygroundScripts
   rpc CreatePlaygroundScript(CreatePlaygroundScriptRequest) returns (CreatePlaygroundScriptResponse) {}
@@ -4400,4 +4430,5 @@ service PlatformService {
   // Prompt to Query allotments
   rpc UpsertPromptToQueryAllotment(UpsertPromptToQueryAllotmentRequest) returns (UpsertPromptToQueryAllotmentResponse) {}
   rpc DeletePromptToQueryAllotment(DeletePromptToQueryAllotmentRequest) returns (DeletePromptToQueryAllotmentResponse) {}
+  rpc GetPromptToQueryAllotments(GetPromptToQueryAllotmentsRequest) returns (GetPromptToQueryAllotmentsResponse) {}
 }

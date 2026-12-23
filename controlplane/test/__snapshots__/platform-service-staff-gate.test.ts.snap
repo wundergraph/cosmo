@@ -80,6 +80,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "getPersistedOperations",
   "getPlaygroundDefaultHeaders",
   "getPlaygroundScripts",
+  "getPromptToQueryAllotments",
   "getProposal",
   "getProposalChecks",
   "getProposalsByFederatedGraph",

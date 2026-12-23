@@ -1,10 +1,10 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, like, sql, SQLWrapper } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import Redlock from 'redlock';
 import * as z from 'zod';
 import { FastifyBaseLogger } from 'fastify';
 import * as schema from '../../db/schema.js';
-import { organizationsMembers, promptToQueryAllotments, promptToQueryUsages } from '../../db/schema.js';
+import { organizationsMembers, promptToQueryAllotments, promptToQueryUsages, users } from '../../db/schema.js';
 import { traced } from '../tracing.js';
 import { OrganizationRepository } from './OrganizationRepository.js';
 
@@ -30,6 +30,21 @@ type CurrentUsage = {
   readonly used: number;
   readonly windowStartedAt: Date;
   readonly windowEnded: boolean;
+};
+
+export type WindowUsage = {
+  /** The requests used in the current window. */
+  readonly used: number;
+  /** When the current window ends. `undefined` when no window is running, since the next request starts one. */
+  readonly resetsAt: Date | undefined;
+};
+
+export type MemberAllotment = {
+  readonly userId: string;
+  readonly email: string;
+  readonly active: boolean;
+  /** `undefined` when the member shares the organization's limit. */
+  readonly allotment: ({ readonly limit: number; readonly resetWindowSeconds: number } & WindowUsage) | undefined;
 };
 
 export type ReservationInfo = {
@@ -94,6 +109,65 @@ export class PromptToQueryAllotmentRepository {
       .execute();
 
     return affectedRows.count > 0;
+  }
+
+  /** Lists every organization member, including the ones without an allotment, oldest member first. */
+  async listMemberAllotments(input: { offset: number; limit: number; search?: string }): Promise<MemberAllotment[]> {
+    const members = await this.db
+      .select({
+        userId: users.id,
+        email: users.email,
+        active: organizationsMembers.active,
+        limit: promptToQueryAllotments.limit,
+        resetWindowSeconds: promptToQueryAllotments.resetWindowSeconds,
+        used: promptToQueryUsages.used,
+        windowStartedAt: promptToQueryUsages.windowStartedAt,
+        windowEnded: this.windowEnded(promptToQueryAllotments.resetWindowSeconds),
+      })
+      .from(organizationsMembers)
+      .innerJoin(users, eq(users.id, organizationsMembers.userId))
+      .leftJoin(promptToQueryAllotments, eq(promptToQueryAllotments.organizationMemberId, organizationsMembers.id))
+      .leftJoin(promptToQueryUsages, eq(promptToQueryUsages.allotmentId, promptToQueryAllotments.id))
+      .where(
+        and(
+          eq(organizationsMembers.organizationId, this.organizationId),
+          input.search ? like(users.email, `%${input.search}%`) : undefined,
+        ),
+      )
+      .orderBy(asc(organizationsMembers.createdAt), asc(organizationsMembers.id))
+      .offset(input.offset)
+      .limit(input.limit);
+
+    return members.map(({ userId, email, active, limit, resetWindowSeconds, used, windowStartedAt, windowEnded }) => ({
+      userId,
+      email,
+      active,
+      allotment:
+        limit === null || resetWindowSeconds === null
+          ? undefined
+          : {
+              limit,
+              resetWindowSeconds,
+              ...this.windowUsage(
+                used === null || windowStartedAt === null ? undefined : { used, windowStartedAt, windowEnded },
+                resetWindowSeconds,
+              ),
+            },
+    }));
+  }
+
+  /** The requests used of the organization's limit, which the requests of every member and router count toward. */
+  async getOrganizationUsage(): Promise<WindowUsage> {
+    const [usage] = await this.db
+      .select({
+        used: promptToQueryUsages.used,
+        windowStartedAt: promptToQueryUsages.windowStartedAt,
+        windowEnded: this.windowEnded(sql`${organizationResetWindowSeconds}`),
+      })
+      .from(promptToQueryUsages)
+      .where(this.usageOf(null));
+
+    return this.windowUsage(usage, organizationResetWindowSeconds);
   }
 
   /**
@@ -180,17 +254,34 @@ export class PromptToQueryAllotmentRepository {
         id: promptToQueryUsages.id,
         used: promptToQueryUsages.used,
         windowStartedAt: promptToQueryUsages.windowStartedAt,
-        windowEnded: sql<boolean>`${promptToQueryUsages.windowStartedAt} + make_interval(secs => ${resetWindowSeconds}::int) <= now()`,
+        windowEnded: this.windowEnded(sql`${resetWindowSeconds}`),
       })
       .from(promptToQueryUsages)
-      .where(
-        and(
-          eq(promptToQueryUsages.organizationId, this.organizationId),
-          allotmentId ? eq(promptToQueryUsages.allotmentId, allotmentId) : isNull(promptToQueryUsages.allotmentId),
-        ),
-      );
+      .where(this.usageOf(allotmentId));
 
     return usage;
+  }
+
+  private windowEnded(resetWindowSeconds: SQLWrapper) {
+    return sql<boolean>`${promptToQueryUsages.windowStartedAt} + make_interval(secs => ${resetWindowSeconds}::int) <= now()`;
+  }
+
+  private windowUsage(
+    usage: { used: number; windowStartedAt: Date; windowEnded: boolean } | undefined,
+    resetWindowSeconds: number,
+  ): WindowUsage {
+    if (!usage || usage.windowEnded) {
+      return { used: 0, resetsAt: undefined };
+    }
+
+    return { used: usage.used, resetsAt: new Date(usage.windowStartedAt.getTime() + resetWindowSeconds * 1000) };
+  }
+
+  private usageOf(allotmentId: string | null) {
+    return and(
+      eq(promptToQueryUsages.organizationId, this.organizationId),
+      allotmentId ? eq(promptToQueryUsages.allotmentId, allotmentId) : isNull(promptToQueryUsages.allotmentId),
+    );
   }
 
   /** Counts one request in the current window, or starts a new window when there is none or it has ended. */
