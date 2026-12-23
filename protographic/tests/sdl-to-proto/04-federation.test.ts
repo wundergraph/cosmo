@@ -3351,3 +3351,23 @@ describe('SDL to Proto - Federation and Special Types', () => {
     });
   });
 });
+
+test('An entity lookup key and its required fields use the configured scalar types', () => {
+  const { proto } = compileGraphQLToProto(
+    `
+    scalar EventId
+    scalar DateTime
+    type Event @key(fields: "id") {
+      id: EventId!
+      start: DateTime! @external
+      end: DateTime! @requires(fields: "start")
+    }
+    type Query { event: Event }
+  `,
+    { customScalarMappings: { EventId: 'uint64', DateTime: 'google.protobuf.Timestamp' } },
+  );
+  expect(proto).toMatch(/message \w+RequestKey {[^}]*uint64 id = 1;/);
+  expect(proto).toContain('google.protobuf.Timestamp start =');
+  expect(proto).toContain('google.protobuf.Timestamp end =');
+  expect(proto.match(/import "google\/protobuf\/timestamp.proto";/g)).toHaveLength(1);
+});

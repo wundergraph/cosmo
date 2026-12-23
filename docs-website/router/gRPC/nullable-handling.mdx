@@ -7,7 +7,9 @@ icon: "circle-question"
 
 ## Nullable Scalar Types
 
-Nullable GraphQL scalars are generated as proto3 `optional` fields. This applies to fields, arguments and input fields.
+Nullable GraphQL scalars mapped to Protobuf primitives use proto3 `optional` fields by default. This applies to fields, arguments and input fields.
+
+[Custom scalars](/router/gRPC/custom-scalar-mappings) mapped to messages such as `google.protobuf.Timestamp` or `google.type.Decimal` already track presence. An unset message resolves to `null`.
 
 <CodeGroup>
 ```graphql schema.graphql
@@ -48,3 +50,80 @@ if product.Stock != nil {
 Earlier versions generated `google.protobuf` wrapper types, such as `google.protobuf.StringValue`, for nullable scalars. The router supports both. To keep generating wrapper types, pass `--legacy-wrapper-types` to [`wgc grpc-service generate`](/cli/grpc-service/generate), [`wgc router plugin generate`](/cli/router/plugin/generate) or [`wgc router plugin build`](/cli/router/plugin/build).
 
 `wgc grpc-service generate --with-operations` always generates wrapper types. Support for proto3 `optional` fields with `--with-operations` is planned for a future release.
+
+## Input field masks
+
+By default, an omitted nullable field and an explicit `null` both produce an unset protobuf field. Enable `--input-field-mask` when a subgraph needs to distinguish them. For example, an update mutation can leave an omitted description unchanged and clear a description set to `null`.
+
+<CodeGroup>
+```bash gRPC service
+wgc grpc-service generate ProductsService -i schema.graphql -o generated --input-field-mask
+```
+
+```bash Router plugin
+wgc router plugin generate ./products --input-field-mask
+wgc router plugin build ./products --input-field-mask
+```
+</CodeGroup>
+
+Pass the flag each time you generate or build. It works with `--legacy-wrapper-types` and requires schema-based generation. The `--with-operations` mode generates a client-facing API and does not support input field masks.
+
+### Reading a mask
+
+The generator adds a `google.protobuf.FieldMask` named `input_field_mask` to each input object and to each query or mutation request message that carries arguments. Field resolver arguments, including those of `@requires` fields, carry no mask. The GraphQL schema stays the same.
+
+Each message uses its next available field number for the mask. The generator records that number in `service.proto.lock.json` so it stays stable when fields are added or reordered. Keep the lock file between generations. Removing the mask reserves its number like any other removed field.
+
+<CodeGroup>
+```graphql schema.graphql
+input ProductInput {
+  description: String
+  displayName: String
+}
+
+type Mutation {
+  updateProduct(id: ID!, product: ProductInput!): Product!
+}
+```
+
+```graphql Mutation
+mutation {
+  updateProduct(id: "1", product: { description: null }) {
+    id
+  }
+}
+```
+</CodeGroup>
+
+The request mask contains `id` and `product`. The mask on `ProductInput` contains only `description`. Each mask lists the direct fields of its own message using protobuf names such as `display_name`. Nested objects and objects in a list each carry their own mask.
+
+| `product` argument | `ProductInput` mask paths | Go `product.Description` | Action |
+| --- | --- | --- | --- |
+| `{}` | `[]` | `nil` | Keep the current description |
+| `{ description: null }` | `["description"]` | `nil` | Clear the description |
+| `{ description: "" }` | `["description"]` | Pointer to `""` | Set an empty string |
+
+In Go, check the mask before assigning a nullable value. This example uses `slices.Contains` from the standard library and handles requests from older routers that omit the mask.
+
+```go
+product := req.GetProduct()
+mask := product.GetInputFieldMask()
+if mask == nil {
+    // Preserve the previous behavior for requests without a mask.
+    if product.Description != nil {
+        storedProduct.Description = product.Description
+    }
+} else if slices.Contains(mask.Paths, "description") {
+    storedProduct.Description = product.Description // nil clears the stored value
+}
+```
+
+The mask reflects the inputs available to the router after GraphQL variable coercion. An omitted variable with a GraphQL variable default can supply a value. An input field default applied by the protobuf encoder does not add a path.
+
+### Rolling out the change
+
+1. Regenerate the protobuf schema and subgraph code. Keep the existing lock file and nullable scalar settings.
+2. Deploy a subgraph that handles both missing and present masks. A present mask with no paths means that no fields were supplied.
+3. Recompose or publish the subgraph with the updated protobuf schema. The router detects the generated field automatically. No router configuration flag is required.
+
+Older binary protobuf services ignore the additional field. Generation fails if an input already uses the protobuf name `input_field_mask`.
