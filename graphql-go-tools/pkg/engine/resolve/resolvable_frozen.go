@@ -790,7 +790,7 @@ func (r *Resolvable) skipFrozenFieldOnTypeNames(names ListRef) bool {
 			return false
 		}
 	}
-	return true
+	return false
 }
 
 func (r *Resolvable) authorizeFrozenField(value *astjson.Value, field *FrozenField, valNode *FrozenNode) bool {
