@@ -53,7 +53,7 @@ export const ChangesTable = ({
           <TableRow>
             <TableHead className="w-[200px]">Change</TableHead>
             <TableHead>Description</TableHead>
-            {changes[0].subgraphName && <TableHead>Subgraph</TableHead>}
+            {changes[0]?.subgraphName && <TableHead>Subgraph</TableHead>}
             {operationHash && !hasIgnoreAll && <TableHead>Overrides</TableHead>}
             <TableHead className="w-2/12 2xl:w-1/12"></TableHead>
           </TableRow>
