@@ -19,7 +19,7 @@ import {
   GetFederatedGraphByNameResponse,
   GetFederatedGraphsResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { Fragment, createContext, useMemo } from 'react';
+import { Fragment, createContext, useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { MdOutlineFeaturedPlayList } from 'react-icons/md';
 import { PiBracketsCurlyBold, PiCubeFocus, PiDevices, PiGitBranch, PiToggleRight } from 'react-icons/pi';
@@ -35,6 +35,7 @@ import { WorkspaceSelector } from '@/components/dashboard/workspace-selector';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { buildUrl } from '@/lib/build-url';
+import { CumulativeMetricsBanner } from '@/components/cumulative-metrics-banner';
 
 export interface GraphContextProps {
   graph: GetFederatedGraphByNameResponse['graph'];
@@ -288,6 +289,8 @@ export const GraphPageLayout = ({
   scrollRef,
   className,
 }: TitleLayoutProps) => {
+  const graph = useContext(GraphContext)?.graph;
+
   const breadcrumb = (
     <>
       <span className="text-muted-foreground">/</span>
@@ -315,6 +318,7 @@ export const GraphPageLayout = ({
         </div>
         {toolbar}
       </div>
+      {graph && <CumulativeMetricsBanner federatedGraphName={graph.name} namespace={graph.namespace} />}
       <div
         ref={scrollRef}
         className={cn('scrollbar-custom h-auto flex-1 overflow-y-auto', noPadding !== true && 'px-4 py-6 lg:px-8')}

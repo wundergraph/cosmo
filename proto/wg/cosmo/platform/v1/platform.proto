@@ -1859,6 +1859,20 @@ message GetMetricsErrorRateResponse {
   optional string resolution = 3;
 }
 
+message GetGraphMetricsHealthRequest {
+  string federatedGraphName = 1;
+  string namespace = 2;
+}
+
+message GetGraphMetricsHealthResponse {
+  Response response = 1;
+  // Whether any router of the graph sent cumulative request metrics in the last day.
+  // The analytics views only aggregate delta metrics correctly.
+  bool sendsCumulativeMetrics = 2;
+  // The start of the latest 5-minute bucket that held cumulative metrics, as an ISO 8601 timestamp.
+  optional string cumulativeMetricsLastSeenAt = 3;
+}
+
 message MetricsErrorRateSeriesItem {
   string timestamp = 1;
   float requestRate = 2;
@@ -4231,6 +4245,10 @@ service PlatformService {
   }
 
   rpc GetMetricsErrorRate(GetMetricsErrorRateRequest) returns (GetMetricsErrorRateResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  rpc GetGraphMetricsHealth(GetGraphMetricsHealthRequest) returns (GetGraphMetricsHealthResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 

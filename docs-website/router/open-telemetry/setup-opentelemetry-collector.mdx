@@ -78,6 +78,25 @@ service:
       address: ":8888"
 ```
 
+### Metric temporality
+
+Cosmo Cloud expects the router's metrics with delta temporality, where each data point counts only the requests since the previous export. With cumulative temporality, each data point carries the running total since the router started, and Cosmo Cloud counts the same requests again in every export. Request counts in Studio then come out far too high, and latency percentiles reflect the router's whole lifetime instead of recent requests.
+
+The router picks delta temporality on its own only when it exports straight to Cosmo Cloud. When it exports to your own collector, it uses cumulative temporality unless you configure otherwise. Set `temporality: delta` on every exporter whose metrics reach Cosmo Cloud:
+
+```yaml config.yaml
+telemetry:
+  metrics:
+    otlp:
+      enabled: true
+      exporters:
+        - exporter: http
+          endpoint: https://my-otel-collector.example.com
+          temporality: delta
+```
+
+If a graph's routers send cumulative metrics, Studio shows a warning on the graph's pages. The warning clears a day after the last cumulative metrics arrive.
+
 ## Advanced: Configure Multiple Pipeline Elements
 
 To configure multiple elements in your setup, such as `receivers`, `processors`, `exporters`, or `pipelines`, you can use a slash `/` in the configuration. This technique allows you to define various components within the same section, providing flexible data routing and processing options tailored to your needs.
