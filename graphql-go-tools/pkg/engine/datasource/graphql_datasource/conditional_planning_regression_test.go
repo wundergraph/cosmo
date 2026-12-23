@@ -382,14 +382,12 @@ func TestConditionalPlanningRequiredFieldNextToConditionalFragmentWithTheSameFie
 	t.Parallel()
 
 	const (
-		ordersSDL     = `type Query { order: Order } type Order @key(fields: "id") { id: ID! }`
-		parcelsSDL    = `type Order @key(fields: "id") { id: ID! parcel: Parcel } type Parcel { size: Size } type Size { height: Int }`
-		shippingSDL   = `type Order @key(fields: "id") { id: ID! parcel: Parcel @external price: Int @requires(fields: "parcel { size { height } }") } type Parcel { size: Size @external } type Size { height: Int @external }`
-		supergraph    = `type Query { order: Order } type Order { id: ID! parcel: Parcel price: Int } type Parcel { size: Size } type Size { height: Int }`
-		operationText = `query Shipping($details: Boolean!) { order { ... on Order @include(if: $details) { parcel { size { height } } } price } }`
+		ordersSDL   = `type Query { order: Order } type Order @key(fields: "id") { id: ID! }`
+		parcelsSDL  = `type Order @key(fields: "id") { id: ID! parcel: Parcel } type Parcel { size: Size } type Size { height: Int }`
+		shippingSDL = `type Order @key(fields: "id") { id: ID! parcel: Parcel @external price: Int @requires(fields: "parcel { size { height } }") } type Parcel { size: Size @external } type Size { height: Int @external }`
+		supergraph  = `type Query { order: Order } type Order { id: ID! parcel: Parcel price: Int } type Parcel { size: Size } type Size { height: Int }`
 	)
 	definition := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(supergraph)
-	operation := unsafeparser.ParseGraphqlDocumentString(operationText)
 
 	dataSource := func(id, sdl string, metadata *plan.DataSourceMetadata) plan.DataSource {
 		return mustDataSourceConfiguration(t, id, metadata, mustCustomConfiguration(t, ConfigurationInput{
@@ -399,61 +397,66 @@ func TestConditionalPlanningRequiredFieldNextToConditionalFragmentWithTheSameFie
 	}
 	orderKey := plan.FederationFieldConfigurations{{TypeName: "Order", SelectionSet: "id"}}
 
-	planner, err := plan.NewPlanner(plan.Configuration{
-		EnableConditionalPlanning:    true,
-		DisableResolveFieldPositions: true,
-		DataSources: []plan.DataSource{
-			dataSource("orders", ordersSDL, &plan.DataSourceMetadata{
-				RootNodes: []plan.TypeField{
-					{TypeName: "Query", FieldNames: []string{"order"}},
-					{TypeName: "Order", FieldNames: []string{"id"}},
-				},
-				FederationMetaData: plan.FederationMetaData{Keys: orderKey},
-			}),
-			dataSource("parcels", parcelsSDL, &plan.DataSourceMetadata{
-				RootNodes: []plan.TypeField{{TypeName: "Order", FieldNames: []string{"id", "parcel"}}},
-				ChildNodes: []plan.TypeField{
-					{TypeName: "Parcel", FieldNames: []string{"size"}},
-					{TypeName: "Size", FieldNames: []string{"height"}},
-				},
-				FederationMetaData: plan.FederationMetaData{Keys: orderKey},
-			}),
-			dataSource("shipping", shippingSDL, &plan.DataSourceMetadata{
-				RootNodes: []plan.TypeField{{TypeName: "Order", FieldNames: []string{"id", "price"}, ExternalFieldNames: []string{"parcel"}}},
-				ChildNodes: []plan.TypeField{
-					{TypeName: "Parcel", ExternalFieldNames: []string{"size"}},
-					{TypeName: "Size", ExternalFieldNames: []string{"height"}},
-				},
-				FederationMetaData: plan.FederationMetaData{
-					Keys:     orderKey,
-					Requires: plan.FederationFieldConfigurations{{TypeName: "Order", FieldName: "price", SelectionSet: "parcel { size { height } }"}},
-				},
-			}),
-		},
-	})
-	require.NoError(t, err)
+	for _, fragment := range []string{"... on Order", "..."} {
+		t.Run(fragment, func(t *testing.T) {
+			t.Parallel()
 
-	var report operationreport.Report
-	planned := planner.Plan(&operation, &definition, "Shipping", &report, plan.IncludeQueryPlanInResponse())
-	require.False(t, report.HasErrors(), report.Error())
-	require.NoError(t, postprocess.NewProcessor(postprocess.EnableConditionalPlanning()).ProcessWithError(planned))
+			planner, err := plan.NewPlanner(plan.Configuration{
+				EnableConditionalPlanning:    true,
+				DisableResolveFieldPositions: true,
+				DataSources: []plan.DataSource{
+					dataSource("orders", ordersSDL, &plan.DataSourceMetadata{
+						RootNodes: []plan.TypeField{
+							{TypeName: "Query", FieldNames: []string{"order"}},
+							{TypeName: "Order", FieldNames: []string{"id"}},
+						},
+						FederationMetaData: plan.FederationMetaData{Keys: orderKey},
+					}),
+					dataSource("parcels", parcelsSDL, &plan.DataSourceMetadata{
+						RootNodes: []plan.TypeField{{TypeName: "Order", FieldNames: []string{"id", "parcel"}}},
+						ChildNodes: []plan.TypeField{
+							{TypeName: "Parcel", FieldNames: []string{"size"}},
+							{TypeName: "Size", FieldNames: []string{"height"}},
+						},
+						FederationMetaData: plan.FederationMetaData{Keys: orderKey},
+					}),
+					dataSource("shipping", shippingSDL, &plan.DataSourceMetadata{
+						RootNodes: []plan.TypeField{{TypeName: "Order", FieldNames: []string{"id", "price"}, ExternalFieldNames: []string{"parcel"}}},
+						ChildNodes: []plan.TypeField{
+							{TypeName: "Parcel", ExternalFieldNames: []string{"size"}},
+							{TypeName: "Size", ExternalFieldNames: []string{"height"}},
+						},
+						FederationMetaData: plan.FederationMetaData{
+							Keys:     orderKey,
+							Requires: plan.FederationFieldConfigurations{{TypeName: "Order", FieldName: "price", SelectionSet: "parcel { size { height } }"}},
+						},
+					}),
+				},
+			})
+			require.NoError(t, err)
 
-	queries := make(map[string]string)
-	var collect func(node *resolve.FetchTreeQueryPlanNode)
-	collect = func(node *resolve.FetchTreeQueryPlanNode) {
-		if node.Fetch != nil {
-			queries[node.Fetch.SubgraphID] = node.Fetch.Query
-		}
-		for _, child := range node.Children {
-			collect(child)
-		}
-	}
-	collect(planned.(*plan.SynchronousResponsePlan).Response.Fetches.QueryPlan())
+			operation := unsafeparser.ParseGraphqlDocumentString(`query Shipping($details: Boolean!) { order { ` + fragment + ` @include(if: $details) { parcel { size { height } } } price } }`)
+			var report operationreport.Report
+			planned := planner.Plan(&operation, &definition, "Shipping", &report, plan.IncludeQueryPlanInResponse())
+			require.False(t, report.HasErrors(), report.Error())
+			require.NoError(t, postprocess.NewProcessor(postprocess.EnableConditionalPlanning()).ProcessWithError(planned))
 
-	assert.Equal(t, `query($representations: [_Any!]!){
+			queries := make(map[string]string)
+			var collect func(node *resolve.FetchTreeQueryPlanNode)
+			collect = func(node *resolve.FetchTreeQueryPlanNode) {
+				if node.Fetch != nil {
+					queries[node.Fetch.SubgraphID] = node.Fetch.Query
+				}
+				for _, child := range node.Children {
+					collect(child)
+				}
+			}
+			collect(planned.(*plan.SynchronousResponsePlan).Response.Fetches.QueryPlan())
+
+			assert.Equal(t, `query($representations: [_Any!]!){
     _entities(representations: $representations){
-        __typename
         ... on Order {
+            __typename
             parcel {
                 size {
                     height
@@ -470,4 +473,6 @@ func TestConditionalPlanningRequiredFieldNextToConditionalFragmentWithTheSameFie
         }
     }
 }`, queries["parcels"])
+		})
+	}
 }

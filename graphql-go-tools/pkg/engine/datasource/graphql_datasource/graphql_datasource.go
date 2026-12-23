@@ -776,6 +776,14 @@ func (p *Planner[T]) EnterSelectionSet(ref int) {
 	case ast.NodeKindInlineFragment:
 		p.upstreamOperation.InlineFragments[parent.Ref].HasSelections = true
 		p.upstreamOperation.InlineFragments[parent.Ref].SelectionSet = set.Ref
+		if p.hasFederationRoot && p.isEntitiesSelectionSet(p.nodes[:len(p.nodes)-1]) {
+			p.nodes = append(p.nodes, set)
+			// An interface object would answer with the interface name and overwrite the concrete type that is already known.
+			if !p.isInterfaceObject(p.upstreamOperation.InlineFragmentTypeConditionNameString(parent.Ref)) {
+				p.addTypenameToSelectionSet(set.Ref)
+			}
+			return
+		}
 	}
 	p.nodes = append(p.nodes, set)
 
@@ -844,10 +852,16 @@ func (p *Planner[T]) EnterInlineFragment(ref int) {
 
 	currentSelectionSet := p.nodes[len(p.nodes)-1].Ref
 
+	// _entities returns the _Entity union, so a fragment on it always needs a type condition
+	isInEntities := p.hasFederationRoot && p.isInEntitiesSelectionSet()
+
 	// when fragment has type condition, and it is not of the same type
 	// we need to add __typename field to selection set
-	if hasTypeCondition && !IsOfTheSameType {
-		typeCondition := p.visitor.Operation.InlineFragmentTypeConditionName(ref)
+	if isInEntities || (hasTypeCondition && !IsOfTheSameType) {
+		typeCondition := p.visitor.Walker.EnclosingTypeDefinition.NameBytes(p.visitor.Definition)
+		if hasTypeCondition {
+			typeCondition = p.visitor.Operation.InlineFragmentTypeConditionName(ref)
+		}
 
 		onTypeName := p.visitor.Config.Types.RenameTypeNameOnMatchBytes(typeCondition)
 
@@ -861,7 +875,7 @@ func (p *Planner[T]) EnterInlineFragment(ref int) {
 
 		p.upstreamOperation.InlineFragments[inlineFragmentRef].TypeCondition.Type = fragmentTypeRef
 
-		if !shouldRenameInterfaceObjectType {
+		if !shouldRenameInterfaceObjectType && !isInEntities {
 			// add __typename field to selection set which contains typeCondition
 			// so that the resolver can distinguish between the response types
 			p.addTypenameToSelectionSet(currentSelectionSet)
@@ -1204,19 +1218,24 @@ func (p *Planner[T]) isOnTypeInlineFragmentAllowed() bool {
 }
 
 func (p *Planner[T]) isInEntitiesSelectionSet() bool {
-	if len(p.nodes) <= 2 {
+	return p.isEntitiesSelectionSet(p.nodes)
+}
+
+// isEntitiesSelectionSet reports whether the last of the nodes is the selection set of the _entities field.
+func (p *Planner[T]) isEntitiesSelectionSet(nodes []ast.Node) bool {
+	if len(nodes) <= 2 {
 		return false
 	}
 
-	if p.nodes[len(p.nodes)-1].Kind != ast.NodeKindSelectionSet {
+	if nodes[len(nodes)-1].Kind != ast.NodeKindSelectionSet {
 		return false
 	}
 
-	if p.nodes[len(p.nodes)-2].Kind != ast.NodeKindField {
+	if nodes[len(nodes)-2].Kind != ast.NodeKindField {
 		return false
 	}
 
-	fieldName := p.upstreamOperation.FieldNameBytes(p.nodes[len(p.nodes)-2].Ref)
+	fieldName := p.upstreamOperation.FieldNameBytes(nodes[len(nodes)-2].Ref)
 
 	return bytes.Equal(fieldName, []byte("_entities"))
 }
@@ -1228,6 +1247,13 @@ func (p *Planner[T]) interfaceObjectTypeShouldBeRenamed(typeName string) (ok boo
 		}
 	}
 	return false, ""
+}
+
+// isInterfaceObject reports whether the subgraph knows only the interface name of the type, so its __typename is never the concrete one.
+func (p *Planner[T]) isInterfaceObject(typeName string) bool {
+	return slices.ContainsFunc(p.dataSourceConfig.FederationConfiguration().InterfaceObjects, func(configuration plan.EntityInterfaceConfiguration) bool {
+		return configuration.InterfaceTypeName == typeName
+	})
 }
 
 func (p *Planner[T]) addOnTypeInlineFragment() {
@@ -1254,7 +1280,7 @@ func (p *Planner[T]) addOnTypeInlineFragment() {
 	}
 
 	// we should not request a typename when we jump to an interface object
-	if !shouldRenameInterfaceObjectType {
+	if !p.isInterfaceObject(string(onTypeName)) {
 		// NOTE: we are adding __typename field to the selection set of the inline fragment,
 		// not the parent selection set, as it turns out that some subgraph implementations
 		// could not handle __typename field in the _entities selection set
