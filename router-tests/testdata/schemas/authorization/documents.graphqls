@@ -1,0 +1,89 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.8"
+    import: ["@authenticated", "@key", "@policy", "@requiresScopes", "@shareable"]
+  )
+
+type Query {
+  documents: [Document!]!
+  memos: [Memo!]!
+  expenses: [ExpenseReport!]!
+
+  assets: [Asset!]!
+  billables: [Billable!]!
+  laptops: [Laptop!]!
+  licenses: [License!]!
+
+  workspace: Workspace!
+  payroll: Payroll
+  auditLog: [String!] @policy(policies: [["auditor"]])
+  attachments: [Attachment!]
+}
+
+# An entity interface. The audit subgraph adds auditTrail to it through an interface object.
+interface Document @key(fields: "id") {
+  id: ID!
+  body: String
+    @requiresScopes(scopes: [["read:documents"]])
+    @policy(policies: [["workspaceMember"]])
+}
+
+type Memo implements Document @key(fields: "id") {
+  id: ID!
+  body: String
+}
+
+type ExpenseReport implements Document @key(fields: "id") {
+  id: ID!
+  body: String
+    @requiresScopes(scopes: [["read:expenses"]])
+    @policy(policies: [["financeTeam"], ["auditor"]])
+}
+
+# License implements both interfaces, so each interface field also gets the requirements of the other one.
+interface Asset {
+  id: ID!
+  label: String
+    @requiresScopes(scopes: [["read:assets"]])
+    @policy(policies: [["assetViewer"]])
+}
+
+interface Billable {
+  id: ID!
+  label: String
+    @requiresScopes(scopes: [["read:billing"]])
+    @policy(policies: [["billingTeam"], ["auditor"]])
+}
+
+type Laptop implements Asset {
+  id: ID!
+  label: String
+}
+
+type License implements Asset & Billable {
+  id: ID!
+  label: String
+}
+
+type Workspace @key(fields: "id") {
+  id: ID!
+  name: String @policy(policies: [["workspaceMember"]])
+  plan: String @policy(policies: [["workspaceMember", "billingTeam"], ["auditor"]])
+  owner: String @authenticated @policy(policies: [["workspaceMember"]])
+  budget: Int @shareable @policy(policies: [["financeTeam"]])
+}
+
+type Payroll @policy(policies: [["financeTeam"]]) {
+  total: Int
+  currency: String @policy(policies: [["auditor"]])
+}
+
+interface Attachment @policy(policies: [["workspaceMember"]]) {
+  id: ID!
+  name: String
+}
+
+type Image implements Attachment {
+  id: ID!
+  name: String
+}

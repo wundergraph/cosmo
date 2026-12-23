@@ -104,6 +104,11 @@ var (
 	//go:embed testdata/natsSubscriptionFilter.json
 	NatsSubscriptionFilterJSONTemplate string
 
+	// AuthorizationJSONTemplate is the composed graph of testdata/schemas/authorization.
+	// Its documents and audit subgraphs use the URLs of the employees and family demo subgraphs.
+	//go:embed testdata/authorization.json
+	AuthorizationJSONTemplate string
+
 	// routerTestsDir is the absolute path to the router-tests directory,
 	// derived from this source file's location. Used internally by testexec.go
 	// to locate the router binary.

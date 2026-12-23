@@ -1,0 +1,11 @@
+version: 1
+
+subgraphs:
+  - name: documents
+    routing_url: http://localhost:4001/graphql
+    schema:
+      file: ./documents.graphqls
+  - name: audit
+    routing_url: http://localhost:4002/graphql
+    schema:
+      file: ./audit.graphqls

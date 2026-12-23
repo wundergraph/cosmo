@@ -1,0 +1,653 @@
+{
+  "engineConfig": {
+    "defaultFlushInterval": "500",
+    "datasourceConfigurations": [
+      {
+        "kind": "GRAPHQL",
+        "rootNodes": [
+          {
+            "typeName": "Query",
+            "fieldNames": [
+              "documents",
+              "memos",
+              "expenses",
+              "assets",
+              "billables",
+              "laptops",
+              "licenses",
+              "workspace",
+              "payroll",
+              "auditLog",
+              "attachments"
+            ]
+          },
+          {
+            "typeName": "Document",
+            "fieldNames": [
+              "id",
+              "body"
+            ]
+          },
+          {
+            "typeName": "Memo",
+            "fieldNames": [
+              "id",
+              "body"
+            ]
+          },
+          {
+            "typeName": "ExpenseReport",
+            "fieldNames": [
+              "id",
+              "body"
+            ]
+          },
+          {
+            "typeName": "Workspace",
+            "fieldNames": [
+              "id",
+              "name",
+              "plan",
+              "owner",
+              "budget"
+            ]
+          }
+        ],
+        "childNodes": [
+          {
+            "typeName": "Asset",
+            "fieldNames": [
+              "id",
+              "label"
+            ]
+          },
+          {
+            "typeName": "Billable",
+            "fieldNames": [
+              "id",
+              "label"
+            ]
+          },
+          {
+            "typeName": "Laptop",
+            "fieldNames": [
+              "id",
+              "label"
+            ]
+          },
+          {
+            "typeName": "License",
+            "fieldNames": [
+              "id",
+              "label"
+            ]
+          },
+          {
+            "typeName": "Payroll",
+            "fieldNames": [
+              "total",
+              "currency"
+            ]
+          },
+          {
+            "typeName": "Attachment",
+            "fieldNames": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "typeName": "Image",
+            "fieldNames": [
+              "id",
+              "name"
+            ]
+          }
+        ],
+        "overrideFieldPathFromAlias": true,
+        "customGraphql": {
+          "fetch": {
+            "url": {
+              "staticVariableContent": "http://localhost:4001/graphql"
+            },
+            "method": "POST",
+            "body": {},
+            "baseUrl": {},
+            "path": {}
+          },
+          "subscription": {
+            "enabled": true,
+            "url": {
+              "staticVariableContent": "http://localhost:4001/graphql"
+            },
+            "protocol": "GRAPHQL_SUBSCRIPTION_PROTOCOL_WS",
+            "websocketSubprotocol": "GRAPHQL_WEBSOCKET_SUBPROTOCOL_AUTO"
+          },
+          "federation": {
+            "enabled": true,
+            "serviceSdl": "extend schema\n  @link(\n    url: \"https://specs.apollo.dev/federation/v2.8\"\n    import: [\"@authenticated\", \"@key\", \"@policy\", \"@requiresScopes\", \"@shareable\"]\n  )\n\ntype Query {\n  documents: [Document!]!\n  memos: [Memo!]!\n  expenses: [ExpenseReport!]!\n\n  assets: [Asset!]!\n  billables: [Billable!]!\n  laptops: [Laptop!]!\n  licenses: [License!]!\n\n  workspace: Workspace!\n  payroll: Payroll\n  auditLog: [String!] @policy(policies: [[\"auditor\"]])\n  attachments: [Attachment!]\n}\n\n# An entity interface. The audit subgraph adds auditTrail to it through an interface object.\ninterface Document @key(fields: \"id\") {\n  id: ID!\n  body: String\n    @requiresScopes(scopes: [[\"read:documents\"]])\n    @policy(policies: [[\"workspaceMember\"]])\n}\n\ntype Memo implements Document @key(fields: \"id\") {\n  id: ID!\n  body: String\n}\n\ntype ExpenseReport implements Document @key(fields: \"id\") {\n  id: ID!\n  body: String\n    @requiresScopes(scopes: [[\"read:expenses\"]])\n    @policy(policies: [[\"financeTeam\"], [\"auditor\"]])\n}\n\n# License implements both interfaces, so each interface field also gets the requirements of the other one.\ninterface Asset {\n  id: ID!\n  label: String\n    @requiresScopes(scopes: [[\"read:assets\"]])\n    @policy(policies: [[\"assetViewer\"]])\n}\n\ninterface Billable {\n  id: ID!\n  label: String\n    @requiresScopes(scopes: [[\"read:billing\"]])\n    @policy(policies: [[\"billingTeam\"], [\"auditor\"]])\n}\n\ntype Laptop implements Asset {\n  id: ID!\n  label: String\n}\n\ntype License implements Asset & Billable {\n  id: ID!\n  label: String\n}\n\ntype Workspace @key(fields: \"id\") {\n  id: ID!\n  name: String @policy(policies: [[\"workspaceMember\"]])\n  plan: String @policy(policies: [[\"workspaceMember\", \"billingTeam\"], [\"auditor\"]])\n  owner: String @authenticated @policy(policies: [[\"workspaceMember\"]])\n  budget: Int @shareable @policy(policies: [[\"financeTeam\"]])\n}\n\ntype Payroll @policy(policies: [[\"financeTeam\"]]) {\n  total: Int\n  currency: String @policy(policies: [[\"auditor\"]])\n}\n\ninterface Attachment @policy(policies: [[\"workspaceMember\"]]) {\n  id: ID!\n  name: String\n}\n\ntype Image implements Attachment {\n  id: ID!\n  name: String\n}\n"
+          },
+          "upstreamSchema": {
+            "key": "c1de5f088484dc07d28ae152b3fd401e6ef3b318"
+          }
+        },
+        "requestTimeoutSeconds": "10",
+        "id": "0",
+        "keys": [
+          {
+            "typeName": "Document",
+            "selectionSet": "id"
+          },
+          {
+            "typeName": "Memo",
+            "selectionSet": "id"
+          },
+          {
+            "typeName": "ExpenseReport",
+            "selectionSet": "id"
+          },
+          {
+            "typeName": "Workspace",
+            "selectionSet": "id"
+          }
+        ],
+        "entityInterfaces": [
+          {
+            "interfaceTypeName": "Document",
+            "concreteTypeNames": [
+              "Memo",
+              "ExpenseReport"
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "GRAPHQL",
+        "rootNodes": [
+          {
+            "typeName": "Document",
+            "fieldNames": [
+              "id",
+              "auditTrail"
+            ]
+          },
+          {
+            "typeName": "Workspace",
+            "fieldNames": [
+              "id",
+              "budget"
+            ]
+          },
+          {
+            "typeName": "Memo",
+            "fieldNames": [
+              "id",
+              "auditTrail"
+            ]
+          },
+          {
+            "typeName": "ExpenseReport",
+            "fieldNames": [
+              "id",
+              "auditTrail"
+            ]
+          }
+        ],
+        "overrideFieldPathFromAlias": true,
+        "customGraphql": {
+          "fetch": {
+            "url": {
+              "staticVariableContent": "http://localhost:4002/graphql"
+            },
+            "method": "POST",
+            "body": {},
+            "baseUrl": {},
+            "path": {}
+          },
+          "subscription": {
+            "enabled": true,
+            "url": {
+              "staticVariableContent": "http://localhost:4002/graphql"
+            },
+            "protocol": "GRAPHQL_SUBSCRIPTION_PROTOCOL_WS",
+            "websocketSubprotocol": "GRAPHQL_WEBSOCKET_SUBPROTOCOL_AUTO"
+          },
+          "federation": {
+            "enabled": true,
+            "serviceSdl": "extend schema\n  @link(\n    url: \"https://specs.apollo.dev/federation/v2.8\"\n    import: [\"@interfaceObject\", \"@key\", \"@policy\", \"@requiresScopes\", \"@shareable\"]\n  )\n\n# The interface object adds auditTrail to Document and to each of its implementations.\ntype Document @key(fields: \"id\") @interfaceObject {\n  id: ID!\n  auditTrail: [String!]\n    @requiresScopes(scopes: [[\"read:audit\"]])\n    @policy(policies: [[\"auditor\"]])\n}\n\ntype Workspace @key(fields: \"id\") {\n  id: ID!\n  budget: Int @shareable @policy(policies: [[\"auditor\"]])\n}\n"
+          },
+          "upstreamSchema": {
+            "key": "8f357d4bd39dc3cf2b55dc4bd4aaa7885913f754"
+          }
+        },
+        "requestTimeoutSeconds": "10",
+        "id": "1",
+        "keys": [
+          {
+            "typeName": "Document",
+            "selectionSet": "id"
+          },
+          {
+            "typeName": "Workspace",
+            "selectionSet": "id"
+          },
+          {
+            "typeName": "Memo",
+            "selectionSet": "id"
+          },
+          {
+            "typeName": "ExpenseReport",
+            "selectionSet": "id"
+          }
+        ],
+        "interfaceObjects": [
+          {
+            "interfaceTypeName": "Document",
+            "concreteTypeNames": [
+              "Memo",
+              "ExpenseReport"
+            ]
+          }
+        ]
+      }
+    ],
+    "fieldConfigurations": [
+      {
+        "typeName": "Query",
+        "fieldName": "auditLog",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Query",
+        "fieldName": "payroll",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "financeTeam"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Query",
+        "fieldName": "attachments",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Document",
+        "fieldName": "body",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:documents",
+                "read:expenses"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember",
+                "financeTeam"
+              ]
+            },
+            {
+              "requiredAndPolicies": [
+                "workspaceMember",
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Document",
+        "fieldName": "auditTrail",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:audit"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "ExpenseReport",
+        "fieldName": "body",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:documents",
+                "read:expenses"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember",
+                "financeTeam"
+              ]
+            },
+            {
+              "requiredAndPolicies": [
+                "workspaceMember",
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "ExpenseReport",
+        "fieldName": "auditTrail",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:audit"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Asset",
+        "fieldName": "label",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:billing",
+                "read:assets"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "billingTeam",
+                "assetViewer"
+              ]
+            },
+            {
+              "requiredAndPolicies": [
+                "auditor",
+                "assetViewer"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Billable",
+        "fieldName": "label",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:billing",
+                "read:assets"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "billingTeam",
+                "assetViewer"
+              ]
+            },
+            {
+              "requiredAndPolicies": [
+                "auditor",
+                "assetViewer"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Workspace",
+        "fieldName": "name",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Workspace",
+        "fieldName": "plan",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember",
+                "billingTeam"
+              ]
+            },
+            {
+              "requiredAndPolicies": [
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Workspace",
+        "fieldName": "owner",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Workspace",
+        "fieldName": "budget",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "auditor",
+                "financeTeam"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Payroll",
+        "fieldName": "currency",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "financeTeam",
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Payroll",
+        "fieldName": "total",
+        "authorizationConfiguration": {
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "financeTeam"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Memo",
+        "fieldName": "body",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:documents"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "workspaceMember"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Memo",
+        "fieldName": "auditTrail",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:audit"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "auditor"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "Laptop",
+        "fieldName": "label",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:assets"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "assetViewer"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "typeName": "License",
+        "fieldName": "label",
+        "authorizationConfiguration": {
+          "requiresAuthentication": true,
+          "requiredOrScopes": [
+            {
+              "requiredAndScopes": [
+                "read:billing",
+                "read:assets"
+              ]
+            }
+          ],
+          "requiredOrPolicies": [
+            {
+              "requiredAndPolicies": [
+                "billingTeam",
+                "assetViewer"
+              ]
+            },
+            {
+              "requiredAndPolicies": [
+                "auditor",
+                "assetViewer"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "graphqlSchema": "schema {\n  query: Query\n}\n\ndirective @policy(policies: [[federation__Policy!]!]!) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @requiresScopes(scopes: [[openfed__Scope!]!]!) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @authenticated on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\nscalar federation__Policy\n\nscalar openfed__Scope\n\ntype Query {\n  documents: [Document!]!\n  memos: [Memo!]!\n  expenses: [ExpenseReport!]!\n  assets: [Asset!]!\n  billables: [Billable!]!\n  laptops: [Laptop!]!\n  licenses: [License!]!\n  workspace: Workspace!\n  payroll: Payroll\n  auditLog: [String!] @policy(policies: [[\"auditor\"]])\n  attachments: [Attachment!]\n}\n\ninterface Document {\n  id: ID!\n  body: String @requiresScopes(scopes: [[\"read:documents\", \"read:expenses\"]]) @policy(policies: [[\"workspaceMember\", \"financeTeam\"], [\"workspaceMember\", \"auditor\"]])\n  auditTrail: [String!] @requiresScopes(scopes: [[\"read:audit\"]]) @policy(policies: [[\"auditor\"]])\n}\n\ninterface Asset {\n  id: ID!\n  label: String @requiresScopes(scopes: [[\"read:billing\", \"read:assets\"]]) @policy(policies: [[\"billingTeam\", \"assetViewer\"], [\"auditor\", \"assetViewer\"]])\n}\n\ninterface Billable {\n  id: ID!\n  label: String @requiresScopes(scopes: [[\"read:billing\", \"read:assets\"]]) @policy(policies: [[\"billingTeam\", \"assetViewer\"], [\"auditor\", \"assetViewer\"]])\n}\n\ntype Workspace {\n  id: ID!\n  name: String @policy(policies: [[\"workspaceMember\"]])\n  plan: String @policy(policies: [[\"workspaceMember\", \"billingTeam\"], [\"auditor\"]])\n  owner: String @authenticated @policy(policies: [[\"workspaceMember\"]])\n  budget: Int @policy(policies: [[\"auditor\", \"financeTeam\"]])\n}\n\ntype Payroll @policy(policies: [[\"financeTeam\"]]) {\n  total: Int\n  currency: String @policy(policies: [[\"auditor\"]])\n}\n\ninterface Attachment @policy(policies: [[\"workspaceMember\"]]) {\n  id: ID!\n  name: String\n}\n\ntype Memo implements Document {\n  id: ID!\n  body: String @requiresScopes(scopes: [[\"read:documents\"]]) @policy(policies: [[\"workspaceMember\"]])\n  auditTrail: [String!] @requiresScopes(scopes: [[\"read:audit\"]]) @policy(policies: [[\"auditor\"]])\n}\n\ntype ExpenseReport implements Document {\n  id: ID!\n  body: String @requiresScopes(scopes: [[\"read:documents\", \"read:expenses\"]]) @policy(policies: [[\"workspaceMember\", \"financeTeam\"], [\"workspaceMember\", \"auditor\"]])\n  auditTrail: [String!] @requiresScopes(scopes: [[\"read:audit\"]]) @policy(policies: [[\"auditor\"]])\n}\n\ntype Laptop implements Asset {\n  id: ID!\n  label: String @requiresScopes(scopes: [[\"read:assets\"]]) @policy(policies: [[\"assetViewer\"]])\n}\n\ntype License implements Asset & Billable {\n  id: ID!\n  label: String @requiresScopes(scopes: [[\"read:billing\", \"read:assets\"]]) @policy(policies: [[\"billingTeam\", \"assetViewer\"], [\"auditor\", \"assetViewer\"]])\n}\n\ntype Image implements Attachment {\n  id: ID!\n  name: String\n}",
+    "stringStorage": {
+      "c1de5f088484dc07d28ae152b3fd401e6ef3b318": "schema {\n  query: Query\n}\n\ndirective @authenticated on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @key(fields: openfed__FieldSet!, resolvable: Boolean = true) repeatable on INTERFACE | OBJECT\n\ndirective @link(as: String, for: link__Purpose, import: [link__Import], url: String!) repeatable on SCHEMA\n\ndirective @policy(policies: [[federation__Policy!]!]!) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @requiresScopes(scopes: [[openfed__Scope!]!]!) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @shareable repeatable on FIELD_DEFINITION | OBJECT\n\ninterface Asset {\n  id: ID!\n  label: String @requiresScopes(scopes: [[\"read:assets\"]]) @policy(policies: [[\"assetViewer\"]])\n}\n\ninterface Attachment @policy(policies: [[\"workspaceMember\"]]) {\n  id: ID!\n  name: String\n}\n\ninterface Billable {\n  id: ID!\n  label: String @requiresScopes(scopes: [[\"read:billing\"]]) @policy(policies: [[\"billingTeam\"], [\"auditor\"]])\n}\n\ninterface Document @key(fields: \"id\") {\n  body: String @requiresScopes(scopes: [[\"read:documents\"]]) @policy(policies: [[\"workspaceMember\"]])\n  id: ID!\n}\n\ntype ExpenseReport implements Document @key(fields: \"id\") {\n  body: String @requiresScopes(scopes: [[\"read:expenses\"]]) @policy(policies: [[\"financeTeam\"], [\"auditor\"]])\n  id: ID!\n}\n\ntype Image implements Attachment {\n  id: ID!\n  name: String\n}\n\ntype Laptop implements Asset {\n  id: ID!\n  label: String\n}\n\ntype License implements Asset & Billable {\n  id: ID!\n  label: String\n}\n\ntype Memo implements Document @key(fields: \"id\") {\n  body: String\n  id: ID!\n}\n\ntype Payroll @policy(policies: [[\"financeTeam\"]]) {\n  currency: String @policy(policies: [[\"auditor\"]])\n  total: Int\n}\n\ntype Query {\n  assets: [Asset!]!\n  attachments: [Attachment!]\n  auditLog: [String!] @policy(policies: [[\"auditor\"]])\n  billables: [Billable!]!\n  documents: [Document!]!\n  expenses: [ExpenseReport!]!\n  laptops: [Laptop!]!\n  licenses: [License!]!\n  memos: [Memo!]!\n  payroll: Payroll\n  workspace: Workspace!\n}\n\ntype Workspace @key(fields: \"id\") {\n  budget: Int @shareable @policy(policies: [[\"financeTeam\"]])\n  id: ID!\n  name: String @policy(policies: [[\"workspaceMember\"]])\n  owner: String @authenticated @policy(policies: [[\"workspaceMember\"]])\n  plan: String @policy(policies: [[\"workspaceMember\", \"billingTeam\"], [\"auditor\"]])\n}\n\nscalar federation__Policy\n\nscalar link__Import\n\nenum link__Purpose {\n  EXECUTION\n  SECURITY\n}\n\nscalar openfed__FieldSet\n\nscalar openfed__Scope",
+      "8f357d4bd39dc3cf2b55dc4bd4aaa7885913f754": "directive @interfaceObject on OBJECT\n\ndirective @key(fields: openfed__FieldSet!, resolvable: Boolean = true) repeatable on INTERFACE | OBJECT\n\ndirective @link(as: String, for: link__Purpose, import: [link__Import], url: String!) repeatable on SCHEMA\n\ndirective @policy(policies: [[federation__Policy!]!]!) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @requiresScopes(scopes: [[openfed__Scope!]!]!) on ENUM | FIELD_DEFINITION | INTERFACE | OBJECT | SCALAR\n\ndirective @shareable repeatable on FIELD_DEFINITION | OBJECT\n\ntype Document @key(fields: \"id\") @interfaceObject {\n  auditTrail: [String!] @requiresScopes(scopes: [[\"read:audit\"]]) @policy(policies: [[\"auditor\"]])\n  id: ID!\n}\n\ntype Workspace @key(fields: \"id\") {\n  budget: Int @shareable @policy(policies: [[\"auditor\"]])\n  id: ID!\n}\n\nscalar federation__Policy\n\nscalar link__Import\n\nenum link__Purpose {\n  EXECUTION\n  SECURITY\n}\n\nscalar openfed__FieldSet\n\nscalar openfed__Scope"
+    }
+  },
+  "version": "00000000-0000-0000-0000-000000000000",
+  "subgraphs": [
+    {
+      "id": "0",
+      "name": "documents",
+      "routingUrl": "http://localhost:4001/graphql"
+    },
+    {
+      "id": "1",
+      "name": "audit",
+      "routingUrl": "http://localhost:4002/graphql"
+    }
+  ],
+  "featureFlagConfigs": {},
+  "compatibilityVersion": "1:{{$COMPOSITION__VERSION}}"
+}
