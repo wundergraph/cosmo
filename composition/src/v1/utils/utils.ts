@@ -8,6 +8,7 @@ import type {
   FieldAuthorizationData,
   FieldData,
   ObjectDefinitionData,
+  OriginalAuthorizationData,
   ParentDefinitionData,
   SimpleFieldData,
   UnionDefinitionData,
@@ -263,6 +264,10 @@ export function updateEntityData({ entityData, keyFieldSetDataByFieldSet, subgra
     }
     existingKeyFieldSetDataByFieldSet.set(keyFieldSet, keyFieldSetData);
   }
+}
+
+export function hasAuthorizationRequirements(data: OriginalAuthorizationData): boolean {
+  return data.requiresAuthentication || data.requiredScopes.length > 0 || data.requiredPolicies.length > 0;
 }
 
 export function addScopes(targetORScopes: Array<Set<string>>, sourceANDScopes: Set<string>) {

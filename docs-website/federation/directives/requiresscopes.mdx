@@ -124,46 +124,37 @@ query {
 }
 ```
 
-The behavior is similar for Interfaces.
-For example, given the following federated schema:
+#### Interface fields
 
 ```graphql
-interface Interface {
-  id: ID! @requiresScopes(scopes: [["read:id"]])
-  name: String!
+interface Document {
+  body: String! @requiresScopes(scopes: [["read:documents"]])
 }
 
-type Object implements Interface {
-  id: ID!
-  name: String!
+type Memo implements Document {
+  body: String!
 }
 
 type Query {
-  interfaces: [Interface!]!
-  objects: [Object!]!
+  memo: Memo
 }
 ```
 
-The field `Interface.id` would be protected in the following operation
-(but note that `@requiresScopes` declared on an Interface field does _not_ protect the fields of its implementations):
 ```graphql
-query {
-  interface {
-    id # this field requires scopes "read:id"
-    name # this field would not require any scopes
-  }
-  objects {
-    id # this field would not require any scopes
-    name # this field would not require any scopes
+query MemoBody {
+  memo {
+    body
   }
 }
 ```
+
+`Memo.body` inherits the `read:documents` scope from `Document.body`. The same scope applies when the operation selects `body` through `Document`.
+
+For the effect of additional scopes on an implementation, see [Authorization on interface fields](/federation/interface-field-authorization).
 
 ### Declaration on the "type level" (Enums, Interfaces, Objects, and Scalars)
 
-When `@requiresScopes` is declared on the "type level", _all_ field definitions with that named type (the innermost
-response type name) will require those scopes to access.
-For example, consider the following federated schema:
+A type-level `@requiresScopes` directive applies to every field that returns the type, including lists of that type. On an object, it also applies to every field defined on the object.
 
 ```graphql
 enum Enum @requiresScopes(scopes: [["read:enum"]]) {
@@ -180,7 +171,7 @@ type ObjectA implements Interface {
   scalar: Scalar!
 }
 
-type ObjectB @@requiresScopes(scopes: [["read:object"]]) {
+type ObjectB @requiresScopes(scopes: [["read:object"]]) {
   id: ID
   name: String!
 }
@@ -192,18 +183,10 @@ type Query {
   interfaces: [Interface!]!
   objectAs: [ObjectA!]!
   objectBs: [ObjectB!]!
-  scalars:[Scalar!]!
+  scalars: [Scalar!]!
 }
 ```
 
-Above, `@requiresScopes` has been declared on:
-
-1. The Enum "Enum"
-2. The Interface "Interface"
-3. The Object "ObjectB"
-4. The Scalar "Scalar"
-
-Consider now the following operation:
 ```graphql
 query {
   enums # requires scopes "read:enum"
@@ -216,19 +199,16 @@ query {
     scalar # requires scopes "read:scalar"
   }
   objectBs { # requires scopes "read:object"
-    id # does not require any scopes
-    name # does not require any scopes
+    id # requires scopes "read:object"
+    name # requires scopes "read:object"
   }
   scalars # requires scopes "read:scalar"
 }
 ```
 
-1. `Query.enums` requires scopes because it returns type "Enum", which requires the scopes `"read:enum"`.
-2. `Query.interfaces` requires scopes because it returns type "Interface", which requires the scopes `"read:interface"`.
-3. `Query.objectAs.enum` requires scopes because it returns type "Enum", which requires the scopes `"read:enum"`.
-4. `Query.objectAs.scalar` requires scopes because it returns type "Scalar", which requires the scopes `"read:scalar"`.
-5. `Query.objectBs` requires scopes because it returns type "ObjectB", which requires the scopes `"read:object"`.
-6. `Query.scalars` requires scopes because it returns type "Scalar", which requires the scopes `"read:scalar"`.
+`Query.objectBs` inherits `read:object` from its return type. `ObjectB.id` and `ObjectB.name` inherit it from their enclosing object. After recomposition, operations that select fields on an object with an existing type-level directive can require additional scopes.
+
+In a fragment on a union, a selection on the object or a matching interface field inherits the object's scopes. See [Authorization on interface fields](/federation/interface-field-authorization).
 
 ## Federation
 The `@requiresScopes` directive will always persist in the federated schema.
@@ -262,10 +242,29 @@ type Query {
 }
 ```
 
+### Operation root types
+
+A directive on `Query`, `Mutation`, or `Subscription` applies to every field on that root in the federated schema, including fields contributed by other subgraphs. This also applies to custom root type names.
+
+```graphql
+# reports subgraph
+type Query @requiresScopes(scopes: [["read:reports"]]) {
+  reportCount: Int
+}
+```
+
+```graphql
+# status subgraph
+type Query {
+  status: String
+}
+```
+
+Both `Query.reportCount` and `Query.status` require `read:reports`. To scope only `Query.reportCount`, move the directive to that field definition.
+
 ### Combining scopes in the same subgraph
 
-When scopes are defined in multiple places (for example, on a field and on its return type), each set of scopes is
-combined with every set from the other definition.
+When scopes are defined on a field, its enclosing object, or its return type, the request must satisfy each of those requirements. Composition combines each set of scopes from one definition with every set from the other.
 
 <Warning>
   Each nonempty inner array represents one alternative, regardless of how many scopes it contains.
@@ -412,8 +411,7 @@ type Object @requiresScopes(scopes: [
 }
 ```
 
-Note that the federated graph shows the combined result of scopes for a specific field or type.
-The _effective_ scopes, _i.e._, the "type level" scopes affecting a field, will not be reflected in the federated graph.
+The federated graph shows the combined directives at their original field or type locations. The router also checks the type-level scopes inherited by a field. In this example, both `Query.objects` and `Object.id` require `read:object` and either `read:type` or `read:private`.
 
 ### Combining scopes (superset reduction)
 

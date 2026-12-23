@@ -66,6 +66,7 @@ export type FederationFactoryParams = {
   entityInterfaceFederationDataByTypeName: Map<TypeName, EntityInterfaceFederationData>;
   executableDirectiveDatasByName: Map<DirectiveName, Array<DirectiveDefinitionData>>;
   federatedDirectiveDataByName: Map<DirectiveName, DirectiveDefinitionData>;
+  federatedImplementationsByInterfaceName: Map<InterfaceTypeName, Set<TypeName>>;
   fieldCoordsByNamedTypeName: Map<TypeName, Set<string>>;
   interfaceImplementationTypeNamesByInterfaceTypeName: Map<InterfaceTypeName, Set<InterfaceTypeName>>;
   internalGraph: Graph;

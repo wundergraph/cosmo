@@ -83,6 +83,34 @@ describe('Authorization configuration proto generation tests', () => {
     expect(getAuthorizationConfiguration(contractResult, 'RoleType', 'title')).toStrictEqual(expected);
     expectSupergraphToMatch(contractResult, 'RoleType', 'title');
   });
+
+  test('that a scope and a policy inherited from a second interface protect the concrete field and the matching interface field', () => {
+    const expected = create(AuthorizationConfigurationSchema, {
+      requiresAuthentication: true,
+      requiredOrScopes: [create(ScopesSchema, { requiredAndScopes: ['staff'] })],
+      requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['staff'] })],
+    });
+    const result = federateSubgraphs({ subgraphs: [staffRoles], version: ROUTER_COMPATIBILITY_VERSION_ONE });
+    assert.isTrue(result.success, 'Failed to federate the staff roles graph.');
+    expect(getAuthorizationConfiguration(result, 'StaffRole', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(result, 'RoleType', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(result, 'Engineer', 'title')).toStrictEqual(expected);
+    expect(getAuthorizationConfiguration(result, 'Operator', 'title')).toBeUndefined();
+  });
+
+  test('that a field returning an interface requires authentication when an implementation is authenticated', () => {
+    const result = federateSubgraphs({ subgraphs: [typeAuthorization], version: ROUTER_COMPATIBILITY_VERSION_ONE });
+    assert.isTrue(result.success, 'Failed to federate the type authorization graph.');
+    const requiresAuthentication = create(AuthorizationConfigurationSchema, { requiresAuthentication: true });
+    expect(getAuthorizationConfiguration(result, 'Query', 'roles')).toStrictEqual(requiresAuthentication);
+    expect(getAuthorizationConfiguration(result, 'Query', 'engineer')).toStrictEqual(requiresAuthentication);
+    expect(getAuthorizationConfiguration(result, 'Query', 'policyMessage')).toStrictEqual(
+      create(AuthorizationConfigurationSchema, {
+        requiresAuthentication: false,
+        requiredOrPolicies: [create(PoliciesSchema, { requiredAndPolicies: ['view-message'] })],
+      }),
+    );
+  });
 });
 
 // The router reads the serialized groups, and the supergraph prints the directives, so both must name the same groups.
@@ -134,6 +162,58 @@ const roles: Subgraph = {
 
     type Operator implements RoleType {
       title: String!
+    }
+  `),
+};
+
+const staffRoles: Subgraph = {
+  name: 'staff-roles',
+  url: '',
+  definitions: parse(`
+    type Query {
+      roles: [RoleType!]!
+    }
+
+    interface RoleType {
+      title: String!
+    }
+
+    interface StaffRole {
+      title: String! @requiresScopes(scopes: [["staff"]]) @policy(policies: [["staff"]])
+    }
+
+    type Engineer implements RoleType & StaffRole {
+      title: String!
+    }
+
+    type Operator implements RoleType {
+      title: String!
+    }
+  `),
+};
+
+const typeAuthorization: Subgraph = {
+  name: 'type-authorization',
+  url: '',
+  definitions: parse(`
+    extend schema @link(url: "https://specs.apollo.dev/federation/v2.8", import: ["@authenticated", "@policy"])
+
+    type Query {
+      roles: [RoleType!]!
+      engineer: Engineer
+      policyMessage: String @policy(policies: [["view-message"]])
+    }
+
+    interface RoleType {
+      title: String
+    }
+
+    type Engineer implements RoleType @authenticated {
+      title: String
+    }
+
+    type Operator implements RoleType {
+      title: String
     }
   `),
 };
