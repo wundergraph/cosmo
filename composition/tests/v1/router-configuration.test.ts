@@ -597,7 +597,6 @@ describe('Router Configuration tests', () => {
         {
           argumentNames: [],
           fieldName: 'factTypes',
-          requiredScopes: [],
           requiresAuthentication: true,
           typeName: 'Query',
         },
@@ -614,14 +613,12 @@ describe('Router Configuration tests', () => {
         {
           argumentNames: [],
           fieldName: 'factType',
-          requiredScopes: [],
           requiresAuthentication: true,
           typeName: 'TopSecretFact',
         },
         {
           argumentNames: [],
           fieldName: 'factType',
-          requiredScopes: [],
           requiresAuthentication: true,
           typeName: 'DirectiveFact',
         },
@@ -635,7 +632,6 @@ describe('Router Configuration tests', () => {
         {
           argumentNames: [],
           fieldName: 'factType',
-          requiredScopes: [],
           requiresAuthentication: true,
           typeName: 'EntityFact',
         },
@@ -659,7 +655,6 @@ describe('Router Configuration tests', () => {
         {
           argumentNames: [],
           fieldName: 'factType',
-          requiredScopes: [],
           requiresAuthentication: true,
           typeName: 'MiscellaneousFact',
         },

@@ -56,6 +56,7 @@ import {
 import {
   BASE_SCALARS,
   DIRECTIVE_DEFINITION_BY_NAME,
+  MAX_OR_POLICIES,
   MAX_OR_SCOPES,
   V2_DIRECTIVE_DEFINITION_BY_DIRECTIVE_NAME,
 } from '../constants/constants';
@@ -165,6 +166,7 @@ import {
   nonRootFieldCacheTagErrorMessage,
   oneOfRequiredFieldsError,
   operationDefinitionError,
+  orPoliciesLimitError,
   orScopesLimitError,
   selfImplementationError,
   semanticNonNullArgumentErrorMessage,
@@ -368,6 +370,8 @@ import {
   OPERATION_TO_DEFAULT,
   OVERRIDE,
   PARTIAL_CACHE_LOAD,
+  POLICIES,
+  POLICY,
   PROPAGATE,
   PROVIDER_ID,
   PROVIDER_TYPE_KAFKA,
@@ -451,6 +455,7 @@ import {
   type TypeName,
 } from '../../types/types';
 import {
+  type CoerceAuthorizationArgumentParams,
   type GetFieldSetParentParams,
   type HandleFieldInheritableDirectivesParams,
   type HandleNonExternalConditionalFieldParams,
@@ -532,6 +537,7 @@ export class NormalizationFactory {
   interfaceImplementationTypeNamesByInterfaceTypeName = new Map<InterfaceTypeName, Set<InterfaceTypeName>>();
   internalGraph: Graph;
   invalidConfigureDescriptionNodeDatas: Array<NodeData> = [];
+  invalidORPoliciesCoords = new Set<string>();
   invalidORScopesCoords = new Set<string>();
   invalidRepeatedDirectiveNameByCoords = new Map<string, Set<string>>();
   isParentObjectExternal = false;
@@ -700,6 +706,7 @@ export class NormalizationFactory {
     const isField = isFieldData(data);
     const isListSize = directiveName === LIST_SIZE;
     const isOverride = directiveName === OVERRIDE;
+    const isPolicy = directiveName === POLICY;
     const isRequiresScopes = directiveName === REQUIRES_SCOPES;
     const isSemanticNonNull = directiveName === SEMANTIC_NON_NULL;
     if (!directiveNode.arguments || directiveNode.arguments.length < 1) {
@@ -799,16 +806,26 @@ export class NormalizationFactory {
         });
         continue;
       }
-      if (!isRequiresScopes || argumentName !== SCOPES) {
+      const isScopesArgument = isRequiresScopes && argumentName === SCOPES;
+      const isPoliciesArgument = isPolicy && argumentName === POLICIES;
+      if (!isScopesArgument && !isPoliciesArgument) {
         continue;
       }
       const result = this.extractAuthorizationRequirements({
         directiveCoords,
-        requirementNodes: this.#coerceScopesArgument(argumentNode.value, directiveCoords),
+        directiveName,
+        requirementNodes: this.#coerceAuthorizationArgument({
+          argumentName,
+          value: argumentNode.value,
+          directiveCoords,
+          directiveName,
+        }),
       });
       if (result.success) {
         requirements = result.scopes;
-      } else {
+      } else if (isPolicy) {
+        this.invalidORPoliciesCoords.add(directiveCoords);
+      } else if (isRequiresScopes) {
         this.invalidORScopesCoords.add(directiveCoords);
       }
     }
@@ -833,21 +850,25 @@ export class NormalizationFactory {
         undefinedRequiredArgumentsErrorMessage(directiveName, requiredArgumentNames, undefinedArgumentNames),
       );
     }
-    if (errorMessages.length > 0 || !isRequiresScopes) {
+    if (!isRequiresScopes && !isPolicy) {
       return errorMessages;
     }
+    if (errorMessages.length > 0) {
+      return errorMessages;
+    }
+    const requirementsKey = isPolicy ? 'requiredPolicies' : 'requiredScopes';
     const parentAuthorizationData = getValueOrDefault(this.authorizationDataByParentTypeName, parentTypeName, () =>
       newAuthorizationData(parentTypeName),
     );
     if (data.kind !== Kind.FIELD_DEFINITION) {
       this.parentTypeNamesWithAuthDirectives.add(parentTypeName);
-      parentAuthorizationData.requiredScopes.push(...requirements);
+      parentAuthorizationData[requirementsKey].push(...requirements);
     } else {
       const fieldAuthData = getValueOrDefault(parentAuthorizationData.fieldAuthDataByFieldName, data.name, () =>
         newFieldAuthorizationData(data.name),
       );
-      fieldAuthData.inheritedData.requiredScopes.push(...requirements);
-      fieldAuthData.originalData.requiredScopes.push(...requirements);
+      fieldAuthData.inheritedData[requirementsKey].push(...requirements);
+      fieldAuthData.originalData[requirementsKey].push(...requirements);
     }
     return errorMessages;
   }
@@ -3122,7 +3143,12 @@ export class NormalizationFactory {
     this.costs.listSizes.set(fieldCoords, listSizeConfig);
   }
 
-  #coerceScopesArgument(value: ConstValueNode, directiveCoords: string): ReadonlyArray<ListValueNode> {
+  #coerceAuthorizationArgument({
+    argumentName,
+    value,
+    directiveCoords,
+    directiveName,
+  }: CoerceAuthorizationArgumentParams): ReadonlyArray<ListValueNode> {
     const groups = value.kind === Kind.LIST ? value.values : [value];
     let coerced: ConstValueNode[] | undefined;
     for (let i = 0; i < groups.length; i++) {
@@ -3137,7 +3163,9 @@ export class NormalizationFactory {
     if (coerced) {
       this.warnings.push(
         coercedScopesArgumentWarning({
+          argumentName,
           coords: directiveCoords,
+          directiveName,
           subgraphName: this.subgraphName,
           originalValue: print(value),
           coercedValue: print({ kind: Kind.LIST, values: coerced }),
@@ -3149,11 +3177,12 @@ export class NormalizationFactory {
 
   extractAuthorizationRequirements({
     directiveCoords,
+    directiveName,
     requirementNodes,
   }: ExtractAuthorizationRequirementsParams): ScopesResult {
     const alternatives: Array<Set<string>> = [];
     for (const { values } of requirementNodes) {
-      // An empty set is a subset of every alternative. Reduction would discard all other alternatives in this directive.
+      // An empty set would discard every other alternative during reduction.
       if (values.length === 0) {
         continue;
       }
@@ -3164,7 +3193,7 @@ export class NormalizationFactory {
       alternatives.push(scopes);
     }
     if (alternatives.length < requirementNodes.length) {
-      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName));
+      this.warnings.push(emptyScopeAlternativeWarning(directiveCoords, this.subgraphName, directiveName));
     }
     return reduceScopes(alternatives, MAX_OR_SCOPES);
   }
@@ -5052,6 +5081,9 @@ export class NormalizationFactory {
     }
     if (this.invalidORScopesCoords.size > 0) {
       this.errors.push(orScopesLimitError(MAX_OR_SCOPES, [...this.invalidORScopesCoords]));
+    }
+    if (this.invalidORPoliciesCoords.size > 0) {
+      this.errors.push(orPoliciesLimitError(MAX_OR_POLICIES, [...this.invalidORPoliciesCoords]));
     }
     /*
      * Sometimes an @openfed__configureDescription directive is defined before a description is, e.g., on an extension.

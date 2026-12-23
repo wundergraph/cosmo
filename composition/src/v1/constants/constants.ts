@@ -183,3 +183,4 @@ export const CACHE_TAG_BRACE_REGEXP = /[{}]/;
 
 export const OR_SCOPES_WARNING_THRESHOLD = 128;
 export const MAX_OR_SCOPES = 256;
+export const MAX_OR_POLICIES = MAX_OR_SCOPES;

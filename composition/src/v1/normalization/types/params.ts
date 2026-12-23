@@ -1,15 +1,28 @@
-import { type DirectiveName, type FieldName, type SubgraphName, type TypeName } from '../../../types/types';
+import {
+  type ArgumentName,
+  type DirectiveName,
+  type FieldName,
+  type SubgraphName,
+  type TypeName,
+} from '../../../types/types';
 import {
   type CompositeOutputData,
   type FieldData,
   type InputObjectDefinitionData,
   type UnionDefinitionData,
 } from '../../../schema-building/types/types';
-import { type ConstDirectiveNode, type DocumentNode, type Kind } from 'graphql';
+import { type ConstDirectiveNode, type ConstValueNode, type DocumentNode, type Kind } from 'graphql';
 import type { Subgraph } from '../../../subgraph/types';
 import type { CompositionOptions } from '../../../types/params';
 import type { Graph } from '../../../resolvability-graph/graph';
 import { type DirectiveDefinitionData } from '../../../directive-definition-data/types/types';
+
+export type CoerceAuthorizationArgumentParams = {
+  argumentName: ArgumentName;
+  value: ConstValueNode;
+  directiveCoords: string;
+  directiveName: DirectiveName;
+};
 
 export type ValidateOneOfDirectiveParams = {
   data: InputObjectDefinitionData;
