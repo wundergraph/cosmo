@@ -1,0 +1,46 @@
+name: Go libraries CI
+on:
+  pull_request:
+    paths:
+      - 'astjson/**/*'
+      - 'go-arena/**/*'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/go/**'
+      - '.github/actions/mise/**'
+      - '.github/actions/go-linter/**'
+      - '.github/workflows/go-libraries-ci.yaml'
+
+concurrency:
+  group: ${{github.workflow}}-${{github.head_ref}}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+
+jobs:
+  test:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [astjson, go-arena]
+    defaults:
+      run:
+        working-directory: ./${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/go
+        with:
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - uses: ./.github/actions/go-mod-tidy
+        with:
+          working-directory: ./${{ matrix.module }}
+      - run: go test ./...
+      - run: go test -race ./...
+      - run: golangci-lint run

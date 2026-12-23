@@ -20,7 +20,7 @@ jobs:
 
       - name: Fail if watched modules point to a commit hash instead of a release
         env:
-          MODULES: 'github.com/wundergraph/graphql-go-tools'
+          MODULES: 'github.com/wundergraph/graphql-go-tools github.com/wundergraph/astjson github.com/wundergraph/go-arena'
           DIRS: 'router router-tests'
         run: |
           set -euo pipefail
@@ -36,8 +36,8 @@ jobs:
                   failed=1
                 fi
               done
-              # active replace directive pointing at anything but the engine of this repository
-              if grep -nE "^[[:space:]]*(replace[[:space:]]+)?${mod}(/v[0-9]+)?([[:space:]]+v[^[:space:]]+)?[[:space:]]*=>" "$dir/go.mod" | grep -vE '=> \.\./graphql-go-tools$'; then
+              # active replace directive pointing at anything but the copy in this repository
+              if grep -nE "^[[:space:]]*(replace[[:space:]]+)?${mod}(/v[0-9]+)?([[:space:]]+v[^[:space:]]+)?[[:space:]]*=>" "$dir/go.mod" | grep -vE "=> \.\./${mod##*/}$"; then
                 echo "::error file=$dir/go.mod::$mod has an active replace directive"
                 failed=1
               fi

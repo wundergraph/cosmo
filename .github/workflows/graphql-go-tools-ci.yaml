@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'graphql-go-tools/**/*'
+      - 'astjson/**/*'
+      - 'go-arena/**/*'
       - 'mise.toml'
       - 'mise.lock'
       - '.github/actions/go/**'

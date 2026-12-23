@@ -53,7 +53,7 @@ env:
   # Pushes to main only build the router; dispatches use the given inputs.
   SERVICE_NAME: ${{ inputs.name || 'router' }}
   WORKING_DIRECTORY: ${{ inputs.workingDirectory || 'router' }}
-  # The router image also needs graphql-go-tools, so its context is always the repository root.
+  # The router image also needs graphql-go-tools, astjson and go-arena, so its context is always the repository root.
   # Not DOCKER_CONTEXT: the Docker CLI reads that variable as the name of a CLI context.
   BUILD_CONTEXT: ${{ (github.event_name == 'push' || inputs.name == 'router') && '.' || inputs.dockerContext }}
   IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' }}

@@ -6,6 +6,8 @@ on:
       - 'demo/**/*'
       - 'router/**/*'
       - 'graphql-go-tools/**/*'
+      - 'astjson/**/*'
+      - 'go-arena/**/*'
       - 'router-plugin/**/*'
       - 'router-tests/**/*'
       - 'connect/**/*'

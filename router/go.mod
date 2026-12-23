@@ -174,7 +174,11 @@ require (
 	gotest.tools/v3 v3.5.1 // indirect
 )
 
-replace github.com/wundergraph/graphql-go-tools/v2 => ../graphql-go-tools
+replace (
+	github.com/wundergraph/astjson => ../astjson
+	github.com/wundergraph/go-arena => ../go-arena
+	github.com/wundergraph/graphql-go-tools/v2 => ../graphql-go-tools
+)
 
 // Remember you can use Go workspaces to avoid using replace directives in multiple go.mod files
 // Use what is best for your personal workflow. See CONTRIBUTING.md for more information

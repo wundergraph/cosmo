@@ -18,6 +18,8 @@ on:
       - 'connect/**/*'
       - 'router/**/*'
       - 'graphql-go-tools/**/*'
+      - 'astjson/**/*'
+      - 'go-arena/**/*'
       - 'pnpm-lock.yaml'
 env:
   CI: true
@@ -95,9 +97,9 @@ jobs:
           if [ "$current_engine_version" != "$previous_engine_version" ]; then
             echo "engine_changed=true" >> $GITHUB_OUTPUT
             echo "Engine has been changed from $previous_engine_version to $current_engine_version"
-          elif ! git diff --quiet HEAD^1 HEAD -- ':/graphql-go-tools' ':(top,exclude)*_test.go' ':(top,exclude)*.md'; then
+          elif ! git diff --quiet HEAD^1 HEAD -- ':/graphql-go-tools' ':/astjson' ':/go-arena' ':(top,exclude)*_test.go' ':(top,exclude)*.md'; then
             echo "engine_changed=true" >> $GITHUB_OUTPUT
-            echo "The engine sources in graphql-go-tools have been changed"
+            echo "The sources of the engine or its libraries have been changed"
           else
             echo "engine_changed=false" >> $GITHUB_OUTPUT
             echo "Engine has not been changed"
@@ -134,6 +136,8 @@ jobs:
               - 'demo/**/*'
               - 'router/**/*'
               - 'graphql-go-tools/**/*'
+              - 'astjson/**/*'
+              - 'go-arena/**/*'
               - 'router-tests/**/*'
               - 'connect/**/*'
               - '.github/workflows/router-ci.yaml'

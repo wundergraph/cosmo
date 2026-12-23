@@ -1,4 +1,6 @@
-# The router builds with the engine of this repository.
+# The router builds with the engine and its libraries of this repository.
 *
 !router
 !graphql-go-tools
+!astjson
+!go-arena

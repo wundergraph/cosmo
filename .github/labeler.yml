@@ -10,6 +10,8 @@ cli:
 router:
   - "router/**/*"
   - "graphql-go-tools/**/*"
+  - "astjson/**/*"
+  - "go-arena/**/*"
 connect:
   - "connect/**/*"
 protocol:
