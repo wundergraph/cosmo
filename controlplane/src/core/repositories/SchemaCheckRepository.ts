@@ -17,7 +17,7 @@ import {
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 
 import { joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
-import { and, eq, ilike, inArray, SQL, sql } from 'drizzle-orm';
+import { and, eq, ilike, inArray, or, SQL, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import { GraphQLSchema, parse } from 'graphql';
