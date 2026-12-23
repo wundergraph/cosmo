@@ -448,6 +448,7 @@
                   "federation/directives/openfed__configuredescription",
                   "federation/directives/openfed__requirefetchreasons",
                   "federation/directives/openfed__subscriptionfilter",
+                  "federation/directives/policy",
                   "federation/directives/provides",
                   "federation/directives/requires",
                   "federation/directives/shareable",
@@ -455,6 +456,7 @@
                   "federation/directives/requiresscopes"
                 ]
               },
+              "federation/interface-field-authorization",
               {
                 "group": "Event-Driven Federated Subscriptions",
                 "icon": "conveyor-belt-boxes",

@@ -76,6 +76,7 @@ export type BatchNormalizationSuccess = {
   entityDataByTypeName: Map<TypeName, EntityData>;
   executableDirectiveDatasByName: Map<DirectiveName, Array<DirectiveDefinitionData>>;
   federatedDirectiveDataByName: Map<DirectiveName, DirectiveDefinitionData>;
+  federatedImplementationsByInterfaceName: Map<InterfaceTypeName, Set<TypeName>>;
   fieldCoordsByNamedTypeName: Map<TypeName, Set<string>>;
   interfaceImplementationTypeNamesByInterfaceTypeName: Map<InterfaceTypeName, Set<InterfaceTypeName>>;
   internalGraph: Graph;

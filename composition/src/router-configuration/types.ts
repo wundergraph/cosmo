@@ -78,8 +78,8 @@ export type FieldConfiguration = {
   typeName: string;
   subscriptionFilterCondition?: SubscriptionCondition;
   requiresAuthentication?: boolean;
+  requiredPolicies?: Array<Array<string>>;
   requiredScopes?: Array<Array<string>>;
-  requiredScopesByOR?: Array<Array<string>>;
 };
 
 export type FieldSetConditionData = {

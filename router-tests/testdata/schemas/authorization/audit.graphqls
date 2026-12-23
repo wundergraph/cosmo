@@ -1,0 +1,18 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.8"
+    import: ["@interfaceObject", "@key", "@policy", "@requiresScopes", "@shareable"]
+  )
+
+# The interface object adds auditTrail to Document and to each of its implementations.
+type Document @key(fields: "id") @interfaceObject {
+  id: ID!
+  auditTrail: [String!]
+    @requiresScopes(scopes: [["read:audit"]])
+    @policy(policies: [["auditor"]])
+}
+
+type Workspace @key(fields: "id") {
+  id: ID!
+  budget: Int @shareable @policy(policies: [["auditor"]])
+}

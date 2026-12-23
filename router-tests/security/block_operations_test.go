@@ -173,7 +173,7 @@ func TestBlockOperations(t *testing.T) {
 			}, func(t *testing.T, xEnv *testenv.Environment) {
 
 				token, err := authServer.Token(map[string]any{
-					"scope": "write:fact read:miscellaneous read:all",
+					"scope": "read:entity write:fact read:miscellaneous read:all",
 				})
 				require.NoError(t, err)
 				header := http.Header{
@@ -192,7 +192,7 @@ func TestBlockOperations(t *testing.T) {
 				// Negative test
 
 				token, err = authServer.Token(map[string]any{
-					"scope": "write:fact read:all",
+					"scope": "read:entity write:fact read:all",
 				})
 				require.NoError(t, err)
 				header = http.Header{
