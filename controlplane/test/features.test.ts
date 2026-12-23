@@ -139,6 +139,16 @@ const enforcedLimits: Record<
     disabledOverrideWithoutLimit: 1,
     overrideOfFiveWithoutEnabled: 1,
   },
+  'prompt-to-query': {
+    unset: unlimited,
+    planWithoutLimit: unlimited,
+    negativeOne: 0,
+    zero: 0,
+    negativeTwo: 0,
+    disabledOverrideOfFive: 5,
+    disabledOverrideWithoutLimit: unlimited,
+    overrideOfFiveWithoutEnabled: 5,
+  },
   requests: {
     unset: unlimited,
     planWithoutLimit: unlimited,

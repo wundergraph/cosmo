@@ -3911,6 +3911,25 @@ message TestAuditLogStreamConfigResponse {
   Response response = 1;
 }
 
+message UpsertPromptToQueryAllotmentRequest {
+  string org_member_user_id = 1;
+  int32 limit = 2;
+  int32 reset_window_seconds = 3;
+}
+
+message UpsertPromptToQueryAllotmentResponse {
+  Response response = 1;
+  bool created = 2;
+}
+
+message DeletePromptToQueryAllotmentRequest {
+  string org_member_user_id = 1;
+}
+
+message DeletePromptToQueryAllotmentResponse {
+  Response response = 1;
+}
+
 service PlatformService {
   // PlaygroundScripts
   rpc CreatePlaygroundScript(CreatePlaygroundScriptRequest) returns (CreatePlaygroundScriptResponse) {}
@@ -4377,4 +4396,8 @@ service PlatformService {
   rpc GetOnboarding(GetOnboardingRequest) returns (GetOnboardingResponse) {}
   rpc CreateOnboarding(CreateOnboardingRequest) returns (CreateOnboardingResponse) {}
   rpc FinishOnboarding(FinishOnboardingRequest) returns (FinishOnboardingResponse) {}
+
+  // Prompt to Query allotments
+  rpc UpsertPromptToQueryAllotment(UpsertPromptToQueryAllotmentRequest) returns (UpsertPromptToQueryAllotmentResponse) {}
+  rpc DeletePromptToQueryAllotment(DeletePromptToQueryAllotmentRequest) returns (DeletePromptToQueryAllotmentResponse) {}
 }

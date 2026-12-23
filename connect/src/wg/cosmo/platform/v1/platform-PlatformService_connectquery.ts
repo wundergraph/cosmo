@@ -1443,3 +1443,15 @@ export const createOnboarding = PlatformService.method.createOnboarding;
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.FinishOnboarding
  */
 export const finishOnboarding = PlatformService.method.finishOnboarding;
+
+/**
+ * Prompt to Query allotments
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.UpsertPromptToQueryAllotment
+ */
+export const upsertPromptToQueryAllotment = PlatformService.method.upsertPromptToQueryAllotment;
+
+/**
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.DeletePromptToQueryAllotment
+ */
+export const deletePromptToQueryAllotment = PlatformService.method.deletePromptToQueryAllotment;
