@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -165,7 +166,9 @@ type parseKit struct {
 	// keyGen is used to calculate caching keys. Always "Reset" it after "Sum64".
 	keyGen *xxhash.Digest
 
-	sha256Hash          hash.Hash
+	sha256Hash hash.Hash
+	// keyBuf backs normalizationCacheKey; on the kit to avoid a heap alloc.
+	keyBuf              [sha256.Size]byte
 	staticNormalizer    *astnormalization.OperationNormalizer
 	variablesNormalizer *astnormalization.VariablesNormalizer
 	variablesRemapper   *astnormalization.VariablesMapper
@@ -192,7 +195,7 @@ type OperationCache struct {
 	automaticPersistedOperationCacheTtl float64
 
 	persistedOperationNormalizationCache *ristretto.Cache[uint64, NormalizationCacheEntry]
-	normalizationCache                   *ristretto.Cache[uint64, NormalizationCacheEntry]
+	normalizationCache                   *ristretto.Cache[[]byte, NormalizationCacheEntry]
 	variablesNormalizationCache          *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
 	remapVariablesCache                  *ristretto.Cache[uint64, RemapVariablesCacheEntry]
 	complexityCache                      *ristretto.Cache[uint64, ComplexityCacheEntry]
@@ -837,7 +840,7 @@ func errIntrospectionDisabled() *httpGraphqlError {
 }
 
 type pendingNormalizationCacheEntry struct {
-	key   uint64
+	key   [sha256.Size]byte
 	entry NormalizationCacheEntry
 }
 
@@ -849,7 +852,7 @@ func (o *OperationKit) commitNormalizationCacheEntry() {
 	if pending == nil || o.cache == nil || o.cache.normalizationCache == nil {
 		return
 	}
-	o.cache.normalizationCache.Set(pending.key, pending.entry, 1)
+	o.cache.normalizationCache.Set(pending.key[:], pending.entry, 1)
 }
 
 func (o *OperationKit) normalizePersistedOperation(clientName string, isApq bool) (cached bool, err error) {
@@ -1018,7 +1021,7 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 			removedSkipIncludeVariableNames: removedSkipIncludeVariableNames,
 		}
 		// The entry is written by ValidateOperation, after validation passes.
-		o.pendingNormalizationCacheEntry = &pendingNormalizationCacheEntry{key: cacheKey, entry: entry}
+		o.pendingNormalizationCacheEntry = &pendingNormalizationCacheEntry{key: [sha256.Size]byte(cacheKey), entry: entry}
 	}
 
 	return false, nil
@@ -1435,31 +1438,46 @@ func (o *OperationKit) generatePersistedOperationCacheKey(clientName string, ski
 	return sum
 }
 
-func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) uint64 {
-	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.Request.Query)
-	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.Request.OperationName)
-	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
-	sum := o.kit.keyGen.Sum64()
-	o.kit.keyGen.Reset()
-	return sum
+func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames []string) {
+	o.writeSkipIncludeCacheKey(o.kit.keyGen, skipIncludeVariableNames)
 }
 
-func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames []string) {
+// writeSkipIncludeCacheKey writes skip/include flags to w.
+func (o *OperationKit) writeSkipIncludeCacheKey(w io.Writer, skipIncludeVariableNames []string) {
 	for i := range skipIncludeVariableNames {
 		value := o.parsedOperation.Variables.Get(skipIncludeVariableNames[i])
-		if value == nil {
-			_, _ = o.kit.keyGen.WriteString("x")
-			continue
+		token := "x"
+		if value != nil {
+			switch value.Type() {
+			case fastjson.TypeTrue:
+				token = "t"
+			case fastjson.TypeFalse:
+				token = "f"
+			}
 		}
-		switch value.Type() {
-		case fastjson.TypeTrue:
-			_, _ = o.kit.keyGen.WriteString("t")
-		case fastjson.TypeFalse:
-			_, _ = o.kit.keyGen.WriteString("f")
-		default:
-			_, _ = o.kit.keyGen.WriteString("x")
-		}
+		_, _ = io.WriteString(w, token)
 	}
+}
+
+// normalizationCacheKey is SHA-256 of length-prefixed query and operation name,
+// then skip/include flags. Passed to ristretto as []byte: a primary-hash clash
+// with a differing conflict hash is a miss, never another entry.
+// Returns o.kit.keyBuf; valid until the next call or kit.Free.
+func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) []byte {
+	h := o.kit.sha256Hash
+	h.Reset()
+	buf := o.kit.keyBuf[:]
+	writeField := func(s string) {
+		binary.LittleEndian.PutUint64(buf[:8], uint64(len(s)))
+		_, _ = h.Write(buf[:8])
+		_, _ = h.Write(unsafebytes.StringToBytes(s))
+	}
+	writeField(o.parsedOperation.Request.Query)
+	writeField(o.parsedOperation.Request.OperationName)
+	o.writeSkipIncludeCacheKey(h, skipIncludeVariableNames)
+	key := h.Sum(buf[:0])
+	h.Reset()
+	return key
 }
 
 // operationValidationCacheKey returns the cache key used for the operation

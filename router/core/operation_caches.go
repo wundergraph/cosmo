@@ -17,7 +17,7 @@ type OperationCaches struct {
 	Plan                   *ristretto.Cache[uint64, *planWithMetaData]
 	PlanFallback           *slowplancache.Cache[*planWithMetaData]
 	PersistedOperation     *ristretto.Cache[uint64, NormalizationCacheEntry]
-	Normalization          *ristretto.Cache[uint64, NormalizationCacheEntry]
+	Normalization          *ristretto.Cache[[]byte, NormalizationCacheEntry]
 	VariablesNormalization *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
 	RemapVariables         *ristretto.Cache[uint64, RemapVariablesCacheEntry]
 	ComplexityCalculation  *ristretto.Cache[uint64, ComplexityCacheEntry]
@@ -152,7 +152,7 @@ func buildOperationCaches(srv *graphServer) (_ *OperationCaches, computeSha256 b
 	}
 
 	if srv.engineExecutionConfiguration.EnableNormalizationCache && srv.engineExecutionConfiguration.NormalizationCacheSize > 0 {
-		normalizationCacheConfig := &ristretto.Config[uint64, NormalizationCacheEntry]{
+		normalizationCacheConfig := &ristretto.Config[[]byte, NormalizationCacheEntry]{
 			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
 			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
 			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
