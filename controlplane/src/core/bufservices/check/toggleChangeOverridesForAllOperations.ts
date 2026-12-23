@@ -71,6 +71,7 @@ export function toggleChangeOverridesForAllOperations(
 
       const affectedOperations = await schemaCheckRepo.getAffectedOperationsByCheckId({
         checkId: req.checkId,
+        federatedGraphId: graph.id,
         search: req.search,
       });
       const checkDetails = await subgraphRepo.checkDetails(req.checkId, graph.targetId, {

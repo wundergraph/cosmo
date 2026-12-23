@@ -599,11 +599,13 @@ export class OperationsRepository {
   // This is used to determine what options to show in the UI as the ui wont have the data of all the operations
   public async getOperationOverrideStatusOfCheck({
     checkId,
+    federatedGraphId,
     checkDetails,
     overrides,
     ignoreAllOverrides,
   }: {
     checkId: string;
+    federatedGraphId: string;
     checkDetails: SchemaCheckDetailsDTO;
     overrides: ChangeOverride[];
     ignoreAllOverrides: IgnoreAllOverride[];
@@ -611,6 +613,7 @@ export class OperationsRepository {
     const schemaCheckRepo = new SchemaCheckRepository(this.db);
     const affectedOperations = await schemaCheckRepo.getAffectedOperationsByCheckId({
       checkId,
+      federatedGraphId,
     });
 
     const allOperations = affectedOperations.map((operation) => ({

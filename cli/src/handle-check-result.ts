@@ -509,9 +509,14 @@ export const handleCheckResult = async ({
 
   let studioCheckDestination = '';
   if (response.checkId && response.checkedFederatedGraphs.length > 0) {
-    const url = `${config.webURL}/${encodeURIComponent(
-      response.checkedFederatedGraphs[0].organizationSlug,
-    )}/${encodeURIComponent(response.checkedFederatedGraphs[0].namespace)}/graph/${encodeURIComponent(response.checkedFederatedGraphs[0].name)}/checks/${encodeURIComponent(response.checkId)}`;
+    // Composed schema breaking changes are only shown on the graph they belong to (e.g. a contract), so link to that one
+    const linkedGraph =
+      response.checkedFederatedGraphs.find((graph) =>
+        response.composedSchemaBreakingChanges.some((change) => change.federatedGraphName === graph.name),
+      ) ?? response.checkedFederatedGraphs[0];
+    const url = `${config.webURL}/${encodeURIComponent(linkedGraph.organizationSlug)}/${encodeURIComponent(
+      linkedGraph.namespace,
+    )}/graph/${encodeURIComponent(linkedGraph.name)}/checks/${encodeURIComponent(response.checkId)}`;
     jsonBuilder.setUrl(url);
     studioCheckDestination = `${pc.bold('Open in studio')}: ${url}`;
   }

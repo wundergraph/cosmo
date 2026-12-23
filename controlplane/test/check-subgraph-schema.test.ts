@@ -1760,6 +1760,111 @@ type Category {
       expect(checkSummary.composedSchemaBreakingChanges[0].isBreaking).toBe(true);
     });
 
+    test('A breaking change that only exists in a contract graph is reported for the contract graph and not for its source graph', async (testContext) => {
+      const { client, server } = await SetupTest({ dbname, chClient });
+      testContext.onTestFinished(() => server.close());
+
+      const subgraphName = genID('subgraph');
+      const sourceGraphName = genID('sourceGraph');
+      const contractGraphName = genID('contractGraph');
+      const label = genUniqueLabel();
+
+      await createThenPublishSubgraph(
+        client,
+        subgraphName,
+        DEFAULT_NAMESPACE,
+        'type Query { hello: String! hi: String! }',
+        [label],
+        'http://localhost:8082',
+      );
+      await createFederatedGraph(
+        client,
+        sourceGraphName,
+        DEFAULT_NAMESPACE,
+        [joinLabel(label)],
+        'http://localhost:8080',
+      );
+      const createContractResp = await client.createContract({
+        name: contractGraphName,
+        namespace: DEFAULT_NAMESPACE,
+        sourceGraphName,
+        excludeTags: ['internal'],
+        routingUrl: 'http://localhost:8081',
+      });
+      expect(createContractResp.response?.code).toBe(EnumStatusCode.OK);
+
+      (chClient.queryPromise as Mock).mockResolvedValue([
+        {
+          operationHash: 'hash1',
+          operationName: 'op1',
+          operationType: 'query',
+          firstSeen: Date.now() / 1000,
+          lastSeen: Date.now() / 1000,
+        },
+      ]);
+
+      // The tag hides the field from the contract graph only, so nothing breaks in the subgraph or the source graph
+      const checkResp = await client.checkSubgraphSchema({
+        subgraphName,
+        namespace: DEFAULT_NAMESPACE,
+        schema: Buffer.from('type Query { hello: String! hi: String! @tag(name: "internal") added: String }'),
+      });
+      expect(checkResp.response?.code).toBe(EnumStatusCode.OK);
+      expect(checkResp.breakingChanges).toHaveLength(0);
+      expect(checkResp.composedSchemaBreakingChanges.map((c) => [c.federatedGraphName, c.path])).toStrictEqual([
+        [contractGraphName, 'Query.hi'],
+      ]);
+
+      const { checkId } = checkResp;
+      const sourceOperations = await client.getCheckOperations({
+        checkId,
+        graphName: sourceGraphName,
+        namespace: DEFAULT_NAMESPACE,
+      });
+      expect(sourceOperations.response?.code).toBe(EnumStatusCode.OK);
+      expect(sourceOperations.operations).toHaveLength(0);
+      expect(sourceOperations.totalOperationsCount).toBe(0);
+
+      const contractOperations = await client.getCheckOperations({
+        checkId,
+        graphName: contractGraphName,
+        namespace: DEFAULT_NAMESPACE,
+      });
+      expect(contractOperations.response?.code).toBe(EnumStatusCode.OK);
+      expect(contractOperations.totalOperationsCount).toBe(1);
+      expect(contractOperations.operations).toHaveLength(1);
+      expect(contractOperations.operations[0].hash).toBe('hash1');
+      expect(contractOperations.operations[0].impactingChanges.map((c) => c.path)).toStrictEqual(['Query.hi']);
+
+      // Both graphs must have the same status, no matter which of the two the check is opened from
+      for (const graphName of [sourceGraphName, contractGraphName]) {
+        const summary = await client.getCheckSummary({ checkId, graphName, namespace: DEFAULT_NAMESPACE });
+        expect(summary.response?.code).toBe(EnumStatusCode.OK);
+        expect(summary.affectedGraphs).toHaveLength(2);
+
+        const sourceGraph = summary.affectedGraphs.find((g) => g.name === sourceGraphName);
+        expect(sourceGraph?.isBreaking).toBe(false);
+        expect(sourceGraph?.hasClientTraffic).toBe(false);
+        expect(sourceGraph?.isCheckSuccessful).toBe(true);
+
+        const contractGraph = summary.affectedGraphs.find((g) => g.name === contractGraphName);
+        expect(contractGraph?.isBreaking).toBe(true);
+        expect(contractGraph?.hasClientTraffic).toBe(true);
+        expect(contractGraph?.isCheckSuccessful).toBe(false);
+      }
+
+      // The source graph has no affected operations, so there is nothing to toggle and it must not fail
+      for (const graphName of [sourceGraphName, contractGraphName]) {
+        const toggleResp = await client.toggleChangeOverridesForAllOperations({
+          checkId,
+          graphName,
+          namespace: DEFAULT_NAMESPACE,
+          isSafe: true,
+        });
+        expect(toggleResp.response?.code).toBe(EnumStatusCode.OK);
+      }
+    });
+
     test('Should detect breaking change when published subgraph B adds nullable field that conflicts with required field from subgraph A', async (testContext) => {
       const { client, server } = await SetupTest({ dbname, chClient });
       testContext.onTestFinished(() => server.close());

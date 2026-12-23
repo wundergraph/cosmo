@@ -578,6 +578,48 @@ describe('stdout', () => {
     );
   });
 
+  test('The studio link opens the contract graph when only the contract graph has composed schema breaking changes', async () => {
+    await expect(
+      runCheck(
+        create(CheckSubgraphSchemaResponseSchema, {
+          response: { code: EnumStatusCode.OK },
+          checkId: 'check-id',
+          checkedFederatedGraphs: [
+            { id: '1', name: 'main', namespace: 'production', organizationSlug: 'org' },
+            { id: '2', name: 'main-contract', namespace: 'production', organizationSlug: 'org' },
+          ],
+          composedSchemaBreakingChanges: [
+            {
+              changeType: 'FIELD_REMOVED',
+              message: 'Field removed at federated level',
+              federatedGraphName: 'main-contract',
+              isBreaking: true,
+            },
+          ],
+        }),
+      ),
+    ).rejects.toThrow();
+
+    expect(stderrSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/org/production/graph/main-contract/checks/check-id'),
+    );
+  });
+
+  test('The studio link opens the first checked graph when there are no composed schema breaking changes', async () => {
+    await runCheck(
+      create(CheckSubgraphSchemaResponseSchema, {
+        response: { code: EnumStatusCode.OK },
+        checkId: 'check-id',
+        checkedFederatedGraphs: [
+          { id: '1', name: 'main', namespace: 'production', organizationSlug: 'org' },
+          { id: '2', name: 'main-contract', namespace: 'production', organizationSlug: 'org' },
+        ],
+      }),
+    );
+
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('/org/production/graph/main/checks/check-id'));
+  });
+
   test('composedSchemaBreakingChanges suppresses no-changes message', async () => {
     await expect(
       runCheck(

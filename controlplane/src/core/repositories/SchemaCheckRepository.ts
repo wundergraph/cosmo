@@ -426,13 +426,19 @@ export class SchemaCheckRepository {
     return result[0].id;
   }
 
+  /**
+   * Returns the operations of the given federated graph that are affected by the breaking changes of a check.
+   * A check can span several federated graphs (e.g. a graph and its contracts), each with its own client traffic.
+   */
   public async getAffectedOperationsByCheckId({
     checkId,
+    federatedGraphId,
     limit,
     offset,
     search,
   }: {
     checkId: string;
+    federatedGraphId: string;
     limit?: number;
     offset?: number;
     search?: string;
@@ -481,6 +487,7 @@ export class SchemaCheckRepository {
         .where(
           and(
             inArray(schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId, changeActionIds),
+            eq(schema.schemaCheckChangeActionOperationUsage.federatedGraphId, federatedGraphId),
             ...conditions,
           ),
         )
@@ -500,7 +507,15 @@ export class SchemaCheckRepository {
     return [];
   }
 
-  public async getAffectedOperationsCountByCheckId({ checkId, search }: { checkId: string; search?: string }) {
+  public async getAffectedOperationsCountByCheckId({
+    checkId,
+    federatedGraphId,
+    search,
+  }: {
+    checkId: string;
+    federatedGraphId: string;
+    search?: string;
+  }) {
     const changeActionIds = (
       await this.db.query.schemaCheckChangeAction.findMany({
         where: and(
@@ -535,6 +550,7 @@ export class SchemaCheckRepository {
         .where(
           and(
             inArray(schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId, changeActionIds),
+            eq(schema.schemaCheckChangeActionOperationUsage.federatedGraphId, federatedGraphId),
             ...conditions,
           ),
         )
