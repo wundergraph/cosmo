@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"connectrpc.com/connect"
 	graphqlmetrics "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
@@ -17,6 +18,9 @@ type GraphQLMetricsSink struct {
 	client   graphqlmetricsv1connect.GraphQLMetricsServiceClient
 	apiToken string
 	logger   *zap.Logger
+
+	// logFirstExport confirms once, at info level, that the collector accepts our data
+	logFirstExport sync.Once
 }
 
 // GraphQLMetricsSinkConfig contains configuration for creating a GraphQLMetricsSink.
@@ -56,6 +60,9 @@ func (s *GraphQLMetricsSink) Export(ctx context.Context, batch []*graphqlmetrics
 		return err
 	}
 
+	s.logFirstExport.Do(func() {
+		s.logger.Info("First GraphQL metrics batch accepted by the collector", zap.Int("batch_size", len(request.Aggregation)))
+	})
 	s.logger.Debug("Successfully exported batch", zap.Int("batch_size", len(request.Aggregation)))
 	return nil
 }
