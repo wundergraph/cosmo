@@ -426,7 +426,6 @@ export class SchemaCheckRepository {
     return result[0].id;
   }
 
-
   /**
    * Returns the operations of the given federated graph that are affected by the breaking changes of a check.
    * A check can span several federated graphs (e.g. a graph and its contracts), each with its own client traffic.
