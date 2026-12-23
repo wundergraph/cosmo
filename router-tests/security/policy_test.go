@@ -866,6 +866,171 @@ func TestPolicy(t *testing.T) {
 	})
 }
 
+// TestPolicyFromDemoSchema uses the policy rules that composition wrote for the test1 demo subgraph, with no rule from test code.
+// Query.policySecret declares @policy(policies: [["secretReader"]]).
+// Query.scopedPolicySecret declares the same policy and @requiresScopes(scopes: [["read:secret"]]).
+func TestPolicyFromDemoSchema(t *testing.T) {
+	t.Parallel()
+
+	const (
+		policySecretQuery       = `query { policySecret { value } }`
+		scopedPolicySecretQuery = `query { scopedPolicySecret { value } }`
+	)
+	missingPolicySecret := compactJSON(t, `
+		{
+			"actualScopes": [],
+			"missingPolicies": [
+				{
+					"coordinate": {"typeName": "Query", "fieldName": "policySecret"},
+					"required": [["secretReader"]]
+				}
+			]
+		}`)
+
+	t.Run("the module decision grants or denies the field", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{}, nil),
+		}, func(t *testing.T, env *testenv.Environment) {
+			res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("secretReader"),
+			})
+			require.Equal(t, `{"data":{"policySecret":{"value":"top secret"}}}`, res.Body)
+
+			res = env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("other"),
+			})
+			require.Contains(t, res.Body, "Unauthorized to load field 'Query.policySecret', Reason: missing policies.")
+			require.Contains(t, res.Body, `"data":{"policySecret":null}`)
+			require.Equal(t, missingPolicySecret, authorizationExtension(t, res.Body))
+		})
+	})
+
+	t.Run("a field with a scope and a policy needs both", func(t *testing.T) {
+		t.Parallel()
+
+		authenticators, authServer := testutils.ConfigureAuth(t)
+		accessController, err := core.NewAccessController(core.AccessControllerOptions{
+			Authenticators: authenticators,
+		})
+		require.NoError(t, err)
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: append(modulePolicySource(config.AuthorizationConfiguration{}, nil), core.WithAccessController(accessController)),
+		}, func(t *testing.T, env *testenv.Environment) {
+			res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  scopedPolicySecretQuery,
+				Header: callerHeader(t, authServer, []string{"read:secret"}, "secretReader"),
+			})
+			require.Equal(t, `{"data":{"scopedPolicySecret":{"value":"top secret"}}}`, res.Body)
+
+			// The scope without the policy.
+			res = env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  scopedPolicySecretQuery,
+				Header: callerHeader(t, authServer, []string{"read:secret"}),
+			})
+			require.Contains(t, res.Body, "Unauthorized to load field 'Query.scopedPolicySecret', Reason: missing policies.")
+			require.Contains(t, res.Body, `"data":{"scopedPolicySecret":null}`)
+			require.Equal(t, compactJSON(t, `
+				{
+					"actualScopes": ["read:secret"],
+					"missingPolicies": [
+						{
+							"coordinate": {"typeName": "Query", "fieldName": "scopedPolicySecret"},
+							"required": [["secretReader"]]
+						}
+					]
+				}`), authorizationExtension(t, res.Body))
+
+			// The policy without the scope.
+			res = env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  scopedPolicySecretQuery,
+				Header: callerHeader(t, authServer, []string{}, "secretReader"),
+			})
+			require.Contains(t, res.Body, "Unauthorized to load field 'Query.scopedPolicySecret', Reason: missing required scopes.")
+			require.Contains(t, res.Body, `"data":{"scopedPolicySecret":null}`)
+			require.Equal(t, compactJSON(t, `
+				{
+					"missingScopes": [
+						{
+							"coordinate": {"typeName": "Query", "fieldName": "scopedPolicySecret"},
+							"required": [["read:secret"]]
+						}
+					],
+					"actualScopes": []
+				}`), authorizationExtension(t, res.Body))
+
+			// The policy without a token.
+			res = env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  scopedPolicySecretQuery,
+				Header: callerHeader(t, authServer, nil, "secretReader"),
+			})
+			require.Contains(t, res.Body, "Unauthorized to load field 'Query.scopedPolicySecret', Reason: not authenticated.")
+			require.Contains(t, res.Body, `"data":{"scopedPolicySecret":null}`)
+		})
+	})
+
+	t.Run("without a policy source the field is denied", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{}, func(t *testing.T, env *testenv.Environment) {
+			res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("secretReader"),
+			})
+			require.Contains(t, res.Body, "Unauthorized to load field 'Query.policySecret', Reason: missing policies.")
+			require.Contains(t, res.Body, `"data":{"policySecret":null}`)
+			require.Equal(t, missingPolicySecret, authorizationExtension(t, res.Body))
+		})
+	})
+
+	t.Run("reject operation if unauthorized fails the whole operation", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{RejectOperationIfUnauthorized: true}, nil),
+		}, func(t *testing.T, env *testenv.Environment) {
+			res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("other"),
+			})
+			require.Contains(t, res.Body, `{"errors":[{"message":"Unauthorized"}],"data":null,`)
+			require.Equal(t, missingPolicySecret, authorizationExtension(t, res.Body))
+
+			res = env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("secretReader"),
+			})
+			require.Equal(t, `{"data":{"policySecret":{"value":"top secret"}}}`, res.Body)
+		})
+	})
+
+	t.Run("pre-fetch mode does not send the fetch of a denied field", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions: modulePolicySource(config.AuthorizationConfiguration{EnablePreFetchFieldAuthorization: true}, nil),
+		}, func(t *testing.T, env *testenv.Environment) {
+			res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("other"),
+			})
+			require.Contains(t, res.Body, "Unauthorized to load field 'Query.policySecret', Reason: missing policies.")
+			require.Equal(t, missingPolicySecret, authorizationExtension(t, res.Body))
+			require.EqualValues(t, 0, env.SubgraphRequestCount.Test1.Load())
+
+			res = env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query:  policySecretQuery,
+				Header: policyHeader("secretReader"),
+			})
+			require.Equal(t, `{"data":{"policySecret":{"value":"top secret"}}}`, res.Body)
+			require.EqualValues(t, 1, env.SubgraphRequestCount.Test1.Load())
+		})
+	})
+}
+
 // The second subscription on one router sometimes gets no event: the multipart response ends with EOF, and the
 // websocket read runs into its deadline. The cases move back to the subscription cases of TestPolicy when the
 // cause is fixed.
