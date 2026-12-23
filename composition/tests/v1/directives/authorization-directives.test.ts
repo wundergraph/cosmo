@@ -577,6 +577,40 @@ describe('Authorization directives tests', () => {
       ]);
     });
 
+    test('that @policy is normalized without a warning', () => {
+      const { schema, warnings } = normalizeSubgraphSuccess(ns, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(schemaToSortedNormalizedString(schema)).toBe(
+        normalizeString(
+          SCHEMA_QUERY_DEFINITION +
+            POLICY_DIRECTIVE +
+            `
+          type Query {
+            a: ID @policy(policies: [["test:test"]])
+          }
+        ` +
+            FEDERATION_POLICY_SCALAR,
+        ),
+      );
+      expect(warnings).toHaveLength(0);
+    });
+
+    test('that manually defining the federation__Policy scalar does not duplicate the definition', () => {
+      const { schema, warnings } = normalizeSubgraphSuccess(nt, ROUTER_COMPATIBILITY_VERSION_ONE);
+      expect(schemaToSortedNormalizedString(schema)).toBe(
+        normalizeString(
+          SCHEMA_QUERY_DEFINITION +
+            POLICY_DIRECTIVE +
+            `
+          type Query {
+            a: ID @policy(policies: [["test:test"]])
+          }
+        ` +
+            FEDERATION_POLICY_SCALAR,
+        ),
+      );
+      expect(warnings).toHaveLength(0);
+    });
+
     test('that normalization rejects 257 distinct policy alternatives on each type', () => {
       const result = normalizeSubgraphFailure(subgraphOverPolicyLimit(), ROUTER_COMPATIBILITY_VERSION_ONE);
       expect(MAX_OR_POLICIES).toBe(MAX_OR_SCOPES);
@@ -3780,6 +3814,28 @@ function subgraphOverPolicyLimit(): Subgraph {
     `,
   );
 }
+
+const ns: Subgraph = {
+  name: 'ns',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @policy(policies: [["test:test"]])
+    }
+  `),
+};
+
+const nt: Subgraph = {
+  name: 'nt',
+  url: '',
+  definitions: parse(`
+    type Query {
+      a: ID @policy(policies: [["test:test"]])
+    }
+
+    scalar federation__Policy
+  `),
+};
 
 const faa: Subgraph = {
   name: 'faa',

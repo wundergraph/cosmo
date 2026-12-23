@@ -190,6 +190,11 @@ message AuthorizationConfiguration {
   repeated Scopes required_or_scopes = 2;
   // Older router configurations can contain this field. Use required_or_scopes instead.
   repeated Scopes required_or_scopes_by_or = 3 [deprecated = true];
+  repeated Policies required_or_policies = 4;
+}
+
+message Policies {
+  repeated string required_and_policies = 1;
 }
 
 message FieldConfiguration {
