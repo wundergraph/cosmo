@@ -313,6 +313,8 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 	// EnableMultiFetch makes the planner record the subgraph operation artifacts
 	// the postprocessor's multi-fetch merge stage consumes.
 	outConfig.EnableMultiFetch = routerEngineConfig.Execution.EnableMultiFetch
+	outConfig.EnableConditionalPlanning = routerEngineConfig.Execution.ConditionalPlanningEnabled()
+	outConfig.EnableDefer = routerEngineConfig.Execution.EnableDefer
 	for _, configuration := range engineConfig.FieldConfigurations {
 		var args []plan.ArgumentConfiguration
 		for _, argumentConfiguration := range configuration.ArgumentsConfiguration {

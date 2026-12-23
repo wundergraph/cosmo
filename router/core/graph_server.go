@@ -1423,6 +1423,7 @@ func (s *graphServer) buildGraphMux(
 		RelaxSubgraphOperationFieldSelectionMergingNullability: s.engineExecutionConfiguration.RelaxSubgraphOperationFieldSelectionMergingNullability,
 		AllowStringLiteralsForEnums:                            s.engineExecutionConfiguration.AllowStringLiteralsForEnums,
 		EnableDefer:                                            s.engineExecutionConfiguration.EnableDefer,
+		EnableConditionalPlanning:                              s.engineExecutionConfiguration.ConditionalPlanningEnabled(),
 		ComplexityLimits:                                       s.securityConfiguration.ComplexityLimits,
 		CostControl:                                            s.securityConfiguration.CostControl,
 		ValidateInlineArguments:                                s.engineExecutionConfiguration.ValidateInlineArguments,

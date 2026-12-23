@@ -482,6 +482,7 @@ engine:
   enable_net_poll: false
   enable_subgraph_fetch_operation_name: true
   enable_defer: false
+  enable_conditional_planning: false
   websocket_client_write_timeout: 10s
   websocket_server_read_timeout: 5s
   websocket_server_write_timeout: 10s

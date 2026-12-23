@@ -78,9 +78,11 @@ func GetTypeFieldUsageInfo(operationPlan plan.Plan) []*TypeFieldUsageInfo {
 	visitor := typeFieldUsageInfoVisitor{}
 	switch p := operationPlan.(type) {
 	case *plan.SynchronousResponsePlan:
-		visitor.visitNode(p.Response.Data, nil)
+		visitor.visitNode(p.Response.Data, nil, nil, nil)
+	case *plan.DeferResponsePlan:
+		visitor.visitNode(p.Response.Response.Data, nil, nil, nil)
 	case *plan.SubscriptionResponsePlan:
-		visitor.visitNode(p.Response.Response.Data, nil)
+		visitor.visitNode(p.Response.Response.Data, nil, nil, nil)
 	}
 	return visitor.typeFieldUsageInfo
 }
@@ -152,6 +154,12 @@ type TypeFieldUsageInfo struct {
 	ParentTypeNames        []string
 	SubgraphIDs            []string
 	IndirectInterfaceField bool
+	// Conditions lists all non-trivial ConditionIDs along this field's ancestor
+	// chain (including the field itself) that must hold for the field to be active.
+	Conditions []resolve.ConditionID
+	// GuardSets lists the guards of the field and its ancestors that were merged from
+	// several conditional occurrences. At least one guard of every set must hold.
+	GuardSets [][]resolve.SelectionGuard
 }
 
 // IntoGraphQLMetrics converts the graphqlschemausage.TypeFieldUsageInfo into a *graphqlmetrics.TypeFieldUsageInfo
@@ -173,7 +181,7 @@ type typeFieldUsageInfoVisitor struct {
 }
 
 // visitNode recursively traverses the resolve tree to extract field usage info.
-func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string) {
+func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string, parentConds []resolve.ConditionID, parentGuardSets [][]resolve.SelectionGuard) {
 	switch t := node.(type) {
 	case *resolve.Object:
 		if p.typeFieldUsageInfo == nil {
@@ -189,12 +197,27 @@ func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string) 
 			copy(pathCopy, path)
 			pathCopy[len(path)] = field.Info.Name
 
+			fieldConds := parentConds
+			if field.ConditionID != resolve.ConditionAlwaysTrue {
+				fieldConds = make([]resolve.ConditionID, len(parentConds)+1)
+				copy(fieldConds, parentConds)
+				fieldConds[len(parentConds)] = field.ConditionID
+			}
+			guardSets := parentGuardSets
+			if len(field.SelectionGuards) > 0 {
+				guardSets = make([][]resolve.SelectionGuard, len(parentGuardSets)+1)
+				copy(guardSets, parentGuardSets)
+				guardSets[len(parentGuardSets)] = field.SelectionGuards
+			}
+
 			p.typeFieldUsageInfo = append(p.typeFieldUsageInfo, &TypeFieldUsageInfo{
 				Path:                pathCopy,
 				ParentTypeNames:     field.Info.ParentTypeNames,
 				ExactParentTypeName: field.Info.ExactParentTypeName,
 				SubgraphIDs:         field.Info.Source.IDs,
 				NamedType:           field.Info.NamedType,
+				Conditions:          fieldConds,
+				GuardSets:           guardSets,
 			})
 			if len(field.Info.IndirectInterfaceNames) > 0 {
 				p.typeFieldUsageInfo = append(p.typeFieldUsageInfo, &TypeFieldUsageInfo{
@@ -203,12 +226,14 @@ func (p *typeFieldUsageInfoVisitor) visitNode(node resolve.Node, path []string) 
 					SubgraphIDs:            field.Info.Source.IDs,
 					NamedType:              field.Info.NamedType,
 					IndirectInterfaceField: true,
+					Conditions:             fieldConds,
+					GuardSets:              guardSets,
 				})
 			}
-			p.visitNode(field.Value, pathCopy)
+			p.visitNode(field.Value, pathCopy, fieldConds, guardSets)
 		}
 	case *resolve.Array:
-		p.visitNode(t.Item, path)
+		p.visitNode(t.Item, path, parentConds, parentGuardSets)
 	}
 }
 
@@ -407,7 +432,7 @@ func buildFieldSubgraphIDMap(operationPlan plan.Plan) map[string][]string {
 	case *plan.SynchronousResponsePlan:
 		collector.collectFromNode(p.Response.Data)
 	case *plan.DeferResponsePlan:
-		// TODO: handle
+		collector.collectFromNode(p.Response.Response.Data)
 	case *plan.SubscriptionResponsePlan:
 		collector.collectFromNode(p.Response.Response.Data)
 	}

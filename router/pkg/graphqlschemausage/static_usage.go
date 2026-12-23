@@ -3,6 +3,7 @@ package graphqlschemausage
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -77,6 +78,9 @@ type CompactTypeFieldUsage struct {
 	Entries []compactTypeFieldEntry
 	StrRefs []resolve.StrRef
 	Bytes   []byte
+	// ConditionIDs and GuardSets are empty unless a field depends on @skip or @include.
+	ConditionIDs []resolve.ConditionID
+	GuardSets    []resolve.ListRef // -> ConditionIDs
 
 	// metrics is the result of IntoGraphQLMetrics. Every request of a cached plan reports the same
 	// usage, so it is built only for the first one. Exporters only read it.
@@ -89,6 +93,8 @@ type compactTypeFieldEntry struct {
 	Path            resolve.ListRef // -> StrRefs
 	ParentTypeNames resolve.ListRef // -> StrRefs
 	SubgraphIDs     resolve.ListRef // -> StrRefs
+	Conditions      resolve.ListRef // -> ConditionIDs, all must hold
+	GuardSets       resolve.ListRef // -> GuardSets, one condition of every set must hold
 	Flags           uint32          // bit 0 = IndirectInterfaceField
 }
 
@@ -145,6 +151,35 @@ func (c *CompactTypeFieldUsage) IntoGraphQLMetrics() []*graphqlmetrics.TypeField
 	return metrics
 }
 
+// IntoActiveGraphQLMetrics is IntoGraphQLMetrics without the fields that the conditions in mask exclude.
+func (c *CompactTypeFieldUsage) IntoActiveGraphQLMetrics(mask resolve.ConditionMask) []*graphqlmetrics.TypeFieldUsageInfo {
+	metrics := c.IntoGraphQLMetrics()
+	if c == nil || len(c.ConditionIDs) == 0 {
+		return metrics
+	}
+	active := make([]*graphqlmetrics.TypeFieldUsageInfo, 0, len(metrics))
+	for i := range c.Entries {
+		if c.isActive(&c.Entries[i], mask) {
+			active = append(active, metrics[i])
+		}
+	}
+	return active
+}
+
+func (c *CompactTypeFieldUsage) isActive(e *compactTypeFieldEntry, mask resolve.ConditionMask) bool {
+	for _, id := range c.ConditionIDs[e.Conditions.Off : e.Conditions.Off+e.Conditions.Len] {
+		if !mask.IsTrue(id) {
+			return false
+		}
+	}
+	for _, set := range c.GuardSets[e.GuardSets.Off : e.GuardSets.Off+e.GuardSets.Len] {
+		if !slices.ContainsFunc(c.ConditionIDs[set.Off:set.Off+set.Len], mask.IsTrue) {
+			return false
+		}
+	}
+	return true
+}
+
 // IntoTypeFieldUsageInfo materializes []*TypeFieldUsageInfo (used for parity checks/tests).
 func (c *CompactTypeFieldUsage) IntoTypeFieldUsageInfo() []*TypeFieldUsageInfo {
 	if c == nil || len(c.Entries) == 0 {
@@ -191,6 +226,8 @@ func (c *CompactTypeFieldUsage) EstimatedSizeBytes() int64 {
 		int64(cap(c.Entries))*int64(unsafe.Sizeof(compactTypeFieldEntry{})) +
 		int64(cap(c.StrRefs))*int64(unsafe.Sizeof(resolve.StrRef{})) +
 		int64(cap(c.Bytes)) +
+		int64(cap(c.ConditionIDs))*int64(unsafe.Sizeof(resolve.ConditionID(0))) +
+		int64(cap(c.GuardSets))*int64(unsafe.Sizeof(resolve.ListRef{})) +
 		// What IntoGraphQLMetrics keeps after the first request.
 		int64(len(c.Entries))*int64(unsafe.Sizeof(graphqlmetrics.TypeFieldUsageInfo{})+unsafe.Sizeof(uintptr(0))) +
 		int64(len(c.StrRefs))*int64(unsafe.Sizeof(""))
@@ -271,6 +308,23 @@ func BuildCompactTypeFieldUsage(infos []*TypeFieldUsageInfo) *CompactTypeFieldUs
 		return resolve.ListRef{Off: off, Len: uint32(len(ss))}
 	}
 
+	emitConditions := func(ids []resolve.ConditionID) resolve.ListRef {
+		off := uint32(len(out.ConditionIDs))
+		out.ConditionIDs = append(out.ConditionIDs, ids...)
+		return resolve.ListRef{Off: off, Len: uint32(len(ids))}
+	}
+	emitGuardSets := func(sets [][]resolve.SelectionGuard) resolve.ListRef {
+		off := uint32(len(out.GuardSets))
+		for _, guards := range sets {
+			ref := resolve.ListRef{Off: uint32(len(out.ConditionIDs)), Len: uint32(len(guards))}
+			for i := range guards {
+				out.ConditionIDs = append(out.ConditionIDs, guards[i].ConditionID)
+			}
+			out.GuardSets = append(out.GuardSets, ref)
+		}
+		return resolve.ListRef{Off: off, Len: uint32(len(sets))}
+	}
+
 	for _, info := range infos {
 		if info == nil {
 			continue
@@ -285,6 +339,8 @@ func BuildCompactTypeFieldUsage(infos []*TypeFieldUsageInfo) *CompactTypeFieldUs
 			Path:            emitList(info.Path),
 			ParentTypeNames: emitList(info.ParentTypeNames),
 			SubgraphIDs:     emitList(info.SubgraphIDs),
+			Conditions:      emitConditions(info.Conditions),
+			GuardSets:       emitGuardSets(info.GuardSets),
 			Flags:           flags,
 		})
 		if overflow {
@@ -294,6 +350,8 @@ func BuildCompactTypeFieldUsage(infos []*TypeFieldUsageInfo) *CompactTypeFieldUs
 	out.Entries = shrinkUsageSlice(out.Entries)
 	out.StrRefs = shrinkUsageSlice(out.StrRefs)
 	out.Bytes = shrinkUsageSlice(out.Bytes)
+	out.ConditionIDs = shrinkUsageSlice(out.ConditionIDs)
+	out.GuardSets = shrinkUsageSlice(out.GuardSets)
 	return out
 }
 

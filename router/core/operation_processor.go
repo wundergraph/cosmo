@@ -38,6 +38,7 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvalidation"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/middleware/operation_complexity"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/operationreport"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/variablesvalidation"
@@ -131,6 +132,7 @@ type OperationProcessorOptions struct {
 	NormalizationLimits                                    astnormalization.Limits
 	OperationNameLengthLimit                               int
 	EnableDefer                                            bool
+	EnableConditionalPlanning                              bool
 	ValidateInlineArguments                                config.ValidateInlineArguments
 
 	// Caches is required.
@@ -932,7 +934,10 @@ type RemapVariablesCacheEntry struct {
 	remapVariables map[string]string
 }
 
-type ComplexityCacheEntry = OperationComplexity
+type ComplexityCacheEntry struct {
+	OperationComplexity
+	conditionalTree *conditionalComplexityTree
+}
 
 func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error) {
 	skipIncludeVariableNames := o.conditionalsVariableNames()
@@ -1001,11 +1006,14 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 
 	if o.cache != nil && o.cache.normalizationCache != nil {
 		// A skip/include variable that is no longer declared in the normalized operation
-		// was removed by the normalizer, along with its value.
+		// was removed by the normalizer, along with its value. In conditional-planning
+		// mode directives and variables remain symbolic in the AST, so none are stripped.
 		var removedSkipIncludeVariableNames []string
-		for _, varName := range skipIncludeVariableNames {
-			if !o.kit.doc.OperationDefinitionHasVariableDefinition(o.operationDefinitionRef, varName) {
-				removedSkipIncludeVariableNames = append(removedSkipIncludeVariableNames, varName)
+		if !o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+			for _, varName := range skipIncludeVariableNames {
+				if !o.kit.doc.OperationDefinitionHasVariableDefinition(o.operationDefinitionRef, varName) {
+					removedSkipIncludeVariableNames = append(removedSkipIncludeVariableNames, varName)
+				}
 			}
 		}
 
@@ -1044,6 +1052,9 @@ func (o *OperationKit) setAndParseOperationDoc() error {
 }
 
 func (o *OperationKit) normalizeVariablesCacheKey() uint64 {
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
+	}
 	_, _ = o.kit.keyGen.Write(o.kit.doc.Input.Variables)
 	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.NormalizedRepresentation)
 
@@ -1170,6 +1181,9 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 }
 
 func (o *OperationKit) remapVariablesCacheKey(disabled bool) uint64 {
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
+	}
 	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.NormalizedRepresentation)
 	if disabled {
 		_, _ = o.kit.keyGen.WriteString("t")
@@ -1429,6 +1443,9 @@ func (o *OperationKit) generatePersistedOperationCacheKey(clientName string, ski
 	key = o.appendPersistedOperationIdentity(key, clientName)
 	key = appendLengthPrefixed(key, name)
 	_, _ = o.kit.keyGen.Write(key)
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
+	}
 	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1436,8 +1453,13 @@ func (o *OperationKit) generatePersistedOperationCacheKey(clientName string, ski
 }
 
 func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) uint64 {
-	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.Request.Query)
-	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.Request.OperationName)
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
+	}
+	var buf [persistedOperationKeyBufferSize]byte
+	framed := appendLengthPrefixed(buf[:0], o.parsedOperation.Request.Query)
+	framed = appendLengthPrefixed(framed, o.parsedOperation.Request.OperationName)
+	_, _ = o.kit.keyGen.Write(framed)
 	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1467,6 +1489,9 @@ func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames
 // representation, which is deterministic for a given operation and independent
 // of the concrete variable values, so the cached validity is safe to reuse.
 func (o *OperationKit) operationValidationCacheKey() uint64 {
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
+	}
 	_, _ = o.kit.keyGen.WriteString(o.parsedOperation.NormalizedRepresentation)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1546,25 +1571,82 @@ func (o *OperationKit) ValidateOperationVariables(skipLoader bool, remapVariable
 }
 
 // ValidateQueryComplexity validates that the query complexity is within the limits set in the configuration
-func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry ComplexityCacheEntry, err error) {
+func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry OperationComplexity, err error) {
+	if o.operationProcessor.complexityLimits == nil {
+		return true, OperationComplexity{}, nil
+	}
+	var varsView resolve.VariablesView
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning && o.parsedOperation != nil && o.parsedOperation.Variables != nil {
+		if parsed, parseErr := fastjson.ParseBytes(o.parsedOperation.Variables.MarshalTo(nil)); parseErr == nil {
+			varsView = resolve.NewVariablesView(parsed, o.parsedOperation.RemapVariables)
+		}
+	}
+	return o.ValidateQueryComplexityWithOptions(false, varsView)
+}
+
+// ValidateQueryComplexityWithOptions validates query complexity, evaluating
+// active-only selections when conditional-planning mode is enabled. During
+// skipLoader (cache warmup / plan-only) it compiles and caches the conditional
+// complexity tree without rejecting on hypothetical all-true bounds.
+func (o *OperationKit) ValidateQueryComplexityWithOptions(skipLoader bool, varsView resolve.VariablesView) (ok bool, result OperationComplexity, err error) {
 	limits := o.operationProcessor.complexityLimits
 	if limits == nil {
-		return true, ComplexityCacheEntry{}, nil
+		return true, OperationComplexity{}, nil
+	}
+
+	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		cacheKey := mixModeIntoHash(o.parsedOperation.InternalID, true, o.operationProcessor.parseKitOptions.enableDefer)
+		var tree *conditionalComplexityTree
+		var cacheHit bool
+		if o.cache != nil && o.cache.complexityCache != nil {
+			if cachedEntry, found := o.cache.complexityCache.Get(cacheKey); found && cachedEntry.conditionalTree != nil {
+				tree = cachedEntry.conditionalTree
+				cacheHit = true
+			}
+		}
+		if tree == nil {
+			var buildErr error
+			tree, buildErr = buildConditionalComplexityTree(o.kit.doc, limits.IgnoreIntrospection)
+			if buildErr != nil {
+				return false, OperationComplexity{}, &httpGraphqlError{
+					message:    buildErr.Error(),
+					statusCode: http.StatusBadRequest,
+				}
+			}
+			if o.cache != nil && o.cache.complexityCache != nil {
+				o.cache.complexityCache.Set(cacheKey, ComplexityCacheEntry{conditionalTree: tree}, 1)
+			}
+		}
+		if skipLoader {
+			return cacheHit, OperationComplexity{}, nil
+		}
+		evaluated, evalErr := tree.evaluate(varsView)
+		if evalErr != nil {
+			return cacheHit, OperationComplexity{}, &httpGraphqlError{
+				message:    evalErr.Error(),
+				statusCode: http.StatusOK,
+				kind:       errorKindInvalidVariables,
+			}
+		}
+		if limits.Mode == config.ComplexityLimitsModeMeasure {
+			return cacheHit, evaluated, nil
+		}
+		return cacheHit, evaluated, o.runComplexityComparisons(limits, evaluated, o.parsedOperation.IsPersistedOperation)
 	}
 
 	if o.cache != nil && o.cache.complexityCache != nil {
 		if cachedComplexity, found := o.cache.complexityCache.Get(o.parsedOperation.InternalID); found {
 			if limits.Mode == config.ComplexityLimitsModeMeasure {
-				return true, cachedComplexity, nil
+				return true, cachedComplexity.OperationComplexity, nil
 			}
-			return true, cachedComplexity, o.runComplexityComparisons(limits, cachedComplexity, o.parsedOperation.IsPersistedOperation)
+			return true, cachedComplexity.OperationComplexity, o.runComplexityComparisons(limits, cachedComplexity.OperationComplexity, o.parsedOperation.IsPersistedOperation)
 		}
 	}
 
 	cacheResult := estimateOperationComplexity(o.kit.doc, o.operationProcessor.executor.ClientSchema, limits.IgnoreIntrospection)
 
 	if o.cache != nil && o.cache.complexityCache != nil {
-		o.cache.complexityCache.Set(o.parsedOperation.InternalID, cacheResult, 1)
+		o.cache.complexityCache.Set(o.parsedOperation.InternalID, ComplexityCacheEntry{OperationComplexity: cacheResult}, 1)
 	}
 
 	if limits.Mode == config.ComplexityLimitsModeMeasure {
@@ -1576,11 +1658,11 @@ func (o *OperationKit) ValidateQueryComplexity() (ok bool, cacheEntry Complexity
 
 // estimateOperationComplexity measures a normalized operation against the client schema.
 // A root field selected under an alias counts as a root field alias, not as a root field.
-func estimateOperationComplexity(operation, clientSchema *ast.Document, ignoreIntrospection bool) ComplexityCacheEntry {
+func estimateOperationComplexity(operation, clientSchema *ast.Document, ignoreIntrospection bool) OperationComplexity {
 	report := operationreport.Report{}
 	estimator := operation_complexity.NewOperationComplexityEstimator(ignoreIntrospection)
 	globalComplexity, rootFieldStats := estimator.Do(operation, clientSchema, &report)
-	complexity := ComplexityCacheEntry{
+	complexity := OperationComplexity{
 		Depth:       globalComplexity.Depth,
 		TotalFields: globalComplexity.FieldCount,
 	}
@@ -1594,7 +1676,7 @@ func estimateOperationComplexity(operation, clientSchema *ast.Document, ignoreIn
 	return complexity
 }
 
-func (o *OperationKit) runComplexityComparisons(complexityLimitConfig *config.ComplexityLimits, cachedComplexity ComplexityCacheEntry, isPersisted bool) error {
+func (o *OperationKit) runComplexityComparisons(complexityLimitConfig *config.ComplexityLimits, cachedComplexity OperationComplexity, isPersisted bool) error {
 	testComparisons := []complexityComparison{}
 	if complexityLimitConfig.Depth != nil && complexityLimitConfig.Depth.ApplyLimit(isPersisted) {
 		testComparisons = append(testComparisons,
@@ -1639,11 +1721,19 @@ func (o *OperationKit) ValidateStaticCost(opCtx *operationContext) error {
 			// Validate that variables/arguments are correct for the requirements in listSize
 			var sliceReport operationreport.Report
 			vs := opCtx.VariablesView()
-			costCalc.ValidateSliceArguments(vs, &sliceReport)
+			if opCtx.conditionsEvaluated {
+				costCalc.ValidateSliceArgumentsWithConditions(vs, opCtx.conditionMask, &sliceReport)
+			} else {
+				costCalc.ValidateSliceArguments(vs, &sliceReport)
+			}
 			if sliceReport.HasErrors() {
 				return &reportError{report: &sliceReport}
 			}
-			opCtx.costEstimated = costCalc.EstimateCost(vs)
+			if opCtx.conditionsEvaluated {
+				opCtx.costEstimated = costCalc.EstimateCostWithConditions(vs, opCtx.conditionMask)
+			} else {
+				opCtx.costEstimated = costCalc.EstimateCost(vs)
+			}
 			opCtx.costEstimatedSet = true
 		}
 	}
@@ -1682,16 +1772,29 @@ var (
 )
 
 // conditionalsVariableNames returns a slice of variable names that are used as arguments
-// in the skip/include conditionals.
+// in the skip/include conditionals. When conditional-planning mode is enabled, @skip,
+// @include, and @defer remain symbolic and are NOT included in normalization cache keys.
 func (o *OperationKit) conditionalsVariableNames() []string {
 	if len(o.kit.doc.Directives) == 0 {
 		return nil
 	}
+	conditionalMode := o.operationProcessor.parseKitOptions.enableConditionalPlanning
 	variableNames := make(map[string]struct{}, len(o.kit.doc.Directives))
 	for i := range o.kit.doc.Directives {
 		name := o.kit.doc.DirectiveNameBytes(i)
 		switch string(name) {
-		case "skip", "include", "defer", "stream":
+		case "skip", "include", "defer":
+			if conditionalMode {
+				continue
+			}
+			if value, ok := o.kit.doc.DirectiveArgumentValueByName(i, literalIF); ok {
+				if value.Kind != ast.ValueKindVariable {
+					continue
+				}
+				variableName := string(o.kit.doc.VariableValueNameBytes(value.Ref))
+				variableNames[variableName] = struct{}{}
+			}
+		case "stream":
 			if value, ok := o.kit.doc.DirectiveArgumentValueByName(i, literalIF); ok {
 				if value.Kind != ast.ValueKindVariable {
 					continue
@@ -1733,12 +1836,13 @@ type parseKitOptions struct {
 	relaxSubgraphOperationFieldSelectionMergingNullability bool
 	allowStringLiteralsForEnums                            bool
 	enableDefer                                            bool
+	enableConditionalPlanning                              bool
 	validateInlineArguments                                config.ValidateInlineArguments
 	normalizationLimits                                    astnormalization.Limits
 }
 
 func createParseKit(i int, options *parseKitOptions) *parseKit {
-	normalizationOptions := buildNormalizationOptions(options.enableDefer, options.validateInlineArguments, options.normalizationLimits)
+	normalizationOptions := buildNormalizationOptions(options.enableDefer, options.enableConditionalPlanning, options.validateInlineArguments, options.normalizationLimits)
 
 	return &parseKit{
 		i:                   i,
@@ -1767,7 +1871,7 @@ func createParseKit(i int, options *parseKitOptions) *parseKit {
 	}
 }
 
-func buildNormalizationOptions(enableDefer bool, validateInlineArguments config.ValidateInlineArguments, limits astnormalization.Limits) []astnormalization.Option {
+func buildNormalizationOptions(enableDefer bool, enableConditionalPlanning bool, validateInlineArguments config.ValidateInlineArguments, limits astnormalization.Limits) []astnormalization.Option {
 	opts := []astnormalization.Option{
 		astnormalization.WithLimits(limits),
 		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
@@ -1776,7 +1880,19 @@ func buildNormalizationOptions(enableDefer bool, validateInlineArguments config.
 		astnormalization.WithRemoveUnusedVariables(),
 	}
 
-	if enableDefer {
+	if enableConditionalPlanning {
+		opts = append(opts,
+			astnormalization.WithPreserveConditionals(),
+			astnormalization.WithPrevalidationRules(
+				astvalidation.SubscriptionSingleRootFieldSymbolic(),
+				astvalidation.DeferStreamOnValidOperationsSymbolic(),
+				astvalidation.DeferStreamHaveUniqueLabels(),
+				astvalidation.DirectivesAreInValidLocations(),
+				astvalidation.DirectivesAreUniquePerLocation(),
+				astvalidation.StreamAppliedToListFieldsOnly(),
+			),
+		)
+	} else if enableDefer {
 		opts = append(opts,
 			astnormalization.WithEnableDefer(),
 			astnormalization.WithPrevalidationRules(
@@ -1837,6 +1953,7 @@ func NewOperationProcessor(opts OperationProcessorOptions) (*OperationProcessor,
 		costControl:              opts.CostControl,
 		parseKitOptions: &parseKitOptions{
 			enableDefer:                                            opts.EnableDefer,
+			enableConditionalPlanning:                              opts.EnableConditionalPlanning,
 			apolloCompatibilityFlags:                               opts.ApolloCompatibilityFlags,
 			apolloRouterCompatibilityFlags:                         opts.ApolloRouterCompatibilityFlags,
 			disableExposingVariablesContentOnValidationError:       opts.DisableExposingVariablesContentOnValidationError,

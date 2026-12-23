@@ -52,6 +52,8 @@ func PlanGenerator(args []string) {
 	})
 	f.BoolVar(&cfg.EnableMultiFetch, "enable-multi-fetch", true, "mirrors engine.enable_multi_fetch, merging entity fetches to the same subgraph in the same wave; pass -enable-multi-fetch=false to plan one request per entity fetch")
 	f.BoolVar(&cfg.EnableScheduleFetches, "enable-schedule-fetches", true, "mirrors engine.enable_schedule_fetches, using the dependency-aware fetch scheduler; pass -enable-schedule-fetches=false to plan with the wave-based organizers")
+	f.BoolVar(&cfg.EnableConditionalPlanning, "enable-conditional-planning", true, "mirrors engine.enable_conditional_planning, keeping @skip/@include/@defer conditions in the plan; pass -enable-conditional-planning=false to plan without them")
+	f.BoolVar(&cfg.EnableDefer, "enable-defer", false, "mirrors engine.enable_defer, planning deferred fragments when conditional planning is on")
 
 	if err := f.Parse(args[1:]); err != nil {
 		f.PrintDefaults()

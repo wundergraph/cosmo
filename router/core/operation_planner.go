@@ -119,7 +119,9 @@ func (p *OperationPlanner) planOperation(content string, name string, includeQue
 		slices.Clone(p.executor.PostprocessorOptions),
 		postprocess.CollectDataSourceInfo(),
 	)...)
-	post.Process(preparedPlan)
+	if err := post.ProcessWithError(preparedPlan); err != nil {
+		return nil, nil, err
+	}
 
 	return &doc, preparedPlan, nil
 }
@@ -307,7 +309,11 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 		return nil
 	}
 
-	operationID := opContext.internalHash
+	operationID := mixModeIntoHash(
+		opContext.internalHash,
+		p.executor.PlanConfig.EnableConditionalPlanning,
+		p.executor.PlanConfig.EnableDefer,
+	)
 	// try to get a prepared plan for this operation ID from the cache
 	cachedPlan, ok := p.planCache.Get(operationID)
 	if ok && cachedPlan != nil {

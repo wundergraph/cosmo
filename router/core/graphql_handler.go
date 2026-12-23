@@ -247,6 +247,9 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resolveCtx.Extensions = reqCtx.operation.extensions
 	resolveCtx.InlineArguments = reqCtx.operation.inlineArguments
 	resolveCtx.ExecutionOptions = reqCtx.operation.executionOptions
+	resolveCtx.Conditions = reqCtx.operation.conditionMask
+	resolveCtx.ConditionsEvaluated = reqCtx.operation.conditionsEvaluated
+	resolveCtx.DeferStates = reqCtx.operation.deferStates
 
 	if h.headerPropagation != nil {
 		resolveCtx.SubgraphHeadersBuilder = SubgraphHeadersBuilder(
@@ -321,7 +324,12 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					pw.writer.Header().Set(CostEstimatedHeader, strconv.Itoa(reqCtx.operation.costEstimated))
 					if typeStats != nil {
 						if costCalc := reqCtx.operation.preparedPlan.preparedPlan.GetCostCalculator(); costCalc != nil {
-							actual := costCalc.ActualCost(resolveCtx.VariablesView(), typeStats)
+							var actual int
+							if reqCtx.operation.conditionsEvaluated {
+								actual = costCalc.ActualCostWithConditions(resolveCtx.VariablesView(), typeStats, resolveCtx.Conditions)
+							} else {
+								actual = costCalc.ActualCost(resolveCtx.VariablesView(), typeStats)
+							}
 							reqCtx.operation.costActual = actual
 							reqCtx.operation.costActualSet = true
 							pw.writer.Header().Set(CostActualHeader, strconv.Itoa(actual))
@@ -349,7 +357,11 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !reqCtx.operation.costActualSet && resolveCtx.TypeNameStats != nil &&
 			reqCtx.operation.preparedPlan != nil && reqCtx.operation.preparedPlan.preparedPlan != nil {
 			if costCalc := reqCtx.operation.preparedPlan.preparedPlan.GetCostCalculator(); costCalc != nil {
-				reqCtx.operation.costActual = costCalc.ActualCost(resolveCtx.VariablesView(), resolveCtx.TypeNameStats)
+				if reqCtx.operation.conditionsEvaluated {
+					reqCtx.operation.costActual = costCalc.ActualCostWithConditions(resolveCtx.VariablesView(), resolveCtx.TypeNameStats, resolveCtx.Conditions)
+				} else {
+					reqCtx.operation.costActual = costCalc.ActualCost(resolveCtx.VariablesView(), resolveCtx.TypeNameStats)
+				}
 				reqCtx.operation.costActualSet = true
 			}
 		}
@@ -434,6 +446,78 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case *plan.DeferResponsePlan:
+		// When conditional-planning mode evaluated all @defer fragments as
+		// inactive/promoted (hasActiveDefers == false), execute synchronously
+		// and return a normal JSON response instead of multipart/mixed!
+		if reqCtx.operation.conditionsEvaluated && !reqCtx.operation.hasActiveDefers {
+			setJSONResponseContentType(w, acceptsGraphQLResponseJSON(r))
+			h.setDebugCacheHeaders(w, reqCtx.operation)
+
+			if h.enableResponseHeaderPropagation {
+				resolveCtx = WithResponseHeaderPropagation(resolveCtx)
+			}
+
+			defer propagateSubgraphErrors(resolveCtx)
+
+			hpw := HeaderPropagationWriter(w, resolveCtx, true)
+			if pw, ok := hpw.(*headerPropagationWriter); ok {
+				if h.headerPropagation != nil {
+					pw.routerHeaderPropagation = h.headerPropagation
+					pw.reqCtx = reqCtx
+				}
+				if h.enableCostResponseHeaders && reqCtx.operation.costEstimatedSet {
+					pw.costHeaderSetter = func(typeStats map[string]resolve.TypeNameStats) {
+						pw.writer.Header().Set(CostEstimatedHeader, strconv.Itoa(reqCtx.operation.costEstimated))
+						if typeStats != nil {
+							if costCalc := reqCtx.operation.preparedPlan.preparedPlan.GetCostCalculator(); costCalc != nil {
+								actual := costCalc.ActualCostWithConditions(resolveCtx.VariablesView(), typeStats, resolveCtx.Conditions)
+								reqCtx.operation.costActual = actual
+								reqCtx.operation.costActualSet = true
+								pw.writer.Header().Set(CostActualHeader, strconv.Itoa(actual))
+							}
+						}
+					}
+				}
+				if h.responseCacheStore != nil && h.responseCacheTagHeader.Enabled {
+					pw.cacheTagHeader = &h.responseCacheTagHeader
+				}
+				if h.responseCacheStore != nil && h.enableCacheResponseHeaders {
+					pw.responseCacheStatusFor = reqCtx
+				}
+			}
+
+			info, err := h.executor.Resolver.ResolveGraphQLDeferResponseSynchronous(resolveCtx, p.Response, hpw)
+			reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
+			if err != nil {
+				trackFinalResponseError(resolveCtx.Context(), err)
+				h.WriteError(resolveCtx, err, p.Response.Response, w)
+				return
+			}
+
+			if !reqCtx.operation.costActualSet && resolveCtx.TypeNameStats != nil &&
+				reqCtx.operation.preparedPlan != nil && reqCtx.operation.preparedPlan.preparedPlan != nil {
+				if costCalc := reqCtx.operation.preparedPlan.preparedPlan.GetCostCalculator(); costCalc != nil {
+					reqCtx.operation.costActual = costCalc.ActualCostWithConditions(resolveCtx.VariablesView(), resolveCtx.TypeNameStats, resolveCtx.Conditions)
+					reqCtx.operation.costActualSet = true
+				}
+			}
+
+			if info != nil {
+				graphqlExecutionSpan.SetAttributes(rotel.WgAcquireResolverWaitTimeMs.Int64(info.ResolveAcquireWaitTime.Milliseconds()))
+				graphqlExecutionSpan.SetAttributes(rotel.WgResolverDeduplicatedRequest.Bool(info.ResolveDeduplicated))
+				reqCtx.expressionContext.Request.Operation.ResolverAcquireDuration = info.ResolveAcquireWaitTime
+				if h.metricStore != nil {
+					h.metricStore.MeasureResolverAcquireDuration(
+						resolveCtx.Context(),
+						info.ResolveAcquireWaitTime,
+						reqCtx.telemetry.metricSliceAttrs,
+						otelmetric.WithAttributes(reqCtx.telemetry.metricAttrs...),
+					)
+				}
+			}
+			return
+		}
+
 		var (
 			writer resolve.DeferResponseWriter
 			ok     bool

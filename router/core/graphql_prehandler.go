@@ -1276,10 +1276,7 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 
 	stage := s.startStage(stageValidate)
 
-	// Validate that the planned query doesn't exceed the maximum query depth configured
-	// This check runs if they've configured a max query depth, and it can optionally be turned off for persisted operations
-	if s.h.complexityLimits != nil {
-		cacheHit, complexityCalcs, queryDepthErr := operationKit.ValidateQueryComplexity()
+	recordComplexity := func(cacheHit bool, complexityCalcs OperationComplexity) {
 		requestContext.operation.complexity = complexityResult{value: complexityCalcs, measured: true}
 		requestContext.expressionContext.Request.Operation.QueryDepth = complexityCalcs.Depth
 		stage.span.SetAttributes(otel.WgQueryDepth.Int(complexityCalcs.Depth))
@@ -1292,6 +1289,47 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 		requestContext.expressionContext.Request.Operation.QueryComplexityCacheHit = cacheHit
 		stage.span.SetAttributes(otel.WgQueryDepthCacheHit.Bool(cacheHit))
 		setTelemetryAttributes(stage.ctx, requestContext, expr.BucketQueryComplexity)
+	}
+
+	if s.h.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		// Under conditional-planning mode, surface schema validation and validate
+		// variables BEFORE active-only complexity evaluation so invalid conditional
+		// booleans produce GraphQL variable errors cleanly.
+		err := validation.err
+		if err == nil {
+			err = operationKit.ValidateOperationVariables(requestContext.operation.executionOptions.SkipLoader, requestContext.operation.remapVariables, s.h.apolloCompatibilityFlags)
+		}
+		if err != nil {
+			requestContext.graphQLErrorCodes = append(requestContext.graphQLErrorCodes, s.h.getErrorCodes(err)...)
+			stage.end(err)
+			return err
+		}
+
+		if s.h.complexityLimits != nil {
+			cacheHit, complexityCalcs, queryDepthErr := operationKit.ValidateQueryComplexityWithOptions(
+				requestContext.operation.executionOptions.SkipLoader,
+				requestContext.operation.VariablesView(),
+			)
+			recordComplexity(cacheHit, complexityCalcs)
+			if queryDepthErr != nil {
+				stage.end(queryDepthErr)
+				return queryDepthErr
+			}
+		}
+
+		stage.span.SetAttributes(otel.WgValidationCacheHit.Bool(validation.cacheHit))
+		if requestContext.operation.executionOptions.SkipLoader {
+			stage.span.SetAttributes(otel.WgVariablesValidationSkipped.Bool(true))
+		}
+		stage.end(nil)
+		return nil
+	}
+
+	// Validate that the planned query doesn't exceed the maximum query depth configured
+	// This check runs if they've configured a max query depth, and it can optionally be turned off for persisted operations
+	if s.h.complexityLimits != nil {
+		cacheHit, complexityCalcs, queryDepthErr := operationKit.ValidateQueryComplexity()
+		recordComplexity(cacheHit, complexityCalcs)
 
 		if queryDepthErr != nil {
 			stage.end(queryDepthErr)
@@ -1353,6 +1391,11 @@ func (s *handlerScope) planOperation(operationKit *OperationKit) error {
 	requestContext.expressionContext.Request.Operation.PlanCacheHit = requestContext.operation.planCacheHit
 	stage.span.SetAttributes(otel.WgEnginePlanCacheHit.Bool(requestContext.operation.planCacheHit))
 	stage.end(nil)
+
+	if err := evaluatePlanConditions(requestContext.operation); err != nil {
+		requestContext.graphQLErrorCodes = append(requestContext.graphQLErrorCodes, s.h.getErrorCodes(err)...)
+		return err
+	}
 
 	if err := operationKit.ValidateStaticCost(requestContext.operation); err != nil {
 		return err
@@ -1421,7 +1464,13 @@ func (s *handlerScope) exposeQueryPlan(operationKit *OperationKit) {
 // does not accept that content type, or asks for a format the router does
 // not produce and would otherwise lose the deferred data silently.
 func (s *handlerScope) checkDeferAccept() error {
+	if s.requestContext.operation.executionOptions.SkipLoader {
+		return nil
+	}
 	if _, ok := s.requestContext.operation.preparedPlan.preparedPlan.(*plan.DeferResponsePlan); !ok {
+		return nil
+	}
+	if s.requestContext.operation.conditionsEvaluated && !s.requestContext.operation.hasActiveDefers {
 		return nil
 	}
 

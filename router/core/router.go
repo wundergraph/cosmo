@@ -1014,11 +1014,12 @@ func (r *Router) bootstrap(ctx context.Context) error {
 
 		// Initialize the ConnectRPC server with the services directory
 		serverConfig := connectrpc.ServerConfig{
-			ServicesDir:     servicesDir,
-			ListenAddr:      r.connectRPC.Server.ListenAddr,
-			GraphQLEndpoint: connectGraphQLEndpoint,
-			Logger:          r.logger,
-			CorsConfig:      r.corsOptions,
+			ServicesDir:               servicesDir,
+			ListenAddr:                r.connectRPC.Server.ListenAddr,
+			GraphQLEndpoint:           connectGraphQLEndpoint,
+			Logger:                    r.logger,
+			CorsConfig:                r.corsOptions,
+			EnableConditionalPlanning: r.engineExecutionConfiguration.ConditionalPlanningEnabled(),
 		}
 
 		crpcServer, err := connectrpc.NewServer(serverConfig)

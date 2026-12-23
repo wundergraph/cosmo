@@ -858,7 +858,8 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 	defer operationKit.Free()
 
 	opContext := &operationContext{
-		clientInfo: h.plannerOptions.ClientInfo,
+		clientInfo:       h.plannerOptions.ClientInfo,
+		executionOptions: h.plannerOptions.ExecutionOptions,
 	}
 
 	if err := operationKit.UnmarshalOperationFromBody(registration.msg.Payload); err != nil {
@@ -986,20 +987,37 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 		return nil, nil, operationValidationErr
 	}
 
-	var complexity OperationComplexity
-	_, complexity, err = operationKit.ValidateQueryComplexity()
-	opContext.complexity = complexityResult{
-		value:    complexity,
-		measured: h.operationProcessor.complexityLimits != nil,
-	}
-	if err != nil {
-		opContext.validationTime = time.Since(startValidation)
-		return nil, nil, err
-	}
+	if h.operationProcessor.parseKitOptions.enableConditionalPlanning {
+		if err := operationKit.ValidateOperationVariables(h.plannerOptions.ExecutionOptions.SkipLoader, opContext.remapVariables, &h.apolloCompatibilityFlags); err != nil {
+			opContext.validationTime = time.Since(startValidation)
+			return nil, nil, err
+		}
+		var complexity OperationComplexity
+		_, complexity, err = operationKit.ValidateQueryComplexityWithOptions(h.plannerOptions.ExecutionOptions.SkipLoader, opContext.VariablesView())
+		opContext.complexity = complexityResult{
+			value:    complexity,
+			measured: h.operationProcessor.complexityLimits != nil,
+		}
+		if err != nil {
+			opContext.validationTime = time.Since(startValidation)
+			return nil, nil, err
+		}
+	} else {
+		var complexity OperationComplexity
+		_, complexity, err = operationKit.ValidateQueryComplexity()
+		opContext.complexity = complexityResult{
+			value:    complexity,
+			measured: h.operationProcessor.complexityLimits != nil,
+		}
+		if err != nil {
+			opContext.validationTime = time.Since(startValidation)
+			return nil, nil, err
+		}
 
-	if err := operationKit.ValidateOperationVariables(h.plannerOptions.ExecutionOptions.SkipLoader, opContext.remapVariables, &h.apolloCompatibilityFlags); err != nil {
-		opContext.validationTime = time.Since(startValidation)
-		return nil, nil, err
+		if err := operationKit.ValidateOperationVariables(h.plannerOptions.ExecutionOptions.SkipLoader, opContext.remapVariables, &h.apolloCompatibilityFlags); err != nil {
+			opContext.validationTime = time.Since(startValidation)
+			return nil, nil, err
+		}
 	}
 
 	opContext.validationTime = time.Since(startValidation)
@@ -1013,6 +1031,10 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 	}
 
 	opContext.planningTime = time.Since(startPlanning)
+
+	if err := evaluatePlanConditions(opContext); err != nil {
+		return operationKit.parsedOperation, nil, err
+	}
 
 	if err := operationKit.ValidateStaticCost(opContext); err != nil {
 		return operationKit.parsedOperation, nil, err
@@ -1116,6 +1138,9 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 	resolveCtx.Extensions = operationCtx.extensions
 	resolveCtx.InlineArguments = operationCtx.inlineArguments
 	resolveCtx.ExecutionOptions = operationCtx.executionOptions
+	resolveCtx.Conditions = operationCtx.conditionMask
+	resolveCtx.ConditionsEvaluated = operationCtx.conditionsEvaluated
+	resolveCtx.DeferStates = operationCtx.deferStates
 
 	if operationCtx.initialPayload != nil {
 		resolveCtx.InitialPayload = operationCtx.initialPayload
@@ -1170,6 +1195,36 @@ func (h *WebSocketConnectionHandler) executeSubscription(registration *Subscript
 		}
 		_ = rw.Flush()
 		rw.Complete()
+	case *plan.DeferResponsePlan:
+		if operationCtx.conditionsEvaluated && !operationCtx.hasActiveDefers {
+			var info *resolve.GraphQLResolveInfo
+			info, err = h.graphqlHandler.executor.Resolver.ResolveGraphQLDeferResponseSynchronous(resolveCtx, p.Response, rw)
+			if err != nil {
+				h.logger.Warn("Resolving synchronous deferred GraphQL response over WebSocket", zap.Error(err))
+				h.graphqlHandler.WriteError(resolveCtx, err, p.Response.Response, rw)
+			}
+			if info != nil {
+				reqContext.expressionContext.Request.Operation.ResolverAcquireDuration = info.ResolveAcquireWaitTime
+				if h.graphqlHandler.metricStore != nil {
+					h.graphqlHandler.metricStore.MeasureResolverAcquireDuration(
+						resolveCtx.Context(),
+						info.ResolveAcquireWaitTime,
+						reqContext.telemetry.metricSliceAttrs,
+						otelmetric.WithAttributes(reqContext.telemetry.metricAttrs...),
+					)
+				}
+			}
+			_ = rw.Flush()
+			rw.Complete()
+		} else {
+			err = &httpGraphqlError{
+				message:    "@defer is not supported over WebSocket",
+				statusCode: http.StatusOK,
+				kind:       errorKindInvalidDefer,
+			}
+			h.graphqlHandler.WriteTerminalError(resolveCtx, err, p.Response.Response, rw)
+			return
+		}
 	case *plan.SubscriptionResponsePlan:
 		onSubscriptionEnd := newSubscriptionOnEndHook(h.graphqlHandler.subscriptionOnEndHandlers, reqContext)
 		err = h.graphqlHandler.executor.Resolver.AsyncResolveGraphQLSubscription(resolveCtx, p.Response, rw.SubscriptionResponseWriter(), registration.id, onSubscriptionEnd)

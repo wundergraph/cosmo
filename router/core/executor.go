@@ -229,6 +229,9 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 	if opts.RouterEngineConfig.Execution.EnableScheduleFetches {
 		postprocessorOptions = append(postprocessorOptions, postprocess.EnableScheduleFetches())
 	}
+	if opts.RouterEngineConfig.Execution.ConditionalPlanningEnabled() {
+		postprocessorOptions = append(postprocessorOptions, postprocess.EnableConditionalPlanning())
+	}
 
 	var sharedCostConfigs map[plan.DSHash]*plan.DataSourceCostConfig
 	if planConfig.ComputeCosts {

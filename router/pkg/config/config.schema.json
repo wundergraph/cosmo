@@ -4631,6 +4631,11 @@
           "default": false,
           "description": "Enables support for the @defer directive, allowing clients to defer parts of a query so that the initial response is returned faster and deferred fields are streamed incrementally."
         },
+        "enable_conditional_planning": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keeps @skip, @include and @defer conditions in the query plan, so one cached plan serves every combination of their variables. Fetches that no active field needs are skipped at runtime. Set to false to plan each combination separately."
+        },
         "validate_required_external_fields": {
           "type": "boolean",
           "default": false,
