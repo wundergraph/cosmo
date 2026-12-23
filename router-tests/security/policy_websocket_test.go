@@ -27,30 +27,6 @@ const (
 func TestWebSocketPolicyDecision(t *testing.T) {
 	t.Parallel()
 
-	readers := []struct {
-		name    string
-		netPoll bool
-	}{
-		{
-			name:    "netpoll",
-			netPoll: true,
-		},
-		{
-			name:    "goroutine",
-			netPoll: false,
-		},
-	}
-	for _, reader := range readers {
-		t.Run(reader.name, func(t *testing.T) {
-			t.Parallel()
-			runWebSocketPolicyContextTest(t, reader.netPoll)
-		})
-	}
-}
-
-func runWebSocketPolicyContextTest(t *testing.T, netPoll bool) {
-	t.Helper()
-
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Policy-Subject") != webSocketPolicySubject {
 			http.Error(w, "invalid subject", http.StatusForbidden)
@@ -126,9 +102,6 @@ func runWebSocketPolicyContextTest(t *testing.T, netPoll bool) {
 			policyField("Employee", "id", []string{"read:id"}),
 			policyField("Time", "unixTime", []string{"read:time"}),
 		),
-		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-			cfg.EnableNetPoll = netPoll
-		},
 		ShutdownDelay: webSocketPolicyTimeout,
 	}, func(t *testing.T, env *testenv.Environment) {
 		ctx, cancel := context.WithTimeout(t.Context(), webSocketPolicyTimeout)

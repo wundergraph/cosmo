@@ -483,7 +483,7 @@ func TestPolicy(t *testing.T) {
 			Enabled: true,
 			All: config.ResponseCacheSubgraphConfiguration{
 				Enabled:     true,
-				FallbackTTL: time.Minute,
+				FallbackTTL: new(time.Minute),
 			},
 			Storage: config.ResponseCacheStorageConfig{
 				Provider:   config.ResponseCacheStorageProviderMemory,
