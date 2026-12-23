@@ -132,6 +132,63 @@ func TestComputeSelectionDemandAndAncestorClosure(t *testing.T) {
 	require.Equal(t, "shipping", state.ProviderConsumers[weightRef][0].ConsumerFieldName)
 }
 
+func TestComputeSelectionDemandAllowsAFieldToRequireItsOwnNestedField(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(`
+		type Query { order: Order }
+		type Order { id: ID seller: Seller }
+		type Seller { name: String account: Account }
+		type Account { id: ID }
+	`)
+	op := unsafeparser.ParseGraphqlDocumentString(`
+		query Q($show: Boolean!) {
+			order { id seller @include(if: $show) { name account { id } } }
+		}
+	`)
+
+	refs := make(map[string]int)
+	for ref := range op.Fields {
+		refs[op.FieldNameString(ref)] = ref
+	}
+	accountID := op.SelectionSets[op.Fields[refs["account"]].SelectionSet].SelectionRefs[0]
+	accountIDRef := op.Selections[accountID].Ref
+	orderID := op.SelectionSets[op.Fields[refs["order"]].SelectionSet].SelectionRefs[0]
+	orderIDRef := op.Selections[orderID].Ref
+
+	// seller @requires(fields: "seller { account { id } }"), and order.id is the key.
+	// The planner added both ids, the client only asked for seller.
+	state := newConditionalPlanningState(0)
+	err := ComputeSelectionDemand(&op, &def, state, &NodeSelectionResult{
+		skipFieldsRefs: []int{accountIDRef, orderIDRef},
+		fieldRefDependsOn: map[int][]int{
+			refs["seller"]: {accountIDRef, orderIDRef},
+		},
+	}, nil, nil)
+	require.NoError(t, err)
+
+	for _, show := range []bool{true, false} {
+		variables := astjson.MustParse(`{"show":false}`)
+		if show {
+			variables = astjson.MustParse(`{"show":true}`)
+		}
+		mask, err := resolve.EvaluateConditions(state.Table, resolve.NewVariablesView(variables, nil))
+		require.NoError(t, err)
+
+		executed := make(map[string]bool)
+		for name, ref := range map[string]int{
+			"order": refs["order"], "order.id": orderIDRef, "seller": refs["seller"],
+			"account": refs["account"], "account.id": accountIDRef,
+		} {
+			executed[name] = mask.IsTrue(state.FieldExecution(ref))
+		}
+		require.Equal(t, map[string]bool{
+			"order": true, "order.id": show, "seller": show, "account": show, "account.id": show,
+		}, executed)
+	}
+
+	require.Equal(t, "seller", state.ProviderConsumers[accountIDRef][0].ConsumerFieldName)
+	require.Equal(t, "seller", state.ProviderConsumers[orderIDRef][0].ConsumerFieldName)
+}
+
 func TestComputeSelectionDemandDetectsRequirementCycle(t *testing.T) {
 	const schemaSDL = `type Query { a: String b: String }`
 	def := unsafeparser.ParseGraphqlDocumentString(schemaSDL)
