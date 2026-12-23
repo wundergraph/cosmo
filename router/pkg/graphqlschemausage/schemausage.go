@@ -335,8 +335,9 @@ func (v *unifiedVisitor) EnterArgument(ref int) {
 
 // runUnifiedWalk executes a single AST walk with the given collectors.
 func runUnifiedWalk(ctx *walkContext, collectors ...collector) error {
-	walker := astvisitor.NewWalker(48)
-	ctx.walker = &walker
+	walker := astvisitor.WalkerFromPool()
+	defer walker.Release()
+	ctx.walker = walker
 
 	visitor := &unifiedVisitor{
 		ctx:        ctx,

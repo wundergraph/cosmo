@@ -3,6 +3,8 @@ package graphqlschemausage
 import (
 	"fmt"
 	"math"
+	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/wundergraph/astjson"
@@ -75,6 +77,10 @@ type CompactTypeFieldUsage struct {
 	Entries []compactTypeFieldEntry
 	StrRefs []resolve.StrRef
 	Bytes   []byte
+
+	// metrics is the result of IntoGraphQLMetrics. Every request of a cached plan reports the same
+	// usage, so it is built only for the first one. Exporters only read it.
+	metrics atomic.Pointer[[]*graphqlmetrics.TypeFieldUsageInfo]
 }
 
 type compactTypeFieldEntry struct {
@@ -98,10 +104,13 @@ func (c *CompactTypeFieldUsage) str(ref resolve.StrRef) string {
 
 // IntoGraphQLMetrics converts c into []*graphqlmetrics.TypeFieldUsageInfo using
 // a single backing slice for all string lists (3 allocations total regardless of
-// operation field count).
+// operation field count). Callers share the result and must not change it.
 func (c *CompactTypeFieldUsage) IntoGraphQLMetrics() []*graphqlmetrics.TypeFieldUsageInfo {
 	if c == nil || len(c.Entries) == 0 {
 		return nil
+	}
+	if metrics := c.metrics.Load(); metrics != nil {
+		return *metrics
 	}
 	var backingStrs []string
 	if len(c.StrRefs) > 0 {
@@ -132,6 +141,7 @@ func (c *CompactTypeFieldUsage) IntoGraphQLMetrics() []*graphqlmetrics.TypeField
 		}
 		metrics[i] = &backing[i]
 	}
+	c.metrics.Store(&metrics)
 	return metrics
 }
 
@@ -180,7 +190,18 @@ func (c *CompactTypeFieldUsage) EstimatedSizeBytes() int64 {
 	return int64(unsafe.Sizeof(*c)) +
 		int64(cap(c.Entries))*int64(unsafe.Sizeof(compactTypeFieldEntry{})) +
 		int64(cap(c.StrRefs))*int64(unsafe.Sizeof(resolve.StrRef{})) +
-		int64(cap(c.Bytes))
+		int64(cap(c.Bytes)) +
+		// What IntoGraphQLMetrics keeps after the first request.
+		int64(len(c.Entries))*int64(unsafe.Sizeof(graphqlmetrics.TypeFieldUsageInfo{})+unsafe.Sizeof(uintptr(0))) +
+		int64(len(c.StrRefs))*int64(unsafe.Sizeof(""))
+}
+
+// dedupPool reuses the maps that compiling usage needs only for a moment.
+var dedupPool = sync.Pool{New: func() any { return make(map[string]resolve.StrRef, 64) }}
+
+func releaseDedup(dedup map[string]resolve.StrRef) {
+	clear(dedup)
+	dedupPool.Put(dedup)
 }
 
 func shrinkUsageSlice[S ~[]E, E any](s S) S {
@@ -215,7 +236,8 @@ func BuildCompactTypeFieldUsage(infos []*TypeFieldUsageInfo) *CompactTypeFieldUs
 		StrRefs: make([]resolve.StrRef, 0, totalRefs),
 		Bytes:   make([]byte, 0, len(infos)*16+64),
 	}
-	dedup := make(map[string]resolve.StrRef, 64)
+	dedup := dedupPool.Get().(map[string]resolve.StrRef)
+	defer releaseDedup(dedup)
 	overflow := false
 	intern := func(s string) resolve.StrRef {
 		if s == "" || overflow {
@@ -292,7 +314,8 @@ func CompileStaticUsagePlan(operation, definition *ast.Document, operationPlan p
 	out := &StaticUsagePlan{
 		Bytes: make([]byte, 0, 128),
 	}
-	dedup := make(map[string]resolve.StrRef, 32)
+	dedup := dedupPool.Get().(map[string]resolve.StrRef)
+	defer releaseDedup(dedup)
 	var overflowErr error
 	intern := func(s string) resolve.StrRef {
 		if s == "" || overflowErr != nil {
