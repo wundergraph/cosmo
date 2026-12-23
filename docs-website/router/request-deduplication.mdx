@@ -8,17 +8,21 @@ The Cosmo Router includes two layers of request deduplication to avoid redundant
 
 ## Layer 1: Subgraph Request Deduplication
 
-Deduplicates identical fetches to the same subgraph across concurrent operations. The deduplication key is:
+Deduplicates identical `Query` fetches to the same subgraph across concurrent operations. The deduplication key is:
 
 ```
 xxhash64(DataSourceID + ":" + requestBody + preComputedHeaderHash)
 ```
 
 - **DataSourceID**: identifies the target subgraph
-- **requestBody**: the complete JSON payload (query + variables)
+- **requestBody**: the complete JSON payload (query + variables + extensions)
 - **preComputedHeaderHash**: xxhash64 of all headers that will be forwarded to this subgraph, as determined by your header forwarding rules
 
-Only `Query` operations are eligible. Mutations and subscriptions are never deduplicated.
+<Note>
+WebSocket-forwarded data can make `requestBody` differ even when the header hash is identical. By default, `websocket.forward_upgrade_headers.enabled`, `websocket.forward_upgrade_query_params.enabled`, and `websocket.forward_initial_payload` are enabled. Upgrade headers and query parameters are forwarded only for names on their respective allow lists, which default to `Authorization`; initial-payload forwarding is controlled separately and is not filtered by those lists. Compare the `extensions` values across requests when debugging. If needed, temporarily disable these settings in an isolated test environment; do not disable them in production if subgraphs rely on forwarded credentials or context. See [WebSocket configuration](/router/configuration#websocket).
+</Note>
+
+Only subgraph fetches whose operation type is `Query` are eligible for Layer 1 deduplication; matching mutation fetches run independently. The client operation can still be a `Mutation` or `Subscription`, with nested `Query` fetches deduplicated when their request keys match.
 
 ## Layer 2: Inbound Request Deduplication
 
