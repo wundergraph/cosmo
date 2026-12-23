@@ -91,23 +91,11 @@ func GetTypeFieldUsageInfo(operationPlan plan.Plan) []*TypeFieldUsageInfo {
 // The variables parameter can be nil, which is treated as "no variables provided". When nil,
 // null detection for variable-based arguments will default to false (cannot determine nullness).
 func GetArgumentUsageInfo(operation, definition *ast.Document, variables *astjson.Value, operationPlan plan.Plan, remapVariables map[string]string) ([]*graphqlmetrics.ArgumentUsageInfo, error) {
-	fieldSubgraphMap := buildFieldSubgraphIDMap(operationPlan)
-	nullDetector := newNullValueDetector(operation, variables, remapVariables)
-
-	// Create argument collector (no variable mapping needed for argument usage)
-	argCollector := newArgumentUsageCollector(operation, definition, nullDetector)
-
-	// Run unified walk
-	ctx := newWalkContext(operation, definition)
-	err := runUnifiedWalk(ctx, argCollector)
+	staticPlan, err := CompileStaticUsagePlan(operation, definition, operationPlan, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	// Finalize argument usage with subgraph IDs
-	argCollector.finalizeSubgraphIDs(fieldSubgraphMap)
-
-	return argCollector.usage, nil
+	return staticPlan.EvaluateArgumentUsage(variables, remapVariables), nil
 }
 
 // GetInputUsageInfo extracts input usage by traversing variable values. Tracks both explicit
@@ -117,38 +105,11 @@ func GetArgumentUsageInfo(operation, definition *ast.Document, variables *astjso
 // The variables parameter can be nil, which is treated as "no variables provided". When nil,
 // input object types are still tracked with IsNull=true for breaking change detection.
 func GetInputUsageInfo(operation, definition *ast.Document, variables *astjson.Value, operationPlan plan.Plan, remapVariables map[string]string) ([]*graphqlmetrics.InputUsageInfo, error) {
-	fieldSubgraphMap := buildFieldSubgraphIDMap(operationPlan)
-	nullDetector := newNullValueDetector(operation, variables, remapVariables)
-
-	// Create collectors
-	varCollector := newVariableSubgraphCollector(operation, fieldSubgraphMap)
-	inputCollector := newImplicitInputCollector(definition)
-
-	// Run unified walk
-	ctx := newWalkContext(operation, definition)
-	err := runUnifiedWalk(ctx, varCollector, inputCollector)
+	staticPlan, err := CompileStaticUsagePlan(operation, definition, operationPlan, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	// Build subgraph mapper from collected variable mappings
-	subgraphMapper := &subgraphMapper{
-		fieldToSubgraphs:    fieldSubgraphMap,
-		variableToSubgraphs: varCollector.variableMap,
-	}
-
-	// Create input traverser and process variable definitions
-	traverser := newInputTraverser(definition, subgraphMapper)
-
-	// Track input usage from variable definitions
-	for i := range operation.VariableDefinitions {
-		processVariableDefinition(traverser, operation, definition, variables, nullDetector, subgraphMapper, i)
-	}
-
-	// Finalize implicit input usage with subgraph IDs
-	inputCollector.finalizeUsage(traverser, fieldSubgraphMap)
-
-	return traverser.usage, nil
+	return staticPlan.EvaluateInputUsage(definition, variables, remapVariables), nil
 }
 
 // ============================================
@@ -374,8 +335,9 @@ func (v *unifiedVisitor) EnterArgument(ref int) {
 
 // runUnifiedWalk executes a single AST walk with the given collectors.
 func runUnifiedWalk(ctx *walkContext, collectors ...collector) error {
-	walker := astvisitor.NewWalker(48)
-	ctx.walker = &walker
+	walker := astvisitor.WalkerFromPool()
+	defer walker.Release()
+	ctx.walker = walker
 
 	visitor := &unifiedVisitor{
 		ctx:        ctx,
@@ -422,62 +384,11 @@ func (p *pathBuilder) key() string {
 }
 
 // ============================================
-// Null Value Detector (Shared Infrastructure)
-// ============================================
-
-// nullValueDetector handles null detection for inline values, variables, and name remapping.
-type nullValueDetector struct {
-	operation      *ast.Document
-	variables      *astjson.Value
-	remapVariables map[string]string
-}
-
-func newNullValueDetector(operation *ast.Document, variables *astjson.Value, remapVariables map[string]string) *nullValueDetector {
-	return &nullValueDetector{
-		operation:      operation,
-		variables:      variables,
-		remapVariables: remapVariables,
-	}
-}
-
-// isValueNull checks if an argument/variable value is null
-func (n *nullValueDetector) isValueNull(value ast.Value) bool {
-	if value.Kind == ast.ValueKindNull {
-		return true
-	}
-
-	if value.Kind == ast.ValueKindVariable && n.variables != nil {
-		varName := n.operation.VariableValueNameString(value.Ref)
-		return n.isVariableNull(varName)
-	}
-
-	return false
-}
-
-// isVariableNull checks if a variable (by name) has a null value
-func (n *nullValueDetector) isVariableNull(varName string) bool {
-	originalVarName := n.getOriginalVariableName(varName)
-	jsonField := n.variables.Get(originalVarName)
-	return jsonField != nil && jsonField.Type() == astjson.TypeNull
-}
-
-// getOriginalVariableName maps normalized variable names back to originals
-func (n *nullValueDetector) getOriginalVariableName(varName string) string {
-	if n.remapVariables != nil {
-		if remapped, exists := n.remapVariables[varName]; exists {
-			return remapped
-		}
-	}
-	return varName
-}
-
-// ============================================
 // Subgraph Mapper (Shared Infrastructure)
 // ============================================
 
-// subgraphMapper maps field paths and variable names to their subgraph IDs.
+// subgraphMapper maps variable names to their subgraph IDs.
 type subgraphMapper struct {
-	fieldToSubgraphs    map[string][]string
 	variableToSubgraphs map[string][]string
 }
 
@@ -604,129 +515,6 @@ func (v *variableSubgraphCollector) EnterArgument(ctx *walkContext, ref int) {
 }
 
 // ============================================
-// Argument Usage Collector
-// ============================================
-
-// argumentUsageCollector collects argument usage metrics during AST traversal.
-// It tracks both provided arguments and implicit null arguments.
-// Implements the collector interface.
-type argumentUsageCollector struct {
-	operation    *ast.Document
-	definition   *ast.Document
-	nullDetector *nullValueDetector
-	usage        []*graphqlmetrics.ArgumentUsageInfo
-	// Temporary storage for path keys, resolved after walk when subgraph map is complete
-	pathKeyPerUsage []string
-}
-
-func newArgumentUsageCollector(operation, definition *ast.Document, nullDetector *nullValueDetector) *argumentUsageCollector {
-	return &argumentUsageCollector{
-		operation:       operation,
-		definition:      definition,
-		nullDetector:    nullDetector,
-		usage:           make([]*graphqlmetrics.ArgumentUsageInfo, 0, 16),
-		pathKeyPerUsage: make([]string, 0, 16),
-	}
-}
-
-func (a *argumentUsageCollector) EnterField(_ *walkContext, _ int) {
-	// No action needed - context handles path and stack management
-}
-
-func (a *argumentUsageCollector) LeaveField(ctx *walkContext, ref int) {
-	// Track implicit null arguments (defined in schema but not provided)
-	a.trackImplicitNullArguments(ctx, ref)
-}
-
-func (a *argumentUsageCollector) EnterArgument(ctx *walkContext, ref int) {
-	argName := a.operation.ArgumentNameBytes(ref)
-	anc := ctx.walker.Ancestors[len(ctx.walker.Ancestors)-1]
-	if anc.Kind != ast.NodeKindField {
-		return
-	}
-
-	enclosingNode, ok := ctx.CurrentEnclosingNode()
-	if !ok {
-		return
-	}
-
-	fieldName := a.operation.FieldNameBytes(anc.Ref)
-	enclosingTypeName := a.definition.NodeNameBytes(enclosingNode)
-	argDef := a.definition.NodeFieldDefinitionArgumentDefinitionByName(enclosingNode, fieldName, argName)
-	if argDef == -1 {
-		return
-	}
-	argType := a.definition.InputValueDefinitionType(argDef)
-	typeName := a.definition.ResolveTypeNameBytes(argType)
-
-	// Check if argument is null
-	arg := a.operation.Arguments[ref]
-	isNull := a.nullDetector.isValueNull(arg.Value)
-
-	// Store usage info (subgraph IDs will be resolved later)
-	a.usage = append(a.usage, &graphqlmetrics.ArgumentUsageInfo{
-		Path:      []string{string(fieldName), string(argName)},
-		TypeName:  string(enclosingTypeName),
-		NamedType: string(typeName),
-		IsNull:    isNull,
-	})
-	a.pathKeyPerUsage = append(a.pathKeyPerUsage, ctx.PathKey())
-}
-
-// trackImplicitNullArguments tracks arguments defined in schema but not provided in operation.
-func (a *argumentUsageCollector) trackImplicitNullArguments(ctx *walkContext, fieldRef int) {
-	enclosingNode, ok := ctx.CurrentEnclosingNode()
-	if !ok || enclosingNode.Kind == ast.NodeKindUnknown {
-		return
-	}
-
-	fieldName := a.operation.FieldNameBytes(fieldRef)
-	// Skip introspection fields
-	if len(fieldName) > 1 && fieldName[0] == '_' && fieldName[1] == '_' {
-		return
-	}
-
-	enclosingTypeName := a.definition.NodeNameBytes(enclosingNode)
-
-	// Find all arguments defined for this field
-	argumentRefs := getFieldArgumentRefs(a.definition, enclosingNode, fieldName)
-
-	// Get provided arguments from context
-	providedArguments := ctx.CurrentProvidedArguments()
-
-	pathKey := ctx.PathKey()
-
-	// Track arguments that are defined but not provided
-	for _, argRef := range argumentRefs {
-		argName := string(a.definition.InputValueDefinitionNameString(argRef))
-
-		if providedArguments != nil {
-			if _, provided := providedArguments[argName]; provided {
-				continue
-			}
-		}
-
-		argType := a.definition.InputValueDefinitionType(argRef)
-		typeName := a.definition.ResolveTypeNameString(argType)
-
-		a.usage = append(a.usage, &graphqlmetrics.ArgumentUsageInfo{
-			Path:      []string{string(fieldName), argName},
-			TypeName:  string(enclosingTypeName),
-			NamedType: typeName,
-			IsNull:    true,
-		})
-		a.pathKeyPerUsage = append(a.pathKeyPerUsage, pathKey)
-	}
-}
-
-// finalizeSubgraphIDs resolves subgraph IDs for all collected usage after the walk completes.
-func (a *argumentUsageCollector) finalizeSubgraphIDs(fieldSubgraphMap map[string][]string) {
-	for i, pathKey := range a.pathKeyPerUsage {
-		a.usage[i].SubgraphIDs = fieldSubgraphMap[pathKey]
-	}
-}
-
-// ============================================
 // Implicit Input Collector
 // ============================================
 
@@ -835,19 +623,6 @@ func getFieldArgumentRefs(definition *ast.Document, enclosingNode ast.Node, fiel
 		}
 	}
 	return argumentRefs
-}
-
-// finalizeUsage adds implicit input usage to the traverser with resolved subgraph IDs.
-func (c *implicitInputCollector) finalizeUsage(traverser *inputTraverser, fieldSubgraphMap map[string][]string) {
-	for _, input := range c.implicitInputs {
-		subgraphIDs := fieldSubgraphMap[input.pathKey]
-		traverser.appendUniqueUsage(&graphqlmetrics.InputUsageInfo{
-			NamedType:   input.typeName,
-			Path:        []string{input.typeName},
-			SubgraphIDs: subgraphIDs,
-			IsNull:      true,
-		})
-	}
 }
 
 // ============================================
@@ -1136,47 +911,3 @@ func (t *inputTraverser) infoEquals(a, b *graphqlmetrics.InputUsageInfo) bool {
 // processVariableDefinition processes a variable definition and initiates input traversal.
 // Tracks input usage even when the variable is not provided in the variables JSON (empty variables).
 // Handles nil variables gracefully by treating them as "no variables provided".
-func processVariableDefinition(traverser *inputTraverser, operation, definition *ast.Document, variables *astjson.Value, nullDetector *nullValueDetector, subgraphMapper *subgraphMapper, ref int) {
-	varDef := operation.VariableDefinitions[ref]
-	varTypeRef := varDef.Type
-	varTypeName := operation.ResolveTypeNameString(varTypeRef)
-
-	// Get normalized variable name from AST
-	normalizedVarName := operation.VariableValueNameString(varDef.VariableValue.Ref)
-
-	// Map back to original name for JSON lookup
-	originalVarName := nullDetector.getOriginalVariableName(normalizedVarName)
-
-	// Look up the variable value (treat nil variables as "no variables provided")
-	var jsonField *astjson.Value
-	if variables != nil {
-		jsonField = variables.Get(originalVarName)
-	}
-
-	if jsonField == nil {
-		// Variable is not provided in variables JSON (or variables is nil) - still track input type usage if it's an input object type
-		// This is important for breaking change detection
-		defNode, ok := definition.NodeByNameStr(varTypeName)
-		if ok && defNode.Kind == ast.NodeKindInputObjectTypeDefinition {
-			// Use normalized name for subgraph lookup
-			traverser.currentVariableName = normalizedVarName
-			subgraphIDs := subgraphMapper.getVariableSubgraphs(normalizedVarName)
-
-			// Track the input type as implicitly null (variable not provided)
-			traverser.appendUniqueUsage(&graphqlmetrics.InputUsageInfo{
-				NamedType:   varTypeName,
-				Path:        []string{varTypeName},
-				SubgraphIDs: subgraphIDs,
-				IsNull:      true, // Variable not provided
-			})
-		}
-		return
-	}
-
-	// Use normalized name for subgraph lookup
-	traverser.currentVariableName = normalizedVarName
-
-	// Always track input usage, even when null
-	isNull := jsonField.Type() == astjson.TypeNull
-	traverser.traverse(jsonField, originalVarName, varTypeName, "", isNull)
-}

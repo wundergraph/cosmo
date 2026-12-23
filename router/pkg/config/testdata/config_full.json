@@ -1096,6 +1096,9 @@
     "MaxConcurrentResolvers": 32,
     "EnableNetPoll": false,
     "ExecutionPlanCacheSize": 1024,
+    "ExecutionPlanCache": {
+      "MaxBytes": 0
+    },
     "SlowPlanCacheSize": 300,
     "SlowPlanCacheThreshold": 100000000,
     "MinifySubgraphOperations": true,

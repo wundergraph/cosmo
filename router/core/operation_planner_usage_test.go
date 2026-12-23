@@ -65,7 +65,7 @@ func TestOperationPlannerTracksSchemaUsage(t *testing.T) {
 					TraceOptions:         resolve.TraceOptions{Enable: traced},
 					TrackSchemaUsageInfo: tc.trackUsageInfo,
 				}))
-				assert.Equal(t, tc.want, usage{len(operation.typeFieldUsageInfo), len(operation.argumentUsageInfo), len(operation.inputUsageInfo)})
+				assert.Equal(t, tc.want, usage{len(operation.GetTypeFieldUsageInfoMetrics()), len(operation.argumentUsageInfo), len(operation.inputUsageInfo)})
 			})
 		}
 	}

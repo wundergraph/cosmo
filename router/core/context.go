@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -731,6 +732,7 @@ type operationContext struct {
 	costActualSet    bool // set to true when costActual is populated
 
 	typeFieldUsageInfo        graphqlschemausage.TypeFieldMetrics
+	compactTypeFieldUsage     *graphqlschemausage.CompactTypeFieldUsage
 	typeFieldUsageInfoMetrics []*graphqlmetrics.TypeFieldUsageInfo // Cached conversion result
 	argumentUsageInfo         []*graphqlmetrics.ArgumentUsageInfo
 	inputUsageInfo            []*graphqlmetrics.InputUsageInfo
@@ -801,8 +803,12 @@ func (o *operationContext) Timings() OperationTimings {
 // GetTypeFieldUsageInfoMetrics returns the cached conversion of typeFieldUsageInfo.
 // This avoids repeated allocations when multiple exporters need the same data.
 func (o *operationContext) GetTypeFieldUsageInfoMetrics() []*graphqlmetrics.TypeFieldUsageInfo {
-	if o.typeFieldUsageInfoMetrics == nil && o.typeFieldUsageInfo != nil {
-		o.typeFieldUsageInfoMetrics = o.typeFieldUsageInfo.IntoGraphQLMetrics()
+	if o.typeFieldUsageInfoMetrics == nil {
+		if o.compactTypeFieldUsage != nil {
+			o.typeFieldUsageInfoMetrics = o.compactTypeFieldUsage.IntoGraphQLMetrics()
+		} else if o.typeFieldUsageInfo != nil {
+			o.typeFieldUsageInfoMetrics = o.typeFieldUsageInfo.IntoGraphQLMetrics()
+		}
 	}
 	return o.typeFieldUsageInfoMetrics
 }
@@ -922,8 +928,8 @@ func (o *operationContext) QueryPlanStats() (QueryPlanStats, error) {
 		return QueryPlanStats{}, errors.New("operation context is nil")
 	}
 
-	if o.preparedPlan == nil || o.preparedPlan.preparedPlan == nil {
-		return QueryPlanStats{}, errors.New("prepared plan is nil")
+	if o.preparedPlan.precomputedStats != nil {
+		return o.preparedPlan.precomputedStats.clone(), nil
 	}
 
 	qps := QueryPlanStats{
@@ -947,6 +953,16 @@ func (o *operationContext) QueryPlanStats() (QueryPlanStats, error) {
 	}
 
 	return qps, nil
+}
+
+func (p *QueryPlanStats) clone() QueryPlanStats {
+	out := QueryPlanStats{
+		TotalSubgraphFetches: p.TotalSubgraphFetches,
+		SubgraphFetches:      make(map[string]int, len(p.SubgraphFetches)),
+		SubgraphRootFields:   slices.Clone(p.SubgraphRootFields),
+	}
+	maps.Copy(out.SubgraphFetches, p.SubgraphFetches)
+	return out
 }
 
 func (o *operationContext) Cost() (OperationCost, error) {
