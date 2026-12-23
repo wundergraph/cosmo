@@ -306,9 +306,11 @@ func (pl *Planner) extractAndRemapVariables(operation *ast.Document, operationNa
 
 	report := operationreport.Report{}
 
-	normalizer := astnormalization.NewWithOpts(
-		astnormalization.WithExtractVariables(),
-	)
+	normOpts := []astnormalization.Option{astnormalization.WithExtractVariables()}
+	if pl.enableConditionalPlanning {
+		normOpts = append(normOpts, astnormalization.WithPreserveConditionals())
+	}
+	normalizer := astnormalization.NewWithOpts(normOpts...)
 	normalizer.NormalizeNamedOperation(operation, pl.definition, operationName, &report)
 	if report.HasErrors() {
 		return &report

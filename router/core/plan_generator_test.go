@@ -1,6 +1,7 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -34,6 +35,31 @@ func TestPlanOperationReportOptions(t *testing.T) {
 		require.NotNil(t, planned.Measurements)
 		assert.Equal(t, []string{"withDetails", "withSurname"}, planned.Measurements.SkipIncludeVariableNames)
 	})
+}
+
+func TestPlanOperationKeepsFieldsBehindAFalseByDefaultInclude(t *testing.T) {
+	testData := filepath.Join("..", "pkg", "plan_generator", "testdata")
+	generator, err := NewPlanGenerator(filepath.Join(testData, "execution_config", "base.json"), nil, PlanGeneratorOptions{EnableConditionalPlanning: true})
+	require.NoError(t, err)
+	planner, err := generator.GetPlanner()
+	require.NoError(t, err)
+
+	operation := filepath.Join(t.TempDir(), "operation.graphql")
+	require.NoError(t, os.WriteFile(operation, []byte(`query First($withTag: Boolean = false) { firstEmployee @include(if: $withTag) { id tag } }`), 0o600))
+
+	planned, _, err := planner.PlanOperation(operation, PlanOutputFormatText)
+	require.NoError(t, err)
+	assert.Equal(t, `QueryPlan {
+  Fetch(service: "employees") {
+    {
+        firstEmployee {
+            id
+            tag
+        }
+    }
+  }
+}
+`, planned)
 }
 
 func TestPlanOperationPanic(t *testing.T) {

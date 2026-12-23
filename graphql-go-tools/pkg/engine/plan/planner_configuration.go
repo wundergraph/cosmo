@@ -152,6 +152,13 @@ func (p *plannerPathsConfiguration) AddPath(configuration pathConfiguration) {
 	if configuration.pathType == PathTypeFragment {
 		p.fragmentPaths[configuration] = struct{}{}
 	}
+	if configuration.isRootNode && configuration.parentPath == p.parentPath {
+		// A planner that started inside a fragment skips the fields next to that fragment.
+		// Once such a field is planned here, the parent has to be walked, or only the field's children are visited.
+		for _, i := range p.index[p.parentPath] {
+			p.paths[i].shouldWalkFields = true
+		}
+	}
 	if configuration.pathType == PathTypeField {
 		p.indexByFieldRef[configuration.fieldRef] = &configuration
 	}
