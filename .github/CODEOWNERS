@@ -2,6 +2,7 @@
 /.github/CODEOWNERS @wundergraph/Owners
 
 /admission-server/  @wundergraph/Cosmo
+/astjson/           @wundergraph/Router
 /aws-lambda-router/ @wundergraph/Router
 /cdn-server/        @wundergraph/Cosmo @wundergraph/Platform
 /cli/               @wundergraph/Cosmo
@@ -9,6 +10,7 @@
 /connect/           @wundergraph/Router
 /connect-go/        @wundergraph/Router
 /controlplane/      @wundergraph/Cosmo
+/go-arena/          @wundergraph/Router
 /graphql-go-tools/  @wundergraph/Router
 /graphqlmetrics/    @wundergraph/Platform @wundergraph/Router
 /helm/              @wundergraph/Platform

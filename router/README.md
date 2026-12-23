@@ -28,15 +28,15 @@ run the command in the root of the repository:
 make generate-go
 ```
 
-## Develop with a local Engine version
+## Develop the Engine
 
-You can uncomment the "replace" directive in the [`go.mod`](go.mod) file to use
-the local version of the `graphql-go-tools` package. Make sure to check out the `graphql-go-tools` 
-repository in the same parent directory as the `router` repository.
+The Engine and its libraries are part of this repository, and the router always builds with them:
 
-```
-replace github.com/wundergraph/graphql-go-tools/v2 => ../../graphql-go-tools/v2
-```
+- [`graphql-go-tools`](../graphql-go-tools) parses, plans and resolves operations.
+- [`astjson`](../astjson) parses, merges and prints JSON.
+- [`go-arena`](../go-arena) allocates the memory of a request.
+
+The `replace` directives in [`go.mod`](go.mod) point to these directories, so one pull request can change all of them.
 
 ## Build your own Router
 
@@ -45,5 +45,5 @@ See [Router Customizability](https://cosmo-docs.wundergraph.com/router/custom-mo
 # Architecture
 
 The router is an HTTP server that accepts GraphQL requests and forwards them to the correct service.
-The core aka [`the Engine`](https://github.com/wundergraph/graphql-go-tools) implements the GraphQL Federation protocol and is responsible for parsing the request, resolving the query and aggregating the responses.
+The core aka [`the Engine`](../graphql-go-tools) implements the GraphQL Federation protocol and is responsible for parsing the request, resolving the query and aggregating the responses.
 We use [Connect](https://connect.build/) to communicate with the controlplane. Connect is framework build on top of [gRPC](https://grpc.io/) and simplify code-generation and reuse between `Studio` -> `Controlplane` <- `Router`.

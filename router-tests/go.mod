@@ -201,10 +201,12 @@ require (
 // Use what is best for your personal workflow. See CONTRIBUTING.md for more information
 
 replace (
+	github.com/wundergraph/astjson => ../astjson
 	github.com/wundergraph/cosmo/demo => ../demo
 	github.com/wundergraph/cosmo/demo/pkg/subgraphs/projects => ../demo/pkg/subgraphs/projects
 	github.com/wundergraph/cosmo/router => ../router
 	github.com/wundergraph/cosmo/router-plugin => ../router-plugin
 	github.com/wundergraph/cosmo/speedtrap => ../speedtrap
+	github.com/wundergraph/go-arena => ../go-arena
 	github.com/wundergraph/graphql-go-tools/v2 => ../graphql-go-tools
 )

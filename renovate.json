@@ -58,9 +58,13 @@
       "enabled": false
     },
     {
-      "description": "graphql-go-tools is bumped by hand together with router changes",
+      "description": "The engine and its libraries are part of this repository",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/wundergraph/graphql-go-tools/**"],
+      "matchPackageNames": [
+        "github.com/wundergraph/graphql-go-tools/**",
+        "github.com/wundergraph/astjson",
+        "github.com/wundergraph/go-arena"
+      ],
       "enabled": false
     },
     {

@@ -17,12 +17,16 @@ WORKDIR /app/router
 # Copy only the files required for go mod download
 COPY router/go.* ./
 COPY graphql-go-tools/go.* ../graphql-go-tools/
+COPY astjson/go.* ../astjson/
+COPY go-arena/go.* ../go-arena/
 
 # Download dependencies
 RUN go mod download
 
 # Copy the rest of the files
 COPY graphql-go-tools ../graphql-go-tools
+COPY astjson ../astjson
+COPY go-arena ../go-arena
 COPY router .
 
 # Run tests
