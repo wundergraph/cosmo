@@ -1341,6 +1341,8 @@ func (s *graphServer) buildGraphMux(
 		pluginHost:       s.connector,
 		logger:           s.logger,
 		trackUsageInfo:   s.graphqlMetricsConfig.Enabled || s.metricConfig.Prometheus.PromSchemaFieldUsage.Enabled,
+		// Prometheus reports only the usage of fields.
+		trackInputUsageInfo: s.graphqlMetricsConfig.Enabled,
 		subscriptionClientOptions: &SubscriptionClientOptions{
 			PingInterval:              s.engineExecutionConfiguration.WebSocketClientPingInterval,
 			PingTimeout:               s.engineExecutionConfiguration.WebSocketClientPingTimeout,

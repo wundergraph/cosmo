@@ -26,8 +26,10 @@ import (
 type ExecutorConfigurationBuilder struct {
 	introspection  bool
 	trackUsageInfo bool
-	baseURL        string
-	logger         *zap.Logger
+	// trackInputUsageInfo adds the usage of arguments and input fields to trackUsageInfo.
+	trackInputUsageInfo bool
+	baseURL             string
+	logger              *zap.Logger
 
 	transportOptions *TransportOptions
 	baseTripper      http.RoundTripper
@@ -45,10 +47,11 @@ type Executor struct {
 	// it is used for the introspection and query normalization/validation.
 	ClientSchema *ast.Document
 	// RouterSchema the GraphQL Schema that we use for planning the queries
-	RouterSchema    *ast.Document
-	Resolver        *resolve.Resolver
-	RenameTypeNames []resolve.RenameTypeName
-	TrackUsageInfo  bool
+	RouterSchema        *ast.Document
+	Resolver            *resolve.Resolver
+	RenameTypeNames     []resolve.RenameTypeName
+	TrackUsageInfo      bool
+	TrackInputUsageInfo bool
 	// PostprocessorOptions configure the plan postprocessor from the engine
 	// execution configuration (multi-fetch merging, fetch scheduling).
 	PostprocessorOptions []postprocess.ProcessorOption
@@ -227,6 +230,7 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		Resolver:             resolver,
 		RenameTypeNames:      renameTypeNames,
 		TrackUsageInfo:       b.trackUsageInfo,
+		TrackInputUsageInfo:  b.trackInputUsageInfo,
 		PostprocessorOptions: postprocessorOptions,
 	}, providers, nil
 }
