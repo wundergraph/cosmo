@@ -936,6 +936,9 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 			// IDs don't identify their body, so an unknown custom ID is always rejected.
 			if !s.h.operationBlocker.safelistEnabled && operationKit.parsedOperation.Request.Query != "" && !operationKit.hasCustomPersistedOperationID() {
 				err = nil
+				// The client supplied the hash, but no such operation is published. Handle the
+				// query as non-persisted, so that it can be blocked and isn't cached by its hash.
+				operationKit.parsedOperation.IsPersistedOperation = false
 			}
 		}
 		// With the safelist, an unknown hash of a query body means the query is not on the safelist
