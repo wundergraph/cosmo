@@ -1014,6 +1014,30 @@
               },
               "isDeprecated": false,
               "deprecationReason": null
+            },
+            {
+              "name": "policySecret",
+              "description": "Returns the secret to a caller with the secretReader policy.",
+              "args": [],
+              "type": {
+                "kind": "OBJECT",
+                "name": "Secret",
+                "ofType": null
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "scopedPolicySecret",
+              "description": "Returns the secret to a caller with the read:secret scope and the secretReader policy.",
+              "args": [],
+              "type": {
+                "kind": "OBJECT",
+                "name": "Secret",
+                "ofType": null
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
             }
           ],
           "inputFields": [],
