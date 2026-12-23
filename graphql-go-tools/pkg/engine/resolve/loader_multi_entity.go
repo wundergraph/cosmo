@@ -445,7 +445,7 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		}
 		for _, decl := range part.VarDecls {
 			if !firstDecl {
-				varDeclsBuf.WriteByte(',')
+				varDeclsBuf.WriteString(", ")
 			}
 			firstDecl = false
 			varDeclsBuf.Write(decl)

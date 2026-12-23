@@ -3,9 +3,11 @@ package resolve
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/tidwall/sjson"
+
 	"github.com/wundergraph/astjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -222,17 +224,18 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 		declBuf := &bytes.Buffer{}
 		declBuf.WriteByte('$')
 		declBuf.WriteString(outName)
-		declBuf.WriteByte(':')
+		declBuf.WriteString(": ")
 		if err := printType(doc, vd.Type, declBuf); err != nil {
 			return nil, fmt.Errorf("CompileSubgraphQueryTemplate: print variable type for $%s: %w", outName, err)
 		}
 		if vd.DefaultValue.IsDefined {
-			declBuf.WriteByte('=')
+			declBuf.WriteString(" = ")
 			if err := doc.PrintValue(vd.DefaultValue.Value, declBuf); err != nil {
 				return nil, fmt.Errorf("CompileSubgraphQueryTemplate: print variable default for $%s: %w", outName, err)
 			}
 		}
-		if vd.HasDirectives {
+		if hasPrintedDirectives(doc, vd.Directives) {
+			declBuf.WriteByte(' ')
 			if err := printDirectivesFilteringSkipInclude(doc, vd.Directives, varSuffix, declBuf); err != nil {
 				return nil, fmt.Errorf("CompileSubgraphQueryTemplate: print variable directives for $%s: %w", outName, err)
 			}
@@ -296,11 +299,12 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 	}
 
 	// Operation-level directives.
-	if opDef.HasDirectives {
+	if hasPrintedDirectives(doc, opDef.Directives) {
 		opDirBuf := &bytes.Buffer{}
 		if err := printDirectivesFilteringSkipInclude(doc, opDef.Directives, varSuffix, opDirBuf); err != nil {
 			return nil, fmt.Errorf("CompileSubgraphQueryTemplate: print operation directives: %w", err)
 		}
+		opDirBuf.WriteByte(' ')
 		tpl.OperationHeader = bytes.Clone(opDirBuf.Bytes())
 		tpl.OperationVarRefs = collectDirectiveVars(doc, opDef.Directives, varNameToIdx, nil)
 	}
@@ -347,10 +351,10 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 				hdrBuf := &bytes.Buffer{}
 				if isRoot && rootAlias != "" {
 					hdrBuf.WriteString(rootAlias)
-					hdrBuf.WriteByte(':')
+					hdrBuf.WriteString(": ")
 				} else if field.Alias.IsDefined {
 					hdrBuf.Write(doc.FieldAliasBytes(fieldRef))
-					hdrBuf.WriteByte(':')
+					hdrBuf.WriteString(": ")
 				}
 				hdrBuf.Write(doc.FieldNameBytes(fieldRef))
 
@@ -359,10 +363,10 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 					hdrBuf.WriteByte('(')
 					for ai, argRef := range field.Arguments.Refs {
 						if ai > 0 {
-							hdrBuf.WriteByte(',')
+							hdrBuf.WriteString(", ")
 						}
 						hdrBuf.Write(doc.ArgumentNameBytes(argRef))
-						hdrBuf.WriteByte(':')
+						hdrBuf.WriteString(": ")
 						argVal := doc.ArgumentValue(argRef)
 						if err := printValueWithVarSuffix(doc, argVal, varSuffix, hdrBuf); err != nil {
 							return -1, fmt.Errorf("CompileSubgraphQueryTemplate: print field argument: %w", err)
@@ -371,11 +375,18 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 					}
 					hdrBuf.WriteByte(')')
 				}
-				if field.HasDirectives {
+				hasDirs := hasPrintedDirectives(doc, field.Directives)
+				if !field.HasArguments && (field.HasSelections || hasDirs) {
+					hdrBuf.WriteByte(' ')
+				}
+				if hasDirs {
 					if err := printDirectivesFilteringSkipInclude(doc, field.Directives, varSuffix, hdrBuf); err != nil {
 						return -1, fmt.Errorf("CompileSubgraphQueryTemplate: print field directives: %w", err)
 					}
 					varRefs = collectDirectiveVars(doc, field.Directives, varNameToIdx, varRefs)
+					if field.HasSelections {
+						hdrBuf.WriteByte(' ')
+					}
 				}
 
 				childSet := -1
@@ -404,7 +415,7 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 					return -1, fmt.Errorf("CompileSubgraphQueryTemplate: template variable references exceeded limit %d", DefaultMaxTemplateVarRefs)
 				}
 
-				siblings = append(siblings, TemplateSelection{
+				selection := TemplateSelection{
 					Kind:                  TemplateSelectionField,
 					ConditionID:           nodeCond.ConditionID,
 					DeferScope:            nodeCond.DeferScope,
@@ -414,7 +425,16 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 					ChildSet:              childSet,
 					VarRefs:               varRefs,
 					TypenameFallbackAlias: fallbackAlias,
+				}
+				// Planning can add a field that is there already, such as __typename.
+				isDuplicate := childSet < 0 && slices.ContainsFunc(siblings, func(other TemplateSelection) bool {
+					return other.Kind == selection.Kind && other.ChildSet < 0 && bytes.Equal(other.HeaderBytes, hdrBytes) &&
+						other.ConditionID == selection.ConditionID && other.DeferScope == selection.DeferScope &&
+						other.HasDeferScope == selection.HasDeferScope && other.DeferDeliveryGated == selection.DeferDeliveryGated
 				})
+				if !isDuplicate {
+					siblings = append(siblings, selection)
+				}
 
 			case ast.SelectionKindInlineFragment:
 				fragRef := sel.Ref
@@ -442,8 +462,10 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 						hdrBuf.WriteString(" on ")
 						hdrBuf.Write(doc.InlineFragmentTypeConditionName(fragRef))
 					}
+					hdrBuf.WriteByte(' ')
 					if hasSurvivingDirs {
 						hdrBuf.Write(dirBuf.Bytes())
+						hdrBuf.WriteByte(' ')
 					}
 				}
 
@@ -658,7 +680,7 @@ func (tpl *SubgraphQueryTemplate) Render(ctx *Context, data *astjson.Value, reps
 					bodyBuf.WriteByte('{')
 					if len(sel.TypenameFallbackAlias) > 0 && !bytes.Equal(sel.TypenameFallbackAlias, literal.TYPENAME) {
 						bodyBuf.Write(sel.TypenameFallbackAlias)
-						bodyBuf.WriteString(":__typename")
+						bodyBuf.WriteString(": __typename")
 					} else {
 						bodyBuf.WriteString("__typename")
 					}
@@ -693,10 +715,16 @@ func (tpl *SubgraphQueryTemplate) Render(ctx *Context, data *astjson.Value, reps
 	// Build final query string header + body.
 	var queryBuf bytes.Buffer
 	queryBuf.Grow(bodyBuf.Len() + 64)
-	queryBuf.WriteString(tpl.OperationType)
+	isShorthand := tpl.OperationType == "query" && tpl.OperationName == "" && activeVars.IsEmpty() && len(tpl.OperationHeader) == 0
+	if !isShorthand {
+		queryBuf.WriteString(tpl.OperationType)
+	}
 	if tpl.OperationName != "" {
 		queryBuf.WriteByte(' ')
 		queryBuf.WriteString(tpl.OperationName)
+		if activeVars.IsEmpty() {
+			queryBuf.WriteByte(' ')
+		}
 	}
 	if !activeVars.IsEmpty() {
 		queryBuf.WriteByte('(')
@@ -706,7 +734,7 @@ func (tpl *SubgraphQueryTemplate) Render(ctx *Context, data *astjson.Value, reps
 				continue
 			}
 			if !firstVar {
-				queryBuf.WriteByte(',')
+				queryBuf.WriteString(", ")
 			}
 			firstVar = false
 			queryBuf.Write(tpl.Variables[i].Declaration)
@@ -968,7 +996,7 @@ func (tpl *SubgraphQueryTemplate) RenderMultiEntityPart(ctx *Context, data *astj
 					bodyBuf.WriteByte('{')
 					if len(sel.TypenameFallbackAlias) > 0 && !bytes.Equal(sel.TypenameFallbackAlias, literal.TYPENAME) {
 						bodyBuf.Write(sel.TypenameFallbackAlias)
-						bodyBuf.WriteString(":__typename")
+						bodyBuf.WriteString(": __typename")
 					} else {
 						bodyBuf.WriteString("__typename")
 					}
@@ -1009,7 +1037,7 @@ func (tpl *SubgraphQueryTemplate) RenderMultiEntityPart(ctx *Context, data *astj
 		}
 		vd := &tpl.Variables[i]
 		if len(varDecls) > 0 {
-			varDeclsBuf.WriteByte(',')
+			varDeclsBuf.WriteString(", ")
 		}
 		varDeclsBuf.Write(vd.Declaration)
 		varDecls = append(varDecls, vd.Declaration)
@@ -1145,7 +1173,7 @@ func printValueWithVarSuffix(doc *ast.Document, val ast.Value, varSuffix string,
 			}
 			of := doc.ObjectFields[fieldRef]
 			out.Write(doc.Input.ByteSlice(of.Name))
-			out.WriteByte(':')
+			out.WriteString(": ")
 			if err := printValueWithVarSuffix(doc, of.Value, varSuffix, out); err != nil {
 				return err
 			}
@@ -1157,13 +1185,26 @@ func printValueWithVarSuffix(doc *ast.Document, val ast.Value, varSuffix string,
 	}
 }
 
+// isConditionDirective reports whether the router evaluates the directive itself instead of sending it.
+func isConditionDirective(name []byte) bool {
+	return bytes.Equal(name, literal.SKIP) || bytes.Equal(name, literal.INCLUDE) || bytes.Equal(name, literal.DEFER) || bytes.Equal(name, literal.DEFER_INTERNAL)
+}
+
+func hasPrintedDirectives(doc *ast.Document, dirs ast.DirectiveList) bool {
+	return slices.ContainsFunc(dirs.Refs, func(ref int) bool { return !isConditionDirective(doc.DirectiveNameBytes(ref)) })
+}
+
 func printDirectivesFilteringSkipInclude(doc *ast.Document, dirs ast.DirectiveList, varSuffix string, out *bytes.Buffer) error {
+	first := true
 	for _, dirRef := range dirs.Refs {
 		name := doc.DirectiveNameBytes(dirRef)
-		if bytes.Equal(name, literal.SKIP) || bytes.Equal(name, literal.INCLUDE) || bytes.Equal(name, literal.DEFER) || bytes.Equal(name, literal.DEFER_INTERNAL) {
+		if isConditionDirective(name) {
 			continue
 		}
-		out.WriteByte(' ')
+		if !first {
+			out.WriteByte(' ')
+		}
+		first = false
 		out.WriteByte('@')
 		out.Write(name)
 		dir := doc.Directives[dirRef]
@@ -1171,10 +1212,10 @@ func printDirectivesFilteringSkipInclude(doc *ast.Document, dirs ast.DirectiveLi
 			out.WriteByte('(')
 			for i, argRef := range dir.Arguments.Refs {
 				if i > 0 {
-					out.WriteByte(',')
+					out.WriteString(", ")
 				}
 				out.Write(doc.ArgumentNameBytes(argRef))
-				out.WriteByte(':')
+				out.WriteString(": ")
 				if err := printValueWithVarSuffix(doc, doc.ArgumentValue(argRef), varSuffix, out); err != nil {
 					return err
 				}
@@ -1188,7 +1229,7 @@ func printDirectivesFilteringSkipInclude(doc *ast.Document, dirs ast.DirectiveLi
 func collectDirectiveVars(doc *ast.Document, dirs ast.DirectiveList, varMap map[string]uint16, dst []uint16) []uint16 {
 	for _, dirRef := range dirs.Refs {
 		name := doc.DirectiveNameBytes(dirRef)
-		if bytes.Equal(name, literal.SKIP) || bytes.Equal(name, literal.INCLUDE) || bytes.Equal(name, literal.DEFER) || bytes.Equal(name, literal.DEFER_INTERNAL) {
+		if isConditionDirective(name) {
 			continue
 		}
 		dir := doc.Directives[dirRef]
@@ -1207,10 +1248,8 @@ func collectValueVars(doc *ast.Document, val ast.Value, varMap map[string]uint16
 	case ast.ValueKindVariable:
 		name := doc.VariableValueNameString(val.Ref)
 		if idx, ok := varMap[name]; ok {
-			for _, existing := range dst {
-				if existing == idx {
-					return dst
-				}
+			if slices.Contains(dst, idx) {
+				return dst
 			}
 			dst = append(dst, idx)
 		}

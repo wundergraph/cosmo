@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"net/http"
+	"slices"
 
 	"github.com/cespare/xxhash/v2"
 
@@ -344,13 +345,11 @@ func evaluatePlanConditions(opCtx *operationContext) error {
 	// at runtime using the immutable plan-compiled DeferRejectionConditions (independent
 	// of whether raw @defer directives were stripped from the AST during planning).
 	if subPlan != nil {
-		for _, condID := range subPlan.Response.DeferRejectionConditions {
-			if mask.IsTrue(condID) {
-				return &httpGraphqlError{
-					message:    "@defer is not supported on subscriptions",
-					statusCode: http.StatusOK,
-					kind:       errorKindInvalidDefer,
-				}
+		if slices.ContainsFunc(subPlan.Response.DeferRejectionConditions, mask.IsTrue) {
+			return &httpGraphqlError{
+				message:    "@defer is not supported on subscriptions",
+				statusCode: http.StatusOK,
+				kind:       errorKindInvalidDefer,
 			}
 		}
 	}

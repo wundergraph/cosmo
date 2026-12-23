@@ -1700,7 +1700,7 @@ func TestCacheWarmupDefer(t *testing.T) {
 			res = deferRequest(t, xEnv, deferIfQuery, `{"shouldDefer": false}`)
 			require.Equal(t, http.StatusOK, res.StatusCode)
 			require.False(t, strings.HasPrefix(res.Header.Get("Content-Type"), "multipart/mixed"))
-			require.Equal(t, "MISS", res.Header.Get("x-wg-execution-plan-cache"))
+			require.Equal(t, "HIT", res.Header.Get("x-wg-execution-plan-cache"))
 		})
 	})
 	t.Run("warmed conditional defer(if:false) plan survives a config change", func(t *testing.T) {
@@ -1753,7 +1753,7 @@ func TestCacheWarmupDefer(t *testing.T) {
 			res = deferRequest(t, xEnv, deferIfQuery, `{"shouldDefer": true}`)
 			require.Equal(t, http.StatusOK, res.StatusCode)
 			require.True(t, strings.HasPrefix(res.Header.Get("Content-Type"), "multipart/mixed"))
-			require.Equal(t, "MISS", res.Header.Get("x-wg-execution-plan-cache"))
+			require.Equal(t, "HIT", res.Header.Get("x-wg-execution-plan-cache"))
 		})
 	})
 	// Since the Accept header sent from the client does not affect what server sends in case of defer,

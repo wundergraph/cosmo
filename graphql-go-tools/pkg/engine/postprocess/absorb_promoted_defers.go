@@ -3,6 +3,7 @@ package postprocess
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -339,13 +340,7 @@ func mergeDeferChildIntoParentFetch(parent, child *resolve.SingleFetch, deferID 
 			parent.Info.RootFieldConditions = make([]resolve.ConditionID, len(parent.Info.RootFields))
 		}
 		for i, rf := range child.Info.RootFields {
-			exists := false
-			for _, prf := range parent.Info.RootFields {
-				if prf == rf {
-					exists = true
-					break
-				}
-			}
+			exists := slices.Contains(parent.Info.RootFields, rf)
 			if !exists {
 				parent.Info.RootFields = append(parent.Info.RootFields, rf)
 				if hasRootConds {
@@ -379,7 +374,7 @@ func remapVariableTokens(raw []byte, childVars resolve.Variables, parentVars *re
 		}
 		newIdx := len(*parentVars)
 		*parentVars = append(*parentVars, childVars[idx])
-		out.WriteString(fmt.Sprintf("$$%d$$", newIdx))
+		fmt.Fprintf(&out, "$$%d$$", newIdx)
 	}
 	return []byte(out.String())
 }

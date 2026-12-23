@@ -5,9 +5,11 @@ import (
 
 	"github.com/buger/jsonparser"
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvalidation"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/unsafeparser"
@@ -136,7 +138,7 @@ func TestSubgraphQueryTemplateTwoPassRendering(t *testing.T) {
 		rendered, err := tpl.Render(ctx, nil, nil)
 		require.NoError(t, err)
 		require.False(t, rendered.Skipped)
-		require.Equal(t, `query GetProduct__0{extra}`, string(rendered.Query))
+		require.Equal(t, `query GetProduct__0 {extra}`, string(rendered.Query))
 		require.Empty(t, rendered.VariablesJSON)
 		validateWireQuery(t, rendered.Query)
 	})
@@ -156,8 +158,8 @@ func TestSubgraphQueryTemplateTwoPassRendering(t *testing.T) {
 		rendered, err := tpl.Render(ctx, nil, nil)
 		require.NoError(t, err)
 		require.False(t, rendered.Skipped)
-		require.Contains(t, string(rendered.Query), `@convert(currency:$cur)`)
-		require.Contains(t, string(rendered.Query), `dimensions{__wg_tn:__typename}`)
+		require.Contains(t, string(rendered.Query), `@convert(currency: $cur)`)
+		require.Contains(t, string(rendered.Query), `dimensions {__wg_tn: __typename}`)
 		require.NotContains(t, string(rendered.Query), `weight`)
 		validateWireQuery(t, rendered.Query)
 
@@ -208,4 +210,27 @@ func TestSubgraphQueryTemplateTwoPassRendering(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, rendered.Skipped)
 	})
+}
+
+func TestSubgraphQueryTemplatePrintsLikeTheASTPrinter(t *testing.T) {
+	for _, query := range []string{
+		`{a {b} c}`,
+		`query Name {a}`,
+		`query Name @live {a {b}}`,
+		`query($x: [Int!]! = [1,2], $y: In = {a: 1,b: "s"}){alias: a(x: $x, y: $y){b c(z: 1.5) d}}`,
+		`mutation($x: ID!) @one(a: 1, b: $x) @two {a(x: $x) @three {b @four c @five(d: 1) @six}}`,
+		`{a {... on B {c} ... on D {e {f}}}}`,
+		`subscription($x: String){a(x: $x){b}}`,
+	} {
+		doc, report := astparser.ParseGraphqlDocumentString(query)
+		require.False(t, report.HasErrors())
+		printed, err := astprinter.PrintString(&doc)
+		require.NoError(t, err)
+		operation := &SubgraphOperation{Document: &doc}
+		tpl, err := CompileSubgraphQueryTemplate(operation, nil, doc.OperationDefinitionNameString(0), "")
+		require.NoError(t, err)
+		rendered, err := tpl.Render(NewContext(t.Context()), nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, printed, string(rendered.Query))
+	}
 }

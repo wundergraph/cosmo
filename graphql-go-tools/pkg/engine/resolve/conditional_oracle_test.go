@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -188,11 +189,11 @@ func TestSubgraphQueryTemplateAdversarialWireCompactness(t *testing.T) {
 		_, hasCur := vars["cur"]
 		assert.False(t, hasCur, "unused $cur must NOT be serialized into JSON variables")
 
-		// Case 3: outer=true, inner=true, showPrice=true, locale EXPLICIT NULL -> @convert(currency:$cur) preserved, explicit null sent!
+		// Case 3: outer=true, inner=true, showPrice=true, locale EXPLICIT NULL -> @convert(currency: $cur) preserved, explicit null sent!
 		rWithPrice := renderWith(`{"outer":true,"inner":true,"showPrice":true,"id":"p1","cur":"EUR","locale":null}`)
 		require.False(t, rWithPrice.Skipped)
 		q, vars = assertCompactWireGraphQL(t, schemaSDL, rWithPrice.Input)
-		assert.Contains(t, q, "@convert(currency:$cur)")
+		assert.Contains(t, q, "@convert(currency: $cur)")
 		assert.Equal(t, "EUR", vars["cur"])
 		localeVal, hasLocale := vars["locale"]
 		assert.True(t, hasLocale, "explicit null $locale MUST be serialized into JSON variables")
@@ -252,7 +253,7 @@ func TestSubgraphQueryTemplateAdversarialWireCompactness(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, out.Skipped)
 		q, _ := assertCompactWireGraphQL(t, schemaSDL, out.Input)
-		assert.Contains(t, q, "__wg_tn:__typename")
+		assert.Contains(t, q, "__wg_tn: __typename")
 	})
 
 	t.Run("conditional multipart upload bindings filter out inactive uploads", func(t *testing.T) {
@@ -498,8 +499,8 @@ func TestConditionalMultiEntityFetchFixedAliasesAndPartialCacheHit(t *testing.T)
 	require.NotEmpty(t, wire1)
 	q1, vars1 := assertCompactWireGraphQL(t, "", wire1)
 	assert.NotContains(t, q1, "f1:")
-	assert.Contains(t, q1, "f2:_entities(representations:$representations_f2)")
-	assert.Contains(t, q1, "f3:_entities(representations:$representations_f3)")
+	assert.Contains(t, q1, "f2: _entities(representations: $representations_f2)")
+	assert.Contains(t, q1, "f3: _entities(representations: $representations_f3)")
 	assert.NotContains(t, q1, "includeF")
 	assert.NotContains(t, vars1, "representations_f1")
 	assert.JSONEq(t, `{"data":{"product":{"sku":"SKU-1","price":99}}}`, body1)
@@ -518,7 +519,7 @@ func TestConditionalMultiEntityFetchFixedAliasesAndPartialCacheHit(t *testing.T)
 	q2, vars2 := assertCompactWireGraphQL(t, "", wire2)
 	assert.NotContains(t, q2, "f1:")
 	assert.NotContains(t, q2, "f2:")
-	assert.Contains(t, q2, "f3:_entities(representations:$representations_f3)")
+	assert.Contains(t, q2, "f3: _entities(representations: $representations_f3)")
 	assert.NotContains(t, q2, "includeF")
 	assert.Len(t, vars2, 1)
 	assert.Contains(t, vars2, "representations_f3")
@@ -626,7 +627,7 @@ func TestConditionalConcurrentConflictingMasksRaceFree(t *testing.T) {
 
 	var wg sync.WaitGroup
 	errCh := make(chan error, 64)
-	for g := 0; g < 64; g++ {
+	for g := range 64 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()

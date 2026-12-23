@@ -237,6 +237,7 @@ type plannerDeferExpandVisitor struct {
 	enableDefer    bool
 	currentOpType  ast.OperationType
 	defers         []plannerDeferFrame
+	parents        map[int]int // of every defer, 0 at the top
 	condStack      []resolve.ConditionID
 	currentDeferID int
 }
@@ -245,6 +246,7 @@ func (v *plannerDeferExpandVisitor) EnterDocument(operation, _ *ast.Document) {
 	v.operation = operation
 	v.currentOpType = ast.OperationTypeUnknown
 	v.defers = v.defers[:0]
+	v.parents = map[int]int{}
 	v.condStack = append(v.condStack[:0], resolve.ConditionAlwaysTrue)
 	v.currentDeferID = 0
 }
@@ -330,6 +332,7 @@ func (v *plannerDeferExpandVisitor) EnterInlineFragment(ref int) {
 		parentDeferID = v.defers[len(v.defers)-1].id
 	}
 
+	v.parents[v.currentDeferID] = parentDeferID
 	v.state.DeferConditions[v.currentDeferID] = deferCond
 	v.state.DeferVisibilities[v.currentDeferID] = combined
 
@@ -366,6 +369,30 @@ func (v *plannerDeferExpandVisitor) EnterSelectionSet(ref int) {
 		fieldRef := v.operation.Selections[fieldSelRef].Ref
 		v.operation.AddDeferInternalDirectiveToField(fieldRef, top.id, top.label, top.parentID)
 	}
+}
+
+// canMergeDefers reports whether a field that both defers select can belong to the smaller id for every
+// value of the variables. Otherwise a field could stay deferred although one of its defers is off.
+func (v *plannerDeferExpandVisitor) canMergeDefers(left, right int) bool {
+	smaller, larger := min(left, right), max(left, right)
+	for id := larger; id != 0; id = v.parents[id] {
+		if id == smaller {
+			return true
+		}
+	}
+	if v.parents[left] == v.parents[right] && v.state.DeferConditions[left] == v.state.DeferConditions[right] {
+		return true
+	}
+	return v.isAlwaysDeferred(left) && v.isAlwaysDeferred(right)
+}
+
+func (v *plannerDeferExpandVisitor) isAlwaysDeferred(id int) bool {
+	for ; id != 0; id = v.parents[id] {
+		if v.state.DeferConditions[id] != resolve.ConditionAlwaysTrue {
+			return false
+		}
+	}
+	return true
 }
 
 func (v *plannerDeferExpandVisitor) hasDefers() bool {
@@ -437,6 +464,11 @@ func (p *Planner) prepareOperationWithConditions(
 
 	// Stages 3-5: Mirror exact sequential defer normalization passes when defers exist.
 	if expander.hasDefers() {
+		astnormalization.CleanupExpandedDefers(operation, definition, expander.canMergeDefers, report)
+		if report.HasErrors() {
+			return
+		}
+
 		ensureWalker := astvisitor.NewWalkerWithID(48, "ConditionalPrepareDeferEnsureTypename")
 		astnormalization.DeferEnsureTypename(&ensureWalker)
 		ensureWalker.Walk(operation, definition, report)

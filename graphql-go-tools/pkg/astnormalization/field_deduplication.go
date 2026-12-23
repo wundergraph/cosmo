@@ -18,6 +18,8 @@ type deduplicateFieldsVisitor struct {
 	*astvisitor.Walker
 
 	operation *ast.Document
+	// canMergeDefers decides whether two fields of different defers may become one. Without it, they may.
+	canMergeDefers func(leftDeferID, rightDeferID int) bool
 }
 
 func (d *deduplicateFieldsVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -50,7 +52,7 @@ func (d *deduplicateFieldsVisitor) EnterSelectionSet(ref int) {
 			}
 			// here we will check full directive equality if they are not equal, we won't deduplicate.
 			// the order of directives doesn't matter if they are fully equal.
-			if d.operation.FieldsAreEqualFlat(left, right, true) {
+			if d.operation.FieldsAreEqualFlat(left, right, true) && defersCanMerge(d.operation, left, right, d.canMergeDefers) {
 				d.operation.MergeFieldsDefer(left, right)
 				d.operation.RemoveFromSelectionSet(ref, b)
 				// A merge only updates @__defer_internal, which FieldsAreEqualFlat skips.

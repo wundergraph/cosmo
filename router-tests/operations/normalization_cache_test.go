@@ -56,7 +56,8 @@ func TestVarsNormalizationRemappingCaches(t *testing.T) {
 			f(cacheHit{normalization: false, variables: false, remapping: false}, true)
 			f(cacheHit{normalization: true, variables: true, remapping: true}, true)
 			f(cacheHit{normalization: true, variables: true, remapping: true}, true)
-			f(cacheHit{normalization: false, variables: false, remapping: false}, false)
+			// One normalized operation serves both values, only the variables themselves are new.
+			f(cacheHit{normalization: true, variables: false, remapping: true}, false)
 			f(cacheHit{normalization: true, variables: true, remapping: true}, true)
 			f(cacheHit{normalization: true, variables: true, remapping: true}, false)
 		})
@@ -191,7 +192,7 @@ func TestNormalizationCache(t *testing.T) {
 			Variables:     []byte(`{"withCats": true,"skipDogs": false,"skipMouses": true,"withAligators": false,"id": 3}`),
 		})
 		require.NoError(t, err)
-		require.Equal(t, "MISS", res.Response.Header.Get(core.NormalizationCacheHeader))
+		require.Equal(t, "HIT", res.Response.Header.Get(core.NormalizationCacheHeader))
 		require.Equal(t, `{"data":{"employee":{"details":{"pets":[{"name":"Snappy","__typename":"Alligator"}]}}}}`, res.Body)
 		res, err = xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 			OperationName: []byte(`"Employee"`),
@@ -307,7 +308,7 @@ func TestDefaultValuesForSkipInclude(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, `{"data":{"employee":{"details":{"forename":"Jens"}}}}`, res.Body)
-		require.Equal(t, "MISS", res.Response.Header.Get(core.NormalizationCacheHeader))
+		require.Equal(t, "HIT", res.Response.Header.Get(core.NormalizationCacheHeader))
 		res, err = xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 			OperationName: []byte(`"MyQuery"`),
 			Query:         `query MyQuery($yes: Boolean! = true) { employee(id: 1) { details { forename surname @include(if: $yes) } } }`,
@@ -323,7 +324,7 @@ func TestDefaultValuesForSkipInclude(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, `{"data":{"employee":{"details":{"forename":"Jens","surname":"Neuse"}}}}`, res.Body)
-		require.Equal(t, "MISS", res.Response.Header.Get(core.NormalizationCacheHeader))
+		require.Equal(t, "HIT", res.Response.Header.Get(core.NormalizationCacheHeader))
 		res, err = xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
 			OperationName: []byte(`"MyQuery"`),
 			Query:         `query MyQuery($yes: Boolean! = true) { employee(id: 1) { details { forename surname @include(if: $yes) } } }`,

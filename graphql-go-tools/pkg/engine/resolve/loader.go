@@ -2212,7 +2212,7 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 
 	if fetch.QueryTemplate != nil {
 		repsBuf := arena.NewArenaBuffer(res.tools.a)
-		repsBuf.WriteByte('[')
+		_ = repsBuf.WriteByte('[')
 		var responseCacheItems []caching.Digest
 		batchItemIndex := 0
 		addSeparator := false
@@ -2246,7 +2246,7 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 					continue WithNextTemplateItem
 				}
 				if addSeparator {
-					repsBuf.WriteByte(',')
+					_ = repsBuf.WriteByte(',')
 				}
 				if l.responseCacheEnabledFor(res.ds.Name) {
 					responseCacheItems = append(responseCacheItems, caching.DigestBytes(itemInput.Bytes()))
@@ -2271,7 +2271,7 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 			return nil
 		}
 
-		repsBuf.WriteByte(']')
+		_ = repsBuf.WriteByte(']')
 		rendered, renderErr := fetch.QueryTemplate.Render(l.ctx, nil, repsBuf.Bytes())
 		if renderErr != nil {
 			return errors.WithStack(renderErr)
@@ -2920,10 +2920,7 @@ func (l *Loader) rewriteErrorPathToConsumer(pathItems []*astjson.Value, provider
 		outIdx++
 	}
 	// Append the consumer suffix segments starting at max(common, offset).
-	startConsumer := common
-	if startConsumer < offset {
-		startConsumer = offset
-	}
+	startConsumer := max(common, offset)
 	for i := startConsumer; i < len(consumerPath); i++ {
 		newArr.SetArrayItem(l.jsonArena, outIdx, astjson.StringValue(l.jsonArena, consumerPath[i]))
 		outIdx++

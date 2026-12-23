@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 )
 
@@ -51,7 +52,7 @@ func TestConditionBuilderSimplificationAndTruthTables(t *testing.T) {
 	require.False(t, table.SyntacticallyImplies(a, ab1))
 
 	// Exhaustive 2^3 truth table
-	for mask := 0; mask < 8; mask++ {
+	for mask := range 8 {
 		av := (mask & 1) != 0
 		bval := (mask & 2) != 0
 		cv := (mask & 4) != 0
@@ -184,8 +185,8 @@ func TestConditionEvaluationFailClosedAndDeferOmitDefault(t *testing.T) {
 
 func TestConditionBuilderLimitAndBoundedFormat(t *testing.T) {
 	b := NewConditionBuilder(10)
-	var cur ConditionID = ConditionAlwaysTrue
-	for i := 0; i < 20; i++ {
+	var cur = ConditionAlwaysTrue
+	for i := range 20 {
 		cur = b.And(cur, b.Var(fmt.Sprintf("v%d", i), false))
 	}
 	_, err := b.Build()
@@ -195,7 +196,7 @@ func TestConditionBuilderLimitAndBoundedFormat(t *testing.T) {
 	b2 := NewConditionBuilder(128)
 	x := b2.Var("a", false)
 	y := b2.Var("b", false)
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		nextX := b2.Or(x, y)
 		nextY := b2.And(x, y)
 		x, y = nextX, nextY

@@ -5,6 +5,7 @@ import (
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvisitor"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/lexer/literal"
 )
 
 // mergeInlineFragmentSelections registers a visitor that
@@ -31,6 +32,8 @@ type inlineFragmentSelectionMergeVisitor struct {
 
 	operation                   *ast.Document
 	adjacentInlineFragmentsOnly bool
+	// canMergeDefers decides whether two fields of different defers may become one. Without it, they may.
+	canMergeDefers func(leftDeferID, rightDeferID int) bool
 }
 
 func (f *inlineFragmentSelectionMergeVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -42,6 +45,11 @@ func (f *inlineFragmentSelectionMergeVisitor) fragmentsCanBeMerged(left, right i
 	rightName := f.operation.InlineFragmentTypeConditionName(right)
 
 	if !bytes.Equal(leftName, rightName) {
+		return false
+	}
+
+	// Each @defer is delivered on its own, also when the next fragment has an equal one.
+	if _, deferred := f.operation.InlineFragmentDirectiveByName(left, literal.DEFER); deferred {
 		return false
 	}
 
@@ -170,7 +178,7 @@ func (f *inlineFragmentSelectionMergeVisitor) EnterSelectionSet(ref int) {
 			if !f.fieldsHaveSelections(leftRef, rightRef) {
 				continue
 			}
-			if !f.fieldsCanMerge(leftRef, rightRef) {
+			if !f.fieldsCanMerge(leftRef, rightRef) || !defersCanMerge(f.operation, leftRef, rightRef, f.canMergeDefers) {
 				continue
 			}
 			if f.mergeFields(leftRef, rightRef) {

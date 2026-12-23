@@ -25,8 +25,6 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/config"
 )
 
-func boolPtr(b bool) *bool { return &b }
-
 // assertSubgraphWireCompactness verifies that every captured outgoing GraphQL
 // HTTP request sent by the router to a subgraph parses cleanly and contains
 // ZERO @skip/@include/@defer directives, ZERO empty () or {}, and ZERO unused
@@ -165,8 +163,8 @@ func TestSkipIncludeSingleQueryPlanCacheProof(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			NoRetryClient: true,
 			ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-				c.EnableConditionalPlanning = boolPtr(true)
-				c.EnableExecutionPlanCacheResponseHeader = true
+				c.EnableConditionalPlanning = new(true)
+				c.Debug.EnableCacheResponseHeaders = true
 				c.Debug.EnableNormalizationCacheResponseHeader = true
 				c.Debug.SynchronousCacheWrites = true
 			},
@@ -177,7 +175,7 @@ func TestSkipIncludeSingleQueryPlanCacheProof(t *testing.T) {
 				Family:    testenv.SubgraphConfig{Middleware: familyRec.middleware},
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
-			for mask := 0; mask < 32; mask++ {
+			for mask := range 32 {
 				withDetails := (mask & 1) != 0
 				skipTag := (mask & 2) != 0
 				withHobbies := (mask & 4) != 0
@@ -282,12 +280,12 @@ func TestSkipIncludeSingleQueryPlanCacheProof(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			NoRetryClient: true,
 			ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-				c.EnableConditionalPlanning = boolPtr(true)
-				c.EnableExecutionPlanCacheResponseHeader = true
+				c.EnableConditionalPlanning = new(true)
+				c.Debug.EnableCacheResponseHeaders = true
 				c.Debug.SynchronousCacheWrites = true
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
-			for mask := 0; mask < 256; mask++ {
+			for mask := range 256 {
 				vars := fmt.Sprintf(
 					`{"v0":%v,"v1":%v,"v2":%v,"v3":%v,"v4":%v,"v5":%v,"v6":%v,"v7":%v}`,
 					(mask&1) != 0, (mask&2) != 0, (mask&4) != 0, (mask&8) != 0,
@@ -325,8 +323,8 @@ func TestSkipIncludeSingleQueryPlanCacheProof(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			NoRetryClient: true,
 			ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-				c.EnableConditionalPlanning = boolPtr(true)
-				c.EnableExecutionPlanCacheResponseHeader = true
+				c.EnableConditionalPlanning = new(true)
+				c.Debug.EnableCacheResponseHeaders = true
 				c.Debug.SynchronousCacheWrites = true
 			},
 			Subgraphs: testenv.SubgraphsConfig{
@@ -381,8 +379,8 @@ func TestSkipIncludeSingleQueryPlanCacheProof(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			NoRetryClient: true,
 			ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-				c.EnableConditionalPlanning = boolPtr(true)
-				c.EnableExecutionPlanCacheResponseHeader = true
+				c.EnableConditionalPlanning = new(true)
+				c.Debug.EnableCacheResponseHeaders = true
 				c.Debug.EnablePersistedOperationsCacheResponseHeader = true
 				c.Debug.SynchronousCacheWrites = true
 			},
@@ -428,8 +426,8 @@ func TestSkipIncludeCacheWarmupRequestOneHit(t *testing.T) {
 
 	testenv.Run(t, &testenv.Config{
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-			c.EnableConditionalPlanning = boolPtr(true)
-			c.EnableExecutionPlanCacheResponseHeader = true
+			c.EnableConditionalPlanning = new(true)
+			c.Debug.EnableCacheResponseHeaders = true
 			c.Debug.SynchronousCacheWrites = true
 		},
 		RouterOptions: []core.Option{
@@ -496,10 +494,10 @@ func TestConditionalPlanningDifferentialOracle(t *testing.T) {
 	legacyOutputs := make([]string, 16)
 	testenv.Run(t, &testenv.Config{
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-			c.EnableConditionalPlanning = boolPtr(false)
+			c.EnableConditionalPlanning = new(false)
 		},
 	}, func(t *testing.T, xEnv *testenv.Environment) {
-		for m := 0; m < 16; m++ {
+		for m := range 16 {
 			vars := fmt.Sprintf(
 				`{"incDetails":%v,"skipSurname":%v,"incNotes":%v,"incHobbies":%v}`,
 				(m&1) != 0, (m&2) != 0, (m&4) != 0, (m&8) != 0,
@@ -520,8 +518,8 @@ func TestConditionalPlanningDifferentialOracle(t *testing.T) {
 	hobRec := &subgraphRecorder{}
 	testenv.Run(t, &testenv.Config{
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-			c.EnableConditionalPlanning = boolPtr(true)
-			c.EnableExecutionPlanCacheResponseHeader = true
+			c.EnableConditionalPlanning = new(true)
+			c.Debug.EnableCacheResponseHeaders = true
 			c.Debug.SynchronousCacheWrites = true
 		},
 		Subgraphs: testenv.SubgraphsConfig{
@@ -530,7 +528,7 @@ func TestConditionalPlanningDifferentialOracle(t *testing.T) {
 			Hobbies:   testenv.SubgraphConfig{Middleware: hobRec.middleware},
 		},
 	}, func(t *testing.T, xEnv *testenv.Environment) {
-		for m := 0; m < 16; m++ {
+		for m := range 16 {
 			empRec.reset()
 			prodRec.reset()
 			hobRec.reset()
@@ -583,8 +581,8 @@ func TestConditionalRuntimeDeferUnifiedSinglePlan(t *testing.T) {
 		NoRetryClient: true,
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
 			c.EnableDefer = true
-			c.EnableConditionalPlanning = boolPtr(true)
-			c.EnableExecutionPlanCacheResponseHeader = true
+			c.EnableConditionalPlanning = new(true)
+			c.Debug.EnableCacheResponseHeaders = true
 			c.Debug.SynchronousCacheWrites = true
 		},
 		Subgraphs: testenv.SubgraphsConfig{
@@ -664,7 +662,7 @@ func TestConditionalRuntimeDeferUnifiedSinglePlan(t *testing.T) {
 		// 5. Concurrent JSON ($doDefer=false) and multipart ($doDefer=true) requests on the same cached plan under -race!
 		var wg sync.WaitGroup
 		errCh := make(chan error, 16)
-		for i := 0; i < 16; i++ {
+		for i := range 16 {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
@@ -730,7 +728,7 @@ func TestConditionalPlanningComplexityLimitsAndValidation(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			NoRetryClient: true,
 			ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-				c.EnableConditionalPlanning = boolPtr(true)
+				c.EnableConditionalPlanning = new(true)
 				c.Debug.SynchronousCacheWrites = true
 			},
 			ModifySecurityConfiguration: func(sc *config.SecurityConfiguration) {
@@ -766,7 +764,7 @@ func TestConditionalPlanningComplexityLimitsAndValidation(t *testing.T) {
 		testenv.Run(t, &testenv.Config{
 			NoRetryClient: true,
 			ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-				c.EnableConditionalPlanning = boolPtr(true)
+				c.EnableConditionalPlanning = new(true)
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
@@ -774,7 +772,8 @@ func TestConditionalPlanningComplexityLimitsAndValidation(t *testing.T) {
 				Variables: []byte(`{"inc":true}`),
 			})
 			require.NoError(t, err)
-			assert.Contains(t, res.Body, `"errors"`)
+			assert.Equal(t, http.StatusOK, res.Response.StatusCode)
+			assert.Equal(t, `{"errors":[{"message":"subscription: O root selection cannot use @include directive"}]}`, res.Body)
 		})
 	})
 }
@@ -800,8 +799,8 @@ func TestGRPCSubgraphConditionalPlanningE2E(t *testing.T) {
 		RouterConfigJSONTemplate: testenv.ConfigWithGRPCJSONTemplate,
 		EnableGRPC:               true,
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-			c.EnableConditionalPlanning = boolPtr(true)
-			c.EnableExecutionPlanCacheResponseHeader = true
+			c.EnableConditionalPlanning = new(true)
+			c.Debug.EnableCacheResponseHeaders = true
 			c.Debug.SynchronousCacheWrites = true
 		},
 	}, func(t *testing.T, xEnv *testenv.Environment) {
@@ -861,8 +860,8 @@ func TestSkipIncludeRepeatedConditionalMutationFirstActiveOrderE2E(t *testing.T)
 	testenv.Run(t, &testenv.Config{
 		NoRetryClient: true,
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-			c.EnableConditionalPlanning = boolPtr(true)
-			c.EnableExecutionPlanCacheResponseHeader = true
+			c.EnableConditionalPlanning = new(true)
+			c.Debug.EnableCacheResponseHeaders = true
 			c.Debug.SynchronousCacheWrites = true
 		},
 		Subgraphs: testenv.SubgraphsConfig{
@@ -963,9 +962,9 @@ func TestSkipIncludeNestedDeferMatrixE2E(t *testing.T) {
 	testenv.Run(t, &testenv.Config{
 		NoRetryClient: true,
 		ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
-			c.EnableConditionalPlanning = boolPtr(true)
+			c.EnableConditionalPlanning = new(true)
 			c.EnableDefer = true
-			c.EnableExecutionPlanCacheResponseHeader = true
+			c.Debug.EnableCacheResponseHeaders = true
 			c.Debug.SynchronousCacheWrites = true
 		},
 		Subgraphs: testenv.SubgraphsConfig{

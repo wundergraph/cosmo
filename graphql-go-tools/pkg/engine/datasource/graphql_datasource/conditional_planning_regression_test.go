@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
@@ -176,6 +177,8 @@ func TestConditionalPlanningRepeatedAliasedProtectedRootFieldAuthorization(t *te
 		{name: "both active enforces authorization", vars: `{"a":true,"b":true}`, expectAuthCall: true, expectDenied: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			auth := &denyingCoordinateAuthorizer{
 				denyCoord: resolve.GraphCoordinate{TypeName: "Query", FieldName: "restrictedInfo"},
 			}
@@ -309,6 +312,8 @@ func TestConditionalPlanningSubscriptionNestedDeferReusesSinglePlanAcrossVariabl
 		{name: "reuse after reject with defer false is allowed", vars: `{"show":true,"d":false}`, expectReject: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			v, err := astjson.ParseBytes([]byte(tc.vars))
 			require.NoError(t, err)
 			ctx := resolve.NewContext(context.Background())

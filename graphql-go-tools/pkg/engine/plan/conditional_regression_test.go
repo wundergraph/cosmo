@@ -1,10 +1,12 @@
 package plan
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -171,16 +173,15 @@ func TestComputeSelectionDemandUnguardedFieldDominatesFragmentPathGuard(t *testi
 
 type stubPlannerConfig struct {
 	PlannerConfiguration
+
 	parentPath string
 	paths      []*pathConfiguration
 }
 
 func (s *stubPlannerConfig) ParentPath() string { return s.parentPath }
 func (s *stubPlannerConfig) ForEachPath(cb func(*pathConfiguration) bool) {
-	for _, p := range s.paths {
-		if cb(p) {
-			return
-		}
+	if slices.ContainsFunc(s.paths, cb) {
+		return
 	}
 }
 func (s *stubPlannerConfig) RequiredFields() *FederationFieldConfigurations { return nil }

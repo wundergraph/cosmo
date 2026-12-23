@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -394,10 +395,8 @@ func (r *Resolver) validateSubscriptionConditions(ctx *Context, subscription *Gr
 	if err := r.ensureConditionsEvaluated(ctx, subscription.Response); err != nil {
 		return false, err
 	}
-	for _, condID := range subscription.DeferRejectionConditions {
-		if ctx.Conditions.IsTrue(condID) {
-			return true, nil
-		}
+	if slices.ContainsFunc(subscription.DeferRejectionConditions, ctx.Conditions.IsTrue) {
+		return true, nil
 	}
 	return false, nil
 }

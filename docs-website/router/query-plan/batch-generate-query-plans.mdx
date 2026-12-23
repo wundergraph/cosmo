@@ -127,6 +127,8 @@ plans of a router that has one of these settings turned off, turn it off on the 
 
 * `-enable-multi-fetch` matches `engine.enable_multi_fetch`, merging entity fetches to the same subgraph that execute in the same wave into a single batched request. Enabled by default.
 * `-enable-schedule-fetches` matches `engine.enable_schedule_fetches`, replacing the wave-based fetch organizers with the dependency-aware fetch scheduler. Enabled by default.
+* `-enable-conditional-planning` matches `engine.enable_conditional_planning`, keeping `@skip`, `@include` and `@defer` conditions in the plan. Enabled by default.
+* `-enable-defer` matches `engine.enable_defer`, planning deferred fragments. It needs conditional planning. Disabled by default.
 
 ```bash
 ./router query-plan \
@@ -145,6 +147,10 @@ You can see all the options available launching the command without any argument
 ./router query-plan
   -concurrency int
         how many query plan run concurrently
+  -enable-conditional-planning
+        mirrors engine.enable_conditional_planning, keeping @skip/@include/@defer conditions in the plan; pass -enable-conditional-planning=false to plan without them (default true)
+  -enable-defer
+        mirrors engine.enable_defer, planning deferred fragments when conditional planning is on
   -enable-multi-fetch
         mirrors engine.enable_multi_fetch, merging entity fetches to the same subgraph in the same wave; pass -enable-multi-fetch=false to plan one request per entity fetch (default true)
   -enable-schedule-fetches

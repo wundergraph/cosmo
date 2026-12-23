@@ -4922,7 +4922,7 @@ func TestAccessLogs(t *testing.T) {
 			)
 		})
 
-		t.Run("validate queryPlanHash differs with skip/include variations", func(t *testing.T) {
+		t.Run("validate operation hash and queryPlanHash are the same for all skip/include variations", func(t *testing.T) {
 			t.Parallel()
 
 			testenv.Run(t,
@@ -5010,14 +5010,14 @@ func TestAccessLogs(t *testing.T) {
 					require.True(t, ok)
 					require.Equal(t, sha256First, sha256Fourth, "sha256Hash should be the same for identical query bodies")
 
-					// hash (analytics hash of normalized operation) differs with skip/include
-					// because normalization produces different operations for different skip/include values
+					// hash (analytics hash of normalized operation) does not depend on skip/include,
+					// because normalization keeps these directives
 					hash1, ok := ctx1["operation_hash"].(string)
 					require.True(t, ok)
 					require.NotEmpty(t, hash1)
 					hash2, ok := ctx2["operation_hash"].(string)
 					require.True(t, ok)
-					require.NotEqual(t, hash1, hash2, "hash should differ when skip/include variables change")
+					require.Equal(t, hash1, hash2, "hash should be the same when skip/include variables change")
 					hash3, ok := ctx3["operation_hash"].(string)
 					require.True(t, ok)
 					require.Equal(t, hash1, hash3, "hash should be the same for identical skip/include values")
@@ -5026,14 +5026,14 @@ func TestAccessLogs(t *testing.T) {
 					require.True(t, ok)
 					require.Equal(t, hash1, hash4, "hash should be the same when only non-skip/include variables change")
 
-					// queryPlanHash should differ between request 1 and 2 (different skip/include values)
+					// queryPlanHash should be the same for request 1 and 2, because one plan serves all skip/include values
 					queryPlanHash1, ok := ctx1["query_plan_hash"].(string)
 					require.True(t, ok)
 					require.NotEmpty(t, queryPlanHash1)
 					queryPlanHash2, ok := ctx2["query_plan_hash"].(string)
 					require.True(t, ok)
 					require.NotEmpty(t, queryPlanHash2)
-					require.NotEqual(t, queryPlanHash1, queryPlanHash2, "queryPlanHash should differ when skip/include variables change")
+					require.Equal(t, queryPlanHash1, queryPlanHash2, "queryPlanHash should be the same when skip/include variables change")
 
 					// queryPlanHash should be the same for request 1 and 3 (same skip/include values)
 					queryPlanHash3, ok := ctx3["query_plan_hash"].(string)

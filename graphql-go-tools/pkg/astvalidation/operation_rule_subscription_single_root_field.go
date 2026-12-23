@@ -32,6 +32,7 @@ func SubscriptionSingleRootFieldSymbolic() Rule {
 
 type subscriptionSingleRootFieldVisitor struct {
 	*astvisitor.Walker
+
 	symbolic bool
 }
 

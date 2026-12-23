@@ -268,7 +268,7 @@ func (m *mergeFields) needsFieldOrder(fields []*resolve.Field) bool {
 	if len(fields) < 3 {
 		return false
 	}
-	for i := 0; i < len(fields); i++ {
+	for i := range fields {
 		fi := fields[i]
 		for j := i + 2; j < len(fields); j++ {
 			fj := fields[j]

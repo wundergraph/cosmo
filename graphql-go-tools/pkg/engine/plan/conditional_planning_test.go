@@ -3,7 +3,9 @@ package plan
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
@@ -294,4 +296,29 @@ func TestAbstractSelectionRewriterPreservesConditionalDirectives(t *testing.T) {
 	printed, err := astprinter.PrintString(&op)
 	require.NoError(t, err)
 	require.Contains(t, printed, `@include(if: $showProduct)`, "rewriting abstract selections must preserve @include directives on inline fragments")
+}
+
+func TestCanMergeDefersOnlyWhenBothAreAlwaysDeferredTogether(t *testing.T) {
+	const always, x, y = resolve.ConditionAlwaysTrue, resolve.ConditionID(10), resolve.ConditionID(11)
+	// 1 has the children 2 and 3, and 4 to 7 are at the top.
+	v := &plannerDeferExpandVisitor{
+		parents: map[int]int{1: 0, 2: 1, 3: 1, 4: 0, 5: 0, 6: 0, 7: 0},
+		state: &ConditionalPlanningState{DeferConditions: map[int]resolve.ConditionID{
+			1: always, 2: x, 3: y, 4: x, 5: x, 6: y, 7: always,
+		}},
+	}
+	got := map[[2]int]bool{}
+	for _, ids := range [][2]int{{1, 2}, {2, 1}, {2, 3}, {4, 5}, {4, 6}, {2, 4}, {1, 7}, {4, 7}} {
+		got[ids] = v.canMergeDefers(ids[0], ids[1])
+	}
+	assert.Equal(t, map[[2]int]bool{
+		{1, 2}: true, // a parent and its child
+		{2, 1}: true,
+		{2, 3}: false, // siblings with different conditions
+		{4, 5}: true,  // siblings with the same condition
+		{4, 6}: false,
+		{2, 4}: false, // the same condition, but only one is in another defer
+		{1, 7}: true,  // both without a condition
+		{4, 7}: false,
+	}, got)
 }

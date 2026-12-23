@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/go-arena"
 
@@ -157,7 +158,7 @@ func TestSubgraphQueryTemplatePreservesVariableDefaultValues(t *testing.T) {
 	tpl, err := CompileSubgraphQueryTemplate(op, vars, "Q", "")
 	require.NoError(t, err)
 	require.Len(t, tpl.Variables, 1)
-	assert.Contains(t, string(tpl.Variables[0].Declaration), "=10",
+	assert.Contains(t, string(tpl.Variables[0].Declaration), " = 10",
 		"template variable declaration must preserve GraphQL default value")
 }
 
@@ -280,7 +281,7 @@ func TestThreeLevelNestedDeferExhaustiveTruthTableAndLifting(t *testing.T) {
 		},
 	}
 
-	for bits := 0; bits < 8; bits++ {
+	for bits := range 8 {
 		b1 := (bits & 1) != 0
 		b2 := (bits & 2) != 0
 		b3 := (bits & 4) != 0
@@ -634,7 +635,7 @@ func TestSubgraphQueryTemplateCrossOccurrenceTypenameFallbackAndValidation(t *te
 
 		rendered, err := tpl.Render(ctx, nil, nil)
 		require.NoError(t, err)
-		assert.Contains(t, string(rendered.Query), "__wg_tn:__typename",
+		assert.Contains(t, string(rendered.Query), "__wg_tn: __typename",
 			"fallback on second user occurrence must avoid colliding with sibling occurrence's __typename: nickname alias")
 	})
 
@@ -748,7 +749,7 @@ func TestSubgraphQueryTemplateCrossAncestorTypenameAliasCollision(t *testing.T) 
 
 	rendered, err := tpl.Render(ctx, nil, nil)
 	require.NoError(t, err)
-	assert.Contains(t, string(rendered.Query), "profile{__wg_tn:__typename}",
+	assert.Contains(t, string(rendered.Query), "profile {__wg_tn: __typename}",
 		"cross-ancestor profile occurrence must detect __typename: nickname under first user.profile and allocate collision-safe alias")
 }
 
