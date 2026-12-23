@@ -2,7 +2,9 @@ package plan
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -516,6 +518,93 @@ func (p *Planner) prepareOperationWithConditions(
 	p.deferInfoCollector.descriptors = collector.descriptors
 }
 
+type demandEdge struct {
+	to            int
+	isRequirement bool
+}
+
+// mutualDemandGroups returns the sets of fields that demand each other (Tarjan's strongly connected components
+// with more than one field). Inside a group, consumers come before the providers they require.
+// Fields that require each other without a parent-child relation can't be planned and return an error.
+func mutualDemandGroups(nodes []int, adj map[int][]demandEdge) ([][]int, error) {
+	var (
+		groups  [][]int
+		stack   []int
+		index   = make(map[int]int, len(nodes))
+		low     = make(map[int]int, len(nodes))
+		onStack = make(map[int]bool, len(nodes))
+		visit   func(node int)
+	)
+	visit = func(node int) {
+		index[node] = len(index)
+		low[node] = index[node]
+		stack = append(stack, node)
+		onStack[node] = true
+		for _, edge := range adj[node] {
+			if _, visited := index[edge.to]; !visited {
+				visit(edge.to)
+				low[node] = min(low[node], low[edge.to])
+			} else if onStack[edge.to] {
+				low[node] = min(low[node], index[edge.to])
+			}
+		}
+		if low[node] != index[node] {
+			return
+		}
+		start := slices.Index(stack, node)
+		group := slices.Clone(stack[start:])
+		stack = stack[:start]
+		for _, member := range group {
+			onStack[member] = false
+		}
+		if len(group) > 1 {
+			groups = append(groups, group)
+		}
+	}
+	for _, node := range nodes {
+		if _, visited := index[node]; !visited {
+			visit(node)
+		}
+	}
+
+	for i, group := range groups {
+		inDegree := make(map[int]int, len(group))
+		for _, node := range group {
+			inDegree[node] = 0
+		}
+		for _, node := range group {
+			for _, edge := range adj[node] {
+				if _, isMember := inDegree[edge.to]; isMember && edge.isRequirement {
+					inDegree[edge.to]++
+				}
+			}
+		}
+		slices.Sort(group)
+		ordered := make([]int, 0, len(group))
+		for _, node := range group {
+			if inDegree[node] == 0 {
+				ordered = append(ordered, node)
+			}
+		}
+		for next := 0; next < len(ordered); next++ {
+			for _, edge := range adj[ordered[next]] {
+				if _, isMember := inDegree[edge.to]; !isMember || !edge.isRequirement {
+					continue
+				}
+				inDegree[edge.to]--
+				if inDegree[edge.to] == 0 {
+					ordered = append(ordered, edge.to)
+				}
+			}
+		}
+		if len(ordered) != len(group) {
+			return nil, errors.New("cyclic requirement demand graph detected during conditional planning")
+		}
+		groups[i] = ordered
+	}
+	return groups, nil
+}
+
 // ComputeSelectionDemand computes visibility & execution demand across all AST
 // selections, propagates federation @key / @requires demand in reverse topological
 // order with structural ancestor closure, updates defer descriptor demand, derives
@@ -731,12 +820,8 @@ func ComputeSelectionDemand(
 		}
 	}
 
-	// Pass 2: Build acyclic demand DAG (RequirementEdges U StructuralChildToParentEdges)
+	// Pass 2: Build the demand graph (RequirementEdges U StructuralChildToParentEdges)
 	// and propagate execution demand in topological order (consumers before providers).
-	type demandEdge struct {
-		to            int
-		isRequirement bool
-	}
 	adj := make(map[int][]demandEdge, len(info.allFieldRefs))
 	inDegree := make(map[int]int, len(info.allFieldRefs))
 	for _, f := range info.allFieldRefs {
@@ -776,20 +861,66 @@ func ComputeSelectionDemand(
 		}
 	}
 
+	// A field can require something below itself, e.g. seller @requires(fields: "seller { account { id } }").
+	// The nested field demands its parent and the parent demands the nested field,
+	// so such fields execute under the same condition and are released together.
+	groups, err := mutualDemandGroups(slices.Sorted(maps.Keys(inDegree)), adj)
+	if err != nil {
+		return err
+	}
+	groupOf := make(map[int]int)
+	groupInDegree := make([]int, len(groups))
+	for i, group := range groups {
+		for _, node := range group {
+			groupOf[node] = i
+			groupInDegree[i] += inDegree[node]
+		}
+	}
+	sameGroup := func(a, b int) bool {
+		groupA, okA := groupOf[a]
+		groupB, okB := groupOf[b]
+		return okA && okB && groupA == groupB
+	}
+	for _, group := range groups {
+		for _, node := range group {
+			for _, edge := range adj[node] {
+				if sameGroup(node, edge.to) {
+					groupInDegree[groupOf[node]]--
+				}
+			}
+		}
+	}
+
 	// Kahn's topological sort (consumers & leaves have inDegree 0 and run first).
 	queue := make([]int, 0, len(inDegree))
 	for node, deg := range inDegree {
-		if deg == 0 {
+		if _, isGrouped := groupOf[node]; !isGrouped && deg == 0 {
 			queue = append(queue, node)
 		}
 	}
 	slices.Sort(queue) // deterministic traversal order
 
-	visitedCount := 0
+	releaseGroup := func(i int) {
+		execution := resolve.ConditionAlwaysFalse
+		for _, node := range groups[i] {
+			execution = state.Builder.Or(execution, state.FieldDemands[node].Execution)
+		}
+		for _, node := range groups[i] {
+			demand := state.FieldDemands[node]
+			demand.Execution = execution
+			state.FieldDemands[node] = demand
+		}
+		queue = append(queue, groups[i]...)
+	}
+	for i := range groups {
+		if groupInDegree[i] == 0 {
+			releaseGroup(i)
+		}
+	}
+
 	for len(queue) > 0 {
 		u := queue[0]
 		queue = queue[1:]
-		visitedCount++
 
 		uDemand := state.FieldDemands[u]
 		// Ensure enclosing fragments of u reflect u's execution demand.
@@ -834,15 +965,21 @@ func ComputeSelectionDemand(
 					}
 				}
 			}
+			if sameGroup(u, edge.to) {
+				continue
+			}
+			if i, isGrouped := groupOf[edge.to]; isGrouped {
+				groupInDegree[i]--
+				if groupInDegree[i] == 0 {
+					releaseGroup(i)
+				}
+				continue
+			}
 			inDegree[edge.to]--
 			if inDegree[edge.to] == 0 {
 				queue = append(queue, edge.to)
 			}
 		}
-	}
-
-	if visitedCount != len(inDegree) {
-		return fmt.Errorf("cyclic requirement demand graph detected during conditional planning")
 	}
 
 	// Copy final propagated parent Execution onto planner-added non-requirement

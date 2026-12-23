@@ -570,6 +570,47 @@ func (v *requiredFieldsVisitor) storeRequiredFieldArgument(typeName, path string
 	})
 }
 
+// unquoteEnums turns strings into enum values where the schema expects an enum.
+// Composition accepts @requires(fields: "price(currency: \"USD\")") for an enum argument,
+// but a subgraph request with a quoted enum value is not valid.
+func (v *requiredFieldsVisitor) unquoteEnums(value ast.Value, typeRef int) ast.Value {
+	operation, definition := v.config.operation, v.config.definition
+	if definition.Types[typeRef].TypeKind == ast.TypeKindNonNull {
+		return v.unquoteEnums(value, definition.Types[typeRef].OfType)
+	}
+
+	switch value.Kind {
+	case ast.ValueKindList:
+		itemType := typeRef
+		if definition.Types[typeRef].TypeKind == ast.TypeKindList {
+			itemType = definition.Types[typeRef].OfType
+		}
+		for _, ref := range operation.ListValues[value.Ref].Refs {
+			operation.Values[ref] = v.unquoteEnums(operation.Values[ref], itemType)
+		}
+	case ast.ValueKindObject:
+		typeNode, exists := definition.NodeByName(definition.ResolveTypeNameBytes(typeRef))
+		if !exists {
+			return value
+		}
+		for _, ref := range operation.ObjectValues[value.Ref].Refs {
+			fieldRef, exists := definition.NodeInputFieldDefinitionByName(typeNode, operation.ObjectFieldNameBytes(ref))
+			if exists {
+				operation.ObjectFields[ref].Value = v.unquoteEnums(operation.ObjectFields[ref].Value, definition.InputValueDefinitionType(fieldRef))
+			}
+		}
+	case ast.ValueKindString:
+		typeNode, exists := definition.NodeByName(definition.ResolveTypeNameBytes(typeRef))
+		if exists && typeNode.Kind == ast.NodeKindEnumTypeDefinition {
+			return ast.Value{
+				Kind: ast.ValueKindEnum,
+				Ref:  operation.ImportEnumValue(operation.StringValueContentBytes(value.Ref)),
+			}
+		}
+	}
+	return value
+}
+
 func (v *requiredFieldsVisitor) addRequiredField(keyFieldRef int, fieldName ast.ByteSlice, selectionSetRef int, addAlias bool, includeDeferIDInAlias bool) ast.Node {
 	field := ast.Field{
 		Name:         v.config.operation.Input.AppendInputBytes(fieldName),
@@ -601,6 +642,10 @@ func (v *requiredFieldsVisitor) addRequiredField(keyFieldRef int, fieldName ast.
 		enclosingTypeName := v.Walker.EnclosingTypeDefinition.NameString(v.config.definition)
 
 		for _, arg := range importedArgs {
+			inputValueRef := v.config.definition.NodeFieldDefinitionArgumentDefinitionByName(v.Walker.EnclosingTypeDefinition, fieldName, v.config.operation.ArgumentNameBytes(arg))
+			if inputValueRef != ast.InvalidRef {
+				v.config.operation.Arguments[arg].Value = v.unquoteEnums(v.config.operation.Arguments[arg].Value, v.config.definition.InputValueDefinitionType(inputValueRef))
+			}
 
 			argumentPath := v.Walker.Path.DotDelimitedString() + "." + string(fieldName) + "." + v.config.operation.ArgumentNameString(arg)
 			v.config.operation.AddArgumentToField(addedFieldNode.Ref, arg)

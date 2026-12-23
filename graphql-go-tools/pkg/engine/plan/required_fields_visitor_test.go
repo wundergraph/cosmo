@@ -1124,6 +1124,41 @@ func TestAddRequiredFields(t *testing.T) {
 			expectedRequiredFieldsCount: 2, // reused __internal_2_settings ref + reused nested region ref
 			expectedRemappedPaths:       map[string]string{"User.settings": "__internal_2_settings"},
 		},
+		{
+			name: "quoted enum values in required field arguments become enum values",
+			definition: `
+				type Query {
+					product: Product
+				}
+				type Product {
+					prices(currency: Currency!, order: PriceOrder, label: String): [Int!]
+					tax: Int
+				}
+				input PriceOrder {
+					by: [SortField!]
+					note: String
+				}
+				enum Currency { EUR USD }
+				enum SortField { AMOUNT DATE }`,
+			operation: `
+				query {
+					product {
+						tax
+					}
+				}`,
+			typeName:        "Product",
+			fieldSet:        `prices(currency: "EUR", order: {by: ["AMOUNT", DATE], note: "DATE"}, label: "USD")`,
+			selectionSetRef: 0,
+			expectedOperation: `
+				query {
+					product {
+						tax
+						prices(currency: EUR, order: {by: [AMOUNT, DATE], note: "DATE"}, label: "USD")
+					}
+				}`,
+			expectedSkipFieldsCount:     1,
+			expectedRequiredFieldsCount: 1,
+		},
 	}
 
 	for _, tt := range tests {

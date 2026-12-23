@@ -2920,7 +2920,7 @@ func TestGraphQLDataSourceDeferMutation(t *testing.T) {
 								},
 								FetchConfiguration: resolve.FetchConfiguration{
 									RequiresEntityFetch:                   true,
-									Input:                                 `{"method":"POST","url":"http://interface-object.service","body":{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Account {__typename title}}}","variables":{"representations":[$$0$$]}}}`,
+									Input:                                 `{"method":"POST","url":"http://interface-object.service","body":{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Account {title}}}","variables":{"representations":[$$0$$]}}}`,
 									DataSource:                            &Source{},
 									SetTemplateOutputToNullOnVariableNull: true,
 									Variables: []resolve.Variable{
