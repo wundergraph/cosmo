@@ -1,4 +1,4 @@
-import { rmSync, mkdirSync, existsSync, writeFileSync, rmdirSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, mkdirSync, existsSync, writeFileSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,42 @@ export const mockPlatformTransport = () =>
   });
 
 describe('gRPC Generate Command', () => {
+  test.each(['--custom-scalar-mapping', '--custom-scalar-mapping-file'])(
+    'Generating a service from SDL applies %s to input fields and response fields',
+    async (flag) => {
+      const client: Client = { platform: createClient(PlatformService, mockPlatformTransport()) };
+      const program = new Command();
+      program.addCommand(GenerateCommand({ client }));
+      const dir = mkdtempSync(join(tmpdir(), 'grpc-scalars-'));
+      try {
+        const schema = join(dir, 'schema.graphql');
+        writeFileSync(
+          schema,
+          `
+          scalar DateTime
+          input EventFilter { after: DateTime }
+          type Event { createdAt: DateTime! }
+          type Query { events(filter: EventFilter): [Event!]! }
+        `,
+        );
+        const mappings = JSON.stringify({ DateTime: 'google.protobuf.Timestamp' });
+        const file = join(dir, 'scalars.json');
+        writeFileSync(file, mappings);
+        await program.parseAsync(
+          ['generate', 'events', '-i', schema, '-o', dir, flag, flag.endsWith('-file') ? file : mappings],
+          { from: 'user' },
+        );
+        const proto = readFileSync(join(dir, 'service.proto'), 'utf8');
+        expect(proto).toContain('import "google/protobuf/timestamp.proto";');
+        expect(proto).toContain('google.protobuf.Timestamp after = 1;');
+        expect(proto).toContain('google.protobuf.Timestamp created_at = 1;');
+        expect(existsSync(join(dir, 'mapping.json'))).toBe(true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   test('should generate proto and mapping files', async (testContext) => {
     const client: Client = {
       platform: createClient(PlatformService, mockPlatformTransport()),

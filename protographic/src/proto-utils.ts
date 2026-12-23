@@ -18,7 +18,6 @@ import {
   ProtoTypeOptions,
   RPCMethod,
   SCALAR_TYPE_MAP,
-  SCALAR_WRAPPER_TYPE_MAP,
 } from './types.js';
 import { unwrapNonNullType, isNestedListType, calculateNestingLevel } from './operations/list-type-utils.js';
 import { graphqlFieldToProtoField } from './naming-conventions.js';
@@ -231,6 +230,27 @@ export function renderRPCMethod(includeComments: boolean, rpcMethod: RPCMethod):
   return lines;
 }
 
+const scalarWrappers = new Map([
+  ['string', 'StringValue'],
+  ['bytes', 'BytesValue'],
+  ['bool', 'BoolValue'],
+  ['int32', 'Int32Value'],
+  ['int64', 'Int64Value'],
+  ['uint32', 'UInt32Value'],
+  ['uint64', 'UInt64Value'],
+  ['float', 'FloatValue'],
+  ['double', 'DoubleValue'],
+]);
+
+const scalarImports = new Map([
+  ['google.type.Decimal', 'google/type/decimal.proto'],
+  ['google.protobuf.Timestamp', 'google/protobuf/timestamp.proto'],
+  ['google.protobuf.Duration', 'google/protobuf/duration.proto'],
+  ['google.protobuf.Struct', 'google/protobuf/struct.proto'],
+  ['google.protobuf.Value', 'google/protobuf/struct.proto'],
+  ['google.protobuf.ListValue', 'google/protobuf/struct.proto'],
+]);
+
 /**
  * Map GraphQL type to Protocol Buffer type
  *
@@ -249,23 +269,32 @@ export function getProtoTypeFromGraphQL(
 ): ProtoFieldType {
   // Nullable lists need to be handled first, otherwise they will be treated as scalar types
   if (isListType(graphqlType) || (isNonNullType(graphqlType) && isListType(graphqlType.ofType))) {
-    return handleListType(includeComments, graphqlType);
+    return handleListType(includeComments, graphqlType, options);
   }
-  // Nullable scalar types use proto3 optional or wrapper types
   if (isScalarType(graphqlType)) {
-    const typeName = SCALAR_TYPE_MAP[graphqlType.name] || 'string';
-    if (options.ignoreNullability) {
+    const name = graphqlType.name;
+    const mappings = options.customScalarMappings;
+    const typeName =
+      mappings && Object.prototype.hasOwnProperty.call(mappings, name)
+        ? mappings[name]
+        : (SCALAR_TYPE_MAP[name] ?? 'string');
+    const importPath = scalarImports.get(typeName);
+    if (importPath) {
+      // Message fields already track presence, including in legacy wrapper mode.
+      options.addImport?.(importPath);
       return { typeName, isRepeated: false, isWrapper: false };
     }
 
-    if (options.useWrapperTypes) {
-      return {
-        typeName: SCALAR_WRAPPER_TYPE_MAP[graphqlType.name] || 'google.protobuf.StringValue',
-        isRepeated: false,
-        isWrapper: true,
-      };
+    const wrapper = scalarWrappers.get(typeName);
+    if (!wrapper) {
+      throw new Error(`Unsupported protobuf type "${typeName}" for scalar "${name}" in SDL mode.`);
     }
-
+    if (options.ignoreNullability) {
+      return { typeName, isRepeated: false, isWrapper: false };
+    }
+    if (options.useWrapperTypes) {
+      return { typeName: `google.protobuf.${wrapper}`, isRepeated: false, isWrapper: true };
+    }
     return { typeName, isRepeated: false, isWrapper: false, isOptional: true };
   }
 
@@ -274,12 +303,7 @@ export function getProtoTypeFromGraphQL(
   }
 
   if (isNonNullType(graphqlType)) {
-    // For non-null scalar types, use the base type
-    if (isScalarType(graphqlType.ofType)) {
-      return { typeName: SCALAR_TYPE_MAP[graphqlType.ofType.name] || 'string', isRepeated: false, isWrapper: false };
-    }
-
-    return getProtoTypeFromGraphQL(includeComments, graphqlType.ofType, options);
+    return getProtoTypeFromGraphQL(includeComments, graphqlType.ofType, { ...options, ignoreNullability: true });
   }
   // Named types (object, interface, union, input)
   const namedType = graphqlType as GraphQLNamedType;
@@ -309,6 +333,7 @@ export function getProtoTypeFromGraphQL(
 export function handleListType(
   includeComments: boolean,
   graphqlType: GraphQLList<GraphQLType> | GraphQLNonNull<GraphQLList<GraphQLType>>,
+  options: ProtoTypeOptions = {},
 ): ProtoFieldType {
   const listType = unwrapNonNullType(graphqlType);
   const isNullableList = !isNonNullType(graphqlType);
@@ -317,7 +342,7 @@ export function handleListType(
   // Simple non-nullable lists can use repeated fields directly
   if (!isNullableList && !isNested) {
     return {
-      ...getProtoTypeFromGraphQL(includeComments, getNamedType(listType), { ignoreNullability: true }),
+      ...getProtoTypeFromGraphQL(includeComments, getNamedType(listType), { ...options, ignoreNullability: true }),
       isRepeated: true,
     };
   }
@@ -372,9 +397,14 @@ export function listNameByNestingLevel(nestingLevel: number, baseType: GraphQLNa
  *          uses `buildWrapperMessage(includeComments, wrapperName, level, baseType)`
  *          to render the full message text.
  */
-export function createNestedListWrapper(includeComments: boolean, level: number, baseType: GraphQLNamedType): string {
+export function createNestedListWrapper(
+  includeComments: boolean,
+  level: number,
+  baseType: GraphQLNamedType,
+  options: ProtoTypeOptions = {},
+): string {
   const wrapperName = `${'ListOf'.repeat(level)}${baseType.name}`;
-  return buildWrapperMessage(includeComments, wrapperName, level, baseType).join('\n');
+  return buildWrapperMessage(includeComments, wrapperName, level, baseType, options).join('\n');
 }
 
 /**
@@ -385,6 +415,7 @@ function buildWrapperMessage(
   wrapperName: string,
   level: number,
   baseType: GraphQLNamedType,
+  options: ProtoTypeOptions,
 ): string[] {
   const lines: string[] = [];
 
@@ -398,7 +429,7 @@ function buildWrapperMessage(
   innerWrapperName =
     level > 1
       ? `${'ListOf'.repeat(level - 1)}${baseType.name}`
-      : getProtoTypeFromGraphQL(includeComments, baseType, { ignoreNullability: true }).typeName;
+      : getProtoTypeFromGraphQL(includeComments, baseType, { ...options, ignoreNullability: true }).typeName;
 
   lines.push(
     indentContent(1, `message List {`),

@@ -7,7 +7,9 @@ icon: "circle-question"
 
 ## Nullable Scalar Types
 
-Nullable GraphQL scalars are generated as proto3 `optional` fields. This applies to fields, arguments and input fields.
+Nullable GraphQL scalars mapped to Protobuf primitives use proto3 `optional` fields by default. This applies to fields, arguments and input fields.
+
+[Custom scalars](/router/gRPC/custom-scalar-mappings) mapped to messages such as `google.protobuf.Timestamp` or `google.type.Decimal` already track presence. An unset message resolves to `null`.
 
 <CodeGroup>
 ```graphql schema.graphql

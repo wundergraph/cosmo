@@ -50,7 +50,7 @@ import {
   RESULT,
 } from './string-constants.js';
 import { buildProtoOptions, type ProtoOptions } from './proto-options.js';
-import { ProtoFieldType, ProtoMessage, ProtoMessageField } from './types.js';
+import { ProtoTypeOptions, ProtoFieldType, ProtoMessage, ProtoMessageField } from './types.js';
 import {
   buildProtoMessage,
   createNestedListWrapper,
@@ -82,6 +82,8 @@ export interface GraphQLToProtoTextVisitorOptions extends ProtoOptions {
   includeComments?: boolean;
   /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */
   useWrapperTypes?: boolean;
+  /** Map GraphQL scalar names to protobuf primitives or supported message types. */
+  customScalarMappings?: Record<string, string>;
   /** Custom options printed as proto options */
   protoOptions?: ProtoOption[];
 }
@@ -160,8 +162,7 @@ export class GraphQLToProtoTextVisitor {
   /** Track whether wrapper types are used (for conditional import) */
   private usesWrapperTypes = false;
 
-  /** Use wrapper types instead of proto3 optional for nullable scalars */
-  private readonly useWrapperTypes: boolean;
+  private readonly typeOptions: ProtoTypeOptions;
 
   /**
    * Map of message names to their field numbers for tracking deleted fields
@@ -182,6 +183,7 @@ export class GraphQLToProtoTextVisitor {
       lockData,
       includeComments = true,
       useWrapperTypes = false,
+      customScalarMappings,
       protoOptions,
       ...languageOptions
     } = options;
@@ -191,7 +193,7 @@ export class GraphQLToProtoTextVisitor {
     this.packageName = packageName;
     this.lockManager = new ProtoLockManager(lockData);
     this.includeComments = includeComments;
-    this.useWrapperTypes = useWrapperTypes;
+    this.typeOptions = { useWrapperTypes, customScalarMappings, addImport: (path) => this.addImport(path) };
 
     // If we have lock data, initialize the field numbers map
     if (lockData) {
@@ -663,7 +665,7 @@ export class GraphQLToProtoTextVisitor {
 
         // Create request and response messages for this key combination
         result.messageDefinitions.push(
-          ...this.createKeyRequestMessage(typeName, requestName, normalizedKeyString, responseName),
+          ...this.createKeyRequestMessage(type, requestName, normalizedKeyString, responseName),
         );
         result.messageDefinitions.push(...this.createKeyResponseMessage(typeName, responseName, requestName));
       }
@@ -787,12 +789,13 @@ export class GraphQLToProtoTextVisitor {
    * Creates a request message for entity lookup without adding to protoText
    */
   private createKeyRequestMessage(
-    typeName: string,
+    entity: GraphQLObjectType | GraphQLInterfaceType,
     requestName: string,
     keyString: string,
     responseName: string,
   ): string[] {
     const messageLines: string[] = [];
+    const typeName = entity.name;
     const keyMessageName = `${requestName}Key`;
     const lockData = this.lockManager.getLockData();
 
@@ -831,7 +834,14 @@ export class GraphQLToProtoTextVisitor {
         const keyFieldComment = `Key field for ${typeName} entity lookup.`;
         messageLines.push(...this.formatComment(keyFieldComment, 1)); // Field comment, indent 1 level
       }
-      messageLines.push(`  string ${protoKeyField} = ${keyFieldNumber};`);
+      // Preserve the existing string key format unless the scalar is explicitly mapped.
+      const keyType = getNamedType(entity.getFields()[keyField]?.type);
+      const protoType =
+        isScalarType(keyType) && this.typeOptions.customScalarMappings?.[keyType.name]
+          ? getProtoTypeFromGraphQL(this.includeComments, keyType, { ...this.typeOptions, ignoreNullability: true })
+              .typeName
+          : 'string';
+      messageLines.push(`  ${protoType} ${protoKeyField} = ${keyFieldNumber};`);
     }
 
     messageLines.push('}');
@@ -1168,9 +1178,7 @@ Example:
 
       for (const requiredField of requiredFields) {
         const fieldSet = this.getRequiredFieldSet(requiredField);
-        const visitor = new RequiredFieldsVisitor(this.schema, entity, requiredField, fieldSet, {
-          useWrapperTypes: this.useWrapperTypes,
-        });
+        const visitor = new RequiredFieldsVisitor(this.schema, entity, requiredField, fieldSet, this.typeOptions);
         visitor.visit();
 
         const rpcMethods = visitor.getRPCMethods();
@@ -1972,9 +1980,7 @@ Example:
    * @returns The corresponding Protocol Buffer type name
    */
   private getProtoTypeFromGraphQL(graphqlType: GraphQLType): ProtoFieldType {
-    const protoFieldType = getProtoTypeFromGraphQL(this.includeComments, graphqlType, {
-      useWrapperTypes: this.useWrapperTypes,
-    });
+    const protoFieldType = getProtoTypeFromGraphQL(this.includeComments, graphqlType, this.typeOptions);
     if (protoFieldType.isWrapper) {
       this.usesWrapperTypes = true;
     }
@@ -1987,7 +1993,7 @@ Example:
           continue;
         }
 
-        const wrapperMessage = createNestedListWrapper(this.includeComments, i, listWrapper.baseType);
+        const wrapperMessage = createNestedListWrapper(this.includeComments, i, listWrapper.baseType, this.typeOptions);
         this.nestedListWrappers.set(wrapperName, wrapperMessage);
         this.processedTypes.add(wrapperName);
       }
