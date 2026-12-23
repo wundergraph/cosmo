@@ -90,6 +90,7 @@ export function getCheckOperations(
 
     const affectedOperations = await schemaCheckRepo.getAffectedOperationsByCheckId({
       checkId: req.checkId,
+      federatedGraphId: graph.id,
       limit: req.limit,
       offset: req.offset,
       search: req.search,
@@ -107,12 +108,14 @@ export function getCheckOperations(
 
     const affectedOperationsCount = await schemaCheckRepo.getAffectedOperationsCountByCheckId({
       checkId: req.checkId,
+      federatedGraphId: graph.id,
       search: req.search,
     });
 
     const { doAllOperationsHaveIgnoreAllOverride, doAllOperationsHaveAllTheirChangesMarkedSafe } =
       await operationsRepo.getOperationOverrideStatusOfCheck({
         checkId: req.checkId,
+        federatedGraphId: graph.id,
         checkDetails,
         overrides,
         ignoreAllOverrides,

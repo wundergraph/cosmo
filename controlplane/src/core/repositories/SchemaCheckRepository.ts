@@ -17,7 +17,7 @@ import {
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 
 import { joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
-import { and, eq, ilike, inArray, or, SQL, sql } from 'drizzle-orm';
+import { and, eq, ilike, inArray, isNull, or, SQL, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import { GraphQLSchema, parse } from 'graphql';
@@ -426,13 +426,27 @@ export class SchemaCheckRepository {
     return result[0].id;
   }
 
+  // Usage stored before the federated graph was tracked has no graph id, so it is kept for every graph of the check
+  private operationUsageOfFederatedGraph(federatedGraphId: string) {
+    return or(
+      eq(schema.schemaCheckChangeActionOperationUsage.federatedGraphId, federatedGraphId),
+      isNull(schema.schemaCheckChangeActionOperationUsage.federatedGraphId),
+    );
+  }
+
+  /**
+   * Returns the operations of the given federated graph that are affected by the breaking changes of a check.
+   * A check can span several federated graphs (e.g. a graph and its contracts), each with its own client traffic.
+   */
   public async getAffectedOperationsByCheckId({
     checkId,
+    federatedGraphId,
     limit,
     offset,
     search,
   }: {
     checkId: string;
+    federatedGraphId: string;
     limit?: number;
     offset?: number;
     search?: string;
@@ -481,6 +495,7 @@ export class SchemaCheckRepository {
         .where(
           and(
             inArray(schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId, changeActionIds),
+            this.operationUsageOfFederatedGraph(federatedGraphId),
             ...conditions,
           ),
         )
@@ -500,7 +515,15 @@ export class SchemaCheckRepository {
     return [];
   }
 
-  public async getAffectedOperationsCountByCheckId({ checkId, search }: { checkId: string; search?: string }) {
+  public async getAffectedOperationsCountByCheckId({
+    checkId,
+    federatedGraphId,
+    search,
+  }: {
+    checkId: string;
+    federatedGraphId: string;
+    search?: string;
+  }) {
     const changeActionIds = (
       await this.db.query.schemaCheckChangeAction.findMany({
         where: and(
@@ -535,6 +558,7 @@ export class SchemaCheckRepository {
         .where(
           and(
             inArray(schema.schemaCheckChangeActionOperationUsage.schemaCheckChangeActionId, changeActionIds),
+            this.operationUsageOfFederatedGraph(federatedGraphId),
             ...conditions,
           ),
         )

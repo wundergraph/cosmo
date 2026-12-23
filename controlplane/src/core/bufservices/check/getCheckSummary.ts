@@ -171,6 +171,7 @@ export function getCheckSummary(
     if (check.hasClientTraffic) {
       const affectedOperations = await schemaCheckRepo.getAffectedOperationsByCheckId({
         checkId: req.checkId,
+        federatedGraphId: graph.id,
         limit: 1,
         offset: 0,
       });
@@ -222,7 +223,13 @@ export function getCheckSummary(
       if (!fedGraph) {
         continue;
       }
-      const checkDetails = await subgraphRepo.checkDetails(req.checkId, fedGraph.targetId);
+      const checkDetails = await subgraphRepo.checkDetails(req.checkId, fedGraph.targetId, {
+        federatedGraphId: fedGraph.id,
+        federatedGraphName: fedGraph.name,
+        namespaceId: fedGraph.namespaceId,
+        schemaCheckRepo,
+        operationsRepo,
+      });
       if (!checkDetails) {
         continue;
       }
@@ -234,6 +241,7 @@ export function getCheckSummary(
       if (check.hasClientTraffic) {
         const affectedOperations = await schemaCheckRepo.getAffectedOperationsByCheckId({
           checkId: req.checkId,
+          federatedGraphId: fedGraph.id,
           limit: 1,
           offset: 0,
         });
