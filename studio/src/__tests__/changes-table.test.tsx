@@ -8,9 +8,9 @@ vi.mock('@/components/checks/use-open-usage', () => ({ useOpenUsage: () => vi.fn
 
 afterEach(cleanup);
 
-test('The changes table renders its caption when there are no changes', () => {
+test('The changes table shows a "No changes found" message instead of the table when there are no changes', () => {
   render(<ChangesTable changes={[]} caption="0 Impacting Changes" canOverrideCheckChanges={false} />);
 
-  expect(screen.getByText('0 Impacting Changes')).toBeTruthy();
-  expect(screen.queryByText('Subgraph')).toBeNull();
+  expect(screen.getByText('No changes found')).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
 });
