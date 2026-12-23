@@ -3956,7 +3956,7 @@ message GetPromptToQueryAllotmentsResponse {
   Response response = 1;
   repeated PromptToQueryMemberAllotment members = 2;
   int32 total_count = 3;
-  // The limit shared by the members without an allotment. Unset when the organization has no limit.
+  // The limit that the requests of every member and router count toward. Unset when the organization has no limit.
   optional PromptToQueryAllotment organization_allotment = 4;
 }
 

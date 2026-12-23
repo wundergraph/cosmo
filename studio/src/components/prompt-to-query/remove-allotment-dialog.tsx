@@ -22,7 +22,7 @@ export const RemoveAllotmentDialog = ({
   return (
     <ConfirmDialog
       title="Remove allotment?"
-      description={`${member.email} will share the organization limit instead of having their own.`}
+      description={`${member.email} will no longer have their own limit. Any organization limit still applies.`}
       confirmLabel="Remove"
       isPending={isPending}
       onClose={onClose}

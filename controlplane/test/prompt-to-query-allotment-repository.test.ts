@@ -481,14 +481,14 @@ describe('PromptToQueryAllotmentRepository', () => {
     ).rejects.toThrow();
   });
 
-  test('Listing allotments returns the requests a member used and when their window resets, without changing the organization usage', async () => {
+  test('Listing allotments returns the requests a member used and when their window resets, and the organization usage counts the requests of every member', async () => {
     const organizationId = await createOrganization(10);
     const { userId, memberId } = await createMember(organizationId);
-    const { userId: sharingUserId } = await createMember(organizationId);
+    const { userId: userIdWithoutAllotment } = await createMember(organizationId);
     const allotmentId = await createMemberAllotment({ organizationId, organizationMemberId: memberId, limit: 5 });
     const repo = repositoryFor(organizationId);
     await reserveRequests(repo, userId, 2);
-    await reserveRequests(repo, sharingUserId, 3);
+    await reserveRequests(repo, userIdWithoutAllotment, 3);
 
     const members = await repo.listMemberAllotments({ offset: 0, limit: 10 });
 
@@ -499,10 +499,10 @@ describe('PromptToQueryAllotmentRepository', () => {
       used: 2,
       resetsAt: new Date(windowStartedAt.getTime() + 3600 * 1000),
     });
-    expect(members.find((member) => member.userId === sharingUserId)?.allotment).toBeUndefined();
+    expect(members.find((member) => member.userId === userIdWithoutAllotment)?.allotment).toBeUndefined();
     const organizationUsage = await organizationUsageOf(organizationId);
     expect(await repo.getOrganizationUsage()).toEqual({
-      used: 3,
+      used: 5,
       resetsAt: new Date(organizationUsage.windowStartedAt.getTime() + organizationResetWindowSeconds * 1000),
     });
   });

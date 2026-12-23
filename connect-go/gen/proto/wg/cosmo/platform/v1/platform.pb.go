@@ -34950,7 +34950,7 @@ type GetPromptToQueryAllotmentsResponse struct {
 	Response   *Response                       `protobuf:"bytes,1,opt,name=response,proto3" json:"response,omitempty"`
 	Members    []*PromptToQueryMemberAllotment `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
 	TotalCount int32                           `protobuf:"varint,3,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`
-	// The limit shared by the members without an allotment. Unset when the organization has no limit.
+	// The limit that the requests of every member and router count toward. Unset when the organization has no limit.
 	OrganizationAllotment *PromptToQueryAllotment `protobuf:"bytes,4,opt,name=organization_allotment,json=organizationAllotment,proto3,oneof" json:"organization_allotment,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache

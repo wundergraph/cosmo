@@ -17174,7 +17174,7 @@ export type GetPromptToQueryAllotmentsResponse = Message<"wg.cosmo.platform.v1.G
   totalCount: number;
 
   /**
-   * The limit shared by the members without an allotment. Unset when the organization has no limit.
+   * The limit that the requests of every member and router count toward. Unset when the organization has no limit.
    *
    * @generated from field: optional wg.cosmo.platform.v1.PromptToQueryAllotment organization_allotment = 4;
    */

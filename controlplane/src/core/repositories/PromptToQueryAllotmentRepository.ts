@@ -156,7 +156,7 @@ export class PromptToQueryAllotmentRepository {
     }));
   }
 
-  /** The requests used of the organization's limit, which the members without an allotment share. */
+  /** The requests used of the organization's limit, which the requests of every member and router count toward. */
   async getOrganizationUsage(): Promise<WindowUsage> {
     const [usage] = await this.db
       .select({

@@ -11,8 +11,8 @@ export const OrganizationUsage = ({ allotment }: { allotment?: PromptToQueryAllo
       <CardTitle>Organization limit</CardTitle>
       <CardDescription>
         {allotment
-          ? `Shared by the members without an allotment and by router requests. Resets every ${formatResetWindow(allotment.resetWindowSeconds)}.`
-          : 'Applies to the members without an allotment and to router requests.'}
+          ? `Shared by all members and router requests. Resets every ${formatResetWindow(allotment.resetWindowSeconds)}.`
+          : 'Applies to all members and router requests.'}
       </CardDescription>
     </CardHeader>
     <CardContent className="flex flex-wrap items-end justify-between gap-4 text-sm">

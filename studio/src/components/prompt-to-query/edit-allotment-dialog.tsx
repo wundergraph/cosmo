@@ -119,8 +119,8 @@ export const EditAllotmentDialog = ({
           <DialogHeader>
             <DialogTitle>{member.allotment ? 'Edit allotment' : 'Set allotment'}</DialogTitle>
             <DialogDescription className="[overflow-wrap:anywhere]">
-              Choose how many Prompt-to-Query requests {member.email} can make. This replaces the organization limit for
-              this member.
+              Choose how many Prompt-to-Query requests {member.email} can make. Their requests also count toward the
+              organization limit.
             </DialogDescription>
           </DialogHeader>
 
