@@ -1,0 +1,132 @@
+package integration
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wundergraph/cosmo/router-tests/testenv"
+	"github.com/wundergraph/cosmo/router/pkg/config"
+)
+
+// TestConditionalOperationsHaveAllSelectedFields expects the same response with and without conditional planning.
+// Parts of a response are merged before the comparison.
+func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, query, variables, expected string }{
+		{
+			name:      "a field of an entity is repeated, and only one has a condition",
+			query:     `query Employee($x: Boolean!) { employee(id: 1) { isAvailable @skip(if: $x) isAvailable } }`,
+			variables: `{"x":true}`,
+			expected:  `{"data":{"employee":{"isAvailable":false}}}`,
+		},
+	} {
+		for _, conditional := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
+				t.Parallel()
+
+				testenv.Run(t, &testenv.Config{
+					NoRetryClient: true,
+					ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
+						c.EnableConditionalPlanning = new(conditional)
+					},
+				}, func(t *testing.T, xEnv *testenv.Environment) {
+					payload, err := json.Marshal(map[string]any{"query": tc.query, "variables": json.RawMessage(tc.variables)})
+					require.NoError(t, err)
+
+					req := xEnv.MakeGraphQLDeferRequest(http.MethodPost, bytes.NewReader(payload))
+					req.Header.Set("Accept", "multipart/mixed, application/json")
+					res, err := xEnv.RouterClient.Do(req)
+					require.NoError(t, err)
+					defer func() { require.NoError(t, res.Body.Close()) }()
+
+					body, err := io.ReadAll(res.Body)
+					require.NoError(t, err)
+					require.Equal(t, http.StatusOK, res.StatusCode, "body: %s", body)
+
+					mediaType, params, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+					require.NoError(t, err)
+					if mediaType == "multipart/mixed" {
+						parts, err := parseMultipartParts(body, params["boundary"])
+						require.NoError(t, err, "body: %s", body)
+						require.NoError(t, validateDeferParts(parts), "body: %s", body)
+						body, err = reconstructDeferResponse(parts)
+						require.NoError(t, err, "parts: %s", bytes.Join(parts, []byte("\n")))
+					}
+					assert.JSONEq(t, tc.expected, string(body))
+				})
+			})
+		}
+	}
+}
+
+// TestConditionalOperationsSendOnlyTheNeededRequests expects the requests that the subgraphs get, in alphabetical order.
+func TestConditionalOperationsSendOnlyTheNeededRequests(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, query, variables string
+		expected               []string
+	}{
+		{
+			name:      "a repeated field is requested once",
+			query:     `query ($x: Boolean!) { employee(id: 1) { id derivedMood derivedMood @skip(if: $x) } }`,
+			variables: `{"x":false}`,
+			expected: []string{
+				`{"query":"query($a: Int!){employee(id: $a){id __typename}}","variables":{"a":1}}`,
+				`{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Employee {__typename currentMood}}}","variables":{"representations":[{"__typename":"Employee","id":1}]}}`,
+				`{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Employee {__typename derivedMood}}}","variables":{"representations":[{"__typename":"Employee","currentMood":"HAPPY","id":1}]}}`,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var requests []string
+			testenv.Run(t, &testenv.Config{
+				NoRetryClient: true,
+				Subgraphs: testenv.SubgraphsConfig{GlobalMiddleware: func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						body, err := io.ReadAll(r.Body)
+						assert.NoError(t, err)
+						r.Body = io.NopCloser(bytes.NewReader(body))
+						mu.Lock()
+						requests = append(requests, string(body))
+						mu.Unlock()
+						next.ServeHTTP(w, r)
+					})
+				}},
+				ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
+					c.EnableConditionalPlanning = new(true)
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+				payload, err := json.Marshal(map[string]any{"query": tc.query, "variables": json.RawMessage(tc.variables)})
+				require.NoError(t, err)
+
+				req := xEnv.MakeGraphQLDeferRequest(http.MethodPost, bytes.NewReader(payload))
+				req.Header.Set("Accept", "multipart/mixed, application/json")
+				res, err := xEnv.RouterClient.Do(req)
+				require.NoError(t, err)
+				_, err = io.ReadAll(res.Body)
+				require.NoError(t, err)
+				require.NoError(t, res.Body.Close())
+
+				mu.Lock()
+				defer mu.Unlock()
+				slices.Sort(requests)
+				assert.Equal(t, tc.expected, requests)
+			})
+		})
+	}
+}

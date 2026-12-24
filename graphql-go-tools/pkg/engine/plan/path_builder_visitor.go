@@ -835,6 +835,25 @@ func (c *pathBuilderVisitor) isPlannerDependenciesAllowsToPlanField(fieldRef int
 	return true
 }
 
+// addsNothingToPlanner reports whether the planner already has the same scalar field of the same selection set
+// for every value of the variables.
+func (c *pathBuilderVisitor) addsNothingToPlanner(field *currentFieldInfo, planner PlannerConfiguration) bool {
+	if c.operation.FieldHasSelections(field.fieldRef) {
+		return false
+	}
+	siblings := c.operation.SelectionSetFieldRefs(c.walker.Ancestor().Ref)
+	adds := true
+	planner.ForEachPath(func(path *pathConfiguration) (shouldBreak bool) {
+		if path.pathType == PathTypeField && path.path == field.currentPath && slices.Contains(siblings, path.fieldRef) {
+			directives := c.operation.FieldDirectives(path.fieldRef)
+			adds = !c.operation.DirectiveSetsAreEqual(directives, nil) &&
+				!c.operation.DirectiveSetsAreEqual(directives, c.operation.FieldDirectives(field.fieldRef))
+		}
+		return !adds
+	})
+	return !adds
+}
+
 func (c *pathBuilderVisitor) currentMutationRootFieldRef() int {
 	if len(c.mutationRootFieldPlanners) == 0 {
 		return ast.InvalidRef
@@ -881,8 +900,7 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		isRootNode := field.suggestion.IsRootNode
 		isChildNode := !isRootNode
 
-		if !c.firstRun && plannerConfig.HasPath(field.currentPath) {
-			// on the secondary run we need to process only new fields added by the first run
+		if !c.firstRun && !c.plannerConfiguration.EnableConditionalPlanning && c.addsNothingToPlanner(field, plannerConfig) {
 			return plannerIdx, true
 		}
 
@@ -908,6 +926,8 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		}
 
 		if plannerConfig.HasPath(field.parentPath) || plannerConfig.HasPath(field.precedingParentPath) {
+			// on the secondary run the client has selected this field twice, or it was planned by the first run
+			isRepeated := !c.firstRun && plannerConfig.HasPath(field.currentPath)
 			if pathAdded := c.addPlannerPathForTypename(field, plannerIdx, planningBehaviour); pathAdded {
 				return plannerIdx, true
 			}
@@ -926,6 +946,7 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 					pathType:         PathTypeField,
 					deferID:          field.deferID,
 					deferredField:    field.deferField,
+					isRepeated:       isRepeated,
 				})
 
 				return plannerIdx, true
@@ -1385,11 +1406,6 @@ func (c *pathBuilderVisitor) addPlannerPathForTypename(
 		return false
 	}
 
-	if c.planners[plannerIndex].HasPath(field.currentPath) {
-		// do not add a path for __typename if it already exists
-		return true
-	}
-
 	c.addPath(plannerIndex, pathConfiguration{
 		parentPath:       field.parentPath,
 		path:             field.currentPath,
@@ -1401,6 +1417,7 @@ func (c *pathBuilderVisitor) addPlannerPathForTypename(
 		pathType:         PathTypeField,
 		deferID:          field.deferID,
 		deferredField:    field.deferField,
+		isRepeated:       c.planners[plannerIndex].HasPath(field.currentPath),
 	})
 	return true
 }

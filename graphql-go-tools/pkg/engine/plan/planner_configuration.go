@@ -260,6 +260,8 @@ type pathConfiguration struct {
 
 	deferredField bool
 	deferID       int
+
+	isRepeated bool // the planner has another field with the same path
 }
 
 type PathType int

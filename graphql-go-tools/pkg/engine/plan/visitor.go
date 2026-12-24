@@ -120,6 +120,17 @@ func (v *Visitor) FieldDeferScope(fieldRef int) (int, bool) {
 	return id, ok && id != 0
 }
 
+// IsRepeatedField reports whether the planner selects the same field a second time with fieldRef.
+func (v *Visitor) IsRepeatedField(plannerID, fieldRef int) bool {
+	path, ok := v.planners[plannerID].PathWithFieldRef(fieldRef)
+	return ok && path.isRepeated
+}
+
+// AnyCondition returns the condition that holds when x or y holds, or false when the plan can't have more conditions.
+func (v *Visitor) AnyCondition(x, y resolve.ConditionID) (resolve.ConditionID, bool) {
+	return v.conditionalState.Builder.OrInTable(v.conditionalState.Table, x, y)
+}
+
 // FetchCondition returns the derived execution condition for plannerID.
 func (v *Visitor) FetchCondition(plannerID int) resolve.ConditionID {
 	if v.conditionalState == nil {

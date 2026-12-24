@@ -500,6 +500,22 @@ func (b *ConditionBuilder) Build() (*ConditionTable, error) {
 	}, nil
 }
 
+// OrInTable interns x OR y after Build, and adds it to the table that Build returned.
+// It returns false when the table can't have more nodes.
+func (b *ConditionBuilder) OrInTable(table *ConditionTable, x, y ConditionID) (ConditionID, bool) {
+	b.frozen = false
+	id := b.Or(x, y)
+	b.frozen = true
+	if b.err != nil {
+		b.err = nil
+		return ConditionAlwaysFalse, false
+	}
+	if table != nil {
+		table.Nodes = append(table.Nodes, b.nodes[len(table.Nodes):]...)
+	}
+	return id, true
+}
+
 // ConditionMask stores the request-local evaluated boolean results of a ConditionTable.
 // IDs 0..63 live inline in word0; IDs >= 64 live in overflow.
 type ConditionMask struct {

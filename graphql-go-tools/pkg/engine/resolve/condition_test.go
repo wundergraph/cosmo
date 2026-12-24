@@ -79,6 +79,31 @@ func TestConditionBuilderSimplificationAndTruthTables(t *testing.T) {
 	require.True(t, cmRemap.IsTrue(expr))
 }
 
+func TestConditionBuilderAddsAnAlternativeToTheTableThatItBuilt(t *testing.T) {
+	b := NewConditionBuilder(0)
+	x, y := b.Var("x", false), b.Var("y", false)
+	table, err := b.Build()
+	require.NoError(t, err)
+
+	both, ok := b.OrInTable(table, x, y)
+	require.True(t, ok)
+	again, ok := b.OrInTable(table, y, x)
+	require.True(t, ok)
+	require.Equal(t, both, again)
+	require.NoError(t, table.ValidateFrozen(both))
+
+	for variables, expected := range map[string]bool{
+		`{"x":false,"y":false}`: false,
+		`{"x":true,"y":false}`:  true,
+		`{"x":false,"y":true}`:  true,
+		`{"x":true,"y":true}`:   true,
+	} {
+		mask, err := EvaluateConditions(table, NewVariablesView(astjson.MustParse(variables), nil))
+		require.NoError(t, err)
+		require.Equal(t, expected, mask.IsTrue(both), variables)
+	}
+}
+
 func TestConditionMaskWordBoundaries(t *testing.T) {
 	b := NewConditionBuilder(512)
 	ids := make([]ConditionID, 135)

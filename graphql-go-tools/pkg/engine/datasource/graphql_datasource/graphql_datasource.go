@@ -107,6 +107,8 @@ type Planner[T Configuration] struct {
 	fieldConditions          map[int]resolve.SubgraphNodeCondition
 	inlineFragmentConditions map[int]resolve.SubgraphNodeCondition
 	hasConditionalSelections bool
+
+	repeatedFields map[int]struct{} // fields of the upstream operation that repeat an earlier one
 }
 
 func (p *Planner[T]) EnableSubgraphRequestMinifier() {
@@ -1003,6 +1005,12 @@ func (p *Planner[T]) recordUpstreamFieldCondition(downstreamFieldRef, upstreamFi
 	if !p.dataSourcePlannerConfig.Options.EnableConditionalPlanning {
 		return
 	}
+	if p.visitor.IsRepeatedField(p.id, downstreamFieldRef) {
+		if p.repeatedFields == nil {
+			p.repeatedFields = make(map[int]struct{})
+		}
+		p.repeatedFields[upstreamFieldRef] = struct{}{}
+	}
 	execCond := p.visitor.FieldExecutionCondition(downstreamFieldRef)
 	deferScope, hasDeferScope := p.visitor.FieldDeferScope(downstreamFieldRef)
 	if p.fieldConditions == nil {
@@ -1075,6 +1083,7 @@ func (p *Planner[T]) EnterDocument(_, _ *ast.Document) {
 	p.representationsVariableNameCached = ""
 	p.fieldConditions = nil
 	p.inlineFragmentConditions = nil
+	p.repeatedFields = nil
 	p.hasConditionalSelections = false
 	p.variables = p.variables[:0]
 	p.hasFederationRoot = false
@@ -1785,6 +1794,8 @@ func (p *Planner[T]) printOperation() (operationBytes []byte, variablesBytes []b
 	// When datasource is nested and definition's query type does not contain operation field
 	// we have to replace a query type with a current root type.
 	p.replaceQueryType(definition)
+
+	p.mergeRepeatedFields()
 
 	// When conditional selections exist on this fetch (Tier 2 or conditional gRPC),
 	// preserve the upstream AST node refs intact for SubgraphQueryTemplate / gRPC
