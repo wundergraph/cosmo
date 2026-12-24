@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -25,12 +26,12 @@ import (
 // newRouter creates a new router instance.
 //
 // additionalOptions can be used to override default options or options provided in the config.
-func newRouter(ctx context.Context, params RouterResources, additionalOptions ...Option) (*Router, error) {
+func newRouter(ctx context.Context, params RouterResources, additionalOptions ...Option) (router *Router, err error) {
 	cfg := params.Config
 	logger := params.Logger
 
 	// Automatically set GOMAXPROCS to avoid CPU throttling on containerized environments
-	_, err := maxprocs.Set(maxprocs.Logger(params.Logger.Sugar().Debugf))
+	_, err = maxprocs.Set(maxprocs.Logger(params.Logger.Sugar().Debugf))
 	if err != nil {
 		return nil, fmt.Errorf("could not set max GOMAXPROCS: %w", err)
 	}
@@ -109,11 +110,24 @@ func newRouter(ctx context.Context, params RouterResources, additionalOptions ..
 			}
 		}
 
-		if cfg.AccessLogs.Output.File.Enabled {
-			f, err := logging.NewLogFile(cfg.AccessLogs.Output.File.Path, os.FileMode(cfg.AccessLogs.Output.File.Mode))
-			if err != nil {
-				return nil, fmt.Errorf("could not create log file: %w", err)
+		if output := cfg.AccessLogs.Output; output.File.Enabled || output.Stdout.Enabled {
+			f := os.Stdout
+			var logs accessLogOutput
+			if output.File.Enabled {
+				f, err = logging.NewLogFile(output.File.Path, os.FileMode(output.File.Mode))
+				if err != nil {
+					return nil, fmt.Errorf("could not create log file: %w", err)
+				}
+				logs.file = f
 			}
+			defer func() {
+				if router == nil {
+					err = errors.Join(err, logs.close())
+				} else {
+					router.accessLogOutput = logs
+				}
+			}()
+
 			if cfg.AccessLogs.Buffer.Enabled {
 				bl, err := logging.NewJSONZapBufferedLogger(logging.BufferedLoggerOptions{
 					WS:            f,
@@ -129,26 +143,10 @@ func newRouter(ctx context.Context, params RouterResources, additionalOptions ..
 					return nil, fmt.Errorf("could not create buffered logger: %w", err)
 				}
 				c.Logger = bl.Logger
+				logs.flush = bl.Close
 			} else {
 				c.Logger = logging.NewZapAccessLogger(f, level, cfg.DevelopmentMode, !cfg.JSONLog, cfg.AccessLogs.AddStacktrace)
-			}
-		} else if cfg.AccessLogs.Output.Stdout.Enabled {
-			if cfg.AccessLogs.Buffer.Enabled {
-				bl, err := logging.NewJSONZapBufferedLogger(logging.BufferedLoggerOptions{
-					WS:            os.Stdout,
-					BufferSize:    int(cfg.AccessLogs.Buffer.Size.Uint64()),
-					FlushInterval: cfg.AccessLogs.Buffer.FlushInterval,
-					Development:   cfg.DevelopmentMode,
-					Level:         level,
-					StackTrace:    cfg.AccessLogs.AddStacktrace,
-					Pretty:        !cfg.JSONLog,
-				})
-				if err != nil {
-					return nil, fmt.Errorf("could not create buffered logger: %w", err)
-				}
-				c.Logger = bl.Logger
-			} else {
-				c.Logger = logging.NewZapAccessLogger(os.Stdout, level, cfg.DevelopmentMode, !cfg.JSONLog, cfg.AccessLogs.AddStacktrace)
+				logs.flush = c.Logger.Sync
 			}
 		}
 

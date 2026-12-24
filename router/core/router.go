@@ -103,6 +103,7 @@ type (
 		proxy                 ProxyFunc
 		disableUsageTracking  bool
 		usage                 UsageTracker
+		accessLogOutput       accessLogOutput
 		headerPropagation     *HeaderPropagation
 		reloadPersistentState *ReloadPersistentState
 		connectionMetricsLock sync.Mutex
@@ -2191,10 +2192,16 @@ func (r *Router) drain(ctx context.Context, period time.Duration) {
 // Shutdown gracefully shuts down the router. It blocks until the server is shutdown.
 // If the router is already shutdown, the method returns immediately without error.
 func (r *Router) Shutdown(ctx context.Context) error {
+	return errors.Join(r.shutdownRouter(ctx))
+}
+
+// Keep access log errors separate so a reload can report them without
+// hiding failures in the rest of shutdown.
+func (r *Router) shutdownRouter(ctx context.Context) (shutdownErr, accessLogErr error) {
 	var err concSafeErrorJoiner
 
 	if !r.shutdown.CompareAndSwap(false, true) {
-		return nil
+		return nil, nil
 	}
 
 	// Respect grace period
@@ -2326,11 +2333,18 @@ func (r *Router) Shutdown(ctx context.Context) error {
 		}
 	}
 
-	r.usage.Close()
+	if r.usage != nil {
+		r.usage.Close()
+	}
 
+	// Modules can write a final record during Cleanup.
 	wg.Wait()
 
-	return err.ErrOrNil()
+	if closeErr := r.shutdownAccessLogs(ctx); closeErr != nil {
+		accessLogErr = fmt.Errorf("failed to flush access logs: %w", closeErr)
+	}
+
+	return err.ErrOrNil(), accessLogErr
 }
 
 func WithEngineStats(stats statistics.EngineStatistics) Option {
