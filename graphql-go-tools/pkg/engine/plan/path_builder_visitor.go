@@ -912,6 +912,12 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		})
 
 		if fieldHasRequiresDirective {
+			// the required fields are sent in the representation of the object, so a planner that gets the object
+			// as the child of another one can't have the field, e.g. another field of the same defer
+			if plannerConfig.ParentPath() != field.precedingParentPath {
+				continue
+			}
+
 			// we should not plan fields with requires on the same planner as its dependencies,
 			// because field with requires always will need an additional fetch before could be planned.
 			// or the current planner provides dependencies for one of the requires dependency

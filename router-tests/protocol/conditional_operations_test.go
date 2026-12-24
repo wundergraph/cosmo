@@ -102,6 +102,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":true}`,
 			expected:  `{"data":{"productTypes":[{},{"name":"CONSULTANCY"},{}]}}`,
 		},
+		{
+			name:      "a deferred field requires a field of another subgraph",
+			query:     `query Employee { employee(id: 1) { ... @defer { derivedMood tag } } }`,
+			variables: `{}`,
+			expected:  `{"data":{"employee":{"derivedMood":"HAPPY","tag":""}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
