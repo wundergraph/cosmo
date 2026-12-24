@@ -6,7 +6,7 @@ icon: "diagram-project"
 
 Hub is where teams design and review the schema of a federated graph. Hub is integrated with Cosmo: it uses the sign-in, groups and audit log of Cosmo, and has no users, groups or passwords of its own. People, groups and organizations are managed in Studio.
 
-If your installation has a Hub, Studio links to it in two places:
+WunderGraph hosts Hub. On Cosmo Cloud, Studio links to it in two places:
 
 - **Hub** in the menu of the organization.
 - **Open in Hub** in the menu of a graph.
@@ -59,32 +59,3 @@ Agents can never approve a proposal, create tokens, or manage connections and ow
 ## Audit log
 
 Actions in Hub appear in the [audit log](/studio/audit-log#entries-from-hub) in Studio, together with the person and the agent. They are also part of the stream to Splunk.
-
-## Set up Hub on your own installation
-
-Hub and Studio must be subdomains of the same domain, for example `hub.example.com` and `studio.example.com`. Browsers send the session cookie to every subdomain of that domain, so host only services that you trust there.
-
-With the [Helm chart](/deployments-and-hosting/kubernetes/helm-chart/cosmo-platform), set two values:
-
-```yaml
-global:
-  hub:
-    webUrl: 'https://hub.example.com'
-    serviceSecret: '<a random value of at least 32 characters>'
-```
-
-Without the Helm chart, set these environment variables:
-
-| Service | Variable | Value |
-| --- | --- | --- |
-| Studio | `NEXT_PUBLIC_HUB_URL` | The URL of Hub |
-| Control plane | `ALLOWED_REDIRECT_ORIGINS` | The origin of Hub |
-| Control plane | `HUB_SERVICE_SECRET` | A random value of at least 32 characters. Hub needs the same one |
-
-Without these settings, Studio shows no links to a Hub of your own and no Hub roles.
-
-### Upgrade the control plane
-
-- Update all replicas of the control plane before you assign the first Hub role. An older replica does not know these roles and removes them when it saves a group.
-- People who are logging in during the update can get an error. The next attempt works.
-- After the update, people log in once more before they can create an agent token. The same happens if an older replica renews their session during the update.

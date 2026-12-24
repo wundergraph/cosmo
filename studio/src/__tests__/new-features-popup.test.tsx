@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test('The card "Discover Hub" leads to the hosted Hub on an installation without a Hub', () => {
+test('The card "Discover Hub" leads to Hub when the menu has no link to it', () => {
   vi.stubEnv('NEXT_PUBLIC_HUB_URL', 'APP_NEXT_HUB_URL');
 
   render(<NewFeaturesPopup />);
@@ -19,7 +19,7 @@ test('The card "Discover Hub" leads to the hosted Hub on an installation without
   );
 });
 
-test('The card "Discover Hub" is not shown on an installation with a Hub, which is in the menu', () => {
+test('The card "Discover Hub" is not shown when the menu links to Hub', () => {
   vi.stubEnv('NEXT_PUBLIC_HUB_URL', 'https://hub.example.com');
 
   render(<NewFeaturesPopup />);

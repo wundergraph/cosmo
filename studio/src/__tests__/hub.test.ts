@@ -33,8 +33,8 @@ describe('parseHubUrl', () => {
   });
 });
 
-describe('an installation with a Hub', () => {
-  test('links to the organization, the graph and the Agents page in its own Hub', () => {
+describe('Studio with the address of Hub', () => {
+  test('links to the organization, the graph and the Agents page in Hub', () => {
     vi.stubEnv('NEXT_PUBLIC_HUB_URL', 'https://hub.example.com/');
 
     expect(hubOrganizationUrl('acme')).toBe('https://hub.example.com/acme');
@@ -44,7 +44,7 @@ describe('an installation with a Hub', () => {
     );
   });
 
-  test('leads from the onboarding card to its own Hub', () => {
+  test('leads from the onboarding card to that address', () => {
     vi.stubEnv('NEXT_PUBLIC_HUB_URL', 'https://hub.example.com');
 
     expect(discoverHubUrl()).toBe(
@@ -59,8 +59,8 @@ describe('an installation with a Hub', () => {
   });
 });
 
-describe('an installation whose image still has the placeholder for the address of Hub', () => {
-  test('has no links to a Hub of its own', () => {
+describe('Studio whose image still has the placeholder for the address of Hub', () => {
+  test('has no links to Hub in its menus', () => {
     vi.stubEnv('NEXT_PUBLIC_HUB_URL', 'APP_NEXT_HUB_URL');
 
     expect(hubOrganizationUrl('acme')).toBeUndefined();
@@ -68,7 +68,7 @@ describe('an installation whose image still has the placeholder for the address 
     expect(hubGraphUrl({ organizationSlug: 'acme', namespace: 'default', graph: 'shop' })).toBeUndefined();
   });
 
-  test('leads from the onboarding card to the hosted Hub', () => {
+  test('leads from the onboarding card to the public address of Hub', () => {
     vi.stubEnv('NEXT_PUBLIC_HUB_URL', 'APP_NEXT_HUB_URL');
 
     expect(discoverHubUrl()).toBe(
