@@ -175,6 +175,8 @@ require (
 )
 
 replace (
+	// Adds expr.WithMethodTable to v1.17.7.
+	github.com/expr-lang/expr => github.com/wundergraph/expr v1.17.8-0.20261216073514-0f83145432cc
 	github.com/wundergraph/astjson => ../astjson
 	github.com/wundergraph/go-arena => ../go-arena
 	github.com/wundergraph/graphql-go-tools/v2 => ../graphql-go-tools

@@ -201,6 +201,8 @@ require (
 // Use what is best for your personal workflow. See CONTRIBUTING.md for more information
 
 replace (
+	// Adds expr.WithMethodTable to v1.17.7.
+	github.com/expr-lang/expr => github.com/wundergraph/expr v1.17.8-0.20261216073514-0f83145432cc
 	github.com/wundergraph/astjson => ../astjson
 	github.com/wundergraph/cosmo/demo => ../demo
 	github.com/wundergraph/cosmo/demo/pkg/subgraphs/projects => ../demo/pkg/subgraphs/projects

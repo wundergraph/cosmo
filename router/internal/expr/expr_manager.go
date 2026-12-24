@@ -51,6 +51,7 @@ func (c *Manager) compileExpressionWithExprOptions(options []expr.Option, exprSt
 func (c *Manager) compileOptions(extra ...expr.Option) []expr.Option {
 	options := []expr.Option{
 		expr.Env(Context{}),
+		methodTable,
 	}
 	options = append(options, extra...)
 
