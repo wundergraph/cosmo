@@ -4484,6 +4484,126 @@ func TestInterfaceSelectionRewriter_RewriteOperation(t *testing.T) {
 				}`,
 			shouldRewrite: true,
 		},
+		{
+			name: "a fragment with a condition loses the fragments on types that the object can't have",
+			definition: `
+				interface Pet {
+					name: String!
+				}
+
+				type Cat implements Pet {
+					name: String!
+					lives: Int!
+				}
+
+				type Dog implements Pet {
+					name: String!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			upstreamDefinition: `
+				interface Pet {
+					name: String!
+				}
+
+				type Cat implements Pet {
+					name: String!
+					lives: Int!
+				}
+
+				type Dog implements Pet {
+					name: String!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			dsBuilder: dsb().
+				RootNode("Query", "pet").
+				ChildNode("Pet", "name").
+				ChildNode("Cat", "name", "lives").
+				ChildNode("Dog", "name"),
+			fieldName: "pet",
+			operation: `
+				query {
+					pet {
+						... on Dog {
+							... on Dog @include(if: $x) {
+								... on Pet {
+									name
+									... on Cat { lives }
+								}
+							}
+						}
+					}
+				}`,
+			expectedOperation: `
+				query {
+					pet {
+						... on Dog @include(if: $x) { name }
+					}
+				}`,
+			shouldRewrite: true,
+		},
+		{
+			name: "nested fragments on the same object keep all of their conditions",
+			definition: `
+				union Pet = Cat | Dog
+
+				type Cat {
+					name: String!
+					lives: Int!
+				}
+
+				type Dog {
+					name: String!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			upstreamDefinition: `
+				union Pet = Cat
+
+				type Cat {
+					name: String!
+					lives: Int!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			dsBuilder: dsb().
+				RootNode("Query", "pet").
+				ChildNode("Cat", "name", "lives"),
+			fieldName: "pet",
+			operation: `
+				query {
+					pet {
+						... on Dog { name }
+						... on Pet {
+							__typename @skip(if: $x)
+							... on Cat @skip(if: $x) {
+								... on Cat @skip(if: $x) { name }
+								... on Cat @include(if: $x) @skip(if: $y) { lives }
+							}
+						}
+					}
+				}`,
+			expectedOperation: `
+				query {
+					pet {
+						__typename @skip(if: $x)
+						... on Cat @skip(if: $x) { name }
+						... on Cat @skip(if: $x) @include(if: $x) {
+							... on Cat @skip(if: $y) { lives }
+						}
+					}
+				}`,
+			shouldRewrite: true,
+		},
 	}
 
 	for _, testCase := range testCases {

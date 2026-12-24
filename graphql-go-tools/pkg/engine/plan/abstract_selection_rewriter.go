@@ -752,6 +752,18 @@ func (r *fieldSelectionRewriter) flattenFragmentOnObject(selectionSetInfo select
 	}
 
 	parentCondDirs := r.filterConditionalDirectiveRefs(directiveRefs)
+	for _, inlineFragmentInfo := range selectionSetInfo.inlineFragmentsOnObjects {
+		// a fragment on the same object stays when it has a condition
+		if inlineFragmentInfo.typeName != typeName {
+			continue
+		}
+		combined := parentCondDirs
+		if len(inlineFragmentInfo.directiveRefs) > 0 {
+			combined = append(slices.Clone(parentCondDirs), inlineFragmentInfo.directiveRefs...)
+		}
+		r.flattenFragmentOnObject(inlineFragmentInfo.selectionSetInfo, typeName, combined, selectionRefs)
+	}
+
 	for _, inlineFragmentInfo := range selectionSetInfo.inlineFragmentsOnInterfaces {
 		// We do not check if interface fragment type not exists in the current datasource
 		// in case of interfaces the only thing which is matter is an interception of implementing types

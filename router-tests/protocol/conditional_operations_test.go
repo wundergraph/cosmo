@@ -90,6 +90,18 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":true}`,
 			expected:  `{"data":{"productTypes":[{},{"name":"CONSULTANCY"},{}]}}`,
 		},
+		{
+			name:      "a fragment with a condition is inside of a fragment with a type",
+			query:     `query Products($x: Boolean!) { productTypes { ... on Consultancy { ... @skip(if: $x) { name } name } } }`,
+			variables: `{"x":false}`,
+			expected:  `{"data":{"productTypes":[{},{"name":"CONSULTANCY"},{}]}}`,
+		},
+		{
+			name:      "a fragment with a condition is inside of a fragment that is written anew for the subgraph",
+			query:     `query Products($x: Boolean!) { productTypes { ... on Consultancy { ... @include(if: $x) { name } } ... on SDK { unicode } } }`,
+			variables: `{"x":true}`,
+			expected:  `{"data":{"productTypes":[{},{"name":"CONSULTANCY"},{}]}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
