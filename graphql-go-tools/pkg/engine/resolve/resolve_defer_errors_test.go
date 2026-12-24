@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 )
 
 // This file documents how @defer interacts with errors, mirroring the reference
@@ -950,4 +956,607 @@ func TestDefer_NestedChildren_OneDeadOneLive(t *testing.T) {
 	// exactly one terminal frame.
 	assert.Equal(t, 1, strings.Count(all, `"hasNext":false`))
 	require.True(t, w.complete)
+}
+
+// A transport can time out before the request timer publishes Err.
+type requestDeadline struct {
+	context.Context
+
+	at time.Time
+}
+
+func (d requestDeadline) Deadline() (time.Time, bool) { return d.at, true }
+
+type onDeadlineCheck struct {
+	context.Context
+
+	check func()
+}
+
+func (c onDeadlineCheck) Deadline() (time.Time, bool) {
+	c.check()
+	return c.Context.Deadline()
+}
+
+const (
+	initialDeferFrame  = `{"data":{},"pending":[{"id":"1","path":[]}],"hasNext":true}`
+	parallelDeferFrame = `{"data":{},"pending":[{"id":"1","path":[]},{"id":"2","path":[]}],"hasNext":true}`
+	deadlineDeferFrame = `{"completed":[{"id":"1","errors":[{"message":"context deadline exceeded"}]}],"hasNext":false}`
+)
+
+func parallelDeferResponse(a, b *DeferFetchGroup) *GraphQLDeferResponse {
+	response := minimalDeferResponse([]*DeferFetchGroup{a, b}, map[int]DeferDescriptor{1: {ID: 1}, 2: {ID: 2}})
+	response.DeferTree = DeferParallel(DeferSingle(a), DeferSingle(b))
+	return response
+}
+
+func requireDeadlineFrames(t *testing.T, w *testDeferWriter) {
+	t.Helper()
+	require.Equal(t, []string{initialDeferFrame, deadlineDeferFrame}, w.payloads)
+	require.Equal(t, []bool{false, true}, w.finals)
+	require.Zero(t, w.buf.Len())
+	require.True(t, w.complete)
+}
+
+func requireOnlyInitialFrame(t *testing.T, w *testDeferWriter) {
+	t.Helper()
+	require.Equal(t, []string{initialDeferFrame}, w.payloads)
+	require.Equal(t, []bool{false}, w.finals)
+	require.Zero(t, w.buf.Len())
+	require.True(t, w.complete)
+}
+
+type afterDeferFlush struct {
+	testDeferWriter
+
+	after func(int)
+}
+
+func (w *afterDeferFlush) Flush(final bool) error {
+	err := w.testDeferWriter.Flush(final)
+	w.after(len(w.finals))
+	return err
+}
+
+func TestDefer_RequestCanceledAfterInitialFrame(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := NewContext(ctx)
+	req.SetFieldValueRenderer(createTestFieldValueRenderer(func(*Context, FieldValue, io.Writer) error {
+		t.Error("rendered a deferred field after cancellation")
+		return context.Canceled
+	}))
+	source := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+		t.Error("started a fetch after cancellation")
+		return []byte(`{"data":{"f1":"value"}}`), nil
+	})
+	group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, source, "{}")}
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, &FieldInfo{Name: "f1"}, group)
+	w := &afterDeferFlush{after: func(int) { cancel() }}
+	_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+	require.ErrorIs(t, err, context.Canceled)
+	requireOnlyInitialFrame(t, &w.testDeferWriter)
+}
+
+func TestDefer_RequestCanceledDuringFetch(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	source := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+		cancel()
+		return nil, context.Canceled
+	})
+	group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, source, "{}")}
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, group)
+	w := &testDeferWriter{}
+	req := NewContext(ctx)
+	_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+	require.ErrorIs(t, req.SubgraphErrors(), context.Canceled)
+	require.ErrorIs(t, err, context.Canceled)
+	requireOnlyInitialFrame(t, w)
+}
+
+func TestDefer_RequestCanceledWithHardFetchError(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := NewContext(ctx)
+	req.RateLimitOptions.Enable = true
+	req.SetRateLimiter(&testRateLimiter{allowFn: func(*Context, *FetchInfo, json.RawMessage) (*RateLimitDeny, error) {
+		cancel()
+		return nil, io.ErrUnexpectedEOF
+	}})
+	group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, FakeDataSource(`{}`), "{}")}
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, group)
+	w := &testDeferWriter{}
+	_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+	require.ErrorIs(t, err, context.Canceled)
+	requireOnlyInitialFrame(t, w)
+}
+
+func TestDefer_RequestDeadlineInFuture(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, simpleGroup(1, `{"f1":"value"}`))
+	w := &testDeferWriter{}
+	_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		initialDeferFrame,
+		`{"incremental":[{"data":{"f1":"value"},"id":"1"}],"completed":[{"id":"1"}],"hasNext":false}`,
+	}, w.payloads)
+	require.Equal(t, []bool{false, true}, w.finals)
+	require.True(t, w.complete)
+}
+
+func TestDefer_RequestDeadlineDuringFetch(t *testing.T) {
+	t.Parallel()
+	source := parallelLoad(func(ctx context.Context, _ http.Header, _ []byte) ([]byte, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, source, "{}")}
+	response := rootDeferResponse(&String{Path: []string{"f1"}, Nullable: true}, nil, group)
+	w := &testDeferWriter{}
+	r := newResolver(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	req := NewContext(ctx)
+	info, err := r.ResolveGraphQLDeferResponse(req, response, w)
+	require.NoError(t, err)
+	require.NotNil(t, info)
+	requireDeadlineFrames(t, w)
+	require.ErrorIs(t, req.SubgraphErrors(), context.DeadlineExceeded)
+	require.EqualError(t, req.SubgraphErrors(), "context deadline exceeded\nFailed to fetch from Subgraph 'source1'.")
+}
+
+func TestDefer_RequestDeadlineDuringRender(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := requestDeadline{t.Context(), time.Now().Add(time.Second)}
+		req := NewContext(ctx)
+		req.SetFieldValueRenderer(createTestFieldValueRenderer(func(_ *Context, value FieldValue, out io.Writer) error {
+			time.Sleep(time.Second)
+			_, err := out.Write(value.Data)
+			return err
+		}))
+		response := rootDeferResponse(&String{Path: []string{"f1"}}, &FieldInfo{Name: "f1"}, simpleGroup(1, `{"f1":"value"}`))
+		w := &testDeferWriter{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+		require.NoError(t, err)
+		requireDeadlineFrames(t, w)
+	})
+}
+
+type failDeferFlush struct {
+	testDeferWriter
+
+	failed bool
+}
+
+func (w *failDeferFlush) Flush(final bool) error {
+	if len(w.finals) > 0 && !w.failed {
+		w.failed = true
+		return io.ErrClosedPipe
+	}
+	return w.testDeferWriter.Flush(final)
+}
+
+type onDeferWrite struct {
+	testDeferWriter
+
+	after func()
+	err   error
+}
+
+func (w *onDeferWrite) Write(p []byte) (int, error) {
+	if len(w.finals) > 0 && w.err != nil {
+		err := w.err
+		w.err = nil
+		return 0, err
+	}
+	n, err := w.testDeferWriter.Write(p)
+	if len(w.finals) > 0 && w.after != nil {
+		w.after()
+		w.after = nil
+	}
+	return n, err
+}
+
+func TestDefer_RequestWriteFailure(t *testing.T) {
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, simpleGroup(1, `{"f1":"value"}`))
+	t.Run("deadline frame", func(t *testing.T) {
+		w := &onDeferWrite{err: io.ErrClosedPipe}
+		ctx := requestDeadline{t.Context(), time.Unix(1, 0)}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.ErrorIs(t, err, io.ErrClosedPipe)
+		requireOnlyInitialFrame(t, &w.testDeferWriter)
+	})
+	t.Run("deadline frame flush", func(t *testing.T) {
+		w := &failDeferFlush{}
+		ctx := requestDeadline{t.Context(), time.Unix(1, 0)}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.ErrorIs(t, err, io.ErrClosedPipe)
+		require.Equal(t, []string{initialDeferFrame}, w.payloads)
+		require.Equal(t, []bool{false}, w.finals)
+		require.Equal(t, deadlineDeferFrame, w.buf.String())
+		require.True(t, w.complete)
+	})
+	t.Run("hard fetch error", func(t *testing.T) {
+		req := NewContext(t.Context())
+		req.RateLimitOptions.Enable = true
+		req.SetRateLimiter(&deferTestRateLimiter{errOnDataSourceID: "source1"})
+		group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, FakeDataSource(`{}`), "{}")}
+		response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, group)
+		w := &onDeferWrite{err: io.ErrClosedPipe}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+		require.ErrorIs(t, err, io.ErrClosedPipe)
+		requireOnlyInitialFrame(t, &w.testDeferWriter)
+	})
+	t.Run("writer deadline on live request", func(t *testing.T) {
+		w := &onDeferWrite{err: context.DeadlineExceeded}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(t.Context()), response, w)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		requireOnlyInitialFrame(t, &w.testDeferWriter)
+	})
+	for _, tc := range []struct {
+		name           string
+		writeErr       error
+		hardFetchError bool
+	}{
+		{"parallel writer deadline", context.DeadlineExceeded, false},
+		{"parallel closed pipe", io.ErrClosedPipe, false},
+		{"parallel hard fetch error", io.ErrClosedPipe, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := NewContext(t.Context())
+			if tc.hardFetchError {
+				req.RateLimitOptions.Enable = true
+				req.SetRateLimiter(&testRateLimiter{allowFn: func(*Context, *FetchInfo, json.RawMessage) (*RateLimitDeny, error) {
+					return nil, io.ErrUnexpectedEOF
+				}})
+			}
+			a := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, FakeDataSource(`{"data":{"f1":"a"}}`), "a")}
+			b := &DeferFetchGroup{DeferID: 2, Fetches: parallelNode(2, FakeDataSource(`{"data":{"f2":"b"}}`), "b")}
+			w := &onDeferWrite{err: tc.writeErr}
+			_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, parallelDeferResponse(a, b), w)
+			assert.ErrorIs(t, err, tc.writeErr)
+			require.Equal(t, []string{parallelDeferFrame}, w.payloads)
+			require.Equal(t, []bool{false}, w.finals)
+			require.Zero(t, w.buf.Len())
+			require.True(t, w.complete)
+		})
+	}
+	t.Run("parallel flush", func(t *testing.T) {
+		response := parallelDeferResponse(simpleGroup(1, `{"f1":"a"}`), simpleGroup(2, `{"f2":"b"}`))
+		w := &failDeferFlush{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(t.Context()), response, w)
+		assert.ErrorIs(t, err, io.ErrClosedPipe)
+		require.Equal(t, []string{parallelDeferFrame}, w.payloads)
+		require.Equal(t, []bool{false}, w.finals)
+		require.Contains(t, []string{
+			`{"incremental":[{"data":{"f1":"a"},"id":"1"}],"completed":[{"id":"1"}],"hasNext":true}`,
+			`{"incremental":[{"data":{"f2":"b"},"id":"2"}],"completed":[{"id":"2"}],"hasNext":true}`,
+		}, w.buf.String())
+		require.True(t, w.complete)
+	})
+	t.Run("parallel deadline before writer failure", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			// The parallel node checks first. Hold one child at its entry
+			// check so it can report expiry without taking the render lock.
+			var checks atomic.Int32
+			req := NewContext(onDeadlineCheck{ctx, func() {
+				if checks.Add(1) == 2 {
+					<-ctx.Done()
+				}
+			}})
+			response := parallelDeferResponse(simpleGroup(1, `{"f1":"a"}`), simpleGroup(2, `{"f2":"b"}`))
+			w := &onDeferWrite{}
+			w.after = func() {
+				// Fail the next write after the other branch has exited.
+				if !assert.GreaterOrEqual(t, checks.Load(), int32(2)) {
+					return
+				}
+				<-ctx.Done()
+				synctest.Wait()
+				w.err = io.ErrClosedPipe
+			}
+			_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+			require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+			assert.ErrorIs(t, err, io.ErrClosedPipe)
+			require.Equal(t, []string{parallelDeferFrame}, w.payloads)
+			require.Equal(t, []bool{false}, w.finals)
+			require.Equal(t, "{", w.buf.String())
+			require.True(t, w.complete)
+		})
+	})
+}
+
+func TestDefer_RequestDeadlineExpired(t *testing.T) {
+	source := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+		t.Error("started a fetch after expiry")
+		return nil, context.DeadlineExceeded
+	})
+	group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, source, "{}")}
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, group)
+	t.Run("cancellation takes precedence", func(t *testing.T) {
+		parent, cancel := context.WithCancel(t.Context())
+		cancel()
+		ctx := requestDeadline{parent, time.Unix(1, 0)}
+		w := &testDeferWriter{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.ErrorIs(t, err, context.Canceled)
+		requireOnlyInitialFrame(t, w)
+	})
+	t.Run("canceled while checking elapsed deadline", func(t *testing.T) {
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx := onDeadlineCheck{requestDeadline{parent, time.Unix(1, 0)}, cancel}
+		w := &testDeferWriter{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.ErrorIs(t, err, context.Canceled)
+		requireOnlyInitialFrame(t, w)
+	})
+	t.Run("before the timer fires", func(t *testing.T) {
+		ctx := requestDeadline{t.Context(), time.Unix(1, 0)}
+		w := &testDeferWriter{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.NoError(t, ctx.Err())
+		require.NoError(t, err)
+		requireDeadlineFrames(t, w)
+	})
+	t.Run("after the timer fires", func(t *testing.T) {
+		ctx, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+		defer cancel()
+		w := &testDeferWriter{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.NoError(t, err)
+		requireDeadlineFrames(t, w)
+	})
+}
+
+func TestDefer_RequestDeadlineExpiredInParallel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := requestDeadline{t.Context(), time.Now().Add(time.Second)}
+		source := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+			time.Sleep(time.Second)
+			return []byte(`{"data":{"f1":"a","f2":"b"}}`), nil
+		})
+		a := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, source, "a")}
+		b := &DeferFetchGroup{DeferID: 2, Fetches: parallelNode(2, source, "b")}
+		response := parallelDeferResponse(a, b)
+		w := &testDeferWriter{}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.NoError(t, ctx.Err())
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			parallelDeferFrame,
+			`{"completed":[{"id":"1","errors":[{"message":"context deadline exceeded"}]},{"id":"2","errors":[{"message":"context deadline exceeded"}]}],"hasNext":false}`,
+		}, w.payloads)
+		require.Equal(t, []bool{false, true}, w.finals)
+		require.Zero(t, w.buf.Len())
+		require.True(t, w.complete)
+	})
+}
+
+func TestDefer_RequestDeadlineDuringParallelWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		started := make(chan struct{})
+		a := parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+			<-started
+			return []byte(`{"data":{"f1":"a"}}`), nil
+		})
+		b := parallelLoad(func(ctx context.Context, _ http.Header, _ []byte) ([]byte, error) {
+			close(started)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		response := parallelDeferResponse(
+			&DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, a, "a")},
+			&DeferFetchGroup{DeferID: 2, Fetches: parallelNode(2, b, "b")},
+		)
+		w := &onDeferWrite{after: func() {
+			assert.NoError(t, ctx.Err())
+			<-ctx.Done()
+		}}
+		req := NewContext(ctx)
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+		require.NoError(t, err)
+		require.ErrorIs(t, req.SubgraphErrors(), context.DeadlineExceeded)
+		require.Equal(t, []string{
+			parallelDeferFrame,
+			`{"incremental":[{"data":{"f1":"a"},"id":"1"}],"completed":[{"id":"1"}],"hasNext":true}`,
+			`{"completed":[{"id":"2","errors":[{"message":"context deadline exceeded"}]}],"hasNext":false}`,
+		}, w.payloads)
+		require.Equal(t, []bool{false, false, true}, w.finals)
+		require.Zero(t, w.buf.Len())
+		require.True(t, w.complete)
+	})
+}
+
+func TestDefer_RequestDeadlineAfterParent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := requestDeadline{t.Context(), time.Now().Add(time.Second)}
+		parent := simpleGroup(1, `{"f1":"a"}`)
+		child := &DeferFetchGroup{DeferID: 2, Fetches: parallelNode(2, parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+			t.Error("fetched a child after expiry")
+			return nil, context.DeadlineExceeded
+		}), "{}")}
+		response := minimalDeferResponse([]*DeferFetchGroup{parent, child}, map[int]DeferDescriptor{
+			1: {ID: 1}, 2: {ID: 2, ParentID: 1}, 3: {ID: 3, ParentID: 2},
+		})
+		response.DeferTree = DeferSequence(DeferSingle(parent), DeferSequence(DeferSingle(child), DeferSingle(simpleGroup(3, `{}`))))
+		w := &afterDeferFlush{after: func(n int) {
+			if n == 2 {
+				time.Sleep(time.Second)
+			}
+		}}
+		_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(NewContext(ctx), response, w)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			initialDeferFrame,
+			`{"incremental":[{"data":{"f1":"a"},"id":"1"}],"completed":[{"id":"1"}],"pending":[{"id":"2","path":[]}],"hasNext":true}`,
+			`{"completed":[{"id":"2","errors":[{"message":"context deadline exceeded"}]}],"hasNext":false}`,
+		}, w.payloads)
+		require.Equal(t, []bool{false, false, true}, w.finals)
+		require.Zero(t, w.buf.Len())
+		require.True(t, w.complete)
+	})
+}
+
+// SetMany runs after the loader has merged its result and released the data
+// lock. Rendezvous here so both siblings finish fetching before either renders.
+type deferFetchBarrier struct {
+	*testCache
+
+	ready chan struct{}
+	met   bool
+}
+
+func (b *deferFetchBarrier) SetMany(ctx context.Context, _ []caching.Item) error {
+	select {
+	case b.ready <- struct{}{}:
+		b.met = true
+	case <-b.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
+}
+
+func TestDefer_RequestCanceledInParallel(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req := NewContext(ctx)
+	barrier := &deferFetchBarrier{testCache: newTestCache(), ready: make(chan struct{})}
+	req.SetResponseCache(ResponseCacheOptions{Store: barrier, DefaultTTL: time.Minute})
+	group := func(id int, body string) *DeferFetchGroup {
+		node := parallelNode(id, cachedDataSource{body: body}, "{}")
+		node.Item.Fetch.(*SingleFetch).DataSourceIdentifier = graphqlDataSourceIdentifier
+		return &DeferFetchGroup{DeferID: id, Fetches: node}
+	}
+	a, b := group(1, `{"data":{"f1":"a"}}`), group(2, `{"data":{"f2":"b"}}`)
+	response := parallelDeferResponse(a, b)
+	for _, field := range response.Response.Data.Fields {
+		field.Info = &FieldInfo{Name: string(field.Name)}
+	}
+	var rendered []string
+	req.SetFieldValueRenderer(createTestFieldValueRenderer(func(_ *Context, value FieldValue, out io.Writer) error {
+		rendered = append(rendered, value.Name)
+		_, err := out.Write(value.Data)
+		return err
+	}))
+	w := &afterDeferFlush{after: func(n int) {
+		if n == 2 {
+			// Let the other sibling reach the render lock before canceling.
+			runtime.Gosched()
+			cancel()
+		}
+	}}
+	_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+	require.ErrorIs(t, err, context.Canceled)
+	require.True(t, barrier.met)
+	require.Len(t, rendered, 1)
+	want := map[string]string{
+		"f1": `{"incremental":[{"data":{"f1":"a"},"id":"1"}],"completed":[{"id":"1"}],"hasNext":true}`,
+		"f2": `{"incremental":[{"data":{"f2":"b"},"id":"2"}],"completed":[{"id":"2"}],"hasNext":true}`,
+	}
+	require.Equal(t, []string{
+		parallelDeferFrame,
+		want[rendered[0]],
+	}, w.payloads)
+	require.Equal(t, []bool{false, false}, w.finals)
+	require.Zero(t, w.buf.Len())
+	require.True(t, w.complete)
+}
+
+func TestDefer_RequestCanceledDuringRender(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := NewContext(ctx)
+	req.SetFieldValueRenderer(createTestFieldValueRenderer(func(_ *Context, value FieldValue, out io.Writer) error {
+		cancel()
+		_, err := out.Write(value.Data)
+		return err
+	}))
+	response := rootDeferResponse(&String{Path: []string{"f1"}}, &FieldInfo{Name: "f1"}, simpleGroup(1, `{"f1":"value"}`))
+	w := &testDeferWriter{}
+	_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+	require.ErrorIs(t, err, context.Canceled)
+	requireOnlyInitialFrame(t, w)
+}
+
+func TestDefer_RequestCanceledBeforeFlush(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		fetchErr error
+		buffered string
+	}{
+		{"data", nil, `{"incremental":[{"data":{"f1":"value"},"id":"1"}],"completed":[{"id":"1"}],"hasNext":false}`},
+		{"hard fetch error", io.ErrUnexpectedEOF, `{"completed":[{"id":"1","errors":[{"message":"unexpected EOF"}]}],"hasNext":false}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req := NewContext(ctx)
+			req.RateLimitOptions.Enable = true
+			req.SetRateLimiter(&testRateLimiter{allowFn: func(*Context, *FetchInfo, json.RawMessage) (*RateLimitDeny, error) {
+				return nil, tc.fetchErr
+			}})
+			group := &DeferFetchGroup{DeferID: 1, Fetches: parallelNode(1, FakeDataSource(`{"data":{"f1":"value"}}`), "{}")}
+			response := rootDeferResponse(&String{Path: []string{"f1"}}, nil, group)
+			w := &onDeferWrite{after: cancel}
+			_, err := newResolver(t.Context()).ResolveGraphQLDeferResponse(req, response, w)
+			require.ErrorIs(t, err, context.Canceled)
+			require.Equal(t, []string{initialDeferFrame}, w.payloads)
+			require.Equal(t, []bool{false}, w.finals)
+			require.Equal(t, tc.buffered, w.buf.String())
+			require.True(t, w.complete)
+		})
+	}
+}
+
+func BenchmarkDeferRequestDeadline(b *testing.B) {
+	live, cancel := context.WithTimeout(b.Context(), time.Hour)
+	defer cancel()
+	canceled, stop := context.WithCancel(live)
+	stop()
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		wantErr error
+	}{
+		{"live", live, nil},
+		{"expired", requestDeadline{live, time.Unix(1, 0)}, nil},
+		{"canceled", canceled, context.Canceled},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			r := newResolver(b.Context())
+			response := benchDeferResponse(4, 8)
+			w := &benchDeferWriter{}
+			resolve := func() {
+				_, err := r.ResolveGraphQLDeferResponse(NewContext(tc.ctx), response, w)
+				if err != nil && !errors.Is(err, tc.wantErr) {
+					b.Fatal(err)
+				}
+			}
+			resolve()
+			w.bytes = 0
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				resolve()
+			}
+			b.ReportMetric(float64(w.bytes)/float64(b.N), "flushed-B/op")
+		})
+	}
 }

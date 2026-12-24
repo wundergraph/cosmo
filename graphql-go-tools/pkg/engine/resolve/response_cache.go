@@ -861,7 +861,7 @@ func (l *Loader) responseCacheCollectMultiEntity(prepared *preparedFetch, respon
 		if !entry.sentCacheable() {
 			continue
 		}
-		if errs := entryErrors[i]; astjson.ValueIsNonNull(errs) && len(errs.GetArray()) > 0 {
+		if entryErrors != nil && len(entryErrors[i].GetArray()) > 0 {
 			storeDecision = min(storeDecision, caching.StoreDecisionResponseErrors)
 			continue
 		}

@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
+	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/buger/jsonparser"
 	"github.com/cespare/xxhash/v2"
@@ -56,6 +58,18 @@ type DirectLoaderHooks interface {
 	LoaderHooks
 	DirectMetricsOnly() bool
 	OnDirectFinished(ctx context.Context, ds DataSourceInfo, statusCode int, latency time.Duration, err error)
+}
+
+// StatusLoaderHooks lets a hook receive just the status and fetch error after merge.
+// Direct metrics take precedence when enabled.
+type StatusLoaderHooks interface {
+	LoaderHooks
+	// RequiresResponseInfo selects only the completion callback. True selects
+	// OnFinished. False selects OnFinishedStatus unless tracing, uploads or
+	// response caching require OnFinished. OnLoad, InjectResponseContext and
+	// the HTTP transport are unchanged.
+	RequiresResponseInfo() bool
+	OnFinishedStatus(ctx context.Context, ds DataSourceInfo, statusCode int, err error)
 }
 
 type DataSourceInfo struct {
@@ -176,6 +190,7 @@ type result struct {
 	batchStats [][]*astjson.Value
 
 	// Group the outcome flags so the hook state fits in the same allocation.
+	privateBody           bool
 	fetchSkipped          bool
 	batchMerged           bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
 	authorizationRejected bool
@@ -257,10 +272,26 @@ func (r *result) parsedResponse(l *Loader) (*astjson.Value, error) {
 		return r.multi.response, nil
 	}
 	if r.parsed == nil {
-		parsed, err := astjson.ParseBytesWithArena(l.jsonArena, r.out)
+		// Skip a second full-size copy for a large private snapshot. The
+		// loader hands the GC root to the renderer before returning to the pool.
+		var parsed *astjson.Value
+		var err error
+		if l.retainBody && r.privateBody && l.responseBody == nil && len(r.out) > 32<<10 {
+			if l.rows.plan != nil && len(r.out) >= 64<<10 {
+				parsed, err = l.rows.parse(l.jsonArena, r.out)
+			} else {
+				parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
+			}
+			if err == nil {
+				l.responseBody = r.out
+			}
+		} else {
+			parsed, err = astjson.ParseBytesWithArena(l.jsonArena, r.out)
+		}
 		if err != nil {
 			return nil, err
 		}
+		l.countResponseBytes(len(r.out))
 		r.parsed = parsed
 	}
 	return r.parsed, nil
@@ -308,6 +339,11 @@ func IsIntrospectionDataSource(dataSourceID string) bool {
 }
 
 type Loader struct {
+	// Only loaders borrowed for parallel fetch trees can reuse workers.
+	workerPool *parallelLoaderPool
+	workers    *parallelWorkers
+	workerJoin parallelJoin
+
 	// dataBuffer holds the shared response tree and its concurrency guard.
 	dataBuffer *DataBuffer
 
@@ -318,8 +354,8 @@ type Loader struct {
 	authorization *FieldAuthorization
 
 	// errors accumulates fetch-time errors for this Loader instance.
-	// Each parallel defer group gets its own Loader (via NewLoader) and so its
-	// own errors. All writes happen under dataBuffer.Lock() (arena not thread-safe).
+	// Each parallel defer group borrows its own Loader and so has its own errors.
+	// All writes happen under dataBuffer.Lock() (arena not thread-safe).
 	errors *astjson.Value
 
 	// subgraphErrors accumulates this Loader's subgraph errors, keyed by subgraph
@@ -338,6 +374,13 @@ type Loader struct {
 	// and apolloCompatibilityValueCompletionInExtensions is enabled.
 	// Read back by the caller after ResolveFetchNode.
 	skipValueCompletion bool
+	responseBytes       int
+	rows                rowProjection
+
+	// Single-pass renders can keep one private body alive until the tree
+	// has been serialized. Other users need self-contained arena values.
+	retainBody   bool
+	responseBody []byte
 
 	// Apollo compatibility flags — copied from ResolvableOptions in NewLoader.
 	// Replaces reading l.resolvable.options at fetch time.
@@ -401,11 +444,17 @@ func (l *Loader) Free() {
 	l.taintedObjs = nil
 	l.erroredFetchIDs = nil
 	l.subgraphErrors = nil
+	l.retainBody = false
+	if l.rows.plan != nil {
+		l.rows.release()
+	}
 	// Init also resets these results. Clear them here so idle loaders
 	// don't retain request or arena memory in the pool.
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
+	l.responseBytes = 0
+	l.responseBody = nil
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -420,6 +469,8 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
+	l.responseBytes = 0
+	l.responseBody = nil
 	l.subgraphErrors = nil
 	l.ctx = ctx
 	l.info = responseInfo
@@ -445,24 +496,160 @@ type parallelScope struct {
 	cancel context.CancelFunc
 }
 
-// Each prepared sibling owns its scratch through merge and cache writes.
-// The request context, response bytes and entity signals can outlive it.
-var parallelFetchPool = sync.Pool{
-	New: func() any { return &preparedFetch{res: &result{}} },
+// Groups share cancellation but join their own workers. When the caller
+// needs individual results to start dependent loads, it uses a channel.
+type parallelJoin struct {
+	pending sync.WaitGroup
+	errOnce sync.Once
+	err     error
 }
 
-func (s *parallelScope) complete(done chan<- error, prepared *preparedFetch, err error) {
+func (j *parallelJoin) wait() error {
+	j.pending.Wait()
+	return j.err
+}
+
+// Each prepared sibling owns its scratch through merge and cache writes.
+// The request context, response bytes and entity signals can outlive it.
+type parallelTask struct {
+	run      func()
+	loader   *Loader
+	node     *FetchTreeNode
+	scope    *parallelScope
+	done     chan<- *parallelTask
+	join     *parallelJoin
+	err      error
+	prepared preparedFetch
+}
+
+var parallelTaskPool = sync.Pool{
+	New: func() any { return &parallelTask{prepared: preparedFetch{res: &result{}}} },
+}
+
+func acquireParallelTask() *parallelTask {
+	task := parallelTaskPool.Get().(*parallelTask)
+	// Reuse the same closure for every launch of this task.
+	if task.run == nil {
+		task.run = func() {
+			// Report completion even if a source exits the goroutine with runtime.Goexit.
+			defer task.complete()
+			pprof.SetGoroutineLabels(task.scope.ctx)
+			switch {
+			case task.prepared.barrier != nil:
+				task.err = task.resolveEarly()
+			case task.prepared.item != nil:
+				task.err = task.loader.resolvePrepared(task.scope.ctx, &task.prepared)
+			default:
+				task.err = task.loader.resolveFetchNode(task.node, task.scope)
+			}
+		}
+	}
+	return task
+}
+
+const maxWorkersPerLoader = 8
+
+// A loader has one sender at a time, even in a nested group. The data
+// lock serializes preparation and dispatch. Workers can exit concurrently.
+type parallelWorkers struct {
+	jobs  chan *parallelTask
+	done  <-chan struct{}
+	stop  context.CancelFunc
+	count atomic.Int32
+	timer *time.Timer
+	idle  bool
+}
+
+// A busy worker may itself be waiting for this branch. Hand off only to
+// a waiting goroutine, and never limit the number of in-flight loads.
+func (t *parallelTask) start() {
+	l := t.loader
+	if pool := l.workerPool; pool != nil {
+		w := l.workers
+		if w == nil || (w.idle && !w.timer.Stop()) {
+			// A fired timer owns the old cancel function, even if its callback
+			// has not run yet. Give the next workers a separate lifetime.
+			ctx, stop := context.WithCancel(pool.ctx)
+			w = &parallelWorkers{jobs: make(chan *parallelTask), done: ctx.Done(), stop: stop}
+			l.workers = w
+		}
+		w.idle = false
+		select {
+		case w.jobs <- t:
+			return
+		default:
+		}
+		if w.count.Load() < maxWorkersPerLoader && pool.reserve() {
+			w.count.Add(1)
+			go w.serve(t, pool)
+			return
+		}
+	}
+	go t.run()
+}
+
+// All tasks have joined. Share one timer across the loader, and leave
+// its deadline alone if this request did no parallel work.
+func (l *Loader) parkWorkers() {
+	if w := l.workers; w != nil && !w.idle {
+		w.idle = true
+		if w.timer == nil {
+			w.timer = time.AfterFunc(time.Second, w.stop)
+		} else {
+			w.timer.Reset(time.Second)
+		}
+	}
+}
+
+func (w *parallelWorkers) serve(t *parallelTask, pool *parallelLoaderPool) {
+	// Data sources may call runtime.Goexit.
+	defer pool.live.Add(-1)
+	defer w.count.Add(-1)
+	for {
+		t.run()
+		// Completion may already have returned t to its pool.
+		pprof.SetGoroutineLabels(context.Background())
+		select {
+		case t = <-w.jobs:
+		case <-w.done:
+			return
+		}
+	}
+}
+
+func (t *parallelTask) complete() {
 	// Processing errors discard the response. Ordinary subgraph failures
 	// are merged into the response and report a nil processing error.
-	if err != nil {
-		s.cancel()
+	if t.err != nil {
+		t.scope.cancel()
 	}
-	if prepared != nil {
-		*prepared.res = result{}
-		*prepared = preparedFetch{res: prepared.res}
-		parallelFetchPool.Put(prepared)
+	if t.done != nil {
+		t.done <- t
+		return
 	}
-	done <- err
+	// Save the join before releasing the task. Another worker can
+	// reuse the task as soon as it returns to the pool.
+	join := t.join
+	if err := t.release(); err != nil {
+		join.errOnce.Do(func() { join.err = err })
+	}
+	join.pending.Done()
+}
+
+func (t *parallelTask) release() error {
+	err := t.err
+	*t.prepared.res = result{}
+	*t = parallelTask{run: t.run, prepared: preparedFetch{res: t.prepared.res}}
+	parallelTaskPool.Put(t)
+	return err
+}
+
+func (l *Loader) newParallelScope() *parallelScope {
+	ctx, cancel := context.WithCancel(l.ctx.ctx)
+	return &parallelScope{ctx: ctx, cancel: func() {
+		l.siblingsCanceled.Store(true)
+		cancel()
+	}}
 }
 
 func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) error {
@@ -481,45 +668,50 @@ func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) err
 		if scope == nil {
 			// Only failures cancel the group. After success, hooks and sources
 			// may keep their contexts until the request ends.
-			ctx, cancel := context.WithCancel(l.ctx.ctx)
-			scope = &parallelScope{ctx: ctx, cancel: func() {
-				l.siblingsCanceled.Store(true)
-				cancel()
-			}}
+			scope = l.newParallelScope()
+			// Only the outer group has exclusive use of the loader's join.
+			// Nested groups must still wait independently.
+			if l.workerPool != nil {
+				return l.resolveParallel(node.ChildNodes, scope, &l.workerJoin)
+			}
 		}
-		return l.resolveParallel(node.ChildNodes, scope)
+		return l.resolveParallel(node.ChildNodes, scope, new(parallelJoin))
 	default:
 		return nil
 	}
 }
 
-func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope) error {
-	done := make(chan error, len(nodes))
-	l.startParallel(nodes, scope, done)
-
-	// Join every worker before releasing the loader, even after cancellation.
-	var firstErr error
-	for range nodes {
-		if err := <-done; err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return errors.WithStack(firstErr)
+func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope, join *parallelJoin) (err error) {
+	// Join even if preparation panics or calls runtime.Goexit.
+	defer func() {
+		err = errors.WithStack(join.wait())
+		*join = parallelJoin{}
+	}()
+	l.startParallel(nodes, scope, nil, join)
+	return nil
 }
 
-func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan error) {
+// Supply either a channel for individual completions or a join for the group.
+func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan *parallelTask, join *parallelJoin) {
+	if join != nil {
+		join.pending.Add(len(nodes))
+	}
 	// Prepare sibling inputs under one lock. Each load can start immediately,
 	// but merges wait until all sibling inputs here are ready.
 	started, completed := 0, false
 	l.dataBuffer.Lock()
 	defer func() {
-		// Workers need the lock to merge. If preparation panics or calls
-		// runtime.Goexit, resolveParallel won't get to wait for them.
+		// Workers need the lock to merge. On an early exit, cancel them
+		// before the caller waits and account for any unstarted tasks.
 		l.dataBuffer.Unlock()
 		if !completed {
 			scope.cancel()
+			if join != nil {
+				join.pending.Add(started - len(nodes))
+				return
+			}
 			for range started {
-				<-done
+				_ = (<-done).release()
 			}
 		}
 	}()
@@ -528,38 +720,43 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 	// Each completed iteration has either queued a result or started a worker.
 	for ; started < len(nodes); started++ {
 		node := nodes[started]
-		var prepared *preparedFetch
+		task := acquireParallelTask()
+		task.loader, task.node, task.scope = l, node, scope
+		task.done, task.join = done, join
 		if node != nil && node.Kind == FetchTreeNodeKindSingle {
-			scratch := parallelFetchPool.Get().(*preparedFetch)
-			var err error
-			prepared, err = l.preparePhaseLocked(node.Item, scratch)
+			prepared, err := l.preparePhaseLocked(node.Item, &task.prepared)
 			if prepared == nil {
-				scope.complete(done, scratch, err)
+				task.err = err
+				task.complete()
 				continue
 			}
 			if prepared.res.reuse != nil {
-				producers.connect(prepared, nodes[started+1:])
+				producers.connect(prepared, nodes[started+1:], l.entities)
 			}
 		}
-		go l.resolveParallelBranch(node, prepared, scope, done)
+		// Limit the cost of waking parked workers in wide groups. Start
+		// the remaining siblings directly, without probing the channel.
+		if started < maxWorkersPerLoader {
+			task.start()
+		} else {
+			go task.run()
+		}
 	}
 	completed = true
 }
 
-func (l *Loader) resolveParallelBranch(node *FetchTreeNode, prepared *preparedFetch, scope *parallelScope, done chan<- error) {
-	// Report completion even if a source exits the goroutine with runtime.Goexit.
-	var err error
-	defer func() { scope.complete(done, prepared, err) }()
-	if prepared != nil {
-		err = l.resolvePrepared(scope.ctx, prepared)
-	} else {
-		err = l.resolveFetchNode(node, scope)
-	}
-}
-
 func (l *Loader) resolveSerial(nodes []*FetchTreeNode, scope *parallelScope) error {
-	for i := range nodes {
-		err := l.resolveFetchNode(nodes[i], scope)
+	for i := 0; i < len(nodes); i++ {
+		node := nodes[i]
+		if scope == nil && node != nil && node.overlap != nil &&
+			i+1 < len(nodes) && node.overlap.next == nodes[i+1] && l.canOverlap() {
+			if err := l.resolveOverlapping(node); err != nil {
+				return errors.WithStack(err)
+			}
+			i++
+			continue
+		}
+		err := l.resolveFetchNode(node, scope)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -701,6 +898,9 @@ func (l *Loader) loadPhase(ctx context.Context, prepared *preparedFetch) error {
 }
 
 func (l *Loader) mergePhase(prepared *preparedFetch) error {
+	if prepared.barrier != nil && !prepared.barrier.canMerge() {
+		return nil
+	}
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
 
@@ -750,11 +950,11 @@ func (l *Loader) resolvePrepared(ctx context.Context, prepared *preparedFetch) e
 	if state := prepared.res.reuse; state != nil && state.dependency != nil {
 		link := state.dependency
 		if link.producer {
-			defer close(link.done)
+			defer l.finishEntityProducer(link)
 		} else {
 			select {
-			case <-link.done:
-				l.retryEntityReuse(prepared)
+			case _, received := <-link.done:
+				l.retryEntityReuse(prepared, received)
 			case <-ctx.Done():
 				prepared.res.err = ctx.Err()
 				prepared.skipLoad = true
@@ -775,6 +975,7 @@ func (l *Loader) resolvePrepared(ctx context.Context, prepared *preparedFetch) e
 }
 
 type preparedFetch struct {
+	barrier    *mergeBarrier
 	item       *FetchItem
 	items      []*astjson.Value
 	res        *result
@@ -851,10 +1052,18 @@ func (l *Loader) recordErroredFetchIDLocked(item *FetchItem) {
 	l.erroredFetchIDs[dependencies.FetchID] = struct{}{}
 }
 
+func (l *Loader) canSkipResponseInfo() bool {
+	return !l.ctx.TracingOptions.Enable && l.ctx.Files == nil && !l.responseCacheEnabled()
+}
+
 func (l *Loader) callOnFinished(res *result) {
 	if res.directHooks != nil {
 		res.directHooks.OnDirectFinished(res.loaderHookContext, res.ds, res.statusCode, time.Since(res.directStart), res.subgraphError)
 	} else if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
+		if h, ok := l.ctx.LoaderHooks.(StatusLoaderHooks); ok && !h.RequiresResponseInfo() && l.canSkipResponseInfo() {
+			h.OnFinishedStatus(res.loaderHookContext, res.ds, res.statusCode, res.subgraphError)
+			return
+		}
 		l.ctx.LoaderHooks.OnFinished(res.loaderHookContext, res.ds, newResponseInfo(res))
 	}
 }
@@ -863,7 +1072,10 @@ func (l *Loader) callOnFinished(res *result) {
 // the error on res (for OnFinished) and in l.subgraphErrors, which appendSubgraphErrorsToContext later
 // merges into the Context.
 func (l *Loader) recordSubgraphError(res *result, errs ...error) {
-	joined := goerrors.Join(errs...)
+	joined := joinSubgraphErrors(errs...)
+	if joined == nil {
+		return
+	}
 	res.subgraphError = goerrors.Join(res.subgraphError, joined)
 	// The router takes a canceled request for a client that went away, and does not count it as failed.
 	// So a fetch that only the failure of another one canceled must not hide that failure.
@@ -873,7 +1085,7 @@ func (l *Loader) recordSubgraphError(res *result, errs ...error) {
 	if l.subgraphErrors == nil {
 		l.subgraphErrors = make(map[string]error)
 	}
-	l.subgraphErrors[res.ds.Name] = goerrors.Join(l.subgraphErrors[res.ds.Name], joined)
+	l.subgraphErrors[res.ds.Name] = joinSubgraphErrors(l.subgraphErrors[res.ds.Name], joined)
 }
 
 // appendSubgraphErrorsToContext merges this Loader's accumulated subgraph errors into the
@@ -1084,21 +1296,16 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		if goerrors.Is(res.err, ErrResponseCacheOnlyIfCached) {
 			reason = ErrResponseCacheOnlyIfCached.Error()
 		}
-		return l.renderErrorsFailedToFetch(fetchItem, res, reason)
+		l.renderErrorsFailedToFetch(fetchItem, res, reason)
+		return nil
 	}
 	if res.authorizationRejected {
-		err := l.renderAuthorizationRejectedErrors(fetchItem, res)
-		if err != nil {
-			return err
-		}
+		l.renderAuthorizationRejectedErrors(fetchItem, res)
 		l.setSkipErrors(res, items)
 		return nil
 	}
 	if res.rateLimitRejected {
-		err := l.renderRateLimitRejectedErrors(fetchItem, res)
-		if err != nil {
-			return err
-		}
+		l.renderRateLimitRejectedErrors(fetchItem, res)
 		l.setSkipErrors(res, items)
 		return nil
 	}
@@ -1108,18 +1315,19 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	// A multi entry served from the response cache has no bytes of its own: its
 	// entities are already in the document the parent handed it.
 	if len(res.out) == 0 && (res.multi == nil || res.multi.response == nil) {
-		return l.renderErrorsFailedToFetch(fetchItem, res, emptyGraphQLResponse)
+		l.renderErrorsFailedToFetch(fetchItem, res, emptyGraphQLResponse)
+		return nil
 	}
-	// astjson.ParseBytesWithArena copies bytes onto the arena internally,
-	// tying the byte lifecycle to the arena and preventing GC-related segfaults.
 	// Multi entries share a response parsed once by the parent.
 	response, err := res.parsedResponse(l)
 	if err != nil {
 		// Fall back to status code if parsing fails and non-2XX
 		if (res.statusCode > 0 && res.statusCode < 200) || res.statusCode >= 300 {
-			return l.renderErrorsStatusFallback(fetchItem, res, res.statusCode)
+			l.renderErrorsStatusFallback(fetchItem, res)
+			return nil
 		}
-		return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponse)
+		l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponse)
+		return nil
 	}
 
 	// Multi entries skip this: their parent multi fetch collects the extensions
@@ -1155,10 +1363,7 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 				}
 				if len(taintedIndices) > 0 {
 					// Override errors with generic error about missing deps.
-					err = l.renderErrorsFailedDeps(fetchItem, res)
-					if err != nil {
-						return errors.WithStack(err)
-					}
+					l.renderErrorsFailedDeps(fetchItem, res)
 				}
 				// Look for errors in the response and merge them into the "errors" array.
 				err = l.mergeErrors(res, fetchItem, responseErrors)
@@ -1184,13 +1389,15 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		// - Status code is not within the 2XX range
 		// We can fall back to a status code based error
 		if !hasErrors && ((res.statusCode > 0 && res.statusCode < 200) || res.statusCode >= 300) {
-			return l.renderErrorsStatusFallback(fetchItem, res, res.statusCode)
+			l.renderErrorsStatusFallback(fetchItem, res)
+			return nil
 		}
 
 		// If we didn't get any data nor errors, we return an error because the response is invalid
 		// Returning an error here also avoids the need to walk over it later.
 		if !hasErrors && !l.apolloCompatibilitySuppressFetchErrors {
-			return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			return nil
 		}
 
 		// we have no data but only errors
@@ -1206,7 +1413,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	if len(items) == 0 {
 		// If the data is set, it must be an object according to GraphQL over HTTP spec
 		if responseData.Type() != astjson.TypeObject {
-			return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+			return nil
 		}
 		// TODO: unclear why we doing this
 		l.dataBuffer.Set(responseData)
@@ -1235,12 +1443,14 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	}
 	batch := responseData.GetArray()
 	if batch == nil {
-		return l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+		l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
+		return nil
 	}
 
 	if res.batchStats != nil {
 		if len(res.batchStats) != len(batch) {
-			return l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, len(res.batchStats), len(batch)))
+			l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, len(res.batchStats), len(batch)))
+			return nil
 		}
 
 		for batchIndex, targets := range res.batchStats {
@@ -1265,7 +1475,8 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 	}
 
 	if batchCount, itemCount := len(batch), len(items); batchCount != itemCount {
-		return l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, itemCount, batchCount))
+		l.renderErrorsFailedToFetch(fetchItem, res, fmt.Sprintf(invalidBatchItemCount, itemCount, batchCount))
+		return nil
 	}
 
 	for i := range items {
@@ -1327,19 +1538,17 @@ func (l *Loader) renderErrorsInvalidInput(fetchItem *FetchItem) []byte {
 }
 
 func (l *Loader) appendSubgraphError(res *result, fetchItem *FetchItem, value *astjson.Value, values []*astjson.Value) error {
-	// print them into the buffer to be able to parse them
-	errorsJSON := value.MarshalTo(nil)
-	graphqlErrors := make([]GraphQLError, 0, len(values))
-	err := json.Unmarshal(errorsJSON, &graphqlErrors)
-	if err != nil {
-		return errors.WithStack(err)
+	graphqlErrors := make([]GraphQLError, len(values))
+	if !readGraphQLErrors(values, graphqlErrors) {
+		if err := json.Unmarshal(value.MarshalTo(nil), &graphqlErrors); err != nil {
+			return errors.WithStack(err)
+		}
 	}
 
 	subgraphError := NewSubgraphError(res.ds, fetchItem.ResponsePath, failedToFetchNoReason, res.statusCode)
-
-	for _, gqlError := range graphqlErrors {
-		gErr := gqlError
-		subgraphError.AppendDownstreamError(&gErr)
+	subgraphError.DownstreamErrors = make([]*GraphQLError, len(graphqlErrors))
+	for i := range graphqlErrors {
+		subgraphError.DownstreamErrors[i] = &graphqlErrors[i]
 	}
 
 	l.recordSubgraphError(res, res.err, subgraphError)
@@ -1384,10 +1593,7 @@ func (l *Loader) mergeErrors(res *result, fetchItem *FetchItem, value *astjson.V
 
 		l.optionallyOmitErrorFields(values)
 
-		// If enabled, add the extra http status error for Apollo Router compat
-		if err := l.addApolloRouterCompatibilityError(res); err != nil {
-			return err
-		}
+		l.appendSubrequestHTTPError(res)
 
 		if len(values) > 0 {
 			// Append the subgraph errors to the response payload
@@ -1412,10 +1618,7 @@ func (l *Loader) mergeErrors(res *result, fetchItem *FetchItem, value *astjson.V
 	}
 
 	// Wrap mode (default)
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, l.renderSubgraphBaseError(res.ds, fetchItem.ResponsePath, failedToFetchNoReason))
-	if err != nil {
-		return err
-	}
+	errorObject := l.subgraphFetchError(res.ds, fetchItem.ResponsePath, failedToFetchNoReason)
 
 	if l.propagateSubgraphErrors {
 		// Attach all errors to the root array in the "errors" extension field
@@ -1431,16 +1634,8 @@ func (l *Loader) mergeErrors(res *result, fetchItem *FetchItem, value *astjson.V
 	// Allow to delete extensions entirely
 	l.optionallyOmitErrorExtensions(v)
 
-	// If enabled, add the extra http status error for Apollo Router compat
-	if err := l.addApolloRouterCompatibilityError(res); err != nil {
-		return err
-	}
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-
+	l.appendSubrequestHTTPError(res)
+	l.appendError(errorObject)
 	return nil
 }
 
@@ -1673,31 +1868,21 @@ func hideAliasInErrorPaths(a arena.Arena, alias string, values []*astjson.Value)
 }
 
 func (l *Loader) setSubgraphStatusCode(values []*astjson.Value, statusCode int) {
-	if !l.propagateSubgraphStatusCodes {
+	if !l.propagateSubgraphStatusCodes || statusCode == 0 {
 		return
 	}
-
-	if statusCode == 0 {
-		return
-	}
-
 	for _, value := range values {
-		if value.Exists("extensions") {
-			extensions := value.Get("extensions")
-			if extensions.Type() != astjson.TypeObject {
-				continue
-			}
-			v, err := astjson.ParseWithArena(l.jsonArena, strconv.Itoa(statusCode))
-			if err != nil {
-				continue
-			}
-			extensions.Set(l.jsonArena, "statusCode", v)
-		} else {
-			v, err := astjson.ParseWithArena(l.jsonArena, `{"statusCode":`+strconv.Itoa(statusCode)+`}`)
-			if err != nil {
-				continue
-			}
-			value.Set(l.jsonArena, "extensions", v)
+		obj := value.GetObject()
+		if obj == nil {
+			continue
+		}
+		ext := obj.Get("extensions")
+		if ext == nil {
+			ext = astjson.ObjectValue(l.jsonArena)
+			obj.SetStableKey(l.jsonArena, "extensions", ext)
+		}
+		if extObj := ext.GetObject(); extObj != nil {
+			extObj.SetStableKey(l.jsonArena, "statusCode", astjson.IntValue(l.jsonArena, statusCode))
 		}
 	}
 }
@@ -1714,200 +1899,118 @@ func (l *Loader) renderAtPathErrorPart(path string) string {
 	if path == "" {
 		return ""
 	}
-	return fmt.Sprintf(` at Path '%s'`, path)
+	return " at Path '" + path + "'"
 }
 
-func (l *Loader) addApolloRouterCompatibilityError(res *result) error {
+func (l *Loader) appendSubrequestHTTPError(res *result) {
 	if !l.apolloRouterCompatibilitySubrequestHTTPError || (res.statusCode < 400) {
-		return nil
+		return
 	}
-
-	apolloRouterStatusErrorJSON := fmt.Sprintf(`{
-			"message": "HTTP fetch failed from '%[1]s': %[3]d: %[2]s",
-			"path": [],
-			"extensions": {
-				"code": "SUBREQUEST_HTTP_ERROR",
-				"service": "%[1]s",
-				"reason": "%[3]d: %[2]s",
-				"http": {
-					"status": %[3]d
-				}
-			}
-		}`, res.ds.Name, http.StatusText(res.statusCode), res.statusCode)
-	apolloRouterStatusError, err := astjson.ParseWithArena(l.jsonArena, apolloRouterStatusErrorJSON)
-	if err != nil {
-		return err
-	}
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, apolloRouterStatusError)
-
-	return nil
+	a := l.jsonArena
+	reason := strconv.Itoa(res.statusCode) + ": " + http.StatusText(res.statusCode)
+	obj := l.newErrorObject("HTTP fetch failed from '" + res.ds.Name + "': " + reason)
+	obj.GetObject().SetStableKey(a, "path", astjson.ArrayValue(a))
+	l.addErrorCode(obj, "SUBREQUEST_HTTP_ERROR")
+	ext := obj.GetObject("extensions")
+	ext.SetStableKey(a, "service", l.errorString(res.ds.Name))
+	ext.SetStableKey(a, "reason", l.errorString(reason))
+	status := astjson.ObjectValue(a)
+	status.GetObject().SetStableKey(a, "status", astjson.IntValue(a, res.statusCode))
+	ext.SetStableKey(a, "http", status)
+	l.appendError(obj)
 }
 
-func (l *Loader) renderErrorsFailedDeps(fetchItem *FetchItem, res *result) error {
-	path := l.renderAtPathErrorPart(fetchItem.ResponsePath)
-	msg := fmt.Sprintf(`{"message":"Failed to obtain field dependencies from Subgraph '%s'%s."}`, res.ds.Name, path)
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, msg)
-	if err != nil {
-		return err
-	}
-	l.setSubgraphStatusCode([]*astjson.Value{errorObject}, res.statusCode)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
+func (l *Loader) appendError(obj *astjson.Value) {
 	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	astjson.AppendToArray(l.jsonArena, l.errors, obj)
 }
 
-func (l *Loader) renderErrorsFailedToFetch(fetchItem *FetchItem, res *result, reason string) error {
+func (l *Loader) appendFetchError(obj *astjson.Value, statusCode int) {
+	l.setSubgraphStatusCode([]*astjson.Value{obj}, statusCode)
+	l.appendError(obj)
+}
+
+func (l *Loader) renderErrorsFailedDeps(fetchItem *FetchItem, res *result) {
+	msg := "Failed to obtain field dependencies from Subgraph '" + res.ds.Name + "'" + l.renderAtPathErrorPart(fetchItem.ResponsePath) + "."
+	l.appendFetchError(l.newErrorObject(msg), res.statusCode)
+}
+
+func (l *Loader) renderErrorsFailedToFetch(fetchItem *FetchItem, res *result, reason string) {
 	l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, reason, res.statusCode))
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, l.renderSubgraphBaseError(res.ds, fetchItem.ResponsePath, reason))
-	if err != nil {
-		return err
-	}
-	l.setSubgraphStatusCode([]*astjson.Value{errorObject}, res.statusCode)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	l.appendFetchError(l.subgraphFetchError(res.ds, fetchItem.ResponsePath, reason), res.statusCode)
 }
 
-func (l *Loader) renderErrorsStatusFallback(fetchItem *FetchItem, res *result, statusCode int) error {
-	reason := strconv.Itoa(statusCode)
-	if statusText := http.StatusText(statusCode); statusText != "" {
+func (l *Loader) renderErrorsStatusFallback(fetchItem *FetchItem, res *result) {
+	reason := strconv.Itoa(res.statusCode)
+	if statusText := http.StatusText(res.statusCode); statusText != "" {
 		reason += ": " + statusText
 	}
-
 	l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, reason, res.statusCode))
-
-	errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"%s"}`, reason))
-	if err != nil {
-		return err
-	}
-
-	l.setSubgraphStatusCode([]*astjson.Value{errorObject}, res.statusCode)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	l.appendFetchError(l.newErrorObject(reason), res.statusCode)
 }
 
-func (l *Loader) renderSubgraphBaseError(ds DataSourceInfo, path, reason string) string {
-	pathPart := l.renderAtPathErrorPart(path)
-	if ds.Name == "" {
-		if reason == "" {
-			return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph%s."}`, pathPart)
-		}
-		return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph%s, Reason: %s."}`, pathPart, reason)
+func (l *Loader) subgraphFetchError(ds DataSourceInfo, path, reason string) *astjson.Value {
+	prefix := "Failed to fetch from Subgraph"
+	if ds.Name != "" {
+		prefix += " '" + ds.Name + "'"
 	}
+	return l.newErrorObject(prefix + l.renderAtPathErrorPart(path) + errorReasonSuffix(reason))
+}
+
+// Generated messages and codes are arbitrary text. Let the JSON writer
+// escape them, replacing invalid UTF-8 bytes as encoding/json does.
+func (l *Loader) errorString(s string) *astjson.Value {
+	if !utf8.ValidString(s) {
+		s = string([]rune(s))
+	}
+	return astjson.StringValue(l.jsonArena, s)
+}
+
+func (l *Loader) newErrorObject(message string) *astjson.Value {
+	obj := astjson.ObjectValue(l.jsonArena)
+	obj.GetObject().SetStableKey(l.jsonArena, "message", l.errorString(message))
+	return obj
+}
+
+func (l *Loader) addErrorCode(obj *astjson.Value, code string) {
+	ext := astjson.ObjectValue(l.jsonArena)
+	ext.GetObject().SetStableKey(l.jsonArena, "code", l.errorString(code))
+	obj.GetObject().SetStableKey(l.jsonArena, "extensions", ext)
+}
+
+func errorReasonSuffix(reason string) string {
 	if reason == "" {
-		return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph '%s'%s."}`, ds.Name, pathPart)
+		return "."
 	}
-	return fmt.Sprintf(`{"message":"Failed to fetch from Subgraph '%s'%s, Reason: %s."}`, ds.Name, pathPart, reason)
+	return ", Reason: " + reason + "."
 }
 
-func (l *Loader) renderAuthorizationRejectedErrors(fetchItem *FetchItem, res *result) error {
-	for i := range res.authorizationRejectedReasons {
-		l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, res.authorizationRejectedReasons[i], res.statusCode))
+func (l *Loader) renderAuthorizationRejectedErrors(fetchItem *FetchItem, res *result) {
+	prefix := "Unauthorized Subgraph request"
+	if res.ds.Name != "" {
+		prefix = "Unauthorized request to Subgraph '" + res.ds.Name + "'"
 	}
-	pathPart := l.renderAtPathErrorPart(fetchItem.ResponsePath)
-	extensionErrorCode := fmt.Sprintf(`"extensions":{"code":"%s"}`, errorcodes.UnauthorizedFieldOrType)
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
+	path := l.renderAtPathErrorPart(fetchItem.ResponsePath)
 	l.ensureErrorsInitialized()
-	if res.ds.Name == "" {
-		for _, reason := range res.authorizationRejectedReasons {
-			if reason == "" {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized Subgraph request%s.",%s}`, pathPart, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			} else {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized Subgraph request%s, Reason: %s.",%s}`, pathPart, reason, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			}
-		}
-	} else {
-		for _, reason := range res.authorizationRejectedReasons {
-			if reason == "" {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized request to Subgraph '%s'%s.",%s}`, res.ds.Name, pathPart, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			} else {
-				errorObject, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Unauthorized request to Subgraph '%s'%s, Reason: %s.",%s}`, res.ds.Name, pathPart, reason, extensionErrorCode))
-				if err != nil {
-					continue
-				}
-				astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-			}
-		}
+	for _, reason := range res.authorizationRejectedReasons {
+		l.recordSubgraphError(res, res.err, NewSubgraphError(res.ds, fetchItem.ResponsePath, reason, res.statusCode))
+		obj := l.newErrorObject(prefix + path + errorReasonSuffix(reason))
+		l.addErrorCode(obj, errorcodes.UnauthorizedFieldOrType)
+		astjson.AppendToArray(l.jsonArena, l.errors, obj)
 	}
-	return nil
 }
 
-func (l *Loader) renderRateLimitRejectedErrors(fetchItem *FetchItem, res *result) error {
+func (l *Loader) renderRateLimitRejectedErrors(fetchItem *FetchItem, res *result) {
 	l.recordSubgraphError(res, res.err, NewRateLimitError(res.ds.Name, fetchItem.ResponsePath, res.rateLimitRejectedReason))
-	pathPart := l.renderAtPathErrorPart(fetchItem.ResponsePath)
-	var (
-		err         error
-		errorObject *astjson.Value
-	)
-	if res.ds.Name == "" {
-		if res.rateLimitRejectedReason == "" {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph request%s."}`, pathPart))
-			if err != nil {
-				return err
-			}
-		} else {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph request%s, Reason: %s."}`, pathPart, res.rateLimitRejectedReason))
-			if err != nil {
-				return err
-			}
-		}
-	} else {
-		if res.rateLimitRejectedReason == "" {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph '%s'%s."}`, res.ds.Name, pathPart))
-			if err != nil {
-				return err
-			}
-		} else {
-			errorObject, err = astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"message":"Rate limit exceeded for Subgraph '%s'%s, Reason: %s."}`, res.ds.Name, pathPart, res.rateLimitRejectedReason))
-			if err != nil {
-				return err
-			}
-		}
+	prefix := "Rate limit exceeded for Subgraph request"
+	if res.ds.Name != "" {
+		prefix = "Rate limit exceeded for Subgraph '" + res.ds.Name + "'"
 	}
-	if l.ctx.RateLimitOptions.ErrorExtensionCode.Enabled {
-		extension, err := astjson.ParseWithArena(l.jsonArena, fmt.Sprintf(`{"code":"%s"}`, l.ctx.RateLimitOptions.ErrorExtensionCode.Code))
-		if err != nil {
-			return err
-		}
-		errorObject, _, err = astjson.MergeValuesWithPath(l.jsonArena, errorObject, extension, "extensions")
-		if err != nil {
-			return err
-		}
+	obj := l.newErrorObject(prefix + l.renderAtPathErrorPart(fetchItem.ResponsePath) + errorReasonSuffix(res.rateLimitRejectedReason))
+	if code := l.ctx.RateLimitOptions.ErrorExtensionCode; code.Enabled {
+		l.addErrorCode(obj, code.Code)
 	}
-	// for efficiency purposes, resolvable.errors is not initialized
-	// don't change this, it's measurable
-	// downside: we have to verify it's initialized before appending to it
-	l.ensureErrorsInitialized()
-	astjson.AppendToArray(l.jsonArena, l.errors, errorObject)
-	return nil
+	l.appendError(obj)
 }
 
 func (l *Loader) isFetchAuthorized(input []byte, info *FetchInfo, res *result) (authorized bool, err error) {
@@ -2293,38 +2396,110 @@ type batchItemRef struct {
 	start, end int
 }
 
+// The index is needed only during input preparation. Store positions so
+// pooled scratch never points into the request tree.
+type batchIndex struct {
+	byHash  map[uint64]batchItemRef
+	targets []batchTarget
+	counts  []int
+}
+
+type batchTarget struct {
+	group, item int
+}
+
+var batchIndexPool sync.Pool
+
+func acquireBatchIndex(items int) *batchIndex {
+	if cached := batchIndexPool.Get(); cached != nil {
+		return cached.(*batchIndex)
+	}
+	return &batchIndex{byHash: make(map[uint64]batchItemRef, items)}
+}
+
+func (b *batchIndex) reset() {
+	clear(b.byHash)
+	b.targets = b.targets[:0]
+	b.counts = b.counts[:0]
+}
+
+func (b *batchIndex) release() {
+	b.reset()
+	batchIndexPool.Put(b)
+}
+
+// A hash collision alone must never combine representations.
+func (b *batchIndex) duplicate(hash uint64, input, representation []byte, item int) bool {
+	ref, ok := b.byHash[hash]
+	if !ok || !bytes.Equal(input[ref.start:ref.end], representation) {
+		return false
+	}
+	b.counts[ref.index]++
+	b.targets = append(b.targets, batchTarget{group: ref.index, item: item})
+	return true
+}
+
+func (b *batchIndex) add(hash uint64, start, end, item int) {
+	group := len(b.counts)
+	b.byHash[hash] = batchItemRef{index: group, start: start, end: end}
+	b.counts = append(b.counts, 1)
+	b.targets = append(b.targets, batchTarget{group: group, item: item})
+}
+
+// Keep merge targets on GC-traced storage owned by the fetch. Each entry
+// gets disjoint slices, even when several share the same tools.
+func (b *batchIndex) groupTargets(tools *batchEntityTools, items []*astjson.Value) [][]*astjson.Value {
+	first, end := len(tools.groups), len(tools.groups)+len(b.counts)
+	tools.groups = slices.Grow(tools.groups, len(b.counts))[:end]
+	groups := tools.groups[first:end:end]
+
+	first, end = len(tools.flat), len(tools.flat)+len(b.targets)
+	tools.flat = slices.Grow(tools.flat, len(b.targets))[:end]
+	flat := tools.flat[first:end:end]
+	if len(groups) == len(flat) {
+		for i, target := range b.targets {
+			flat[i] = items[target.item]
+			groups[i] = flat[i : i+1 : i+1]
+		}
+		return groups
+	}
+	// Reuse the counts as insertion offsets, preserving input order.
+	offset := 0
+	for i, count := range b.counts {
+		groups[i] = flat[offset : offset+count : offset+count]
+		b.counts[i] = offset
+		offset += count
+	}
+	for _, target := range b.targets {
+		flat[b.counts[target.group]] = items[target.item]
+		b.counts[target.group]++
+	}
+	return groups
+}
+
 type batchEntityTools struct {
-	keyGen           *xxhash.Digest
-	batchHashToIndex map[uint64]batchItemRef
-	a                arena.Arena
+	a      arena.Arena
+	groups [][]*astjson.Value
+	flat   []*astjson.Value
 }
 
 func (b *batchEntityTools) reset() {
-	b.keyGen.Reset()
 	b.a.Reset()
-	for i := range b.batchHashToIndex {
-		delete(b.batchHashToIndex, i)
-	}
-}
-
-// clearDedupState resets the per-entry dedup scope without touching the
-// arena, whose buffers must survive until final input assembly.
-func (b *batchEntityTools) clearDedupState() {
-	b.keyGen.Reset()
-	clear(b.batchHashToIndex)
+	clear(b.groups)
+	clear(b.flat)
+	b.groups = b.groups[:0]
+	b.flat = b.flat[:0]
 }
 
 type _batchEntityToolPool struct {
 	pool sync.Pool
 }
 
-func (p *_batchEntityToolPool) Get(items int) *batchEntityTools {
+func (p *_batchEntityToolPool) Get() *batchEntityTools {
 	item := p.pool.Get()
 	if item == nil {
 		return &batchEntityTools{
-			keyGen:           xxhash.New(),
-			batchHashToIndex: make(map[uint64]batchItemRef, items),
-			a:                arena.NewMonotonicArena(arena.WithMinBufferSize(1024)),
+			a: arena.NewMonotonicArena(arena.WithMinBufferSize(1024)),
 		}
 	}
 	return item.(*batchEntityTools)
@@ -2356,25 +2531,16 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 		}
 	}
 
-	res.tools = batchEntityToolPool.Get(len(items))
+	res.tools = batchEntityToolPool.Get()
 	preparedInput := arena.NewArenaBuffer(res.tools.a)
 	itemInput := arena.NewArenaBuffer(res.tools.a)
-	batchStats := arena.AllocateSlice[[]*astjson.Value](res.tools.a, 0, len(items))
-	defer func() {
-		// we need to clear the batchStats slice to avoid memory corruption
-		// once the outer func returns, we must not keep pointers to items on the arena
-		for i := range batchStats {
-			batchStats[i] = nil
-		}
-		batchStats = nil
-	}()
+	index := acquireBatchIndex(len(items))
+	defer index.release()
 
 	if fetch.QueryTemplate != nil {
 		repsBuf := arena.NewArenaBuffer(res.tools.a)
 		_ = repsBuf.WriteByte('[')
 		var responseCacheItems []caching.Digest
-		batchItemIndex := 0
-		addSeparator := false
 
 	WithNextTemplateItem:
 		for i, item := range items {
@@ -2396,15 +2562,11 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 				if fetch.Input.SkipEmptyObjectItems && itemInput.Len() == 2 && bytes.Equal(itemInput.Bytes(), emptyObject) {
 					continue
 				}
-				res.tools.keyGen.Reset()
-				_, _ = res.tools.keyGen.Write(itemInput.Bytes())
-				itemHash := res.tools.keyGen.Sum64()
-				if ref, ok := res.tools.batchHashToIndex[itemHash]; ok &&
-					bytes.Equal(repsBuf.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
-					batchStats[ref.index] = arena.SliceAppend(res.tools.a, batchStats[ref.index], items[i])
+				itemHash := xxhash.Sum64(itemInput.Bytes())
+				if index.duplicate(itemHash, repsBuf.Bytes(), itemInput.Bytes(), i) {
 					continue WithNextTemplateItem
 				}
-				if addSeparator {
+				if len(index.counts) > 0 {
 					_ = repsBuf.WriteByte(',')
 				}
 				if l.responseCacheEnabledFor(res.ds.Name) {
@@ -2412,16 +2574,11 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 				}
 				start := repsBuf.Len()
 				_, _ = itemInput.WriteTo(repsBuf)
-				res.tools.batchHashToIndex[itemHash] = batchItemRef{index: batchItemIndex, start: start, end: repsBuf.Len()}
-				bucket := arena.AllocateSlice[*astjson.Value](res.tools.a, 1, 1)
-				bucket[0] = items[i]
-				batchStats = arena.SliceAppend(res.tools.a, batchStats, bucket)
-				batchItemIndex++
-				addSeparator = true
+				index.add(itemHash, start, repsBuf.Len(), i)
 			}
 		}
 
-		if len(batchStats) == 0 {
+		if len(index.counts) == 0 {
 			res.fetchSkipped = true
 			prepared.skipLoad = true
 			if l.ctx.TracingOptions.Enable {
@@ -2452,11 +2609,7 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 			l.responseCacheSetKeys(prepared, selection, responseCacheItems)
 		}
 
-		res.batchStats = make([][]*astjson.Value, len(batchStats))
-		for i := range batchStats {
-			res.batchStats[i] = make([]*astjson.Value, len(batchStats[i]))
-			copy(res.batchStats[i], batchStats[i])
-		}
+		res.batchStats = index.groupTargets(res.tools, items)
 
 		allowed, err := l.validatePreFetch(rendered.Input, fetch.Info, res)
 		if err != nil {
@@ -2484,9 +2637,6 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 	responseCacheHeaderEnd := preparedInput.Len()
 	var responseCacheItems []caching.Digest
 
-	batchItemIndex := 0
-	addSeparator := false
-
 WithNextItem:
 	for i, item := range items {
 		for j := range fetch.Input.Items {
@@ -2508,19 +2658,14 @@ WithNextItem:
 				continue
 			}
 
-			res.tools.keyGen.Reset()
-			_, _ = res.tools.keyGen.Write(itemInput.Bytes())
-			itemHash := res.tools.keyGen.Sum64()
-			// The hash narrows, the bytes decide: a collision is a new representation.
-			if ref, ok := res.tools.batchHashToIndex[itemHash]; ok &&
-				bytes.Equal(preparedInput.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
-				batchStats[ref.index] = arena.SliceAppend(res.tools.a, batchStats[ref.index], items[i])
+			itemHash := xxhash.Sum64(itemInput.Bytes())
+			if index.duplicate(itemHash, preparedInput.Bytes(), itemInput.Bytes(), i) {
 				continue WithNextItem
 			}
 			if res.reuse != nil && l.reuseEntity(res, item, itemInput.Bytes()) {
 				continue WithNextItem
 			}
-			if addSeparator {
+			if len(index.counts) > 0 {
 				err = fetch.Input.Separator.Render(l.ctx, nil, preparedInput)
 				if err != nil {
 					return errors.WithStack(err)
@@ -2532,20 +2677,11 @@ WithNextItem:
 			}
 			start := preparedInput.Len()
 			_, _ = itemInput.WriteTo(preparedInput)
-			// new unique representation
-			res.tools.batchHashToIndex[itemHash] = batchItemRef{index: batchItemIndex, start: start, end: preparedInput.Len()}
-			// A new targets bucket for the unique index must be allocated on the arena:
-			// a heap-allocated bucket would only be referenced from arena memory,
-			// so the GC could collect its backing array while it is still in use.
-			bucket := arena.AllocateSlice[*astjson.Value](res.tools.a, 1, 1)
-			bucket[0] = items[i]
-			batchStats = arena.SliceAppend(res.tools.a, batchStats, bucket)
-			batchItemIndex++
-			addSeparator = true
+			index.add(itemHash, start, preparedInput.Len(), i)
 		}
 	}
 
-	if len(batchStats) == 0 {
+	if len(index.counts) == 0 {
 		// all items were skipped - discard fetch
 		res.fetchSkipped = true
 		if l.ctx.TracingOptions.Enable {
@@ -2582,12 +2718,7 @@ WithNextItem:
 	}
 
 	fetchInput := preparedInput.Bytes()
-	// it's important to copy the *astjson.Value's off the arena to avoid memory corruption
-	res.batchStats = make([][]*astjson.Value, len(batchStats))
-	for i := range batchStats {
-		res.batchStats[i] = make([]*astjson.Value, len(batchStats[i]))
-		copy(res.batchStats[i], batchStats[i])
-	}
+	res.batchStats = index.groupTargets(res.tools, items)
 
 	if l.ctx.TracingOptions.Enable && res.fetchSkipped {
 		l.setTracingInput(fetchItem, fetchInput, fetch.Trace)
@@ -2745,7 +2876,9 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 	}
 
 	if !l.singleFlightAllowed(fetchItem) {
-		// Disable single flight for mutations
+		// The source transfers ownership or loadByContextDirect takes a
+		// snapshot. No other request can observe this copy.
+		res.privateBody = true
 		return l.loadByContextDirect(ctx, source, headers, input, res)
 	}
 
@@ -2801,7 +2934,12 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 
 	// A panic or runtime.Goexit must wake followers without publishing an empty success.
 	item.leaderAborted = true
-	defer l.singleFlight.Finish(item)
+	defer func() {
+		l.singleFlight.Finish(item)
+		// Finish removes the flight under the bucket lock. No more followers
+		// can join, and only the first follower creates the loaded channel.
+		res.privateBody = item.loaded == nil
+	}()
 
 	// helps the http client to create buffers at the right size
 	ctx = httpclient.WithHTTPClientSizeHint(ctx, item.sizeHint)
@@ -3281,8 +3419,7 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
 
 	if hooks := l.ctx.LoaderHooks; hooks != nil {
-		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() &&
-			!l.ctx.TracingOptions.Enable && l.ctx.Files == nil && !l.responseCacheEnabled() {
+		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() && l.canSkipResponseInfo() {
 			res.directHooks = direct
 			res.directStart = time.Now()
 		} else if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {

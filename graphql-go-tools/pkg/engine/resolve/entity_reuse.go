@@ -50,6 +50,9 @@ type entityIndex struct {
 	scope   entityScope
 	entries map[string]entityFields
 	others  map[entityScope]map[string]entityFields
+
+	// One drained single-consumer signal for a later group in this request.
+	signal chan struct{}
 }
 
 func (idx *entityIndex) group(scope entityScope) map[string]entityFields {

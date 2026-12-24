@@ -21,6 +21,9 @@ import (
 
 // ResolveFrozen resolves a GraphQL response directly from a pointer-free FrozenResponse.
 func (r *Resolvable) ResolveFrozen(ctx context.Context, frozen *FrozenResponse, fetchTree *FetchTreeNode, out io.Writer) error {
+	if r.rows.plan != nil {
+		defer r.rows.release()
+	}
 	r.frozen = frozen
 	r.currentFrozenFieldInfo = nil
 	defer func() {
@@ -92,9 +95,9 @@ func (r *Resolvable) ResolveFrozen(ctx context.Context, frozen *FrozenResponse, 
 		if hasErrors {
 			r.data = astjson.NullValue
 		}
-		live := r.liveChildDescriptors(0)
-		if len(live) > 0 {
-			r.printPendingEntries(live)
+		r.pendingDefers = r.liveChildDescriptors(0)
+		if len(r.pendingDefers) > 0 {
+			r.printPendingEntries(r.pendingDefers)
 			r.printHasNext(true)
 		}
 	}
@@ -197,6 +200,12 @@ func (r *Resolvable) ResolveFrozenDeferBatch(frozen *FrozenResponse, out io.Writ
 		}
 	}
 
+	// Rendering into scratch can outlive the request. Check before writing
+	// any part of the frame to the response writer.
+	if err := deferRequestErr(r.ctx.ctx); err != nil {
+		return nil, err
+	}
+
 	liveChildren = r.liveChildDescriptors(r.currentDefer.ID)
 
 	*outstanding += int64(len(liveChildren)) - 1
@@ -215,7 +224,7 @@ func (r *Resolvable) ResolveFrozenDeferBatch(frozen *FrozenResponse, out io.Writ
 		r.printBytes(comma)
 	}
 
-	r.renderCompleted(shouldSkipIncremental && r.hasErrors())
+	r.renderCompleted(shouldSkipIncremental && r.hasErrors(), r.currentDefer.ID)
 	r.printPendingEntries(liveChildren)
 	r.printHasNext(!isLast)
 	r.printBytes(rBrace)
@@ -1192,6 +1201,11 @@ func (r *Resolvable) walkFrozenString(s *FrozenNode, value *astjson.Value) bool 
 			} else {
 				r.renderScalarFieldBytes(content, nullable)
 			}
+		} else if buf, ok := r.out.(*bytes.Buffer); ok && r.printErr == nil &&
+			r.ctx != nil && r.ctx.fieldRenderer == nil && buf.Available() >= len(value.GetStringBytes())+2 {
+			// Use spare output capacity instead of copying through marshalBuf.
+			// MarshalTo can still grow the slice if escaping needs more space.
+			_, r.printErr = buf.Write(value.MarshalTo(buf.AvailableBuffer()))
 		} else {
 			r.renderScalarFieldValue(value, nullable)
 		}

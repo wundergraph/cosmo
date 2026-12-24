@@ -163,12 +163,12 @@ func TestParallelFetchDrainsOnPreparationExit(t *testing.T) {
 					<-release
 					return []byte(`{"data":{"a":1}}`), nil
 				})
-				var exiting bool
+				var exiting atomic.Bool
 				l.ctx.RateLimitOptions.Enable = true
 				l.ctx.rateLimiter = &testRateLimiter{allowFn: func(_ *Context, info *FetchInfo, _ json.RawMessage) (*RateLimitDeny, error) {
 					if info.DataSourceName == "source2" {
 						<-started
-						exiting = true
+						exiting.Store(true)
 						tc.exit()
 					}
 					return nil, nil
@@ -185,7 +185,7 @@ func TestParallelFetchDrainsOnPreparationExit(t *testing.T) {
 				}()
 
 				synctest.Wait()
-				assert.True(t, exiting)
+				assert.True(t, exiting.Load())
 				assert.Empty(t, unwound, "preparation unwound while the first load was blocked")
 				close(release)
 				synctest.Wait()

@@ -1,10 +1,11 @@
 package resolve
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/wundergraph/astjson"
 )
@@ -73,6 +74,120 @@ func (e GraphQLError) MarshalJSON() ([]byte, error) {
 	return json.Marshal(aux)
 }
 
+// readGraphQLErrors copies standard errors out of the response arena.
+// Check every object's keys first so a late extra or duplicate field
+// sends the whole array to encoding/json before we copy any values.
+func readGraphQLErrors(values []*astjson.Value, dst []GraphQLError) bool {
+	for _, v := range values {
+		obj := v.GetObject()
+		if obj == nil || obj.Len() > 4 || obj.Get("message") == nil {
+			return false
+		}
+		fields := 1
+		for _, key := range [...]string{"locations", "path", "extensions"} {
+			if obj.Get(key) != nil {
+				fields++
+			}
+		}
+		if fields != obj.Len() {
+			return false
+		}
+	}
+
+	for i, v := range values {
+		if !readGraphQLError(v.GetObject(), &dst[i]) {
+			// Unmarshal reuses slice elements and leaves some fields untouched on null.
+			clear(dst[:i+1])
+			return false
+		}
+	}
+	return true
+}
+
+func readGraphQLError(v *astjson.Object, dst *GraphQLError) bool {
+	message := v.Get("message")
+	if message.Type() != astjson.TypeString || !utf8.Valid(message.GetStringBytes()) {
+		return false
+	}
+	dst.Message = string(message.GetStringBytes())
+	if locations := v.Get("locations"); locations != nil {
+		if locations.Type() != astjson.TypeArray {
+			return false
+		}
+		items := locations.GetArray()
+		dst.Locations = make([]Location, len(items))
+		for i, item := range items {
+			obj := item.GetObject()
+			if obj == nil || obj.Len() != 2 {
+				return false
+			}
+			line, ok := errorUint(obj.Get("line"), math.MaxUint32)
+			if !ok {
+				return false
+			}
+			column, ok := errorUint(obj.Get("column"), math.MaxUint32)
+			if !ok {
+				return false
+			}
+			dst.Locations[i] = Location{Line: uint32(line), Column: uint32(column)}
+		}
+	}
+	if path := v.Get("path"); path != nil {
+		if path.Type() != astjson.TypeArray {
+			return false
+		}
+		items := path.GetArray()
+		dst.Path = make([]any, len(items))
+		for i, item := range items {
+			switch item.Type() {
+			case astjson.TypeString:
+				s := item.GetStringBytes()
+				if !utf8.Valid(s) {
+					return false
+				}
+				dst.Path[i] = string(s)
+			case astjson.TypeNumber:
+				// Path numbers decode into float64. Only convert exact integers here.
+				index, ok := errorUint(item, 1<<53)
+				if !ok {
+					return false
+				}
+				dst.Path[i] = float64(index)
+			default:
+				return false
+			}
+		}
+	}
+	if ext := v.Get("extensions"); ext != nil {
+		if ext.Type() != astjson.TypeNull {
+			// Preserve key order and number spelling in independent storage.
+			raw := ext.MarshalTo(nil)
+			if !json.Valid(raw) {
+				return false
+			}
+			value, err := astjson.ParseBytes(raw)
+			if err != nil {
+				return false
+			}
+			dst.Extensions = value
+		}
+	}
+	return true
+}
+
+func errorUint(v *astjson.Value, limit uint64) (uint64, bool) {
+	if v == nil || v.Type() != astjson.TypeNumber {
+		return 0, false
+	}
+	n, err := v.Uint64()
+	if err != nil || n > limit {
+		return 0, false
+	}
+	// Uint64 also accepts leading zeroes, which JSON forbids.
+	var buf [20]byte
+	return n, json.Valid(v.MarshalTo(buf[:0]))
+}
+
 type SubgraphError struct {
 	DataSourceInfo DataSourceInfo
 	Path           string
@@ -110,23 +225,18 @@ func (e *SubgraphError) Codes() []string {
 	return codes
 }
 
-// Error returns the high-level error without downstream errors. For more details, call Summary().
+// Error returns the high-level error without downstream errors.
 func (e *SubgraphError) Error() string {
-	var bf bytes.Buffer
-
-	if e.DataSourceInfo.Name != "" && e.Path != "" {
-		fmt.Fprintf(&bf, "Failed to fetch from Subgraph '%s' at Path: '%s'", e.DataSourceInfo.Name, e.Path)
-	} else {
-		fmt.Fprintf(&bf, "Failed to fetch from Subgraph '%s'", e.DataSourceInfo.Name)
-	}
-
+	const prefix = "Failed to fetch from Subgraph '"
+	name := e.DataSourceInfo.Name
+	var reasonPrefix string
 	if e.Reason != "" {
-		fmt.Fprintf(&bf, ", Reason: %s.", e.Reason)
-	} else {
-		fmt.Fprintf(&bf, ".")
+		reasonPrefix = ", Reason: "
 	}
-
-	return bf.String()
+	if name != "" && e.Path != "" {
+		return prefix + name + "' at Path: '" + e.Path + "'" + reasonPrefix + e.Reason + "."
+	}
+	return prefix + name + "'" + reasonPrefix + e.Reason + "."
 }
 
 func NewRateLimitError(subgraphName, path, reason string) *RateLimitError {

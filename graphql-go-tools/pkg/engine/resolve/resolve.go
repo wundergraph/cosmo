@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -97,6 +98,8 @@ type Resolver struct {
 	resolveArenaPool   *arena.Pool
 	responseBufferPool responseBufferPool
 	loaderPool         chan *Loader
+	parallelLoaders    parallelLoaderPool
+	rowDecoders        chan *astjson.RowDecoder
 
 	// subgraphRequestSingleFlight is used to de-duplicate subgraph requests
 	subgraphRequestSingleFlight *SubgraphRequestSingleFlight
@@ -234,6 +237,9 @@ type ResolverOptions struct {
 }
 
 // New returns a new Resolver. ctx.Done() is used to cancel all active subscriptions and streams.
+// Pooled loaders can keep up to 8 parallel fetch workers each, with at
+// most 32 * min(MaxConcurrency, 64) per resolver. Cancel ctx on shutdown.
+// Otherwise workers can remain for one second after the loader returns to the pool.
 func New(ctx context.Context, options ResolverOptions) *Resolver {
 	// options.Debug = true
 	if options.MaxConcurrency <= 0 {
@@ -310,11 +316,16 @@ func New(ctx context.Context, options ResolverOptions) *Resolver {
 		heartbeatInterval:            options.SubscriptionHeartbeatInterval,
 		maxSubscriptionFetchTimeout:  options.MaxSubscriptionFetchTimeout,
 		resolveArenaPool:             arena.NewArenaPool(),
-		responseBufferPool:           make(responseBufferPool, min(options.MaxConcurrency, 64)),
+		responseBufferPool:           responseBufferPool{small: make(chan *bytes.Buffer, min(options.MaxConcurrency, 64))},
 		loaderPool:                   make(chan *Loader, min(options.MaxConcurrency, 64)),
+		parallelLoaders:              parallelLoaderPool{ctx: ctx},
+		rowDecoders:                  make(chan *astjson.RowDecoder, min(options.MaxConcurrency, 64)),
 		subgraphRequestSingleFlight:  NewSingleFlight(options.SubgraphRequestDeduplicationShardCount),
 		inboundRequestSingleFlight:   NewRequestSingleFlight(options.InboundRequestDeduplicationShardCount),
 	}
+	// Allow for parallel defer groups and workers whose loaders were
+	// evicted from sync.Pool but whose idle timers have yet to fire.
+	resolver.parallelLoaders.limit = int32(cap(resolver.loaderPool) * 4 * maxWorkersPerLoader)
 	resolver.maxConcurrency = make(chan struct{}, options.MaxConcurrency)
 	for i := 0; i < options.MaxConcurrency; i++ {
 		resolver.maxConcurrency <- struct{}{}
@@ -359,23 +370,56 @@ func NewLoader(options ResolverOptions, allowedExtensionFields map[string]struct
 // tree belongs to the resolvable. Deferred groups share a DataBuffer across
 // renders and manage their loaders separately.
 func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLResponse) error {
-	var loader *Loader
-	select {
-	case loader = <-r.loaderPool:
-	default:
-		loader = NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, nil, &DataBuffer{}, nil)
+	_, err := r.loadResponseData(resolvable, response, nil, false)
+	return err
+}
+
+// loadDeferResponse also loads the deferred groups that belong to the initial response,
+// a mutation runs them between its root fetches.
+func (r *Resolver) loadDeferResponse(resolvable *Resolvable, response *GraphQLDeferResponse) error {
+	_, err := r.loadResponseData(resolvable, response.Response, response, false)
+	return err
+}
+
+// When retainBody is set the caller must keep the returned snapshot reachable
+// through Resolve, which also releases any decoder borrowed for the render.
+func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLResponse, deferred *GraphQLDeferResponse, retainBody bool) ([]byte, error) {
+	if resolvable.rows.plan != nil {
+		// A reload can merge into the old tree. Detach any pending
+		// arrays before dropping their decoder and private snapshot.
+		resolvable.data = astjson.DeepCopy(resolvable.astjsonArena, resolvable.data)
+		resolvable.errors = astjson.DeepCopy(resolvable.astjsonArena, resolvable.errors)
+		resolvable.rows.release()
 	}
+	loader := r.acquireLoader(response.Fetches)
 	loader.dataBuffer.Set(resolvable.data)
 	loader.jsonArena = resolvable.astjsonArena
+	loader.retainBody = retainBody
+	if retainBody && response.hasRowLayouts() && !resolvable.requiresFieldWalk() {
+		loader.rows = rowProjection{plan: response, pool: r.rowDecoders}
+	}
 	loader.authorization = resolvable.authorization
-	defer r.releaseLoader(loader)
+	defer r.releaseLoader(loader, loader.dataBuffer)
 
-	if err := loader.LoadGraphQLResponseData(resolvable.ctx, response); err != nil {
-		return err
+	var err error
+	if deferred != nil {
+		loader.Init(resolvable.ctx, response.Info)
+		err = r.resolveInitialAndPromotedFetches(loader, resolvable.ctx, deferred)
+		loader.appendSubgraphErrorsToContext()
+	} else {
+		err = loader.LoadGraphQLResponseData(resolvable.ctx, response)
+	}
+	if err != nil {
+		return nil, err
 	}
 	resolvable.data = loader.dataBuffer.Get()
 	resolvable.subgraphExtensions = loader.subgraphExtensions
 	resolvable.skipValueCompletion = loader.skipValueCompletion
+	resolvable.responseBytes = loader.responseBytes
+	if loader.rows.plan != nil && len(loader.responseBody) >= 64<<10 {
+		resolvable.rows = loader.rows
+		loader.rows = rowProjection{}
+	}
 	// Preserve trigger errors before fetch errors. A selected JSON null
 	// produces a non-nil value that cannot accept array items.
 	if resolvable.errors == nil || resolvable.errors.Type() != astjson.TypeArray {
@@ -383,14 +427,69 @@ func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLRespons
 	} else if loader.errors != nil {
 		resolvable.errors.AppendArrayItems(resolvable.astjsonArena, loader.errors)
 	}
-	return nil
+	return loader.responseBody, nil
 }
 
-func (r *Resolver) releaseLoader(loader *Loader) {
+// Keep the workers with their loader. sync.Pool lets parallel requests
+// borrow loaders locally without going through a shared dispatch channel.
+type parallelLoaderPool struct {
+	ctx     context.Context
+	loaders sync.Pool
+	live    atomic.Int32
+	limit   int32
+}
+
+// Only cold starts touch the resolver-wide budget. A discarded sync.Pool
+// entry still counts until its idle timer retires the workers.
+func (p *parallelLoaderPool) reserve() bool {
+	for {
+		n := p.live.Load()
+		if n >= p.limit {
+			return false
+		}
+		if p.live.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+}
+
+func hasParallelFetch(root *FetchTreeNode) bool {
+	return root != nil && (root.Kind == FetchTreeNodeKindParallel ||
+		root.Kind == FetchTreeNodeKindSequence && slices.ContainsFunc(root.ChildNodes, hasParallelFetch))
+}
+
+func (r *Resolver) acquireLoader(root *FetchTreeNode) *Loader {
+	parallel := hasParallelFetch(root)
+	if parallel {
+		if l, ok := r.parallelLoaders.loaders.Get().(*Loader); ok {
+			return l
+		}
+	} else {
+		select {
+		case l := <-r.loaderPool:
+			return l
+		default:
+		}
+	}
+	l := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, nil, &DataBuffer{}, nil)
+	if parallel {
+		l.workerPool = &r.parallelLoaders
+	}
+	return l
+}
+
+func (r *Resolver) releaseLoader(loader *Loader, private *DataBuffer) {
+	// Deferred groups temporarily replace the loader's private buffer.
+	loader.dataBuffer = private
 	loader.Free()
 	loader.dataBuffer.Set(nil)
 	loader.authorization = nil
 	loader.jsonArena = nil
+	if pool := loader.workerPool; pool != nil {
+		loader.parkWorkers()
+		pool.loaders.Put(loader)
+		return
+	}
 	select {
 	case r.loaderPool <- loader:
 	default:
@@ -577,6 +676,7 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		return nil, err
 	}
 
+	var body []byte
 	loadedWhileCancelled := false
 	if !ctx.ExecutionOptions.SkipLoader {
 		// Pre-fetch field authorization only matters when fetches actually run. When the loader is
@@ -586,7 +686,7 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 			r.resolveArenaPool.Release(resolveArena)
 			return nil, err
 		}
-		err = r.loadResponse(resolvable, response)
+		body, err = r.loadResponseData(resolvable, response, nil, true)
 		// A data source may report a cancel as an error body and no error (gRPC),
 		// so only the leader's ctx tells whether the loaded data is the followers' too.
 		loadedWhileCancelled = ctx.ctx.Err() != nil
@@ -600,11 +700,14 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		lead.abort(errDeduplicatedLeaderCancelled)
 	}
 
-	buf := r.responseBufferPool.acquire()
+	expanded := response.expandedSize.Load()
+	buf := r.responseBufferPool.acquire(max(resolvable.responseBytes, int(expanded)))
 	defer r.responseBufferPool.release(buf)
 
 	responseResolveStart := time.Now()
 	err = resolvable.ResolveResponse(ctx.ctx, response, buf)
+	// The GC cannot see byte references stored inside the JSON arena.
+	runtime.KeepAlive(body)
 	resp.ResponseResolveStartTime = responseResolveStart
 	resp.ResponseResolveDuration = time.Since(responseResolveStart)
 	if err != nil {
@@ -616,6 +719,13 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 	// The output buffer now owns the response. Release the data arena
 	// before a potentially slow client write.
 	r.resolveArenaPool.Release(resolveArena)
+	var hint uint32
+	if buf.Len() > smallResponseLimit && buf.Len() > resolvable.responseBytes {
+		hint = uint32(min(buf.Len(), maxResponseEstimate))
+	}
+	if hint != expanded {
+		response.expandedSize.Store(hint)
+	}
 	responseWriteStart := time.Now()
 	_, err = writer.Write(buf.Bytes())
 	resp.ResponseWriteStartTime = responseWriteStart
@@ -674,30 +784,20 @@ func (r *Resolver) ResolveGraphQLDeferResponseSynchronous(ctx *Context, response
 		return nil, err
 	}
 
-	db := &DataBuffer{data: resolvable.data}
-	loader := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, resolveArena.Arena, db, authorization)
-
 	if !ctx.ExecutionOptions.SkipLoader {
 		if err := authorization.authorizePreFetch(response.Response); err != nil {
 			return nil, err
 		}
-		loader.Init(ctx, response.Response.Info)
-		if err := r.resolveInitialAndPromotedFetches(loader, ctx, response); err != nil {
-			loader.appendSubgraphErrorsToContext()
+		if err := r.loadDeferResponse(resolvable, response); err != nil {
 			return nil, err
 		}
-		loader.appendSubgraphErrorsToContext()
-		resolvable.data = loader.dataBuffer.Get()
-		resolvable.errors = loader.errors
-		resolvable.subgraphExtensions = loader.subgraphExtensions
-		resolvable.skipValueCompletion = loader.skipValueCompletion
 	}
 
 	resolvable.deferMode = false
 	resolvable.currentDefer = nil
 	resolvable.deferDescriptors = response.DeferDescriptors
 
-	buf := r.responseBufferPool.acquire()
+	buf := r.responseBufferPool.acquire(resolvable.responseBytes)
 	defer r.responseBufferPool.release(buf)
 
 	responseResolveStart := time.Now()
@@ -943,11 +1043,6 @@ func (r *Resolver) ResolveGraphQLDeferResponse(ctx *Context, response *GraphQLDe
 		return nil, err
 	}
 
-	// The DataBuffer wraps the base tree produced by Init. The loader and every
-	// defer group merge into it.
-	db := &DataBuffer{data: resolvable.data}
-	loader := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, resolveArena.Arena, db, authorization)
-
 	if !ctx.ExecutionOptions.SkipLoader {
 		// Pre-fetch field authorization: seed the batch decisions before the initial fetch, so denied
 		// fields are skipped/nulled during the initial and deferred renders, matching the
@@ -957,21 +1052,10 @@ func (r *Resolver) ResolveGraphQLDeferResponse(ctx *Context, response *GraphQLDe
 			return nil, err
 		}
 
-		loader.Init(ctx, response.Response.Info)
-
-		// fetch initial response (interleaving promoted mutation defer groups in serial order)
-		if err := r.resolveInitialAndPromotedFetches(loader, ctx, response); err != nil {
-			loader.appendSubgraphErrorsToContext()
+		// Return the initial loader before rendering so deferred groups can reuse it.
+		if err := r.loadDeferResponse(resolvable, response); err != nil {
 			return nil, err
 		}
-
-		loader.appendSubgraphErrorsToContext()
-
-		// Inject loader output before the initial defer render.
-		resolvable.data = loader.dataBuffer.Get()
-		resolvable.errors = loader.errors
-		resolvable.subgraphExtensions = loader.subgraphExtensions
-		resolvable.skipValueCompletion = loader.skipValueCompletion
 
 		resolvable.deferMode = true
 		resolvable.currentDefer = nil
@@ -993,7 +1077,7 @@ func (r *Resolver) ResolveGraphQLDeferResponse(ctx *Context, response *GraphQLDe
 
 		// Resolve has finished null propagation. Use the same surviving defers
 		// that were announced in the initial payload to determine finality.
-		liveTop := resolvable.liveChildDescriptors(0)
+		liveTop := resolvable.pendingDefers
 		err = writer.Flush(len(liveTop) == 0)
 		if err != nil {
 			return nil, err
@@ -1014,21 +1098,36 @@ func (r *Resolver) ResolveGraphQLDeferResponse(ctx *Context, response *GraphQLDe
 		if response.DeferTree != nil {
 			liveTree := pruneDeadDefersWithStates(response.DeferTree, liveTop, ctx.DeferStates)
 			if liveTree != nil {
-				// outstanding tracks announced-but-not-completed defers: it starts at
-				// the top-level live count and is adjusted per frame as parents
-				// announce children and defers complete. The frame that drives it to
-				// zero writes hasNext:false.
-				outstanding := int64(len(liveTop))
 				dc := &deferContext{
 					response:   response,
 					frozen:     frozen,
 					info:       response.Response.Info,
-					db:         db,
+					db:         &DataBuffer{data: resolvable.data},
 					resolvable: resolvable,
 					writer:     writer,
 					arena:      resolveArena.Arena,
 				}
-				if err := r.resolveDeferTree(dc, ctx, liveTree, &outstanding); err != nil {
+				// Group renders are serialized, so one descriptor suffices for the stream.
+				resolvable.currentDefer = &DeferDescriptor{}
+				err = r.resolveDeferTree(dc, ctx, liveTree)
+				// A sibling may have reported expiry before the writer failed.
+				// After all branches join, a writer failure takes precedence.
+				if dc.writeErr != nil {
+					return nil, dc.writeErr
+				}
+				if errors.Is(err, errDeferDeadline) {
+					// Cancellation can win the race with the context timer.
+					if reqErr := deferRequestErr(ctx.ctx); !errors.Is(reqErr, errDeferDeadline) {
+						return nil, reqErr
+					}
+					// Only IDs announced in flushed frames need completion.
+					ids := slices.Sorted(maps.Keys(resolvable.pendingDefers))
+					if err := resolvable.resolveDeferErrors(writer, context.DeadlineExceeded.Error(), false, ids...); err != nil {
+						return nil, err
+					}
+					err = dc.flush(ctx.ctx, true)
+				}
+				if err != nil {
 					return nil, err
 				}
 			}
@@ -1038,9 +1137,7 @@ func (r *Resolver) ResolveGraphQLDeferResponse(ctx *Context, response *GraphQLDe
 	return resolveInfo, err
 }
 
-// deferContext bundles the request-scoped state shared by every node in a
-// defer tree walk. ctx is NOT included — it varies per goroutine (cloned in the
-// parallel branch) and is passed as its own arg.
+// deferContext bundles the request-scoped state shared by every node in a defer tree walk.
 type deferContext struct {
 	response   *GraphQLDeferResponse
 	frozen     *FrozenResponse
@@ -1048,72 +1145,97 @@ type deferContext struct {
 	db         *DataBuffer
 	resolvable *Resolvable
 	writer     DeferResponseWriter
+	writeErr   error // Protected by db's lock until all branches join.
 	// arena backs every defer group's loader. It is shared across groups; every
 	// allocation from it is serialised by db's lock (see resolveDeferSingle).
 	arena arena.Arena
+}
+
+// Only a request deadline calls for a final error frame. A deadline from
+// the writer itself must still be returned to the caller.
+var errDeferDeadline = fmt.Errorf("deferred request: %w", context.DeadlineExceeded)
+
+func deferRequestErr(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return errDeferDeadline
+		}
+		return err
+	}
+	// A socket deadline can fire before the context timer publishes Err.
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= 0 {
+		return errDeferDeadline
+	}
+	return nil
+}
+
+func (dc *deferContext) flush(ctx context.Context, final bool) error {
+	// Once buffering starts the writer cannot replace this frame. Finish
+	// it on timeout, but never flush to a client that has disconnected.
+	if err := ctx.Err(); err != nil && errors.Is(err, context.Canceled) {
+		return err
+	}
+	err := dc.writer.Flush(final)
+	if err != nil {
+		dc.writeErr = err
+	}
+	return err
 }
 
 // resolveDeferSingle fetches and renders a single deferred fragment, announcing
 // the pending entries for its direct children whose anchor survived, and returns
 // those live child ids so the caller can schedule exactly them.
 //
-// outstanding is the dynamic count of announced-but-not-completed defers; the
-// frame that drives it to zero writes hasNext:false (the final frame). The
-// counter is adjusted inside ResolveDeferBatch/ResolveDeferError, under the lock.
-//
-// Each defer group gets its OWN Loader (via NewLoader) sharing only the parent
-// DataBuffer; the render phase is serialised by db.Lock(). Network I/O via
+// Each defer group borrows its own Loader and shares the parent DataBuffer.
+// The render phase is serialised by db.Lock(). Network I/O via
 // ResolveFetchNode runs before the lock, allowing sibling defer fetches to overlap.
-func (r *Resolver) resolveDeferSingle(dc *deferContext, ctx *Context, group *DeferFetchGroup, outstanding *int64) (map[int]DeferDescriptor, error) {
+func (r *Resolver) resolveDeferSingle(dc *deferContext, ctx *Context, group *DeferFetchGroup) (map[int]DeferDescriptor, error) {
 	// FETCH PHASE — runs outside the DataBuffer lock.
 	// Each goroutine gets its OWN Loader but they all share one arena (dc.arena).
 	// That is safe even though groups run concurrently: a Loader allocates from
 	// the arena only in its prepare and merge phases, both of which hold
 	// dc.db.Lock(), and the off-lock network phase allocates nothing from it. The
 	// lock therefore serialises every arena allocation across all groups.
-	groupLoader := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, dc.arena, dc.db, nil)
+	groupLoader := r.acquireLoader(group.Fetches)
+	defer r.releaseLoader(groupLoader, groupLoader.dataBuffer)
+	groupLoader.jsonArena, groupLoader.dataBuffer = dc.arena, dc.db
 	groupLoader.Init(ctx, dc.info) // fresh taintedObjs; errors=nil
 
-	if fetchErr := groupLoader.ResolveFetchNode(group.Fetches); fetchErr != nil {
-		// A hard fetch-phase error (e.g. pre-fetch authorizer/rate-limiter error) is
-		// scoped to this defer's completed entry: the announced pending is completed
-		// with the error and the stream terminates.
-		dc.db.Lock()
-		defer dc.db.Unlock()
-		groupLoader.appendSubgraphErrorsToContext()
-		descriptor := dc.resolvable.deferDescriptors[group.DeferID]
-		dc.resolvable.currentDefer = &descriptor
-		if err := dc.resolvable.ResolveDeferError(dc.writer, fetchErr.Error(), outstanding); err != nil {
-			return nil, err
-		}
-		return nil, dc.writer.Flush(*outstanding == 0)
-	}
+	fetchErr := groupLoader.ResolveFetchNode(group.Fetches)
 
 	// Execute any nested defer groups promoted into this active defer scope
 	// (e.g. outer d1=true, inner d2=false -> d2 lands in d1's incremental patch).
-	if dc.response.DeferTree != nil && len(ctx.DeferStates) > 0 {
-		if promotedErr := r.resolvePromotedDeferFetches(groupLoader, ctx, dc.response.DeferTree, group.DeferID); promotedErr != nil {
-			dc.db.Lock()
-			defer dc.db.Unlock()
-			groupLoader.appendSubgraphErrorsToContext()
-			descriptor := dc.resolvable.deferDescriptors[group.DeferID]
-			dc.resolvable.currentDefer = &descriptor
-			if err := dc.resolvable.ResolveDeferError(dc.writer, promotedErr.Error(), outstanding); err != nil {
-				return nil, err
-			}
-			return nil, dc.writer.Flush(*outstanding == 0)
-		}
+	if fetchErr == nil && dc.response.DeferTree != nil && len(ctx.DeferStates) > 0 {
+		fetchErr = r.resolvePromotedDeferFetches(groupLoader, ctx, dc.response.DeferTree, group.DeferID)
 	}
 
-	// RENDER PHASE — serialised by the DataBuffer lock.
+	// The writer or the request can fail while this group waits to render.
 	dc.db.Lock()
 	defer dc.db.Unlock()
+	groupLoader.appendSubgraphErrorsToContext()
+	if dc.writeErr != nil {
+		return nil, dc.writeErr
+	}
+	if err := deferRequestErr(ctx.ctx); err != nil {
+		return nil, err
+	}
+
+	res := dc.resolvable
+	*res.currentDefer = res.pendingDefers[group.DeferID]
+	outstanding := int64(len(res.pendingDefers))
+	if fetchErr != nil {
+		// A hard fetch error completes only this fragment, without announcing children.
+		if err := res.ResolveDeferError(dc.writer, fetchErr.Error(), &outstanding); err != nil {
+			dc.writeErr = err
+			return nil, err
+		}
+		return nil, dc.flushGroup(ctx.ctx, outstanding, nil)
+	}
 
 	// Inject group-local state into Resolvable for this render.
-	dc.resolvable.data = dc.db.Get()
-	dc.resolvable.errors = groupLoader.errors
-	dc.resolvable.subgraphExtensions = groupLoader.subgraphExtensions
-	groupLoader.appendSubgraphErrorsToContext()
+	res.data = dc.db.Get()
+	res.errors = groupLoader.errors
+	res.subgraphExtensions = groupLoader.subgraphExtensions
 
 	// TODO: skipValueCompletion is set inside mergeResult when a fetch response
 	// has errors but no data and apolloCompatibilityValueCompletionInExtensions
@@ -1121,15 +1243,27 @@ func (r *Resolver) resolveDeferSingle(dc *deferContext, ctx *Context, group *Def
 	// concurrent sub-fetches that share this group's Loader — if one sub-fetch
 	// sets skipValueCompletion=true it contaminates the others in that group.
 	// This is a pre-existing issue to be addressed separately.
-	dc.resolvable.skipValueCompletion = groupLoader.skipValueCompletion
+	res.skipValueCompletion = groupLoader.skipValueCompletion
 
-	descriptor := dc.resolvable.deferDescriptors[group.DeferID]
-	dc.resolvable.currentDefer = &descriptor
-	liveChildren, err := dc.resolvable.ResolveFrozenDeferBatch(dc.frozen, dc.writer, outstanding)
+	liveChildren, err := res.ResolveFrozenDeferBatch(dc.frozen, dc.writer, &outstanding)
 	if err != nil {
+		if res.printErr != nil {
+			dc.writeErr = res.printErr
+		}
 		return nil, err
 	}
-	return liveChildren, dc.writer.Flush(*outstanding == 0)
+	return liveChildren, dc.flushGroup(ctx.ctx, outstanding, liveChildren)
+}
+
+// Update the pending set only after the client has received the announcement.
+func (dc *deferContext) flushGroup(ctx context.Context, outstanding int64, children map[int]DeferDescriptor) error {
+	if err := dc.flush(ctx, outstanding == 0); err != nil {
+		return err
+	}
+	res := dc.resolvable
+	delete(res.pendingDefers, res.currentDefer.ID)
+	maps.Copy(res.pendingDefers, children)
+	return nil
 }
 
 // resolveDeferTree walks a DeferTreeNode and resolves deferred fragments:
@@ -1139,10 +1273,13 @@ func (r *Resolver) resolveDeferSingle(dc *deferContext, ctx *Context, group *Def
 //   - Parallel nodes spawn concurrent goroutines; rendering is serialised by the
 //
 // shared DataBuffer lock. Sibling fetch I/O can overlap.
-func (r *Resolver) resolveDeferTree(dc *deferContext, ctx *Context, node *DeferTreeNode, outstanding *int64) error {
+func (r *Resolver) resolveDeferTree(dc *deferContext, ctx *Context, node *DeferTreeNode) error {
+	if err := deferRequestErr(ctx.ctx); err != nil {
+		return err
+	}
 	switch node.Kind {
 	case DeferTreeNodeKindSingle:
-		_, err := r.resolveDeferSingle(dc, ctx, node.Item, outstanding)
+		_, err := r.resolveDeferSingle(dc, ctx, node.Item)
 		return err
 
 	case DeferTreeNodeKindSequence:
@@ -1150,7 +1287,7 @@ func (r *Resolver) resolveDeferTree(dc *deferContext, ctx *Context, node *DeferT
 		// child subtree. Resolve the parent, then schedule only the children it
 		// announced as live (anchor survived its render).
 		parentNode := node.ChildNodes[0]
-		liveChildren, err := r.resolveDeferSingle(dc, ctx, parentNode.Item, outstanding)
+		liveChildren, err := r.resolveDeferSingle(dc, ctx, parentNode.Item)
 		if err != nil {
 			return err
 		}
@@ -1159,18 +1296,16 @@ func (r *Resolver) resolveDeferTree(dc *deferContext, ctx *Context, node *DeferT
 			if pruned == nil {
 				continue
 			}
-			if err := r.resolveDeferTree(dc, ctx, pruned, outstanding); err != nil {
+			if err := r.resolveDeferTree(dc, ctx, pruned); err != nil {
 				return err
 			}
 		}
 		return nil
 
 	case DeferTreeNodeKindParallel:
-		// Plain errgroup.Group (NOT errgroup.WithContext): a failed defer group
-		// must not cancel its siblings, so we never let errgroup's error-driven
-		// cancellation fire. errgroup is used only to spawn + wait + collect one
-		// error. The client context (ctx.ctx) still cancels every in-flight fetch
-		// on disconnect.
+		// A plain Group joins siblings without cancelling their fetches.
+		// Each group renders its own GraphQL errors. Only writer failures,
+		// request cancellation and expiry propagate to the caller.
 		var g errgroup.Group
 		for _, child := range node.ChildNodes {
 			g.Go(func() error {
@@ -1179,15 +1314,7 @@ func (r *Resolver) resolveDeferTree(dc *deferContext, ctx *Context, node *DeferT
 				// dc.db.Lock() (appendSubgraphErrorsToContext and render-time
 				// addRejectFieldError), so no per-goroutine clone is needed and
 				// group subgraph errors aggregate into Context.SubgraphErrors().
-				err := r.resolveDeferTree(dc, ctx, child, outstanding)
-				// Surface the error only if the client context was cancelled
-				// (disconnect). Ordinary defer-level subgraph errors are rendered
-				// into the group's incremental frame, not propagated, so they
-				// don't abort sibling groups.
-				if err != nil && ctx.ctx.Err() != nil {
-					return err
-				}
-				return nil
+				return r.resolveDeferTree(dc, ctx, child)
 			})
 		}
 		return g.Wait()

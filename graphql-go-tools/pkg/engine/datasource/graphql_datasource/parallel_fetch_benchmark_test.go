@@ -149,7 +149,9 @@ func benchmarkParallelFetch(b *testing.B, transport string, hooks resolve.Loader
 		run()
 	}
 	if metrics, ok := hooks.(*benchmarkMetricsHooks); ok {
-		if metrics.calls != (b.N+warmup)*width || metrics.elapsed <= 0 {
+		// Elapsed time is only checked for sign: on platforms with a coarse
+		// clock an in-memory fetch can finish within one clock tick.
+		if metrics.calls != (b.N+warmup)*width || metrics.elapsed < 0 {
 			b.Fatalf("recorded %d successful fetches in %s", metrics.calls, metrics.elapsed)
 		}
 	}

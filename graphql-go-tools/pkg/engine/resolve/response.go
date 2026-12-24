@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/lexer/literal"
@@ -52,6 +53,10 @@ type GraphQLResponse struct {
 
 	Info        *GraphQLResponseInfo
 	DataSources []DataSourceInfo
+
+	// The last expanded output is a capacity hint for repeated fields and aliases.
+	expandedSize atomic.Uint32
+	rows         rowLayouts
 }
 
 // FrozenResponse returns the pointer-free frozen representation of Data, if compiled.

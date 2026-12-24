@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/cespare/xxhash/v2"
 	"github.com/pkg/errors"
 
 	"github.com/wundergraph/astjson"
@@ -67,11 +68,11 @@ type multiAssembly struct {
 // variable coercion still passes on the subgraph. Rate limiting runs once for
 // the merged request.
 func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntityFetch, res *result, prepared *preparedFetch) error {
-	res.init(PostProcessingConfiguration{SelectResponseErrorsPath: []string{"errors"}}, fetch.Info)
+	res.init(PostProcessingConfiguration{}, fetch.Info)
 	if l.ctx.TracingOptions.Enable {
 		fetch.Trace = &DataSourceLoadTrace{}
 	}
-	res.tools = batchEntityToolPool.Get(len(fetch.Input.Entries))
+	res.tools = batchEntityToolPool.Get()
 
 	entries := make([]preparedMultiEntry, len(fetch.Input.Entries))
 	// included entries send representations and render includeFN:true
@@ -246,10 +247,8 @@ type renderEntryRepresentationsResult struct {
 
 // renderEntryRepresentations renders this entry's representations exactly like a
 // batch entity fetch: per item apply skip flags, xxhash-dedup, and comma
-// separators. The per-entry batchStats are copied to the heap and the dedup
-// state is cleared before the next entry reuses the shared tools; the arena
-// buffers themselves survive until assembly. An entry with zero unique items is
-// excluded (fetchSkipped) and reports entryIncluded=false.
+// separators. Each entry has its own deduplication scope. The representation
+// buffers survive until assembly, and the targets survive until merge.
 func (l *Loader) renderEntryRepresentations(
 	entry *MultiEntityFetchEntry,
 	entryRes *result,
@@ -259,9 +258,8 @@ func (l *Loader) renderEntryRepresentations(
 	cacheItems bool,
 ) (*renderEntryRepresentationsResult, error) {
 	repsBuf := arena.NewArenaBuffer(tools.a)
-	batchStats := arena.AllocateSlice[[]*astjson.Value](tools.a, 0, len(items))
-	batchItemIndex := 0
-	addSeparator := false
+	index := acquireBatchIndex(len(items))
+	defer index.release()
 
 	var responseCacheItems []caching.Digest
 
@@ -280,19 +278,14 @@ func (l *Loader) renderEntryRepresentations(
 		if entry.SkipEmptyObjectItems && itemInput.Len() == 2 && bytes.Equal(itemInput.Bytes(), emptyObject) {
 			continue
 		}
-		tools.keyGen.Reset()
-		_, _ = tools.keyGen.Write(itemInput.Bytes())
-		itemHash := tools.keyGen.Sum64()
-		// The hash narrows, the bytes decide: a collision is a new representation.
-		if ref, ok := tools.batchHashToIndex[itemHash]; ok &&
-			bytes.Equal(repsBuf.Bytes()[ref.start:ref.end], itemInput.Bytes()) {
-			batchStats[ref.index] = arena.SliceAppend(tools.a, batchStats[ref.index], items[i])
+		itemHash := xxhash.Sum64(itemInput.Bytes())
+		if index.duplicate(itemHash, repsBuf.Bytes(), itemInput.Bytes(), i) {
 			continue
 		}
 		if entryRes.reuse != nil && l.reuseEntity(entryRes, item, itemInput.Bytes()) {
 			continue
 		}
-		if addSeparator {
+		if len(index.counts) > 0 {
 			_ = repsBuf.WriteByte(',')
 		}
 		// Digested before WriteTo drains the buffer.
@@ -301,26 +294,10 @@ func (l *Loader) renderEntryRepresentations(
 		}
 		start := repsBuf.Len()
 		_, _ = itemInput.WriteTo(repsBuf)
-		tools.batchHashToIndex[itemHash] = batchItemRef{index: batchItemIndex, start: start, end: repsBuf.Len()}
-		// The targets bucket must live on the arena: a heap bucket referenced
-		// only from arena memory could be collected while still in use.
-		bucket := arena.AllocateSlice[*astjson.Value](tools.a, 1, 1)
-		bucket[0] = items[i]
-		batchStats = arena.SliceAppend(tools.a, batchStats, bucket)
-		batchItemIndex++
-		addSeparator = true
+		index.add(itemHash, start, repsBuf.Len(), i)
 	}
 
-	// Copy the entry's batchStats to the heap before the next entry reuses
-	// the dedup scope; the arena buffers themselves survive until assembly.
-	entryRes.batchStats = make([][]*astjson.Value, len(batchStats))
-	for i := range batchStats {
-		entryRes.batchStats[i] = make([]*astjson.Value, len(batchStats[i]))
-		copy(entryRes.batchStats[i], batchStats[i])
-		batchStats[i] = nil
-	}
-	tools.clearDedupState()
-
+	entryRes.batchStats = index.groupTargets(tools, items)
 	if len(entryRes.batchStats) == 0 {
 		entryRes.fetchSkipped = true
 		return &renderEntryRepresentationsResult{
@@ -753,6 +730,7 @@ func (l *Loader) parseMultiEntityResponse(res *result) (*astjson.Value, bool) {
 		// guards. loadPhase recorded no errored fetch ID, so dependents still run.
 		return nil, false
 	}
+	l.countResponseBytes(len(res.out))
 	return response, true
 }
 
@@ -811,7 +789,11 @@ func (l *Loader) applyParsedResponseToEntries(prepared *preparedFetch, response 
 
 	for i := range prepared.multiEntries {
 		entry := &prepared.multiEntries[i]
-		entry.setMergeConfig(res, response, entryErrors[i])
+		var errs *astjson.Value
+		if entryErrors != nil {
+			errs = entryErrors[i]
+		}
+		entry.setMergeConfig(res, response, errs)
 		entry.res.httpResponseContext = res.httpResponseContext
 		entry.res.statusCode = res.statusCode
 	}
@@ -847,6 +829,7 @@ func (l *Loader) applyCachedEntriesToResponse(prepared *preparedFetch, response 
 			if parseErr != nil {
 				return errors.WithStack(fmt.Errorf("cached entity for alias %s: %w", entry.entry.Alias, parseErr))
 			}
+			l.countResponseBytes(len(value))
 			astjson.AppendToArray(l.jsonArena, entities, parsed)
 		}
 
@@ -916,29 +899,40 @@ func (l *Loader) mergeEntryResults(prepared *preparedFetch) error {
 	return firstErr
 }
 
-// partitionResponseErrors splits the shared response's top-level errors by
-// their leading path element: errors keyed by an entry alias are returned
-// aligned with prepared.multiEntries; the rest are merged once against the
-// parent multi fetch (empty response path) and reported as unmatched, since an
-// error belonging to no alias is a problem with the merged request as a whole.
+// partitionResponseErrors groups errors by the alias at the start of each path.
+// The result is aligned with prepared.multiEntries, or nil if no alias matches.
+// Unmatched errors are merged once into the parent and affect the whole request.
 func (l *Loader) partitionResponseErrors(prepared *preparedFetch, response *astjson.Value) ([]*astjson.Value, bool, error) {
-	entryErrors := make([]*astjson.Value, len(prepared.multiEntries))
-	responseErrors := response.Get("errors")
-	if !astjson.ValueIsNonNull(responseErrors) || responseErrors.Type() != astjson.TypeArray {
-		return entryErrors, false, nil
+	items := response.GetArray("errors")
+	if len(items) == 0 {
+		return nil, false, nil
 	}
-	aliasIndex := make(map[string]int, len(prepared.multiEntries))
-	for i := range prepared.multiEntries {
-		aliasIndex[prepared.multiEntries[i].entry.Alias] = i
+
+	// A single lookup never needs more comparisons than building the index.
+	var aliasIndex map[string]int
+	if len(items) > 1 && len(prepared.multiEntries) > 8 {
+		aliasIndex = make(map[string]int, len(prepared.multiEntries))
+		for i := range prepared.multiEntries {
+			aliasIndex[prepared.multiEntries[i].entry.Alias] = i
+		}
 	}
+
+	var entryErrors []*astjson.Value
 	var unmatched *astjson.Value
-	for _, errValue := range responseErrors.GetArray() {
+	for _, errValue := range items {
 		idx := -1
-		if path := errValue.Get("path"); astjson.ValueIsNonNull(path) && path.Type() == astjson.TypeArray {
-			if items := path.GetArray(); len(items) > 0 && items[0].Type() == astjson.TypeString {
-				if i, ok := aliasIndex[string(items[0].GetStringBytes())]; ok {
-					idx = i
+		if path := errValue.GetArray("path"); len(path) > 0 && path[0].Type() == astjson.TypeString {
+			alias := path[0].GetStringBytes()
+			if aliasIndex == nil {
+				// Search backwards to match the map's last assignment for duplicate aliases.
+				for i := range slices.Backward(prepared.multiEntries) {
+					if prepared.multiEntries[i].entry.Alias == string(alias) {
+						idx = i
+						break
+					}
 				}
+			} else if i, ok := aliasIndex[string(alias)]; ok {
+				idx = i
 			}
 		}
 		if idx == -1 {
@@ -947,6 +941,9 @@ func (l *Loader) partitionResponseErrors(prepared *preparedFetch, response *astj
 			}
 			astjson.AppendToArray(l.jsonArena, unmatched, errValue)
 			continue
+		}
+		if entryErrors == nil {
+			entryErrors = make([]*astjson.Value, len(prepared.multiEntries))
 		}
 		if entryErrors[idx] == nil {
 			entryErrors[idx] = astjson.ArrayValue(l.jsonArena)
