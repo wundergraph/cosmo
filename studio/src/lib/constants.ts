@@ -292,13 +292,13 @@ export const roles = [
     category: 'hub',
     displayName: 'Admin',
     description:
-      'Grants full access to the selected graphs in Hub, with their owners and settings. No access in Studio.',
+      'Grants full access to the selected graphs in Hub, with approvals, owners and deletion. No access in Studio.',
   },
   {
     key: 'hub-editor',
     category: 'hub',
     displayName: 'Editor',
-    description: 'Grants write access to the selected graphs in Hub, with proposals and reviews. No access in Studio.',
+    description: 'Grants write access to the selected graphs in Hub, with proposals. No access in Studio.',
   },
   {
     key: 'hub-viewer',

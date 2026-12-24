@@ -46,9 +46,9 @@ const table: Record<OrganizationRole, [Rights, Rights, Rights, Rights]> = {
   'organization-developer': [{ role: 'editor' }, { role: 'editor' }, { role: 'editor' }, { role: 'editor' }],
   'organization-viewer': [{ role: 'viewer' }, { role: 'viewer' }, { role: 'viewer' }, { role: 'viewer' }],
   'organization-apikey-manager': [{}, {}, {}, {}],
-  'namespace-admin': [everyGraph('editor'), inProduction('editor'), inShop('editor'), {}],
+  'namespace-admin': [everyGraph('admin'), inProduction('admin'), inShop('admin'), {}],
   'namespace-viewer': [everyGraph('viewer'), inProduction('viewer'), inShop('viewer'), {}],
-  'graph-admin': [everyGraph('editor'), inProduction('editor'), inShop('editor'), {}],
+  'graph-admin': [everyGraph('admin'), inProduction('admin'), inShop('admin'), {}],
   'graph-viewer': [everyGraph('viewer'), inProduction('viewer'), inShop('viewer'), {}],
   'subgraph-admin': [{}, {}, {}, {}],
   'subgraph-publisher': [{}, {}, {}, {}],
@@ -92,6 +92,16 @@ describe('The rights in Hub', () => {
     expect(rights.role).toBe('viewer');
     expect(rights.graphs).toEqual([{ id: 'shop', role: 'editor' }]);
   });
+
+  test.each<OrganizationRole>(['namespace-admin', 'graph-admin'])(
+    'A developer of the organization who has %s on one graph is an admin there and an editor elsewhere',
+    (role) => {
+      const rights = rightsOf([{ role: 'organization-developer' }, { role, resources: ['shop-target'] }]);
+
+      expect(rights.role).toBe('editor');
+      expect(rights.graphs).toEqual([{ id: 'shop', role: 'admin' }]);
+    },
+  );
 
   test('A role for Hub on one graph takes nothing from the same role for everything in another group', () => {
     const groups = [

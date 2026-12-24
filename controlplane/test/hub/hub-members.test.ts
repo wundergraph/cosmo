@@ -134,8 +134,8 @@ describe('GET /v1/hub/members', () => {
     expect(await rightsOf(joe)).toEqual({
       isOrganizationAdmin: false,
       role: null,
-      graphs: [{ id: shop.id, role: 'editor' }],
-      namespaces: [{ id: shop.namespaceId, role: 'editor' }],
+      graphs: [{ id: shop.id, role: 'admin' }],
+      namespaces: [{ id: shop.namespaceId, role: 'admin' }],
     });
   });
 

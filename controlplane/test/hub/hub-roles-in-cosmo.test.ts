@@ -282,7 +282,7 @@ describe('The roles for Hub in Cosmo', () => {
       { role: 'hub-editor', namespaces: ['its own'] },
       { role: 'hub-editor', resources: ['the graph'] },
       { role: 'namespace-admin', namespaces: ['its own'] },
-    ])('An editor in Hub through %o can create and close a proposal that comes from Hub', async (rule) => {
+    ])('A person who may edit in Hub through %o can create and close a proposal that comes from Hub', async (rule) => {
       const { graph, answer } = await propose([rule]);
       expect(answer.response?.code).toBe(EnumStatusCode.OK);
 
