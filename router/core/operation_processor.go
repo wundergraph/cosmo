@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -218,6 +219,7 @@ type OperationCache struct {
 // It must be created for each request and freed after the request is done.
 type OperationKit struct {
 	preparedVariables        string // the variables of an exact body match
+	prepared                 *preparedOperation
 	cache                    *OperationCache
 	operationDefinitionRef   int
 	originalOperationNameRef ast.ByteSliceReference
@@ -684,6 +686,9 @@ func (o *OperationKit) operationIntrospectionRootFields(operationDefinitionRef i
 // isIntrospectionOperation reports whether the normalized operation is a pure introspection
 // query. It must be called after NormalizeOperation.
 func (o *OperationKit) isIntrospectionOperation() bool {
+	if o.prepared != nil {
+		return o.prepared.introspection
+	}
 	_, onlyIntrospectionFields := o.introspectionRootFields()
 	return onlyIntrospectionFields
 }
@@ -724,6 +729,13 @@ func (o *OperationKit) parseForNormalization() error {
 // Parse parses the operation, populates the document and set the operation type.
 // UnmarshalOperationFromBody must be called before calling this method.
 func (o *OperationKit) Parse() error {
+	if p := o.prepared; p != nil {
+		// There is no AST on a hit. Leave the new kit's document references unset.
+		o.parsedOperation.Request.OperationName = p.name
+		o.parsedOperation.Type = p.kind
+		return nil
+	}
+
 	var (
 		anonymousOperationCount         = 0
 		anonymousOperationDefinitionRef = -1
@@ -872,6 +884,9 @@ func (o *OperationKit) collectInlineArguments(result *astnormalization.Normaliza
 // and variables is available. Also, the final operation ID is generated.
 // When introspection is disabled, it rejects operations with a __schema or __type root field.
 func (o *OperationKit) NormalizeOperation(clientName string, isApq bool) (cached bool, err error) {
+	if o.prepared != nil {
+		return o.restoreNormalization(), nil
+	}
 	if o.parsedOperation.IsPersistedOperation {
 		cached, err = o.normalizePersistedOperation(clientName, isApq)
 	} else {
@@ -1176,6 +1191,24 @@ func (o *OperationKit) normalizeVariablesCacheKey() uint64 {
 // If an error is returned, then caching is set to false.
 func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.UploadPathMapping, err error) {
 	cacheKey := o.normalizeVariablesCacheKey()
+	if p := o.prepared; p != nil {
+		o.parsedOperation.ID = p.id
+		cache := o.cache.variablesNormalizationCache
+		if entry, ok := cache.Get(cacheKey); ok {
+			o.parsedOperation.VariablesHash = entry.variablesHash
+			return true, nil, nil
+		}
+		o.computeVariablesHash()
+		entry := VariablesNormalizationCacheEntry{
+			normalizedRepresentation: p.normalized,
+			id:                       p.id,
+			// A module can still access the request's variables during execution.
+			variables:     bytes.Clone(o.parsedOperation.Request.Variables),
+			variablesHash: o.parsedOperation.VariablesHash,
+		}
+		cache.Set(cacheKey, entry, 1)
+		return false, nil, nil
+	}
 	input := o.kit.doc.Input.Variables
 	var buildProgram bool
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
@@ -1233,6 +1266,11 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 
 	report := &operationreport.Report{}
 	uploadsMapping := o.kit.variablesNormalizer.NormalizeOperation(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
+	// The normalizer accumulates upload paths, including on partial walks.
+	// Keep them with this request and its cache entry, never the next kit user.
+	if len(uploadsMapping) != 0 || report.HasErrors() {
+		o.kit.variablesNormalizer = astnormalization.NewVariablesNormalizer()
+	}
 	if report.HasErrors() {
 		return false, nil, &reportError{report: report}
 	}
@@ -1333,6 +1371,12 @@ func (o *OperationKit) remapVariablesCacheKey(disabled bool) uint64 {
 // RemapVariables updates and sorts variable names to have them in a predictable order.
 func (o *OperationKit) RemapVariables(disabled bool) (cached bool, err error) {
 	cacheKey := o.remapVariablesCacheKey(disabled)
+	if p := o.prepared; p != nil {
+		o.parsedOperation.NormalizedRepresentation = p.remapped.normalizedRepresentation
+		o.parsedOperation.InternalID = p.remapped.internalID
+		o.parsedOperation.RemapVariables = p.remapped.remapVariables
+		return reuseEntry(o.cache.remapVariablesCache, cacheKey, p.remapped), nil
+	}
 	if o.cache != nil && o.cache.remapVariablesCache != nil {
 		entry, ok := o.cache.remapVariablesCache.Get(cacheKey)
 		if ok {
@@ -1591,10 +1635,15 @@ func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) 
 	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
 		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
 	}
-	var buf [persistedOperationKeyBufferSize]byte
-	framed := appendLengthPrefixed(buf[:0], o.parsedOperation.Request.Query)
-	framed = appendLengthPrefixed(framed, o.parsedOperation.Request.OperationName)
-	_, _ = o.kit.keyGen.Write(framed)
+	// Keep trailing comments, the selected operation name and conditional
+	// markers distinct without copying the query into a temporary buffer.
+	req := &o.parsedOperation.Request
+	var lengths [16]byte
+	binary.LittleEndian.PutUint64(lengths[:8], uint64(len(req.Query)))
+	binary.LittleEndian.PutUint64(lengths[8:], uint64(len(req.OperationName)))
+	_, _ = o.kit.keyGen.Write(lengths[:])
+	_, _ = o.kit.keyGen.WriteString(req.Query)
+	_, _ = o.kit.keyGen.WriteString(req.OperationName)
 	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1648,6 +1697,9 @@ func (o *OperationKit) operationValidationCacheKey() uint64 {
 // satisfy a String argument. Validating before extraction lets the
 // ValuesOfCorrectType rule reject such literals.
 func (o *OperationKit) ValidateOperation() (cacheHit bool, err error) {
+	if o.prepared != nil {
+		return reuseEntry(o.cache.validationCache, o.operationValidationCacheKey(), true), nil
+	}
 	var cacheKey uint64
 	useCache := o.cache != nil && o.cache.validationCache != nil
 	if useCache {

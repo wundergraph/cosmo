@@ -184,7 +184,7 @@ func (replayAuth) Authenticate(_ context.Context, p authentication.Provider) (au
 
 type replayInput struct {
 	body, subject, client, flag, upload string
-	skipLoader                          bool
+	skipLoader, includePlan, trace      bool
 }
 
 type replaySpan struct {
@@ -289,6 +289,12 @@ func (in replayInput) request(t *testing.T) *http.Request {
 	r.Header.Set("Graphql-Client-Name", in.client)
 	r.Header.Set("Graphql-Client-Version", "version-"+in.client)
 	r.Header.Set("X-Feature-Flag", in.flag)
+	if in.includePlan {
+		r.Header.Set("X-WG-Include-Query-Plan", "true")
+	}
+	if in.trace {
+		r.Header.Set(RequestTraceHeader, "enable_predictable_debug_timings")
+	}
 	if in.skipLoader {
 		r.Header.Set("X-WG-Skip-Loader", "true")
 	}
@@ -683,4 +689,27 @@ func TestPreparedEnvelopeAfterSlotReplacement(t *testing.T) {
 	require.Nil(t, raw)
 	require.Equal(t, smallProduct, held.body)
 	require.Equal(t, `{"id":"235"}`, string(variables))
+}
+
+func TestPreparedBodyWithVariablesBrokenByAModule(t *testing.T) {
+	const query = `query Echo($id: ID!, $show: Boolean!) { echo(id:$id) @include(if:$show) other: echo(id:"a") }`
+	in := replayInput{subject: "alice", body: operationBody(query, `{"id":"abc","show":true}`)}
+	for _, conditional := range []bool{true, false} {
+		t.Run(fmt.Sprintf("conditional planning %t", conditional), func(t *testing.T) {
+			var results []replayResult
+			for _, cached := range []bool{true, false} {
+				server := newReplayServerFor(t, preparedHandlerWithPlanning(t, scalarSchema, conditional), cached)
+				for range 3 {
+					require.Empty(t, server.replay(t, in).err)
+				}
+				server.h.spanNameFormatter = func(r *http.Request) string {
+					getRequestContext(r.Context()).Operation().Variables().GetStringBytes("id")[1] = '"'
+					return DefaultSpanNameFormatter(r)
+				}
+				results = append(results, server.replay(t, in))
+			}
+			require.Equal(t, http.StatusInternalServerError, results[1].code)
+			require.Equal(t, results[1], results[0])
+		})
+	}
 }
