@@ -98,6 +98,8 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 
 			cancel()
 			xEnv.WaitForSubscriptionCount(0, time.Second*5)
+			// The SSE handler can return after the subscription count reaches zero.
+			xEnv.WaitForConnectionCount(0, time.Second*5)
 			xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 				Subscriptions: 0,
 				Connections:   0,
@@ -143,13 +145,13 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 				xEnv.WaitForSubscriptionCount(2, time.Second*5)
 				xEnv.WaitForTriggerCount(1, time.Second*5)
 
-				sentMessages.Add(1)
-				xEnv.WaitForMinMessagesSent(uint64(sentMessages.Load()), time.Second*5)
+				expectedMessages := sentMessages.Add(1)
+				xEnv.WaitForMinMessagesSent(uint64(expectedMessages), time.Second*5)
 
 				xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 					Subscriptions: 2,
 					Connections:   2,
-					MessagesSent:  sentMessages.Load(),
+					MessagesSent:  expectedMessages,
 					Triggers:      1,
 				})
 			})
@@ -169,13 +171,13 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 				xEnv.WaitForSubscriptionCount(2, time.Second*5)
 				xEnv.WaitForTriggerCount(1, time.Second*5)
 
-				sentMessages.Add(1)
-				xEnv.WaitForMinMessagesSent(uint64(sentMessages.Load()), time.Second*5)
+				expectedMessages := sentMessages.Add(1)
+				xEnv.WaitForMinMessagesSent(uint64(expectedMessages), time.Second*5)
 
 				xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 					Subscriptions: 2,
 					Connections:   2,
-					MessagesSent:  sentMessages.Load(),
+					MessagesSent:  expectedMessages,
 					Triggers:      1,
 				})
 			})
@@ -185,6 +187,8 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 
 			cancel()
 			xEnv.WaitForSubscriptionCount(0, time.Second*5)
+			// The last subscription can detach while an SSE handler is still running.
+			xEnv.WaitForConnectionCount(0, time.Second*5)
 			xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 				Subscriptions: 0,
 				Connections:   0,
@@ -251,6 +255,7 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 
 			xEnv.WaitForConnectionCount(0, time.Second*5)
 			xEnv.WaitForSubscriptionCount(0, time.Second*10)
+			xEnv.WaitForNoTriggers(time.Second * 5)
 			xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 				Subscriptions: 0,
 				Connections:   0,
@@ -358,6 +363,7 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 			require.NoError(t, conn1.Close())
 
 			xEnv.WaitForSubscriptionCount(1, time.Second*10)
+			xEnv.WaitForConnectionCount(1, time.Second*5)
 			xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 				Subscriptions: 1,
 				Connections:   1,
@@ -367,6 +373,8 @@ func TestFlakyEngineStatisticsTelemetry(t *testing.T) {
 
 			require.NoError(t, conn2.Close())
 			xEnv.WaitForSubscriptionCount(0, time.Second*10)
+			xEnv.WaitForConnectionCount(0, time.Second*5)
+			xEnv.WaitForNoTriggers(time.Second * 5)
 
 			xEnv.AssertEngineStatistics(t, metricReader, testenv.EngineStatisticAssertion{
 				Subscriptions: 0,

@@ -179,11 +179,20 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, cfg datasource.Subscrip
 		return nil
 	}
 
-	msgChan := make(chan *nats.Msg)
+	// ChanSubscribe sends without blocking. Queue short bursts while Update
+	// runs. Once full, NATS drops new messages and reports a slow consumer.
+	msgChan := make(chan *nats.Msg, 64)
 	subscriptions := make([]*nats.Subscription, len(subConf.Subjects))
+	// When Subscribe fails, nobody reads the queue, so it must not keep collecting messages.
+	unsubscribe := func(subscriptions []*nats.Subscription) {
+		for _, subscription := range subscriptions {
+			_ = subscription.Unsubscribe()
+		}
+	}
 	for i, subject := range subConf.Subjects {
 		subscription, err := p.client.ChanSubscribe(subject, msgChan)
 		if err != nil {
+			unsubscribe(subscriptions[:i])
 			log.Error("subscribing to NATS subject", zap.Error(err), zap.String("subscription_subject", subject))
 			return datasource.NewError(fmt.Sprintf(`failed to subscribe to NATS subject "%s"`, subject), err)
 		}
@@ -193,12 +202,18 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, cfg datasource.Subscrip
 	// Flush ensures the SUB commands are delivered to the NATS server before returning,
 	// so that publishers can immediately target these subjects without missing messages.
 	if err := p.client.Flush(); err != nil {
+		unsubscribe(subscriptions)
 		log.Error("flushing NATS connection after subscribe", zap.Error(err))
 		return datasource.NewError("failed to flush NATS connection", err)
 	}
 
 	p.closeWg.Go(func() {
 		for {
+			// A queued message and cancellation can both be ready after Update.
+			// Disable delivery so the select can only unsubscribe.
+			if ctx.Err() != nil || p.ctx.Err() != nil {
+				msgChan = nil
+			}
 			select {
 			case msg := <-msgChan:
 				log.Debug("subscription update", zap.String("message_subject", msg.Subject), zap.ByteString("data", msg.Data))
