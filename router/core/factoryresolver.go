@@ -315,6 +315,7 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 	outConfig.EnableMultiFetch = routerEngineConfig.Execution.EnableMultiFetch
 	outConfig.EnableConditionalPlanning = routerEngineConfig.Execution.ConditionalPlanningEnabled()
 	outConfig.EnableDefer = routerEngineConfig.Execution.EnableDefer
+	outConfig.EnableEntityReuse = routerEngineConfig.Execution.EnableEntityReuse
 	for _, configuration := range engineConfig.FieldConfigurations {
 		var args []plan.ArgumentConfiguration
 		for _, argumentConfiguration := range configuration.ArgumentsConfiguration {

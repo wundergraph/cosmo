@@ -484,6 +484,7 @@ engine:
   enable_defer: false
   enable_conditional_planning: false
   enable_direct_http1_subgraphs: true
+  enable_entity_reuse: true
   websocket_client_write_timeout: 10s
   websocket_server_read_timeout: 5s
   websocket_server_write_timeout: 10s

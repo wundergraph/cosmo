@@ -1120,6 +1120,7 @@
     "EnableConditionalPlanning": false,
     "EnableDirectHTTP1Subgraphs": true,
     "EnableMultiFetch": true,
+    "EnableEntityReuse": true,
     "EnableScheduleFetches": true,
     "EnableGRPCWireEncoding": true,
     "WebSocketServerReadTimeout": 5000000000,
