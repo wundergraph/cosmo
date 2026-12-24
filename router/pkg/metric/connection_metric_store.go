@@ -15,6 +15,8 @@ import (
 	"go.uber.org/zap"
 )
 
+// ConnectionMetricProvider is the interface that wraps the basic connection metric methods.
+// We maintain two providers, one for OTEL and one for Prometheus.
 type ConnectionMetricProvider interface {
 	MeasureConnectionAcquireDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
 	MeasureDNSLookupDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
@@ -46,9 +48,9 @@ type connectionLimit struct {
 }
 
 type ConnectionMetrics struct {
-	limits            atomic.Pointer[[]connectionLimit]
-	baseAttributesOpt otelmetric.MeasurementOption
-	logger            *zap.Logger
+	limits         atomic.Pointer[[]connectionLimit]
+	baseAttributes []attribute.KeyValue
+	logger         *zap.Logger
 
 	otlpConnectionMetrics ConnectionMetricProvider
 	promConnectionMetrics ConnectionMetricProvider
@@ -62,7 +64,7 @@ func NewConnectionMetricStore(
 	connectionPoolStats *ConnectionPoolStats,
 ) (*ConnectionMetrics, error) {
 	connMetrics := &ConnectionMetrics{
-		baseAttributesOpt:     otelmetric.WithAttributeSet(attribute.NewSet(slices.Clone(baseAttributes)...)),
+		baseAttributes:        slices.Clone(baseAttributes),
 		logger:                logger,
 		otlpConnectionMetrics: &noopConnectionMetricProvider{},
 		promConnectionMetrics: &noopConnectionMetricProvider{},
@@ -95,11 +97,11 @@ func (c *ConnectionMetrics) RecordMaxConnections(counts map[string]int64) {
 		if count <= 0 {
 			continue
 		}
-		labels := c.baseAttributesOpt
+		attrs := make([]attribute.KeyValue, 0, 1)
 		if subgraph != "" {
-			labels = c.recordOpts([]attribute.KeyValue{otel.WgSubgraphName.String(subgraph)})
+			attrs = append(attrs, otel.WgSubgraphName.String(subgraph))
 		}
-		limits = append(limits, connectionLimit{count, labels})
+		limits = append(limits, connectionLimit{count, c.recordOpts(attrs)})
 	}
 	c.limits.Store(&limits)
 }
@@ -112,8 +114,12 @@ func (c *ConnectionMetrics) observeConnections(stats *ConnectionPoolStats, instr
 			}
 		}
 
-		for _, conn := range stats.activeConnections() {
-			o.ObserveInt64(instruments.connectionsActive, conn.count.Load(), c.baseAttributesOpt, conn.labels)
+		for key, activeConnections := range stats.GetStats() {
+			attrs := otel.GetServerAttributes(key.Host)
+			if key.Subgraph != "" {
+				attrs = append(attrs, otel.WgSubgraphName.String(key.Subgraph))
+			}
+			o.ObserveInt64(instruments.connectionsActive, activeConnections, c.recordOpts(attrs))
 		}
 		return nil
 	}
@@ -168,11 +174,7 @@ func (c *ConnectionMetrics) MeasureTimeToLastByte(ctx context.Context, duration 
 }
 
 func (c *ConnectionMetrics) recordOpts(attrs []attribute.KeyValue) otelmetric.MeasurementOption {
-	if len(attrs) == 0 {
-		return c.baseAttributesOpt
-	}
-	config := otelmetric.NewRecordConfig([]otelmetric.RecordOption{c.baseAttributesOpt, otelmetric.WithAttributes(attrs...)})
-	return otelmetric.WithAttributeSet(config.Attributes())
+	return otelmetric.WithAttributes(append(slices.Clone(c.baseAttributes), attrs...)...)
 }
 
 // Flush flushes the metrics to the backend synchronously.

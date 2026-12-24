@@ -3,13 +3,11 @@ package metric
 import (
 	"context"
 	"slices"
-	"strconv"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	otelmetric "go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
@@ -65,13 +63,8 @@ func TestConnectionGaugeSnapshots(t *testing.T) {
 	stock := attribute.String("wg.subgraph.name", "stock")
 	key := SubgraphHostKey{Host: "api:443", Subgraph: "stock"}
 	stats.GetCounter(key).Store(2)
-	prefix := stats.activeConnections()
-	require.Equal(t, 1, cap(prefix))
 	stats.GetCounter(key).Add(1)
 	stats.GetCounter(SubgraphHostKey{Host: "api:80"}).Store(1)
-	require.Len(t, prefix, 1)
-	require.Equal(t, int64(3), prefix[0].count.Load())
-	require.Len(t, stats.activeConnections(), 2)
 	active := sample{connectionsActive, attribute.NewSet(cluster, zone, stock, attribute.String("server.address", "api"), attribute.String("server.port", "443")), 3}
 	global := sample{connectionsActive, attribute.NewSet(cluster, zone, attribute.String("server.address", "api"), attribute.String("server.port", "80")), 1}
 	check(active, global)
@@ -182,38 +175,5 @@ func TestConcurrentConnectionMeasurements(t *testing.T) {
 		default:
 			t.Fatalf("unexpected metric %s", m.Name)
 		}
-	}
-}
-
-func TestConcurrentConnectionHosts(t *testing.T) {
-	stats := NewConnectionPoolStats()
-	const workers = 8
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			for port := range 64 {
-				key := SubgraphHostKey{Host: "api:" + strconv.Itoa(4000+port)}
-				counter := stats.GetCounter(key)
-				counter.Add(1)
-				// Each worker visits hosts in the same order. The snapshot
-				// must already include this host, even as the list grows.
-				hosts := stats.activeConnections()
-				if len(hosts) <= port || hosts[port].count != counter || cap(hosts) != len(hosts) {
-					t.Errorf("inconsistent active connection snapshot for %s", key.Host)
-					return
-				}
-			}
-		})
-	}
-	wg.Wait()
-	hosts := stats.activeConnections()
-	require.Len(t, hosts, 64)
-	for i, host := range hosts {
-		port := strconv.Itoa(4000 + i)
-		key := SubgraphHostKey{Host: "api:" + port}
-		require.Same(t, stats.GetCounter(key), host.count)
-		require.Equal(t, int64(workers), host.count.Load())
-		attrs := otelmetric.NewObserveConfig([]otelmetric.ObserveOption{host.labels}).Attributes()
-		require.Equal(t, attribute.NewSet(attribute.String("server.address", "api"), attribute.String("server.port", port)), attrs)
 	}
 }

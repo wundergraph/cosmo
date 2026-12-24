@@ -3,9 +3,6 @@ package metric
 import (
 	"sync"
 	"sync/atomic"
-
-	"github.com/wundergraph/cosmo/router/pkg/otel"
-	otelmetric "go.opentelemetry.io/otel/metric"
 )
 
 // ConnectionPoolStats tracks active connections per subgraph host. One instance
@@ -13,12 +10,6 @@ import (
 type ConnectionPoolStats struct {
 	mu           sync.RWMutex
 	connsPerHost map[SubgraphHostKey]*atomic.Int64
-	active       []activeConnection
-}
-
-type activeConnection struct {
-	count  *atomic.Int64
-	labels otelmetric.ObserveOption
 }
 
 type SubgraphHostKey struct {
@@ -48,20 +39,17 @@ func (t *ConnectionPoolStats) GetCounter(key SubgraphHostKey) *atomic.Int64 {
 	if counter, ok = t.connsPerHost[key]; ok {
 		return counter
 	}
-	attrs := otel.GetServerAttributes(key.Host)
-	if key.Subgraph != "" {
-		attrs = append(attrs, otel.WgSubgraphName.String(key.Subgraph))
-	}
-	counter = new(atomic.Int64)
-	t.connsPerHost[key] = counter
-	t.active = append(t.active, activeConnection{counter, otelmetric.WithAttributes(attrs...)})
-	return counter
+	t.connsPerHost[key] = new(atomic.Int64)
+	return t.connsPerHost[key]
 }
 
-// Entries are append-only and their counters are atomic. A collection can
-// iterate this prefix without holding the dialer's lock or copying the map.
-func (t *ConnectionPoolStats) activeConnections() []activeConnection {
+// GetStats Return a snapshot of the map of connection counts
+func (t *ConnectionPoolStats) GetStats() map[SubgraphHostKey]int64 {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.active[:len(t.active):len(t.active)]
+	snapshot := make(map[SubgraphHostKey]int64, len(t.connsPerHost))
+	for addr, counter := range t.connsPerHost {
+		snapshot[addr] = counter.Load()
+	}
+	return snapshot
 }
