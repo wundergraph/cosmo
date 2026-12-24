@@ -46,9 +46,12 @@ import (
 )
 
 var (
-	// staticOperationName is used to replace the operation name in the document when generating the operation ID
-	// this ensures that the operation ID is the same for the same operation regardless of the operation name
+	// The normalizer selects by name. The selected operation gets a temporary name,
+	// and its original name back before printing.
 	staticOperationName = []byte("O")
+	// otherOperationName is given to another operation called like the temporary name.
+	// No GraphQL operation can have it.
+	otherOperationName = []byte("$")
 )
 
 type ParsedOperation struct {
@@ -839,7 +842,12 @@ func (o *OperationKit) Parse() error {
 		}
 	}
 
-	// Replace the operation name with a static name to avoid different IDs for the same operation
+	// Mark only the selected definition for normalization.
+	for ref := range o.kit.doc.OperationDefinitions {
+		if bytes.Equal(o.kit.doc.OperationDefinitionNameBytes(ref), staticOperationName) {
+			o.kit.doc.OperationDefinitions[ref].Name = o.kit.doc.Input.AppendInputBytes(otherOperationName)
+		}
+	}
 	replaceOperationName := o.kit.doc.Input.AppendInputBytes(staticOperationName)
 	o.kit.doc.OperationDefinitions[o.operationDefinitionRef].Name = replaceOperationName
 
