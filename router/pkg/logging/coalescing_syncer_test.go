@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -78,7 +79,7 @@ func TestCoalescingSyncerOrdersCompleteRecordsAndSync(t *testing.T) {
 		require.Equal(t, []string{"first\n"}, calls)
 		release <- struct{}{}
 		synctest.Wait()
-		require.Empty(t, first)
+		assert.Len(t, first, 1)
 		require.Empty(t, second)
 		require.Empty(t, third)
 		require.Empty(t, barrier)
@@ -339,7 +340,8 @@ func TestCoalescingSyncerReleasesTheQueueAfterASinkPanic(t *testing.T) {
 
 func TestCoalescingSyncerFailsEveryWaitingWriterInAPanickingBatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var first, second, barrier, later <-chan writeResult
+		var second, barrier, later <-chan writeResult
+		caught := make(chan any, 1)
 		var calls []string
 		ws := &coalescingWriteSyncer{}
 		ws.sink = testSink{
@@ -347,7 +349,11 @@ func TestCoalescingSyncerFailsEveryWaitingWriterInAPanickingBatch(t *testing.T) 
 				calls = append(calls, string(p))
 				switch len(calls) {
 				case 1:
-					first = enqueue(t, ws, "one\n")
+					go func() {
+						defer func() { caught <- recover() }()
+						_, _ = ws.Write([]byte("one\n"))
+					}()
+					synctest.Wait()
 					second = enqueue(t, ws, "two\n")
 					barrier = enqueue(t, ws, "")
 					later = enqueue(t, ws, "later\n")
@@ -361,14 +367,13 @@ func TestCoalescingSyncerFailsEveryWaitingWriterInAPanickingBatch(t *testing.T) 
 				return nil
 			},
 		}
-		require.PanicsWithValue(t, "batch failed", func() {
-			_, _ = ws.Write([]byte("start\n"))
-		})
-		for _, result := range []<-chan writeResult{first, second} {
-			got := <-result
-			require.Zero(t, got.n)
-			require.EqualError(t, got.err, "access log sink panicked")
-		}
+		n, err := ws.Write([]byte("start\n"))
+		require.NoError(t, err)
+		require.Equal(t, 6, n)
+		require.Equal(t, "batch failed", <-caught)
+		got := <-second
+		require.Zero(t, got.n)
+		require.EqualError(t, got.err, "access log sink panicked")
 		require.Equal(t, writeResult{}, <-barrier)
 		require.Equal(t, writeResult{n: 6}, <-later)
 		require.Equal(t, []string{"start\n", "one\ntwo\n", "sync", "later\n"}, calls)
