@@ -9,7 +9,7 @@
   * Fast. Up to 15x faster than the standard [encoding/json](https://golang.org/pkg/encoding/json/).
     See [benchmarks](#benchmarks).
   * Parses arbitrary JSON without schema, reflection, struct magic and code generation.
-  * Optional arena allocation for zero-GC-overhead parsing in high-throughput paths.
+  * Optional arena allocation reduces heap allocations during parsing.
   * Outperforms [jsonparser](https://github.com/buger/jsonparser) and [gjson](https://github.com/tidwall/gjson)
     when accessing multiple unrelated fields, since `astjson` parses the input JSON only once.
   * Validates the parsed JSON unlike [jsonparser](https://github.com/buger/jsonparser)
@@ -75,8 +75,9 @@ v.GetInt("matrix", "1", "2")         // matrix[1][2] as int
 
 ### Arena-mode parsing
 
-Arena mode allocates all parsed values on a monotonic arena instead of the heap,
-eliminating GC pressure. See [GC & Arena Safety](#gc--arena-safety) for the rules.
+Arena mode stores parsed values on a monotonic arena. The parser reuses heap
+slices for pending fields and array elements. These slices can allocate when
+they grow or the pool is empty. See [GC & Arena Safety](#gc--arena-safety).
 
 ```go
 a := arena.NewMonotonicArena()
@@ -89,8 +90,9 @@ fmt.Printf("name=%s\n", v.GetStringBytes("name"))
 // v is valid for the lifetime of a
 ```
 
-The input string is copied onto the arena automatically — the caller can drop
-the reference to it immediately after parsing.
+With a non-nil arena, `ParseWithArena` and `ParseBytesWithArena` copy the input
+so you can release it immediately. `ParseBytesWithArenaNoCopy` borrows the
+input instead. Keep it reachable and unchanged while any result is in use.
 
 ### Creating values
 
@@ -193,7 +195,7 @@ o.Visit(func(key []byte, val *astjson.Value) {
 // c: [3]
 ```
 
-Object keys are visited in their original order. The `key` slice and `val`
+Object keys are visited in their original order. The read-only `key` slice and `val`
 pointer must not be retained after the callback returns.
 
 ### Scanning a stream of JSON values
@@ -258,14 +260,26 @@ Arena buffers are allocated as `[]byte` slabs. Go's GC treats `[]byte` as
 containing no pointers — it never scans inside them. This means **any pointer
 stored in arena memory is invisible to the GC**. This includes:
 
-  * `Value.a` (`[]*Value`) — array element pointers
-  * `Object.kvs` (`[]*kv`) — key-value entry pointers
+  * `Value.c` (`*valueContainer`) — object or array storage
+  * `valueContainer.a` (`[]*Value`) — backing slice and array element pointers
+  * `Object.kvs` (`[]kv`) — object entry slice backing pointer
   * `kv.v` (`*Value`) — value pointers inside object entries
-  * `Value.s` / `kv.k` (`string`) — string data pointers
+  * `Value.s` / `kv.k` (`string`) — string data pointers, including deferred row bytes
 
-The library maintains safety by copying all string data onto the arena when
-a non-nil arena is provided. But **pointer fields to Value structs** are the
-caller's responsibility when inserting values across allocation boundaries.
+By default, parsing and inserting new keys copy string data onto a non-nil
+arena. The package function and parser method `ParseBytesWithArenaNoCopy`
+borrow the input, and `Object.SetStableKey` borrows new keys. Replacing a
+value preserves the original key. Keep each owner reachable outside the arena
+and its data unchanged through the last use, including after a merge. Use
+`runtime.KeepAlive(owner)` after that use if needed. You remain responsible
+for value pointers when inserting values across allocation boundaries.
+
+`RowDecoder.ParseBytesWithArenaNoCopy` also borrows its input. A `RowLayout`
+matches non-empty compact arrays with unique, non-empty field names and
+unescaped, valid UTF-8 strings. Layouts are safe for concurrent use. Decoders
+are not. Reuse or pool decoders and call `Reset` after the last use in every
+request, including on errors. Arena values store numeric handles. A global
+table retains the matched arenas and layouts until the decoder is reset.
 
 ### The golden rule
 
@@ -303,7 +317,7 @@ arenaObj.Set(a, "key", arenaVal)  // safe: both on same arena
 These APIs store value pointers directly. When the container is arena-allocated,
 the value must also be arena-allocated (same arena) or a package-level singleton:
 
-  * `Object.Set` / `Value.Set` — stores the value argument directly
+  * `Object.Set` / `Object.SetStableKey` / `Value.Set` — stores the value argument directly
   * `Value.SetArrayItem` — stores the value argument directly
   * `AppendToArray` / `Value.AppendArrayItems` — stores elements directly
   * `MergeValues` / `MergeValuesWithPath` — may store values from `b` into `a`
@@ -361,9 +375,11 @@ resetting one arena while the other is still in use causes silent corruption.
 
   * `astjson` shouldn't crash or panic when parsing input strings specially crafted
     by an attacker. It must return error on invalid input JSON.
-  * `astjson` requires up to `sizeof(Value) * len(inputJSON)` bytes of memory
-    for parsing `inputJSON` string. Limit the maximum size of the `inputJSON`
-    before parsing it in order to limit the maximum memory usage.
+  * Parsing uses memory linear in the input size. Budget for input and decoded
+    bytes, values, object and array headers, entries, elements and parser
+    scratch space. On 64-bit systems each nested non-empty array can use
+    88 bytes for a 32-byte value, 48 bytes of headers and one 8-byte element
+    pointer. Limit input size before parsing untrusted JSON.
 
 
 ## Performance optimization tips

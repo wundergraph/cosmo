@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/wundergraph/go-arena"
 )
 
 func TestMergeValues(t *testing.T) {
@@ -313,21 +312,14 @@ func TestMergeValues(t *testing.T) {
 		_, _, err := MergeValues(nil, a, b)
 		require.Equal(t, ErrMergeUnknownType, err)
 	})
-	t.Run("object with unescaped key", func(t *testing.T) {
+	t.Run("object with a Unicode escape in its key", func(t *testing.T) {
 		t.Parallel()
-		ar := arena.NewMonotonicArena()
 		left := MustParse(`{"foo":1}`)
 
-		right := &Value{t: TypeObject}
-		entry := &kv{
-			k:            `bar`,
-			v:            MustParse(`2`),
-			keyUnescaped: false,
-		}
-		right.o.kvs = append(right.o.kvs, entry)
-
-		merged, _, err := MergeValues(ar, left, right)
+		right := MustParse(`{"b\u0061r":2}`)
+		merged, _, err := MergeValues(nil, left, right)
 		require.NoError(t, err)
-		require.NotNil(t, merged.Get("bar"))
+		require.Equal(t, `{"foo":1,"bar":2}`, merged.String())
+		require.Equal(t, `{"bar":2}`, right.String())
 	})
 }

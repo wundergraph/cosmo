@@ -173,11 +173,8 @@ func TestObjectSetComprehensive(t *testing.T) {
 			t.Fatalf("expected 'new_value', got %q", string(result.GetStringBytes()))
 		}
 
-		// Verify the key was marked as unescaped
-		for _, kv := range o.kvs {
-			if kv.k == "new_key" && !kv.keyUnescaped {
-				t.Fatalf("expected new key to be marked as unescaped")
-			}
+		if result != newValue {
+			t.Fatal("lookup did not return the stored value")
 		}
 	})
 
@@ -577,7 +574,6 @@ func TestObjectSetEdgeCases(t *testing.T) {
 }
 
 func TestObjectDelWithNilArena(t *testing.T) {
-	// Test that Del method works correctly when unescapeKeys is called with nil arena
 	var p Parser
 	v, err := p.Parse(`{"fo\no": "bar", "x": [1,2,3], "escaped\\key": "value"}`)
 	if err != nil {
@@ -588,8 +584,6 @@ func TestObjectDelWithNilArena(t *testing.T) {
 		t.Fatalf("cannot obtain object: %s", err)
 	}
 
-	// This should trigger the slow path and call unescapeKeys(nil)
-	// The go-arena library should handle nil arena gracefully
 	o.Del("fo\no")
 	if o.Len() != 2 {
 		t.Fatalf("unexpected number of items left; got %d; want %d", o.Len(), 2)
@@ -607,22 +601,12 @@ func TestObjectDelWithNilArena(t *testing.T) {
 	}
 }
 
-func TestObjectSetWithUnescapedKey(t *testing.T) {
-	// Construct an object with a key that hasn't been unescaped yet.
-	// When Set iterates over existing keys, it should call unescapeKey.
-	a := arena.NewMonotonicArena()
-	o := &Object{}
-	entry := &kv{
-		k:            `hello`,
-		v:            valueNull,
-		keyUnescaped: false,
-	}
-	o.kvs = append(o.kvs, entry)
-
-	o.Set(a, "other", MustParse(`1`))
-
-	if !o.kvs[0].keyUnescaped {
-		t.Fatalf("expected key to be unescaped after Set")
+func TestObjectSetWithDecodedKey(t *testing.T) {
+	o := MustParse(`{"h\u0065llo":null}`).GetObject()
+	o.Set(nil, "hello", MustParse("2"))
+	o.Set(nil, "other", MustParse("1"))
+	if got := o.String(); got != `{"hello":2,"other":1}` {
+		t.Fatalf("unexpected object %s", got)
 	}
 	if o.Len() != 2 {
 		t.Fatalf("expected 2 keys, got %d", o.Len())

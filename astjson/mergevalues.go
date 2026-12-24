@@ -47,34 +47,39 @@ func MergeValues(ar arena.Arena, a, b *Value) (v *Value, changed bool, err error
 	}
 	switch a.Type() {
 	case TypeObject:
-		ao, _ := a.Object()
-		bo, _ := b.Object()
-		// Unescape keys as needed during iteration
-		for i := range bo.kvs {
-			if !bo.kvs[i].keyUnescaped {
-				bo.unescapeKey(ar, bo.kvs[i])
-			}
-		}
+		ao, bo := &a.c.o, &b.c.o
 		for i := range bo.kvs {
 			k := bo.kvs[i].k
 			r := bo.kvs[i].v
-			l := ao.Get(k)
-			if l == nil {
-				ao.Set(ar, k, r)
+			idx := fieldIndex(ao.kvs, k)
+			if idx < 0 {
+				// A batch twice the size of a small object can outgrow a
+				// doubling. Cap the reservation at two doublings since keys
+				// may overlap or repeat.
+				size, remaining := len(ao.kvs), len(bo.kvs)-i
+				if size == cap(ao.kvs) && size < fieldGrowthThreshold && remaining >= 2*size {
+					ao.Grow(ar, min(remaining, 3*size))
+				}
+				if r == nil {
+					r = valueNull
+				}
+				if ar != nil {
+					k = arenaString(ar, k)
+				}
+				ao.appendField(ar, kv{k: k, v: r})
 				continue
 			}
-			n, changed, err := MergeValues(ar, l, r)
+			n, changed, err := MergeValues(ar, ao.kvs[idx].v, r)
 			if err != nil {
 				return nil, false, err
 			}
 			if changed {
-				ao.Set(ar, k, n)
+				ao.kvs[idx].v = n
 			}
 		}
 		return a, false, nil
 	case TypeArray:
-		aa, _ := a.Array()
-		ba, _ := b.Array()
+		aa, ba := a.array(), b.array()
 		if len(aa) == 0 {
 			return b, true, nil
 		}

@@ -115,39 +115,40 @@ func DeepCopy(a arena.Arena, v *Value) *Value {
 	if v == nil || a == nil {
 		return v
 	}
-	cp := arena.Allocate[Value](a)
-	cp.t = v.t
+	if v.t == TypeArray && v.s != "" && v.c.a == nil {
+		// The copy must outlive the source decoder. Leave the source deferred.
+		return parseRows(a, arenaString(a, v.s))
+	}
+	var cp *Value
+	if v.c != nil {
+		cp = newContainer(a, v.t)
+	} else {
+		cp = arena.Allocate[Value](a)
+		cp.t = v.t
+	}
 	switch v.t {
-	case TypeString, TypeNumber:
+	case TypeString, typePlainString, TypeNumber:
 		cp.s = arenaString(a, v.s)
 	case TypeObject:
-		cp.o = deepCopyObject(a, &v.o)
-	case TypeArray:
-		if len(v.a) > 0 {
-			cp.a = arena.AllocateSlice[*Value](a, len(v.a), len(v.a))
-			for i, item := range v.a {
-				cp.a[i] = DeepCopy(a, item)
+		if fields := v.c.o.kvs; len(fields) > 0 {
+			cp.c.o.kvs = arena.AllocateSlice[kv](a, len(fields), len(fields))
+			for i, entry := range fields {
+				cp.c.o.kvs[i] = kv{
+					k: arenaString(a, entry.k),
+					v: DeepCopy(a, entry.v),
+				}
 			}
 		}
-	// TypeTrue, TypeFalse, TypeNull need no extra work: cp.t = v.t (line 119) is sufficient.
+	case TypeArray:
+		if elems := v.array(); len(elems) > 0 {
+			items := arena.AllocateSlice[*Value](a, len(elems), len(elems))
+			for i, item := range elems {
+				items[i] = DeepCopy(a, item)
+			}
+			cp.c.a = items
+		}
 	}
 	return cp
-}
-
-func deepCopyObject(a arena.Arena, o *Object) Object {
-	var result Object
-	if len(o.kvs) == 0 {
-		return result
-	}
-	result.kvs = arena.AllocateSlice[*kv](a, len(o.kvs), len(o.kvs))
-	for i, entry := range o.kvs {
-		newKv := arena.Allocate[kv](a)
-		newKv.k = arenaString(a, entry.k)
-		newKv.keyUnescaped = true
-		newKv.v = DeepCopy(a, entry.v)
-		result.kvs[i] = newKv
-	}
-	return result
 }
 
 // AppendArrayItems appends all elements from right into v. Both v and right
@@ -162,8 +163,8 @@ func (v *Value) AppendArrayItems(a arena.Arena, right *Value) {
 	if v.t != TypeArray || right.t != TypeArray {
 		return
 	}
-	for _, item := range right.a {
-		v.a = arena.SliceAppend(a, v.a, item)
+	if items := right.array(); len(items) > 0 {
+		v.setArray(a, arena.SliceAppend(a, v.array(), items...))
 	}
 }
 
@@ -177,10 +178,11 @@ func ValueIsNull(v *Value) bool {
 // This modifies v in place and does not require an arena.
 func DeduplicateObjectKeysRecursively(v *Value) {
 	if v.Type() == TypeArray {
-		a := v.GetArray()
-		for _, e := range a {
+		// Undecoded rows have unique keys and only scalar fields.
+		for _, e := range v.storedArray() {
 			DeduplicateObjectKeysRecursively(e)
 		}
+		return
 	}
 	if v.Type() != TypeObject {
 		return
@@ -199,8 +201,6 @@ func DeduplicateObjectKeysRecursively(v *Value) {
 		n++
 		DeduplicateObjectKeysRecursively(kv.v)
 	}
-	for i := n; i < len(o.kvs); i++ {
-		o.kvs[i] = nil // clear trailing slots for GC
-	}
+	clear(o.kvs[n:])
 	o.kvs = o.kvs[:n]
 }

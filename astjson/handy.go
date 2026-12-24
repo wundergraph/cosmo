@@ -153,7 +153,8 @@ func MustParse(s string) *Value {
 	return v
 }
 
-// ParseBytes parses b containing json.
+// ParseBytes parses b containing json. The result may reference b.
+// Do not modify b while the result is in use.
 //
 // The function is slower than the Parser.ParseBytes for re-used Parser.
 func ParseBytes(b []byte) (*Value, error) {
@@ -177,7 +178,16 @@ func ParseBytesWithArena(a arena.Arena, b []byte) (*Value, error) {
 	return p.ParseBytesWithArena(a, b)
 }
 
-// MustParseBytes parses b containing json.
+// ParseBytesWithArenaNoCopy parses b without copying the input into a.
+// Keep b immutable and reachable outside the arena while the result is in use.
+// See [Parser.ParseBytesWithArenaNoCopy] for details.
+func ParseBytesWithArenaNoCopy(a arena.Arena, b []byte) (*Value, error) {
+	var p Parser
+	return p.ParseBytesWithArenaNoCopy(a, b)
+}
+
+// MustParseBytes parses b containing json. The result may reference b.
+// Do not modify b while the result is in use.
 //
 // The function panics if b cannot be parsed.
 // The function is slower than the Parser.ParseBytes for re-used Parser.
