@@ -23,6 +23,10 @@ var catalogSchema = strings.Replace(preparedSchema, "type Query { product(id: ID
 `
 
 const (
+	literalQuery = `query Offers($id: ID!, $count: Int = 3) {
+		product(id: $id) { latest: reviews(first: $count) { title } top: reviews(first: 5) { rating } }
+		available(id: $id)
+	}`
 	filteredQuery = "query Filtered($id: ID!, $filter: Filter!) { product(id: $id, filter:$filter) { name } available(id: $id) }"
 	stockQuery    = "query Stock($id: ID!) { product(id: $id) { name } available(id: $id) }"
 	detailsQuery  = `query Details($id: ID!, $count: Int!) {
@@ -89,6 +93,8 @@ func configureCatalog(tb testing.TB, h *PreHandler, client *http.Client) {
 func BenchmarkPreparedOperation(b *testing.B) {
 	for _, tc := range []struct{ name, query, variables string }{
 		{"Nested", filteredQuery, `{"filter":{"tags":["fresh","local"],"status":"READY","prices":[[20,30],[99]],"child":{"tags":[]}},"id":"`},
+		{"Literals", literalQuery, `{"id":"`},
+		{"LiteralsCached", literalQuery, `{"id":"`},
 		{"Small", stockQuery, `{"id":"`},
 		{"Medium", detailsQuery, `{"count":20,"id":"`},
 	} {
@@ -105,9 +111,13 @@ func BenchmarkPreparedOperation(b *testing.B) {
 			handler := h.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
+			cachedInputs := tc.name == "LiteralsCached"
 			var id uint64
 			run := func() *operationContext {
 				id++
+				if cachedInputs {
+					id %= 8
+				}
 				body = strconv.AppendUint(body[:len(prefix)], id, 10)
 				body = append(body, '"', '}', '}')
 				r.Body = io.NopCloser(bytes.NewReader(body))
@@ -124,14 +134,15 @@ func BenchmarkPreparedOperation(b *testing.B) {
 				run()
 				h.operationProcessor.caches.Wait()
 			}
-			// Start at capacity to include ordinary variables cache eviction.
+			// Cycle eight warm entries for cache hits. Unique IDs exercise
+			// misses and start the measured loop at capacity.
 			for range 2048 {
 				run()
 			}
 			h.operationProcessor.caches.Wait()
 			op := run()
 			require.True(b, op.planCacheHit)
-			require.False(b, op.variablesNormalizationCacheHit)
+			require.Equal(b, cachedInputs, op.variablesNormalizationCacheHit)
 			p := op.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan)
 			printed, err := json.Marshal(p.Response.Fetches.QueryPlan())
 			require.NoError(b, err)

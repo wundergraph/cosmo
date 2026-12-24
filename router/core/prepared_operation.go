@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/dgraph-io/ristretto/v2"
@@ -16,6 +17,9 @@ import (
 // Keep the selected name separately because Parse can infer it.
 type preparedOperation struct {
 	name, kind, normalized string
+	constants, extracted   string
+	hasConstants           bool
+	program                *atomic.Pointer[variableProgram] // for requests that miss this operation
 	client, version, flag  string
 	id                     uint64
 	introspection          bool
@@ -38,11 +42,23 @@ func (s *handlerScope) canPrepareOperation() bool {
 		!strings.Contains(s.r.Header.Get("Content-Type"), "multipart/form-data")
 }
 
+// A different request can be eligible for the same envelope even when
+// this request's options, headers or encoded variables prevent admission.
+func (s *handlerScope) canAdmitOperation() bool {
+	client := s.requestContext.operation.clientInfo
+	return s.canPrepareOperation() &&
+		len(client.Name)+len(client.Version)+len(s.r.Header.Get(featureFlagHeader)) <= maxPreparedBodySize &&
+		utf8.Valid(s.body) && !bytes.Contains(s.body, []byte(`\u`))
+}
+
 // Only admit unambiguous envelopes. Counting recognized keys also rejects
 // duplicates, unrecognized spellings and extra fields accepted by encoding/json.
 func (s *handlerScope) prepareOperation(o *OperationKit) *preparedOperation {
+	if !s.canAdmitOperation() {
+		return nil
+	}
 	body, err := astjson.ParseBytes(s.body)
-	if err != nil || !utf8.Valid(s.body) || bytes.Contains(s.body, []byte(`\u`)) {
+	if err != nil {
 		return nil
 	}
 	count := 0
@@ -53,8 +69,7 @@ func (s *handlerScope) prepareOperation(o *OperationKit) *preparedOperation {
 	}
 	client := s.requestContext.operation.clientInfo
 	flag := s.r.Header.Get(featureFlagHeader)
-	if count != body.GetObject().Len() || len(o.parsedOperation.NormalizedRepresentation) > maxPreparedBodySize ||
-		len(client.Name)+len(client.Version)+len(flag) > maxPreparedBodySize {
+	if count != body.GetObject().Len() || len(o.parsedOperation.NormalizedRepresentation) > maxPreparedBodySize {
 		return nil
 	}
 
@@ -63,11 +78,6 @@ func (s *handlerScope) prepareOperation(o *OperationKit) *preparedOperation {
 		return nil
 	}
 	doc := o.kit.doc
-	for _, arg := range doc.Arguments {
-		if arg.Value.Kind != ast.ValueKindVariable {
-			return nil
-		}
-	}
 	p := &preparedOperation{
 		name:       o.parsedOperation.Request.OperationName,
 		kind:       o.parsedOperation.Type,
@@ -76,11 +86,26 @@ func (s *handlerScope) prepareOperation(o *OperationKit) *preparedOperation {
 		version:    strings.Clone(client.Version),
 		flag:       strings.Clone(flag),
 	}
+	for _, arg := range doc.Arguments {
+		switch arg.Value.Kind {
+		case ast.ValueKindVariable:
+		case ast.ValueKindObject, ast.ValueKindList:
+			return nil
+		default:
+			p.hasConstants = true
+		}
+	}
+	if hasScalarLiterals(doc) {
+		p.program = new(atomic.Pointer[variableProgram])
+	}
 	compiler := inputCompiler{schema: o.operationProcessor.executor.ClientSchema, objects: make(map[int]inputCheck)}
 	for _, ref := range doc.OperationDefinitions[o.operationDefinitionRef].VariableDefinitions.Refs {
 		t := doc.VariableDefinitions[ref].Type
 		if doc.VariableDefinitionHasDefaultValue(ref) {
-			return nil
+			// Only the omitted case is eligible. An override, including
+			// null, will be an extra key when checkFields checks the input.
+			p.hasConstants = true
+			continue
 		}
 		check := compiler.compile(doc, t)
 		if check == nil {
@@ -171,6 +196,6 @@ func (o *OperationKit) restoreNormalization() bool {
 	o.kit.doc.Input.Variables = o.parsedOperation.Request.Variables
 	o.parsedOperation.NormalizedRepresentation = p.normalized
 	o.parsedOperation.NormalizationCacheHit = reuseEntry(o.cache.normalizationCache, o.normalizationCacheKey(nil),
-		NormalizationCacheEntry{normalizedRepresentation: p.normalized, operationType: p.kind})
+		NormalizationCacheEntry{normalizedRepresentation: p.normalized, operationType: p.kind, variableProgram: p.program})
 	return o.parsedOperation.NormalizationCacheHit
 }

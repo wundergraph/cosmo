@@ -20,6 +20,7 @@ const (
 // and normalization can change the name or rewrite the variables. All fields
 // own their storage and stay immutable across concurrent hits and eviction.
 type preparedBody struct {
+	retryOperation                        bool
 	operation                             *preparedOperation
 	body, query, operationName, variables string
 }
@@ -55,6 +56,14 @@ func (s *handlerScope) envelopeSlot() (*preparedBodySlot, uint64, []byte) {
 	cache := s.h.preparedBodies
 	key := xxhash.Sum64(prefix)
 	return &cache[key%uint64(len(cache))], key, raw
+}
+
+// Only replace the original immutable entry if it still owns the slot.
+// The envelope index continues to point to that slot.
+func (s *handlerScope) upgradePreparedBody(original, updated *preparedBody) {
+	cache := s.h.preparedBodies
+	slot := &cache[xxhash.Sum64String(original.body)%uint64(len(cache))]
+	slot.entry.CompareAndSwap(original, updated)
 }
 
 // lookupPreparedBody returns either a match or a slot to populate after

@@ -988,8 +988,9 @@ type VariablesNormalizationCacheEntry struct {
 	normalizedRepresentation string
 	id                       uint64
 
-	// variables store JSON of the normalized variables.
-	variables json.RawMessage
+	// Keep the bytes used for variablesHash immutable. Parsed string
+	// values can expose their backing storage to request modules.
+	variables string
 
 	// The uploadsMapping slice tracks file upload variables and how their paths change during
 	// GraphQL operation normalization. This is specifically for handling the GraphQL multipart
@@ -1191,41 +1192,19 @@ func (o *OperationKit) normalizeVariablesCacheKey() uint64 {
 // If an error is returned, then caching is set to false.
 func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.UploadPathMapping, err error) {
 	cacheKey := o.normalizeVariablesCacheKey()
-	if p := o.prepared; p != nil {
-		o.parsedOperation.ID = p.id
-		cache := o.cache.variablesNormalizationCache
-		if entry, ok := cache.Get(cacheKey); ok {
-			o.parsedOperation.VariablesHash = entry.variablesHash
-			return true, nil, nil
-		}
-		o.computeVariablesHash()
-		entry := VariablesNormalizationCacheEntry{
-			normalizedRepresentation: p.normalized,
-			id:                       p.id,
-			// A module can still access the request's variables during execution.
-			variables:     bytes.Clone(o.parsedOperation.Request.Variables),
-			variablesHash: o.parsedOperation.VariablesHash,
-		}
-		cache.Set(cacheKey, entry, 1)
-		return false, nil, nil
-	}
+	op := o.parsedOperation
 	input := o.kit.doc.Input.Variables
 	var buildProgram bool
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-		entry, ok := o.cache.variablesNormalizationCache.Get(cacheKey)
-		if ok {
-			o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
-			o.parsedOperation.ID = entry.id
-			// The request document must not borrow the cached JSON buffer.
-			if entry.reparse {
-				entry.variables = bytes.Clone(entry.variables)
-			}
-			o.parsedOperation.Request.Variables = entry.variables
+		if entry, ok := o.cache.variablesNormalizationCache.Get(cacheKey); ok {
+			op.NormalizedRepresentation = entry.normalizedRepresentation
+			op.ID = entry.id
+			op.Request.Variables = []byte(entry.variables)
 			// Restore VariablesHash from cache — without this, all cache-hit requests get
 			// VariablesHash=0, causing inbound singleflight key collisions across different variables.
-			o.parsedOperation.VariablesHash = entry.variablesHash
-
-			if entry.reparse {
+			op.VariablesHash = entry.variablesHash
+			o.kit.doc.Input.Variables = op.Request.Variables
+			if entry.reparse && o.prepared == nil {
 				if err = o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
@@ -1239,17 +1218,28 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 			if program := o.variableProgram.Load(); program == nil {
 				buildProgram = true
 			} else if vars := program.apply(input); vars != nil {
-				o.parsedOperation.NormalizedRepresentation = program.normalized
-				o.parsedOperation.ID = program.id
-				o.parsedOperation.Request.Variables = vars
+				op.NormalizedRepresentation = program.normalized
+				op.ID = program.id
+				op.Request.Variables = vars
 				if err := o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
 				o.computeVariablesHash()
-				o.cacheExtractedVariables(cacheKey, nil)
+				o.cacheNormalizedVariables(cacheKey, nil, true)
 				return false, nil, nil
 			}
 		}
+	}
+	if p := o.prepared; p != nil {
+		op.ID = p.id
+		if p.hasConstants {
+			op.NormalizedRepresentation = p.extracted
+			op.Request.Variables = p.withConstants(op.Request.Variables)
+			o.kit.doc.Input.Variables = op.Request.Variables
+		}
+		o.computeVariablesHash()
+		o.cacheNormalizedVariables(cacheKey, nil, p.hasConstants)
+		return false, nil, nil
 	}
 
 	if err := o.ensureParsed(); err != nil {
@@ -1306,18 +1296,7 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 
 	// If the normalized form of the operation didn't change, we don't need to print it again
 	if o.parsedOperation.VariablesHash == variablesBefore && operationRawBytesAfter == operationRawBytesBefore {
-		if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-			entry := VariablesNormalizationCacheEntry{
-				uploadsMapping:           uploadsMapping,
-				id:                       o.parsedOperation.ID,
-				normalizedRepresentation: o.parsedOperation.NormalizedRepresentation,
-				variables:                o.parsedOperation.Request.Variables,
-				reparse:                  false,
-				variablesHash:            o.parsedOperation.VariablesHash,
-			}
-			o.cache.variablesNormalizationCache.Set(cacheKey, entry, 1)
-		}
-
+		o.cacheNormalizedVariables(cacheKey, uploadsMapping, false)
 		return false, uploadsMapping, nil
 	}
 
@@ -1334,21 +1313,21 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	if buildProgram && len(uploadsMapping) == 0 {
 		o.publishVariableProgram(firstGenerated, input)
 	}
-	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-		o.cacheExtractedVariables(cacheKey, uploadsMapping)
-	}
-
+	o.cacheNormalizedVariables(cacheKey, uploadsMapping, true)
 	return false, uploadsMapping, nil
 }
 
-func (o *OperationKit) cacheExtractedVariables(key uint64, mapping []uploads.UploadPathMapping) {
+func (o *OperationKit) cacheNormalizedVariables(key uint64, mapping []uploads.UploadPathMapping, reparse bool) {
+	if o.cache == nil || o.cache.variablesNormalizationCache == nil {
+		return
+	}
 	op := o.parsedOperation
 	o.cache.variablesNormalizationCache.Set(key, VariablesNormalizationCacheEntry{
 		uploadsMapping:           mapping,
 		id:                       op.ID,
 		normalizedRepresentation: op.NormalizedRepresentation,
-		variables:                bytes.Clone(op.Request.Variables),
-		reparse:                  true,
+		variables:                string(o.kit.doc.Input.Variables),
+		reparse:                  reparse,
 		variablesHash:            op.VariablesHash,
 	}, 1)
 }

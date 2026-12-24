@@ -695,6 +695,11 @@ func (s *handlerScope) handleOperation() error {
 		}
 	}
 
+	if prepared != nil && prepared.retryOperation && s.canAdmitOperation() {
+		updated := *prepared
+		updated.retryOperation = false
+		pending = &updated
+	}
 	validation, err := s.normalizeOperation(operationKit, isApq, pending)
 	if err != nil {
 		return err
@@ -720,16 +725,14 @@ func (s *handlerScope) handleOperation() error {
 		return err
 	}
 	if pending != nil {
-		if p := pending.operation; p != nil {
-			op := operationKit.parsedOperation
-			p.id = op.ID
-			p.introspection = operationKit.isIntrospectionOperation()
-			p.remapped = RemapVariablesCacheEntry{
-				internalID:               op.InternalID,
-				normalizedRepresentation: op.NormalizedRepresentation,
-				remapVariables:           op.RemapVariables,
-			}
+		if p := pending.operation; p != nil && !p.finish(operationKit, s.h.disableVariablesRemapping) {
+			pending.operation = nil
 		}
+		if prepared != nil {
+			s.upgradePreparedBody(prepared, pending)
+			return nil
+		}
+		pending.retryOperation = pending.operation == nil && !s.canAdmitOperation()
 		slot.entry.Store(pending)
 		if group, _, raw := s.envelopeSlot(); group != nil && string(raw) == pending.variables {
 			group.envelope.Store(slot)
@@ -1166,7 +1169,7 @@ func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool
 	stage := s.startStage(stageNormalize)
 
 	// Normalization can erase conditional directives and unselected operations.
-	prepare := pending != nil && s.canPrepareOperation() && len(operationKit.kit.doc.Directives) == 0
+	prepare := pending != nil && len(operationKit.kit.doc.Directives) == 0
 	cached, err := operationKit.NormalizeOperation(requestContext.operation.clientInfo.Name, isApq)
 	if err != nil {
 		stage.end(err)
