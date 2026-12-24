@@ -20,6 +20,8 @@ import (
 type nodeSelectionVisitor struct {
 	debug DebugConfiguration
 
+	lastRequiredFields requiredFieldsFragment
+
 	operationName         string        // graphql query name
 	operation, definition *ast.Document // graphql operation and schema documents
 	walker                *astvisitor.Walker
@@ -610,7 +612,7 @@ func (c *nodeSelectionVisitor) addFieldRequirementsToOperation(selectionSetRef i
 		addTypenameInNestedSelections: c.addTypenameInNestedSelections,
 	}
 
-	addFieldsResult, report := addRequiredFields(input)
+	addFieldsResult, report := c.addRequiredFields(input)
 	if report.HasErrors() {
 		c.walker.StopWithInternalErr(fmt.Errorf("failed to add required fields %s for %s at path %s: %w", requirements.selectionSet, typeName, requirements.path, report))
 		return
@@ -701,7 +703,7 @@ func (c *nodeSelectionVisitor) addKeyRequirementsToOperation(selectionSetRef int
 			parentFieldDeferID:       pendingKey.parentFieldDeferID,
 		}
 
-		addFieldsResult, report := addRequiredFields(input)
+		addFieldsResult, report := c.addRequiredFields(input)
 		if report.HasErrors() {
 			c.walker.StopWithInternalErr(fmt.Errorf("failed to add required key fields %s for %s: %w", jump.SelectionSet, jump.TypeName, report))
 			return

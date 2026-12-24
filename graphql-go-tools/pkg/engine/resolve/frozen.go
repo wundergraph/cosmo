@@ -924,7 +924,9 @@ func compactFetchTreeForCache(node *FetchTreeNode, opts FreezeOptions) {
 		}
 	}
 	countTmpl := func(t *InputTemplate) {
-		countSegs(t.Segments)
+		if !t.sharedSegments {
+			countSegs(t.Segments)
+		}
 	}
 	var countBytes func(n *FetchTreeNode)
 	countBytes = func(n *FetchTreeNode) {
@@ -1077,7 +1079,7 @@ func compactFetchInfo(info *FetchInfo, opts FreezeOptions) {
 }
 
 func compactInputTemplate(tmpl *InputTemplate, opts FreezeOptions, packBytes func([]byte) []byte) {
-	if tmpl == nil {
+	if tmpl == nil || tmpl.sharedSegments {
 		return
 	}
 	tmpl.Segments = shrinkSlice(tmpl.Segments)

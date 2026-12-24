@@ -1,11 +1,16 @@
 package integration
 
 import (
+	"io"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
 	"github.com/wundergraph/cosmo/router-tests/testenv"
+	"github.com/wundergraph/cosmo/router/pkg/otel"
 )
 
 func TestSubgraphMergeResults(t *testing.T) {
@@ -62,6 +67,44 @@ func TestSubgraphMergeResults(t *testing.T) {
 				`{"errors":[{"message":"unable to merge results from subgraph products: differing types"}],"data":null}`,
 				`{"errors":[{"message":"unable to merge results from subgraph test1: differing types"}],"data":null}`,
 			}, res.Body)
+		})
+	})
+	t.Run("is a failed request in the metrics although it cancels another fetch", func(t *testing.T) {
+		reader := metric.NewManualReader()
+		testenv.Run(t, &testenv.Config{
+			MetricReader: reader,
+			Subgraphs: testenv.SubgraphsConfig{
+				Employees: testenv.SubgraphConfig{
+					Middleware: func(http.Handler) http.Handler {
+						return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+							_, _ = io.Copy(io.Discard, r.Body)
+							<-r.Context().Done()
+						})
+					},
+				},
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `{employees {id} sharedThings(numOfA: 1,numOfB: 2) {a b}}`,
+			})
+			require.Contains(t, differingArrayLengths, res.Body)
+
+			var data metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(t.Context(), &data))
+			var failed int64
+			for _, scope := range data.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					if m.Name != "router.http.requests.error" {
+						continue
+					}
+					for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+						if !point.Attributes.HasValue(otel.WgSubgraphID) {
+							failed += point.Value
+						}
+					}
+				}
+			}
+			require.Equal(t, int64(1), failed)
 		})
 	})
 }

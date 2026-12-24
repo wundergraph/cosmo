@@ -280,20 +280,13 @@ func (v *Visitor) AllowVisitor(kind astvisitor.VisitorKind, ref int, visitor any
 			}
 		}
 
-		if !v.Config.DisableCalculateFieldDependencies && kind == astvisitor.LeaveField {
-			// we don't need to do this twice, so we only do it on leave
-
-			// store which fields are planned on which planners
-			if v.plannerFields[visitorID] == nil {
-				v.plannerFields[visitorID] = []int{ref}
-			} else {
+		if kind == astvisitor.LeaveField {
+			needDependencies := !v.Config.DisableCalculateFieldDependencies
+			if needDependencies {
 				v.plannerFields[visitorID] = append(v.plannerFields[visitorID], ref)
 			}
-
-			// store which planners a field was planned on
-			if v.fieldPlanners[ref] == nil {
-				v.fieldPlanners[ref] = []int{visitorID}
-			} else {
+			// Defer assignment and cost calculation also need the planners for each field.
+			if needDependencies || len(v.deferDescriptors) != 0 || v.Config.ComputeCosts {
 				v.fieldPlanners[ref] = append(v.fieldPlanners[ref], visitorID)
 			}
 		}

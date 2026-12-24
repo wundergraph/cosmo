@@ -8,6 +8,7 @@ import (
 )
 
 type mergeFields struct {
+	shapes  *responseShapes
 	disable bool
 }
 

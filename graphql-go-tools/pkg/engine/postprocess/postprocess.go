@@ -126,6 +126,8 @@ type ResponseTreeProcessors struct {
 }
 
 type processorOptions struct {
+	staticTemplates                        *staticTemplates
+	shapes                                 *responseShapes
 	disableDeduplicateSingleFetches        bool
 	disableCreateConcreteSingleFetchTypes  bool
 	disableOrderSequenceByDependencies     bool
@@ -253,6 +255,7 @@ func NewProcessor(options ...ProcessorOption) *Processor {
 				disable: opts.disableCollectAuthorizationCoordinates,
 			},
 			resolveInputTemplates: &resolveInputTemplates{
+				static:  opts.staticTemplates,
 				disable: opts.disableResolveInputTemplates,
 			},
 			appendFetchID: &fetchIDAppender{
@@ -289,6 +292,7 @@ func NewProcessor(options ...ProcessorOption) *Processor {
 		},
 		responseTreeProcessors: &ResponseTreeProcessors{
 			mergeFields: &mergeFields{
+				shapes:  opts.shapes,
 				disable: opts.disableMergeFields,
 			},
 		},
@@ -322,7 +326,7 @@ func (p *Processor) Process(pre plan.Plan) {
 	p.fetchTreeProcessors.renderSubgraphInputs.err = nil
 	switch t := pre.(type) {
 	case *plan.SynchronousResponsePlan:
-		p.responseTreeProcessors.mergeFields.Process(t.Response.Data)
+		p.responseTreeProcessors.mergeFields.processResponse(t.Response)
 		// initialize the fetch tree
 		p.createFetchTree(t.Response)
 		p.fetchTreeProcessors.processFlatFetchTree(t.Response)
@@ -330,7 +334,7 @@ func (p *Processor) Process(pre plan.Plan) {
 		p.fetchTreeProcessors.processOrganizedFetchTree(t.Response.Fetches)
 
 	case *plan.DeferResponsePlan:
-		p.responseTreeProcessors.mergeFields.Process(t.Response.Response.Data)
+		p.responseTreeProcessors.mergeFields.processResponse(t.Response.Response)
 		p.createFetchTree(t.Response.Response)
 		p.fetchTreeProcessors.processFlatFetchTree(t.Response.Response)
 
@@ -362,7 +366,7 @@ func (p *Processor) Process(pre plan.Plan) {
 		t.Response.Defers = nil
 
 	case *plan.SubscriptionResponsePlan:
-		p.responseTreeProcessors.mergeFields.Process(t.Response.Response.Data)
+		p.responseTreeProcessors.mergeFields.processResponse(t.Response.Response)
 		p.createFetchTree(t.Response.Response)
 		p.appendTriggerToFetchTree(t.Response)
 

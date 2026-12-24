@@ -118,8 +118,9 @@ func SetDeduplicationCallbacks[T any](c *Context, get func(ctx context.Context) 
 // you can simply define a function that returns headers for a Subgraph request
 // In addition to just the header, the implementer can return a hash for the header which will be used by request deduplication
 type SubgraphHeadersBuilder interface {
-	// HeadersForSubgraph must return the headers and a hash for a Subgraph Request
-	// The hash will be used for request deduplication
+	// HeadersForSubgraph returns the request headers and a hash for deduplication.
+	// Return a fresh map for each request when supplying non-nil headers.
+	// The HTTP client adds fetch headers and defaults to that map.
 	HeadersForSubgraph(subgraphName string) (http.Header, uint64)
 	// HashAll must return the hash for all subgraph requests combined
 	HashAll() uint64

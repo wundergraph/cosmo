@@ -401,24 +401,24 @@ func doRequest(client *http.Client, ctx context.Context, request *http.Request, 
 	return responseWithTraceExtension, nil
 }
 
+// Do adds fetch headers and defaults to baseHeaders when non-nil.
+// Provide a fresh map for each request.
 func Do(client *http.Client, ctx context.Context, baseHeaders http.Header, requestInput []byte) (data []byte, err error) {
 	SetResponseStatus(ctx, nil, nil)
 	url, method, body, headers, queryParams, enableTrace, err := requestInputParams(requestInput)
 	if err != nil {
 		return nil, err
 	}
-	if doer, ok := client.Transport.(directHTTP1Doer); ok && directTarget(url, method) {
+	if doer, ok := client.Transport.(DirectHTTP1Doer); ok && directTarget(url, method) {
 		if !enableTrace && queryParams == nil && client.Jar == nil && client.CheckRedirect == nil && httptrace.ContextClientTrace(ctx) == nil {
 			if len(method) == 0 {
 				method = []byte(http.MethodGet)
 			}
-			data, handled, err := doer.doDirect(ctx, baseHeaders, url, method, headers, body, client.Timeout)
-			if handled {
+			data, handled, err := dispatchDirect(doer, ctx, baseHeaders, url, method, headers, body, client.Timeout)
+			if handled || err != nil {
 				return data, err
 			}
 		}
-		// Isolate fallback headers just as the direct request builder does.
-		baseHeaders = baseHeaders.Clone()
 	}
 	// RoundTrip can return before the transport finishes reading Body.
 	// GetBody also retains the reader's bytes for redirects and retries.

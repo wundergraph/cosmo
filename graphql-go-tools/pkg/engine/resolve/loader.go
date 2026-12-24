@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/buger/jsonparser"
@@ -45,6 +46,16 @@ type LoaderHooks interface {
 	// OnFinished is called after a fetch has been executed and the response has been processed and merged.
 	// It is only called when OnLoad was called, i.e. when the fetch was not skipped.
 	OnFinished(ctx context.Context, ds DataSourceInfo, info *ResponseInfo)
+}
+
+// DirectLoaderHooks lets metrics-only observers skip OnLoad and OnFinished.
+// With DirectMetricsOnly enabled, OnDirectFinished receives the fetch context,
+// status, elapsed time through merge and the fetch's own error. Tracing, file
+// uploads and response caching still use the full LoaderHooks callbacks.
+type DirectLoaderHooks interface {
+	LoaderHooks
+	DirectMetricsOnly() bool
+	OnDirectFinished(ctx context.Context, ds DataSourceInfo, statusCode int, latency time.Duration, err error)
 }
 
 type DataSourceInfo struct {
@@ -162,9 +173,13 @@ type result struct {
 	//	[item1, item3], // merge response[1] into item1 and item3
 	//
 	// ]
-	batchStats   [][]*astjson.Value
-	fetchSkipped bool
-	batchMerged  bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
+	batchStats [][]*astjson.Value
+
+	// Group the outcome flags so the hook state fits in the same allocation.
+	fetchSkipped          bool
+	batchMerged           bool // A valid batch can carry data even with GraphQL errors or a non-200 status.
+	authorizationRejected bool
+	rateLimitRejected     bool
 
 	statusCode int
 	err        error
@@ -175,16 +190,14 @@ type result struct {
 	subgraphError error
 	ds            DataSourceInfo
 
-	authorizationRejected        bool
 	authorizationRejectedReasons []string
+	rateLimitRejectedReason      string
 
-	rateLimitRejected       bool
-	rateLimitRejectedReason string
-
-	// loaderHookContext is set by OnLoad during fetch execution.
-	// It is nil when the fetch was skipped (e.g. null parent data, auth rejection),
-	// in which case OnFinished must not be called.
+	// Skipped fetches have no hook context. Keep the metrics observer that
+	// opted in at load time until this fetch's errors have been merged.
 	loaderHookContext context.Context
+	directHooks       DirectLoaderHooks
+	directStart       time.Time
 
 	httpResponseContext *httpclient.ResponseContext
 	// sentHeaders is what the subgraph request went out with. The response
@@ -315,6 +328,8 @@ type Loader struct {
 	// tree resolves (see appendSubgraphErrorsToContext). Keeps concurrent fetch execution off
 	// the shared Context map.
 	subgraphErrors map[string]error
+	// siblingsCanceled is set once a failure canceled the other parallel fetches.
+	siblingsCanceled atomic.Bool
 
 	// subgraphExtensions - accumulates extensions returned from each subgraph call
 	subgraphExtensions []*astjson.Object
@@ -410,6 +425,7 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.info = responseInfo
 	l.taintedObjs = make(taintedObjects)
 	l.erroredFetchIDs = nil
+	l.siblingsCanceled.Store(false)
 }
 
 func (l *Loader) ensureErrorsInitialized() {
@@ -419,26 +435,69 @@ func (l *Loader) ensureErrorsInitialized() {
 }
 
 func (l *Loader) ResolveFetchNode(node *FetchTreeNode) error {
+	return l.resolveFetchNode(node, nil)
+}
+
+// Nested groups must interrupt each other's readers before either group
+// starts waiting for its own workers. The caller's context stays live.
+type parallelScope struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// Each prepared sibling owns its scratch through merge and cache writes.
+// The request context, response bytes and entity signals can outlive it.
+var parallelFetchPool = sync.Pool{
+	New: func() any { return &preparedFetch{res: &result{}} },
+}
+
+func (s *parallelScope) complete(done chan<- error, prepared *preparedFetch, err error) {
+	// Processing errors discard the response. Ordinary subgraph failures
+	// are merged into the response and report a nil processing error.
+	if err != nil {
+		s.cancel()
+	}
+	if prepared != nil {
+		*prepared.res = result{}
+		*prepared = preparedFetch{res: prepared.res}
+		parallelFetchPool.Put(prepared)
+	}
+	done <- err
+}
+
+func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) error {
 	if node == nil {
 		return nil
 	}
 	switch node.Kind {
 	case FetchTreeNodeKindSingle:
+		if scope != nil {
+			return l.resolveSingle(scope.ctx, node.Item)
+		}
 		return l.resolveSingle(l.ctx.ctx, node.Item)
 	case FetchTreeNodeKindSequence:
-		return l.resolveSerial(node.ChildNodes)
+		return l.resolveSerial(node.ChildNodes, scope)
 	case FetchTreeNodeKindParallel:
-		return l.resolveParallel(node.ChildNodes)
+		if scope == nil {
+			// Only failures cancel the group. After success, hooks and sources
+			// may keep their contexts until the request ends.
+			ctx, cancel := context.WithCancel(l.ctx.ctx)
+			scope = &parallelScope{ctx: ctx, cancel: func() {
+				l.siblingsCanceled.Store(true)
+				cancel()
+			}}
+		}
+		return l.resolveParallel(node.ChildNodes, scope)
 	default:
 		return nil
 	}
 }
 
-func (l *Loader) resolveParallel(nodes []*FetchTreeNode) error {
+func (l *Loader) resolveParallel(nodes []*FetchTreeNode, scope *parallelScope) error {
 	done := make(chan error, len(nodes))
-	l.startParallel(nodes, done)
+	l.startParallel(nodes, scope, done)
 
-	// A processing error must not cancel siblings or let them outlive the loader.
+	// Join every worker before releasing the loader, even after cancellation.
 	var firstErr error
 	for range nodes {
 		if err := <-done; err != nil && firstErr == nil {
@@ -448,7 +507,7 @@ func (l *Loader) resolveParallel(nodes []*FetchTreeNode) error {
 	return errors.WithStack(firstErr)
 }
 
-func (l *Loader) startParallel(nodes []*FetchTreeNode, done chan error) {
+func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, done chan error) {
 	// Prepare sibling inputs under one lock. Each load can start immediately,
 	// but merges wait until all sibling inputs here are ready.
 	started, completed := 0, false
@@ -458,6 +517,7 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, done chan error) {
 		// runtime.Goexit, resolveParallel won't get to wait for them.
 		l.dataBuffer.Unlock()
 		if !completed {
+			scope.cancel()
 			for range started {
 				<-done
 			}
@@ -470,35 +530,36 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, done chan error) {
 		node := nodes[started]
 		var prepared *preparedFetch
 		if node != nil && node.Kind == FetchTreeNodeKindSingle {
+			scratch := parallelFetchPool.Get().(*preparedFetch)
 			var err error
-			prepared, err = l.preparePhaseLocked(node.Item)
+			prepared, err = l.preparePhaseLocked(node.Item, scratch)
 			if prepared == nil {
-				done <- err
+				scope.complete(done, scratch, err)
 				continue
 			}
 			if prepared.res.reuse != nil {
 				producers.connect(prepared, nodes[started+1:])
 			}
 		}
-		go l.resolveParallelBranch(node, prepared, done)
+		go l.resolveParallelBranch(node, prepared, scope, done)
 	}
 	completed = true
 }
 
-func (l *Loader) resolveParallelBranch(node *FetchTreeNode, prepared *preparedFetch, done chan<- error) {
+func (l *Loader) resolveParallelBranch(node *FetchTreeNode, prepared *preparedFetch, scope *parallelScope, done chan<- error) {
 	// Report completion even if a source exits the goroutine with runtime.Goexit.
 	var err error
-	defer func() { done <- err }()
+	defer func() { scope.complete(done, prepared, err) }()
 	if prepared != nil {
-		err = l.resolvePrepared(l.ctx.ctx, prepared)
+		err = l.resolvePrepared(scope.ctx, prepared)
 	} else {
-		err = l.ResolveFetchNode(node)
+		err = l.resolveFetchNode(node, scope)
 	}
 }
 
-func (l *Loader) resolveSerial(nodes []*FetchTreeNode) error {
+func (l *Loader) resolveSerial(nodes []*FetchTreeNode, scope *parallelScope) error {
 	for i := range nodes {
-		err := l.ResolveFetchNode(nodes[i])
+		err := l.resolveFetchNode(nodes[i], scope)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -527,10 +588,10 @@ func (l *Loader) preparePhase(item *FetchItem) (*preparedFetch, error) {
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
 
-	return l.preparePhaseLocked(item)
+	return l.preparePhaseLocked(item, nil)
 }
 
-func (l *Loader) preparePhaseLocked(item *FetchItem) (*preparedFetch, error) {
+func (l *Loader) preparePhaseLocked(item *FetchItem, prepared *preparedFetch) (*preparedFetch, error) {
 	if item == nil || l.shouldSkipErroredDependencyLocked(item) {
 		return nil, nil
 	}
@@ -564,12 +625,11 @@ func (l *Loader) preparePhaseLocked(item *FetchItem) (*preparedFetch, error) {
 	} else {
 		items = l.selectItemsForPath(item.FetchPath)
 	}
-	res := &result{}
-	prepared := &preparedFetch{
-		item:  item,
-		items: items,
-		res:   res,
+	if prepared == nil {
+		prepared = &preparedFetch{res: &result{}}
 	}
+	prepared.item, prepared.items = item, items
+	res := prepared.res
 	var err error
 	switch fetch := item.Fetch.(type) {
 	case *SingleFetch:
@@ -792,7 +852,9 @@ func (l *Loader) recordErroredFetchIDLocked(item *FetchItem) {
 }
 
 func (l *Loader) callOnFinished(res *result) {
-	if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
+	if res.directHooks != nil {
+		res.directHooks.OnDirectFinished(res.loaderHookContext, res.ds, res.statusCode, time.Since(res.directStart), res.subgraphError)
+	} else if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
 		l.ctx.LoaderHooks.OnFinished(res.loaderHookContext, res.ds, newResponseInfo(res))
 	}
 }
@@ -803,6 +865,11 @@ func (l *Loader) callOnFinished(res *result) {
 func (l *Loader) recordSubgraphError(res *result, errs ...error) {
 	joined := goerrors.Join(errs...)
 	res.subgraphError = goerrors.Join(res.subgraphError, joined)
+	// The router takes a canceled request for a client that went away, and does not count it as failed.
+	// So a fetch that only the failure of another one canceled must not hide that failure.
+	if l.siblingsCanceled.Load() && l.ctx.ctx.Err() == nil && goerrors.Is(joined, context.Canceled) {
+		return
+	}
 	if l.subgraphErrors == nil {
 		l.subgraphErrors = make(map[string]error)
 	}
@@ -2687,30 +2754,27 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 		return err
 	}
 	item, shared := l.singleFlight.GetOrCreateItem(fetchItem, input, extraKey)
-	if res.singleFlightStats != nil {
-		res.singleFlightStats.used = true
-		res.singleFlightStats.shared = shared
-	}
-	for shared {
+	for {
+		if res.singleFlightStats != nil {
+			res.singleFlightStats.used = true
+			res.singleFlightStats.shared = shared
+		}
+		if !shared {
+			break
+		}
 		select {
 		case <-item.loaded:
 		case <-ctx.Done():
-			return ctx.Err()
 		}
-		if !item.leaderCancelled {
-			break
-		}
-		// select picks at random when ctx is done too: do not fetch again then.
+		// Cancellation wins even if the leader finished at the same time.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		item, shared = l.singleFlight.GetOrCreateItem(fetchItem, input, extraKey)
-		if res.singleFlightStats != nil {
-			res.singleFlightStats.shared = shared
+		if item.leaderAborted {
+			// Rejoin so that the followers can share the retry.
+			item, shared = l.singleFlight.getOrCreateItemByKey(item.SFKey, item.FetchKey)
+			continue
 		}
-	}
-
-	if shared {
 		if item.err != nil {
 			return item.err
 		}
@@ -2735,10 +2799,12 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 		return nil
 	}
 
+	// A panic or runtime.Goexit must wake followers without publishing an empty success.
+	item.leaderAborted = true
+	defer l.singleFlight.Finish(item)
+
 	// helps the http client to create buffers at the right size
 	ctx = httpclient.WithHTTPClientSizeHint(ctx, item.sizeHint)
-
-	defer l.singleFlight.Finish(item)
 
 	// Perform the actual load
 	err := l.loadByContextDirect(ctx, source, headers, input, res)
@@ -2746,13 +2812,12 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 	// Check ctx, not err: a data source may report a cancel as an error body and no error (gRPC).
 	// Only a cancel counts. A timeout is still shared: a subgraph client timeout does not end ctx,
 	// and a ctx deadline (e.g. the subscription fetch timeout) would hit the followers too.
-	item.leaderCancelled = goerrors.Is(ctx.Err(), context.Canceled)
+	aborted := goerrors.Is(ctx.Err(), context.Canceled)
 	if err != nil {
-		item.err = err
+		item.err, item.leaderAborted = err, aborted
 		return err
 	}
 
-	item.response = res.out
 	// Capture the leader's HTTP response metadata so followers can reuse it.
 	// The ResponseContext was populated by the HTTP client during loadByContextDirect.
 	if rc := httpclient.GetResponseContext(ctx); rc != nil {
@@ -2764,6 +2829,7 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 			item.requestHeaders = rc.Response.Request.Header.Clone()
 		}
 	}
+	item.response, item.leaderAborted = res.out, aborted
 	return nil
 }
 
@@ -3214,12 +3280,15 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 	}
 	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
 
-	if l.ctx.LoaderHooks != nil {
-		res.loaderHookContext = l.ctx.LoaderHooks.OnLoad(requestCtx, res.ds)
-		if res.loaderHookContext == nil {
-			res.loaderHookContext = requestCtx
+	if hooks := l.ctx.LoaderHooks; hooks != nil {
+		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() &&
+			!l.ctx.TracingOptions.Enable && l.ctx.Files == nil && !l.responseCacheEnabled() {
+			res.directHooks = direct
+			res.directStart = time.Now()
+		} else if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {
+			requestCtx = hookCtx
 		}
-		requestCtx = res.loaderHookContext
+		res.loaderHookContext = requestCtx
 	}
 	res.err = l.loadByContext(requestCtx, source, fetchItem, input, res)
 	res.statusCode = responseContext.StatusCode

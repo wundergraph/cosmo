@@ -276,10 +276,15 @@ func TestLoaderPoolWaitsForParallelLoads(t *testing.T) {
 		defer cancel()
 		ctx := NewContext(parent)
 		slow := newBlockingDataSource([]byte(`{"data":{"me":"late"}}`))
+		started, merge := make(chan struct{}), make(chan struct{})
 		response := newResolutionResponse(resolutionDataSource{}, nil)
 		response.Fetches = Parallel(
 			parallelNode(1, slow, "{}"),
-			parallelNode(2, FakeDataSource(`{"data":{"items":[1,2]}}`), "{}"),
+			parallelNode(2, parallelLoad(func(context.Context, http.Header, []byte) ([]byte, error) {
+				close(started)
+				<-merge // Canceling before both loads run would skip them.
+				return []byte(`{"data":{"items":[1,2]}}`), nil
+			}), "{}"),
 		)
 		done := make(chan error, 1)
 		go func() {
@@ -287,8 +292,9 @@ func TestLoaderPoolWaitsForParallelLoads(t *testing.T) {
 			done <- err
 		}()
 		<-slow.Ready()
-		synctest.Wait() // the other source is done, so the cancellation does not reach it
+		<-started
 		cancel()
+		close(merge)
 		synctest.Wait()
 		require.Empty(t, done)
 		require.Empty(t, r.loaderPool)

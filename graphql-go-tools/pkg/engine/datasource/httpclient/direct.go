@@ -11,15 +11,66 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-// directHTTP1Doer is the internal dispatch contract for Do. Returning handled=false
-// requests the ordinary http.Client path and must never follow a send.
-// Treat the inputs as read-only. A handler must apply the default redirect
-// policy and call SetResponseStatus with the request and final response,
-// including headers, before reading its body. A custom CheckRedirect, cookie
-// jar or client trace keeps the request on the ordinary path.
-type directHTTP1Doer interface {
-	doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte,
+// DirectHTTP1Doer lets a transport wrapper participate in Do's plain HTTP/1
+// dispatch. Return handled=false only before sending a request. Only
+// handled=false with a nil error requests the ordinary http.Client path.
+// Any error ends dispatch. Do skips DoDirect when a base header value slice
+// has spare capacity.
+//
+// Do gives wrappers a private copy of non-nil baseHeaders. They may modify
+// it or pass it to Do, but should start each retry with the original values.
+// Do applies fetch headers and defaults to the caller's map independently.
+// The byte slices are borrowed and read-only until DoDirect returns.
+//
+// Each attempt must honor the client timeout, follow the default redirect
+// policy and publish the request and response via SetResponseStatus before
+// reading the body so status, ContentLength and Retry-After survive read errors.
+//
+// Wrappers should reuse GetResponseContext(ctx) when present. InjectResponseContext
+// shadows the caller's response context. A wrapper that injects its own must
+// publish the final attempt with SetResponseStatus(ctx, rc.Request, rc.Response)
+// on the incoming context. Clear it with SetResponseStatus(ctx, nil, nil) when
+// returning handled=false.
+type DirectHTTP1Doer interface {
+	DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte,
 		timeout time.Duration) (data []byte, handled bool, err error)
+}
+
+func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.Header, url, method, headers, body []byte, timeout time.Duration) ([]byte, bool, error) {
+	// Appending to one header can overwrite another backed by the same
+	// array. Only the plain builder preserves that overlap.
+	for _, values := range baseHeaders {
+		if len(values) < cap(values) {
+			return nil, false, nil
+		}
+	}
+	if tr, ok := doer.(*DirectHTTP1Transport); ok {
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, true)
+	}
+
+	data, handled, err := doer.DoDirect(ctx, baseHeaders.Clone(), url, method, headers, body, timeout)
+	if (handled || err != nil) && baseHeaders != nil {
+		// Plain dispatch builds the request even when RoundTrip fails.
+		// Replay only the builder's writes and keep the wrapper's result.
+		_, _ = buildRequest(ctx, baseHeaders, string(url), string(method), headers, nil, http.NoBody, ContentTypeJSON, len(body))
+	}
+	return data, handled, err
+}
+
+// DirectAttemptTracer starts after validation and host admission. It may add
+// propagation headers to req.Header during StartDirectAttempt. Leave other
+// fields unchanged. The request describes the body by ContentLength only.
+// Return a context derived from req.Context() (nil keeps it) and an optional
+// finish hook. Return (req.Context(), nil, true) for an unsampled request.
+// Returning ok=false declines the direct path before sending anything.
+type DirectAttemptTracer interface {
+	StartDirectAttempt(req *http.Request) (ctx context.Context, hook DirectAttemptFinishHook, ok bool)
+}
+
+// DirectAttemptFinishHook runs once before DoDirect returns to its caller.
+// The length is the response Content-Length, or -1 if unknown.
+type DirectAttemptFinishHook interface {
+	OnDirectFinish(statusCode int, contentLength int64, err error)
 }
 
 // Reject common fallbacks before cloning headers or parsing a request.
@@ -35,14 +86,31 @@ func directTarget(url, method []byte) bool {
 	}
 }
 
-// buildDirectHTTPRequest returns a validated plain HTTP/1 request. If ok is
-// false, decline the request so the client can apply its usual policies.
-func buildDirectHTTPRequest(ctx context.Context, baseHeaders http.Header, url, method, headers, body []byte) (req *http.Request, ok bool) {
+// prepareDirectHTTPRequest validates a plain HTTP/1 request. Only Do owns
+// the caller's headers. A standalone DoDirect must take a private copy.
+func prepareDirectHTTPRequest(ctx context.Context, baseHeaders http.Header, url, method, headers, body []byte, publish bool) (*http.Request, bool) {
 	if !directTarget(url, method) {
 		return nil, false
 	}
-	req, err := buildRequest(ctx, baseHeaders.Clone(), string(url), string(method), headers, nil, http.NoBody, ContentTypeJSON, len(body))
-	if err != nil || !directRequest(req) {
+	var initial http.Header
+	if !publish {
+		initial = baseHeaders.Clone()
+	}
+	req, err := buildRequest(ctx, initial, string(url), string(method), headers, nil, http.NoBody, ContentTypeJSON, len(body))
+	if err != nil {
+		return nil, false
+	}
+	if publish {
+		// The builder appends values except for Accept-Encoding, which it
+		// replaces. dispatchDirect ruled out spare capacity, so appends
+		// cannot write into the caller's slices before acceptance.
+		for name, values := range baseHeaders {
+			if name != AcceptEncodingHeader {
+				req.Header[name] = append(values, req.Header[name]...)
+			}
+		}
+	}
+	if !directRequest(req) {
 		return nil, false
 	}
 	return req, true

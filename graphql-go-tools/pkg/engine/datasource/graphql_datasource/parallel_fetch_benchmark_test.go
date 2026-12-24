@@ -41,11 +41,38 @@ func (benchmarkLoaderHooks) OnLoad(ctx context.Context, _ resolve.DataSourceInfo
 func (benchmarkLoaderHooks) OnFinished(context.Context, resolve.DataSourceInfo, *resolve.ResponseInfo) {
 }
 
+type benchmarkStartKey struct{}
+
+type benchmarkMetricsHooks struct {
+	calls   int
+	elapsed time.Duration
+}
+
+func (h *benchmarkMetricsHooks) OnLoad(ctx context.Context, _ resolve.DataSourceInfo) context.Context {
+	return context.WithValue(ctx, benchmarkStartKey{}, time.Now())
+}
+
+func (h *benchmarkMetricsHooks) OnFinished(ctx context.Context, ds resolve.DataSourceInfo, info *resolve.ResponseInfo) {
+	start := ctx.Value(benchmarkStartKey{}).(time.Time)
+	h.OnDirectFinished(ctx, ds, info.StatusCode, time.Since(start), info.Err)
+}
+
+func (*benchmarkMetricsHooks) DirectMetricsOnly() bool { return true }
+
+// The loader serializes completion callbacks during merge.
+func (h *benchmarkMetricsHooks) OnDirectFinished(_ context.Context, _ resolve.DataSourceInfo, status int, elapsed time.Duration, err error) {
+	if status == http.StatusOK && err == nil {
+		h.calls++
+		h.elapsed += elapsed
+	}
+}
+
 func BenchmarkParallelFetch(b *testing.B) {
 	for _, transport := range []string{"Direct", "Standard"} {
 		b.Run(transport, func(b *testing.B) {
 			b.Run("Default", func(b *testing.B) { benchmarkParallelFetch(b, transport, nil) })
 			b.Run("Hooks", func(b *testing.B) { benchmarkParallelFetch(b, transport, benchmarkLoaderHooks{}) })
+			b.Run("Metrics", func(b *testing.B) { benchmarkParallelFetch(b, transport, &benchmarkMetricsHooks{}) })
 		})
 	}
 }
@@ -112,12 +139,18 @@ func benchmarkParallelFetch(b *testing.B, transport string, hooks resolve.Loader
 		}
 		db.Unlock()
 	}
-	for range 10 {
+	const warmup = 10
+	for range warmup {
 		run()
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
 		run()
+	}
+	if metrics, ok := hooks.(*benchmarkMetricsHooks); ok {
+		if metrics.calls != (b.N+warmup)*width || metrics.elapsed <= 0 {
+			b.Fatalf("recorded %d successful fetches in %s", metrics.calls, metrics.elapsed)
+		}
 	}
 }
