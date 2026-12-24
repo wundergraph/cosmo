@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -544,7 +545,8 @@ type scriptedSocket struct {
 	reads                         []string
 	output                        strings.Builder
 	readDeadlines, writeDeadlines []time.Time
-	failRead, failWrite, closed   bool
+	failRead, failWrite           bool
+	closed                        atomic.Bool
 }
 
 func (c *scriptedSocket) LocalAddr() net.Addr  { return &net.TCPAddr{Port: 8080} }
@@ -573,7 +575,7 @@ func (c *scriptedSocket) SetWriteDeadline(t time.Time) error {
 	}
 	return nil
 }
-func (c *scriptedSocket) Close() error { c.closed = true; return nil }
+func (c *scriptedSocket) Close() error { c.closed.Store(true); return nil }
 
 func scriptedHTTP1(t *testing.T) *http1Listener {
 	t.Helper()
@@ -596,7 +598,7 @@ func TestHTTP1Deadlines(t *testing.T) {
 		c := &scriptedSocket{reads: []string{http1Get, http1Get}}
 		l.workers.Add(1)
 		l.serve(c)
-		require.True(t, c.closed)
+		require.True(t, c.closed.Load())
 		require.Equal(t, []time.Time{start.Add(4 * time.Second), start.Add(31 * time.Second), start.Add(32 * time.Second)}, c.readDeadlines)
 		require.Equal(t, []time.Time{start.Add(9 * time.Second), start.Add(10 * time.Second)}, c.writeDeadlines)
 		require.Equal(t, strings.Repeat("HTTP/1.1 204 No Content\r\n\r\n", 2), c.output.String())
@@ -607,7 +609,7 @@ func TestHTTP1Deadlines(t *testing.T) {
 			c := &scriptedSocket{reads: []string{http1Get}, failRead: read, failWrite: !read}
 			l.workers.Add(1)
 			l.serve(c)
-			require.True(t, c.closed)
+			require.True(t, c.closed.Load())
 			require.Empty(t, c.output.String())
 			require.Len(t, c.readDeadlines, 1)
 			if read {
@@ -636,7 +638,7 @@ func TestHTTP1Replay(t *testing.T) {
 			result := <-l.ready
 			require.NoError(t, result.err)
 			require.NoError(t, l.wait(t.Context()))
-			require.False(t, c.closed)
+			require.False(t, c.closed.Load())
 			replay := result.conn.(*replayConn)
 			require.NoError(t, replay.SetReadDeadline(time.Now().Add(4*time.Second)))
 			first := make([]byte, 4)
@@ -690,11 +692,11 @@ func TestHTTP1ShutdownWhileHandingOff(t *testing.T) {
 		go l.serve(c)
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
-		require.False(t, c.closed)
+		require.False(t, c.closed.Load())
 		require.Empty(t, c.reads)
 		l.stop()
 		require.NoError(t, l.wait(t.Context()))
-		require.True(t, c.closed)
+		require.True(t, c.closed.Load())
 		require.Empty(t, c.output.String())
 	})
 }
@@ -1041,7 +1043,7 @@ func TestHTTP1HijackBetweenDisconnectChecks(t *testing.T) {
 		})
 		l.workers.Add(1)
 		l.serve(c)
-		require.True(t, c.closed)
+		require.True(t, c.closed.Load())
 	})
 }
 
@@ -1109,4 +1111,134 @@ func TestHTTP1SwitchWithoutHijacking(t *testing.T) {
 	require.Equal(t, "example", res.Header.Get("Upgrade"))
 	_, err := br.ReadByte()
 	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestHTTP1HandoffWriteDeadline(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			l := scriptedHTTP1(t)
+			l.srv.httpServer.WriteTimeout = 0
+			const partial = http1Post + "Content-Length: 3\r\n\r\na"
+			c := &scriptedSocket{reads: []string{http1Get, partial, "bc"}}
+			override := time.Now().Add(1500 * time.Millisecond)
+			l.srv.httpServer.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				assert.NoError(t, http.NewResponseController(w).SetWriteDeadline(override))
+				w.Header()["Date"] = nil
+				w.WriteHeader(http.StatusNoContent)
+				c.failWrite = fail
+			})
+			l.workers.Add(1)
+			go l.serve(c)
+			select {
+			case result := <-l.ready:
+				require.False(t, fail)
+				require.NoError(t, result.err)
+				require.False(t, c.closed.Load())
+				require.True(t, time.Now().After(override))
+				wire, err := io.ReadAll(result.conn)
+				require.NoError(t, err)
+				require.Equal(t, partial+"bc", string(wire))
+			case <-time.After(5 * time.Second):
+				require.True(t, fail)
+				require.True(t, c.closed.Load())
+			}
+			require.NoError(t, l.wait(t.Context()))
+			require.Equal(t, []time.Time{{}, override, {}}, c.writeDeadlines)
+			require.Equal(t, "HTTP/1.1 204 No Content\r\n\r\n", c.output.String())
+			require.Zero(t, l.busy.Load())
+		})
+	}
+}
+
+func TestHTTP1ShutdownDuringRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := scriptedHTTP1(t)
+		c := &scriptedSocket{reads: []string{http1Get}}
+		l.srv.httpServer.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Error("dispatched after idle shutdown")
+		})
+		l.workers.Add(1)
+		go l.serve(c)
+		synctest.Wait()
+		l.stop()
+		synctest.Wait()
+		require.True(t, c.closed.Load())
+		require.Zero(t, l.busy.Load())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.NoError(t, l.wait(ctx))
+		require.Empty(t, c.reads)
+		require.Empty(t, c.output.String())
+		require.Zero(t, l.busy.Load())
+	})
+}
+
+func TestHTTP1ShutdownDuringHijack(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			l := scriptedHTTP1(t)
+			c := &pollingSocket{scriptedSocket: &scriptedSocket{reads: []string{http1Get}}}
+			var states []http.ConnState
+			l.srv.httpServer.ConnState = func(_ net.Conn, state http.ConnState) {
+				states = append(states, state)
+			}
+			l.srv.httpServer.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				l.stop()
+				if force {
+					l.cancel()
+				}
+				conn, rw, err := http.NewResponseController(w).Hijack()
+				synctest.Wait()
+				if force {
+					require.ErrorIs(t, err, net.ErrClosed)
+					require.Nil(t, conn)
+					require.Nil(t, rw)
+					require.False(t, w.(*http1.Response).Hijacked())
+					require.ErrorIs(t, r.Context().Err(), context.Canceled)
+					return
+				}
+				require.NoError(t, err)
+				require.Same(t, c, conn)
+				require.NotNil(t, rw)
+				require.NoError(t, r.Context().Err())
+				require.False(t, c.closed.Load())
+				require.Zero(t, l.busy.Load())
+			})
+			l.workers.Add(1)
+			l.serve(c)
+			require.NoError(t, l.wait(t.Context()))
+			require.Zero(t, l.busy.Load())
+			if force {
+				require.Equal(t, []http.ConnState{http.StateClosed}, states)
+				require.True(t, c.closed.Load())
+			} else {
+				require.Equal(t, []http.ConnState{http.StateHijacked}, states)
+				require.False(t, c.closed.Load())
+				require.NoError(t, c.Close())
+			}
+		})
+	}
+}
+
+func TestHTTP1AbortBeforeHandoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := scriptedHTTP1(t)
+		c := &scriptedSocket{reads: []string{http1Post}}
+		l.workers.Add(1)
+		go l.serve(c)
+		synctest.Wait()
+		// Model an Accept racing shutdown. Leave stopping open so the
+		// shutdown arm of the handoff select cannot hide delivery of an
+		// already aborted connection to the waiting receiver.
+		l.cancel()
+		synctest.Wait()
+		require.True(t, c.closed.Load())
+		select {
+		case <-l.ready:
+			t.Fatal("aborted connection handed off")
+		case <-time.After(2 * time.Second):
+		}
+		require.NoError(t, l.wait(t.Context()))
+		require.Zero(t, l.busy.Load())
+	})
 }
