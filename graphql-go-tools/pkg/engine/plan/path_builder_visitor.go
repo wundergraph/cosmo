@@ -1482,7 +1482,7 @@ func (c *pathBuilderVisitor) isMutationRoot(path string) bool {
 	if rootOperationType != ast.OperationTypeMutation {
 		return false
 	}
-	return strings.Count(path, ".") == 1
+	return countPathFieldSegments(path) == 1
 }
 
 func (c *pathBuilderVisitor) isNotOperationDefinitionRoot() bool {
