@@ -736,10 +736,9 @@ func (c *pathBuilderVisitor) fieldHasAuthorizationRule(typeName, fieldName strin
 }
 
 func (c *pathBuilderVisitor) fieldIsChildNode(plannerIdx int) bool {
+	// fragments between the planner and the field don't make it a child
 	path := c.walker.Path.DotDelimitedString()
-	plannerPath := c.planners[plannerIdx].ParentPath()
-	fieldPath := strings.TrimPrefix(path, plannerPath)
-	return strings.ContainsAny(fieldPath, ".")
+	return countPathFieldSegments(path) > countPathFieldSegments(c.planners[plannerIdx].ParentPath())
 }
 
 // recordFieldPlannedOn - records the planner id on which the field was planned

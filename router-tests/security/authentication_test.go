@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -4372,4 +4373,57 @@ func generateToken(t *testing.T, kid string, secret string, signingMethod *jwt.S
 	jwtValue, err := token.SignedString([]byte(secret))
 	require.NoError(t, err)
 	return jwtValue
+}
+
+func TestMutationInAConditionalFragmentWithScopes(t *testing.T) {
+	t.Parallel()
+
+	for _, conditional := range []bool{true, false} {
+		for _, reject := range []bool{true, false} {
+			t.Run(fmt.Sprintf("conditional planning %t, reject operation %t", conditional, reject), func(t *testing.T) {
+				t.Parallel()
+
+				authenticators, authServer := testutils.ConfigureAuth(t)
+				accessController, err := core.NewAccessController(core.AccessControllerOptions{Authenticators: authenticators})
+				require.NoError(t, err)
+
+				var requests atomic.Int64
+				testenv.Run(t, &testenv.Config{
+					ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
+						c.EnableConditionalPlanning = new(conditional)
+					},
+					RouterOptions: []core.Option{
+						core.WithAccessController(accessController),
+						core.WithAuthorizationConfig(&config.AuthorizationConfiguration{RejectOperationIfUnauthorized: reject}),
+					},
+					Subgraphs: testenv.SubgraphsConfig{
+						Products: testenv.SubgraphConfig{Middleware: func(handler http.Handler) http.Handler {
+							return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+								requests.Add(1)
+								handler.ServeHTTP(w, r)
+							})
+						}},
+					},
+				}, func(t *testing.T, xEnv *testenv.Environment) {
+					token, err := authServer.Token(map[string]any{"scope": "read:miscellaneous read:all"})
+					require.NoError(t, err)
+
+					res, err := xEnv.MakeRequest(http.MethodPost, "/graphql", http.Header{"Authorization": []string{"Bearer " + token}}, strings.NewReader(`
+						{"query":"mutation M($x: Boolean!) { ... @include(if: $x) { addFact(fact: { title: \"title\", description: \"description\", factType: MISCELLANEOUS }) { ... on MiscellaneousFact { title } } } }","variables":{"x":true}}
+					`))
+					require.NoError(t, err)
+					defer func() { require.NoError(t, res.Body.Close()) }()
+					data, err := io.ReadAll(res.Body)
+					require.NoError(t, err)
+
+					errors := `{"message":"Unauthorized"}`
+					if !reject {
+						errors = `{"message":"Unauthorized request to Subgraph 'products', Reason: missing required scopes.","extensions":{"code":"UNAUTHORIZED_FIELD_OR_TYPE"}},{"message":"Unauthorized to load field 'Mutation.addFact', Reason: missing required scopes.","path":["addFact"],"extensions":{"code":"UNAUTHORIZED_FIELD_OR_TYPE"}}`
+					}
+					require.JSONEq(t, `{"errors":[`+errors+`],"data":null,"extensions":{"authorization":{"missingScopes":[{"coordinate":{"typeName":"Mutation","fieldName":"addFact"},"required":[["write:fact"],["write:all"]]}],"actualScopes":["read:miscellaneous","read:all"]}}}`, string(data))
+					require.Equal(t, int64(0), requests.Load())
+				})
+			})
+		}
+	}
 }
