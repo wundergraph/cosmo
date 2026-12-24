@@ -63,14 +63,18 @@ func (c *deferInfoCollector) EnterSelectionSet(ref int) {
 	}
 }
 
-// LeaveDocument makes the path of a @defer lead to the fields of the ones inside of it as well: it delivers
-// these fields when they are not deferred, and when nothing is at its path, the ones inside are not delivered.
 func (c *deferInfoCollector) LeaveDocument(_, _ *ast.Document) {
-	for _, id := range slices.Backward(slices.Sorted(maps.Keys(c.descriptors))) {
-		descriptor := c.descriptors[id]
-		if outer, ok := c.descriptors[descriptor.ParentID]; ok {
+	includePathsOfInnerDefers(c.descriptors)
+}
+
+// includePathsOfInnerDefers makes the path of a @defer lead to the fields of the ones inside of it as well: it delivers
+// these fields when they are not deferred, and when nothing is at its path, the ones inside are not delivered.
+func includePathsOfInnerDefers(descriptors map[int]resolve.DeferDescriptor) {
+	for _, id := range slices.Backward(slices.Sorted(maps.Keys(descriptors))) {
+		descriptor := descriptors[id]
+		if outer, ok := descriptors[descriptor.ParentID]; ok {
 			outer.Path = commonPath(outer.Path, descriptor.Path)
-			c.descriptors[descriptor.ParentID] = outer
+			descriptors[descriptor.ParentID] = outer
 		}
 	}
 }

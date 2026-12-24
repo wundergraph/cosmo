@@ -136,6 +136,11 @@ func (p *Planner) Plan(operation, definition *ast.Document, operationName string
 		return nil
 	}
 
+	p.updateParentDefers(operation, definition, report)
+	if report.HasErrors() {
+		return nil
+	}
+
 	// ProcessDefer can delete a descriptor that the planning visitor reads.
 	err := selectionsConfig.nodeSuggestions.ProcessDefer(selectionsConfig.fieldRequirementsConfigs, p.planningVisitor.deferDescriptors, definition.Index.MutationTypeName.String())
 	if err != nil {
@@ -279,6 +284,31 @@ func (p *Planner) selectOperation(operation *ast.Document, operationName string,
 	}
 
 	p.planningVisitor.OperationName = operationName
+}
+
+// updateParentDefers finds the parents of the defers again, because rewriting the fragments of an abstract type
+// can merge objects of several defers, and then one of them has to be delivered before the others.
+func (p *Planner) updateParentDefers(operation, definition *ast.Document, report *operationreport.Report) {
+	descriptors := p.planningVisitor.deferDescriptors
+	if len(descriptors) < 2 {
+		return
+	}
+	parentWalker := astvisitor.NewWalkerWithID(48, "UpdateParentDefersPopulate")
+	astnormalization.DeferPopulateParentIds(&parentWalker)
+	parentWalker.Walk(operation, definition, report)
+	if report.HasErrors() {
+		return
+	}
+	collectorWalker := astvisitor.NewWalkerWithID(48, "UpdateParentDefersCollect")
+	collector := registerDeferInfoCollector(&collectorWalker)
+	collectorWalker.Walk(operation, definition, report)
+	for id, updated := range collector.descriptors {
+		if descriptor, ok := descriptors[id]; ok {
+			descriptor.ParentID = updated.ParentID
+			descriptors[id] = descriptor
+		}
+	}
+	includePathsOfInnerDefers(descriptors)
 }
 
 func (p *Planner) prepareOperation(operation, definition *ast.Document, report *operationreport.Report) {
