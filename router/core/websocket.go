@@ -930,7 +930,7 @@ func (h *WebSocketConnectionHandler) parseAndPlan(registration *SubscriptionRegi
 		return nil, nil, fmt.Errorf("request context not found")
 	}
 
-	if blocked := h.operationBlocker.OperationIsBlocked(h.logger, reqCtx.expressionContext, operationKit.parsedOperation); blocked != nil {
+	if blocked := h.operationBlocker.OperationIsBlocked(h.logger, &reqCtx.expressionContext, operationKit.parsedOperation); blocked != nil {
 		return nil, nil, blocked
 	}
 

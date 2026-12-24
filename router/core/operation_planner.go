@@ -378,6 +378,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 				return prepErr
 			}
 			opContext.preparedPlan = prepared
+			opContext.planCacheHit = false
 		}
 		p.applyUsageInfo(opContext, opContext.preparedPlan)
 	}
