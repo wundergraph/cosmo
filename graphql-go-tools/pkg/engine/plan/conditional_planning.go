@@ -790,9 +790,11 @@ func ComputeSelectionDemand(
 		walkSelectionSet(opDef.SelectionSet, resolve.ConditionAlwaysTrue, -1, nil, nil, nil, rootType)
 	}
 
+	dependsOn := withProvidersOfSharedFetches(operation, info.parentField, selectionsConfig, planners)
+
 	// Build set of fields that are targets of requirement edges.
 	requiredProviderSet := make(map[int]struct{})
-	for _, providers := range selectionsConfig.fieldRefDependsOn {
+	for _, providers := range dependsOn {
 		for _, provRef := range providers {
 			requiredProviderSet[provRef] = struct{}{}
 		}
@@ -843,7 +845,7 @@ func ComputeSelectionDemand(
 	}
 
 	// Add requirement edges (consumer -> provider) + conditional __typename edges.
-	for consumerRef, providers := range selectionsConfig.fieldRefDependsOn {
+	for consumerRef, providers := range dependsOn {
 		for _, provRef := range providers {
 			addEdge(consumerRef, provRef, true)
 			if ssRef, ok := info.parentSelectionSet[provRef]; ok {
@@ -1150,6 +1152,67 @@ func ComputeSelectionDemand(
 	}
 	state.Table = table
 	return nil
+}
+
+// withProvidersOfSharedFetches returns the providers of every field.
+// A representation reads a required field from one response key, also when the fields of the fetch got different aliases for it.
+// So each of these fields demands the aliases of the others, or the key would be missing when only one of them is selected.
+func withProvidersOfSharedFetches(operation *ast.Document, parentField map[int]int, selections *NodeSelectionResult, planners []PlannerConfiguration) map[int][]int {
+	hasAlias := false
+	for _, configs := range selections.fieldRequirementsConfigs {
+		hasAlias = hasAlias || slices.ContainsFunc(configs, func(config FederationFieldConfiguration) bool { return len(config.RemappedPaths) > 0 })
+	}
+	if !hasAlias {
+		return selections.fieldRefDependsOn
+	}
+
+	dependsOn := maps.Clone(selections.fieldRefDependsOn)
+	for _, planner := range planners {
+		dsHash := planner.DataSourceConfiguration().Hash()
+		var consumers []int
+		planner.ForEachPath(func(path *pathConfiguration) bool {
+			if path.pathType == PathTypeField && len(selections.fieldRequirementsConfigs[fieldIndexKey{path.fieldRef, dsHash}]) > 0 {
+				consumers = append(consumers, path.fieldRef)
+			}
+			return false
+		})
+		for _, consumer := range consumers {
+			for _, other := range consumers {
+				paths := fieldsFromOtherResponseKeys(
+					selections.fieldRequirementsConfigs[fieldIndexKey{consumer, dsHash}],
+					selections.fieldRequirementsConfigs[fieldIndexKey{other, dsHash}],
+				)
+				for _, provider := range selections.fieldRefDependsOn[other] {
+					if slices.Contains(paths, pathOfProvider(operation, parentField, other, provider)) && !slices.Contains(dependsOn[consumer], provider) {
+						dependsOn[consumer] = append(slices.Clone(dependsOn[consumer]), provider)
+					}
+				}
+			}
+		}
+	}
+	return dependsOn
+}
+
+// pathOfProvider returns the names of the fields from the object of the consumer to its provider, e.g. profile.id
+func pathOfProvider(operation *ast.Document, parentField map[int]int, consumer, provider int) string {
+	path := operation.FieldNameString(provider)
+	for {
+		parent, ok := parentField[provider]
+		if !ok || parent < 0 || parent == parentField[consumer] {
+			return path
+		}
+		path = operation.FieldNameString(parent) + "." + path
+		provider = parent
+	}
+}
+
+func fieldsFromOtherResponseKeys(left, right []FederationFieldConfiguration) (paths []string) {
+	for _, l := range left {
+		for _, r := range right {
+			paths = append(paths, l.fieldsFromOtherResponseKeys(r)...)
+		}
+	}
+	return paths
 }
 
 func expandTypeConditionNames(definition *ast.Document, tcNode ast.Node, tcBytes ast.ByteSlice) []string {

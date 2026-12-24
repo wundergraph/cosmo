@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -327,6 +328,63 @@ func (f FederationFieldConfigurations) HasArgumentConflictWith(other []Federatio
 		}
 	}
 
+	return false
+}
+
+// fieldsFromOtherResponseKeys returns the paths of the required fields, and of the objects around them, that the configurations read from different response keys.
+// Example: a fragment next to a deferred id gets the alias __internal_id for the key, and the fragment itself gets id.
+func (f FederationFieldConfiguration) fieldsFromOtherResponseKeys(other FederationFieldConfiguration) (paths []string) {
+	if f.TypeName != other.TypeName {
+		return nil
+	}
+	return append(f.fieldsRemappedOnlyHere(other), other.fieldsRemappedOnlyHere(f)...)
+}
+
+func (f FederationFieldConfiguration) fieldsRemappedOnlyHere(other FederationFieldConfiguration) (paths []string) {
+	if len(f.RemappedPaths) == 0 {
+		return nil
+	}
+	doc, report := RequiredFieldsFragment(other.TypeName, other.SelectionSet, false)
+	if report.HasErrors() {
+		return nil
+	}
+	for path, responseKey := range f.RemappedPaths {
+		// the first part of the path is the type
+		names := strings.Split(path, ".")[1:]
+		if other.RemappedPaths[path] != responseKey && selectionSetHasField(doc, doc.FragmentDefinitions[0].SelectionSet, names) {
+			names = slices.DeleteFunc(names, func(name string) bool { return strings.HasPrefix(name, "$") })
+			for i := range names {
+				paths = append(paths, strings.Join(names[:i+1], "."))
+			}
+		}
+	}
+	return paths
+}
+
+func selectionSetHasField(doc *ast.Document, set int, path []string) bool {
+	if strings.HasPrefix(path[0], "$") {
+		return selectionSetHasField(doc, set, path[1:]) // fields in fragments are found from outside as well
+	}
+	for _, ref := range doc.SelectionSets[set].SelectionRefs {
+		selection := doc.Selections[ref]
+		switch selection.Kind {
+		case ast.SelectionKindField:
+			if doc.FieldNameString(selection.Ref) != path[0] {
+				continue
+			}
+			if len(path) == 1 {
+				return true
+			}
+			if child, ok := doc.FieldSelectionSet(selection.Ref); ok && selectionSetHasField(doc, child, path[1:]) {
+				return true
+			}
+		case ast.SelectionKindInlineFragment:
+			if child, ok := doc.InlineFragmentSelectionSet(selection.Ref); ok && selectionSetHasField(doc, child, path) {
+				return true
+			}
+		default:
+		}
+	}
 	return false
 }
 

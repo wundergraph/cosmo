@@ -48,6 +48,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":false,"y":false}`,
 			expected:  `{"data":{"employee":{"notes":"Jens notes resolved by products"}}}`,
 		},
+		{
+			name:      "the key of an entity is deferred next to a fragment that needs the key",
+			query:     `query Employee($z: Boolean!) { employee(id: 1) { ... @skip(if: $z) { products } notes ... @defer { id } } }`,
+			variables: `{"z":true}`,
+			expected:  `{"data":{"employee":{"id":1,"notes":"Jens notes resolved by products"}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
@@ -104,6 +110,18 @@ func TestConditionalOperationsSendOnlyTheNeededRequests(t *testing.T) {
 				`{"query":"query($a: Int!){employee(id: $a){id __typename}}","variables":{"a":1}}`,
 				`{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Employee {__typename currentMood}}}","variables":{"representations":[{"__typename":"Employee","id":1}]}}`,
 				`{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Employee {__typename derivedMood}}}","variables":{"representations":[{"__typename":"Employee","currentMood":"HAPPY","id":1}]}}`,
+			},
+		},
+		{
+			name:      "fields that need the same key from different aliases share a request",
+			query:     `{ productTypes { ... @defer { ... on Consultancy { upc lead { id isAvailable } } ... on Cosmo { upc isLeadAvailable engineers { id } } } } }`,
+			variables: `{}`,
+			expected: []string{
+				`{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Consultancy {__typename lead {id __typename __internal_id: id}} ... on Cosmo {__typename engineers {id} __internal_lead: lead {__typename id}}}}","variables":{"representations":[{"__typename":"Cosmo","upc":"cosmo"},{"__typename":"Consultancy","upc":"cosmo"}]}}`,
+				`{"query":"query($representations: [_Any!]!){_entities(representations: $representations){... on Cosmo {__typename isLeadAvailable}}}","variables":{"representations":[{"__typename":"Cosmo","lead":{"isAvailable":false},"upc":"cosmo"}]}}`,
+				`{"query":"query($representations_f1: [_Any!]!, $representations_f2: [_Any!]!){f1: _entities(representations: $representations_f1){... on Employee {__typename isAvailable}} f2: _entities(representations: $representations_f2){... on Employee {__typename isAvailable}}}","variables":{"representations_f1":[{"__typename":"Employee","id":1}],"representations_f2":[{"__typename":"Employee","id":2}]}}`,
+				`{"query":"{productTypes {__typename ... on Consultancy {__internal_typename: __typename __typename __internal_upc: upc} ... on Cosmo {__internal_typename: __typename __typename __internal_upc: upc __internal_1_upc: upc}}}"}`,
+				`{"query":"{productTypes {__typename ... on Consultancy {upc} ... on Cosmo {upc}}}"}`,
 			},
 		},
 	} {
