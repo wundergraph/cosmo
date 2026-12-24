@@ -26,10 +26,9 @@ func AllocateSlice[T any](a Arena, len, cap int) []T {
 }
 
 // SliceAppend appends elements to a slice of type T using a provided Arena
-// for memory allocation if needed. When len(s) == cap(s) and s is the entire
-// last allocation in a monotonic arena, growth can reuse the same storage.
-// In that case writes to the original elements through either slice are
-// visible through both, even when the result exceeds the original capacity.
+// for memory allocation if needed. It behaves like Go's append: when the
+// capacity is too small, the elements move to new memory, and the old and the
+// new slice are independent. Otherwise both slices share their memory.
 func SliceAppend[T any](a Arena, s []T, data ...T) []T {
 	if a == nil {
 		return append(s, data...)
@@ -39,37 +38,55 @@ func SliceAppend[T any](a Arena, s []T, data ...T) []T {
 	return s
 }
 
-func growSlice[T any](a Arena, s []T, dataLen int) []T {
-	newLen := len(s) + dataLen
-	newCap := cap(s)
-
-	if newCap > 0 {
-		for newLen > newCap {
-			if newCap < growThreshold {
-				newCap *= 2
-			} else {
-				newCap += newCap / 4
-			}
-		}
-	} else {
-		newCap = dataLen
+// SliceAppendInPlace is SliceAppend for a caller that is the only owner of s
+// and all of its capacity. Only the returned slice may be used afterwards:
+// s and other slices of its memory can share memory with it, even when the
+// result exceeds the original capacity.
+// When s is the last allocation of a monotonic arena and its buffer has room,
+// s grows where it is, which saves the copy and the memory of the old slice.
+// In all other cases it does the same as SliceAppend.
+func SliceAppendInPlace[T any](a Arena, s []T, data ...T) []T {
+	if ma, ok := a.(*monotonicArena); ok && len(data) > cap(s)-len(s) {
+		s = extendSlice(ma, s, len(data))
 	}
-	if newCap == cap(s) {
+	return SliceAppend(a, s, data...)
+}
+
+// extendSlice returns s with room for dataLen more elements,
+// or unchanged when it can't grow where it is.
+func extendSlice[T any](a *monotonicArena, s []T, dataLen int) []T {
+	newCap := grownCap(cap(s), len(s)+dataLen)
+	base := unsafe.SliceData(s)
+	elemSize := unsafe.Sizeof(*base)
+	hi, newSize := bits.Mul(uint(newCap), uint(elemSize))
+	if hi != 0 || !a.tryExtendLast(unsafe.Pointer(base), uintptr(cap(s))*elemSize, uintptr(newSize)) {
 		return s
 	}
-	if ma, ok := a.(*monotonicArena); ok && len(s) == cap(s) && len(s) > 0 && newCap > cap(s) {
-		base := unsafe.SliceData(s)
-		elemSize := unsafe.Sizeof(*base)
-		hi, newSize := bits.Mul(uint(newCap), uint(elemSize))
-		if hi != 0 {
-			// Let append handle the requested length without reserving a wrapped size.
-			return s
-		}
-		if ma.tryExtendLast(unsafe.Pointer(base), uintptr(cap(s))*elemSize, uintptr(newSize)) {
-			return unsafe.Slice(base, newCap)[:len(s)]
-		}
+	return unsafe.Slice(base, newCap)[:len(s)]
+}
+
+func growSlice[T any](a Arena, s []T, dataLen int) []T {
+	newCap := grownCap(cap(s), len(s)+dataLen)
+	if newCap == cap(s) {
+		return s
 	}
 	s2 := AllocateSlice[T](a, len(s), newCap)
 	copy(s2, s)
 	return s2
+}
+
+// grownCap returns the capacity for a slice that needs room for newLen elements.
+func grownCap(oldCap, newLen int) int {
+	if oldCap == 0 {
+		return newLen
+	}
+	newCap := oldCap
+	for newLen > newCap {
+		if newCap < growThreshold {
+			newCap *= 2
+		} else {
+			newCap += newCap / 4
+		}
+	}
+	return newCap
 }

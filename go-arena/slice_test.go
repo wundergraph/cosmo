@@ -64,10 +64,12 @@ func TestSliceAppendWithArena(t *testing.T) {
 func BenchmarkSliceAppendTail(b *testing.B) {
 	for _, tc := range []struct {
 		name        string
+		fn          func(Arena, []byte, ...byte) []byte
 		interleaved bool
 	}{
-		{"Full", false},
-		{"Interleaved", true},
+		{"Copy", SliceAppend[byte], false},
+		{"InPlace", SliceAppendInPlace[byte], false},
+		{"InPlaceInterleaved", SliceAppendInPlace[byte], true},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			a := NewMonotonicArena(WithMinBufferSize(64 << 10))
@@ -78,10 +80,24 @@ func BenchmarkSliceAppendTail(b *testing.B) {
 				if tc.interleaved {
 					a.Alloc(8, 8)
 				}
-				_ = SliceAppend(a, s, block...)
+				_ = tc.fn(a, s, block...)
 				a.Reset()
 			}
 			b.ReportMetric(float64(a.Peak()), "arena-B/op")
 		})
 	}
+}
+
+func BenchmarkBufferGrowth(b *testing.B) {
+	a := NewMonotonicArena(WithMinBufferSize(64 << 10))
+	block := make([]byte, 100)
+	b.ReportAllocs()
+	for b.Loop() {
+		buf := NewArenaBuffer(a)
+		for range 100 {
+			_, _ = buf.Write(block)
+		}
+		a.Reset()
+	}
+	b.ReportMetric(float64(a.Peak()), "arena-B/op")
 }

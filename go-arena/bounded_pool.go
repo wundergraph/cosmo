@@ -28,6 +28,10 @@ type BoundedPool struct {
 // defaultSize sets the initial spill size. Bases use at most min(24 KiB, defaultSize).
 // maxRetainedBytes caps each retained slab, including bases, across both caches.
 // Nonpositive arguments default to 64, 64 KiB and 4 MiB, respectively.
+//
+// These defaults, the number and size of the retained slabs and the estimate
+// by key are provisional. They were not yet measured with typical workloads
+// of the engine, so do not rely on them. Until then [Pool] stays in use.
 func NewBoundedArenaPool(maxRetained, defaultSize, maxRetainedBytes int) *BoundedPool {
 	if maxRetained <= 0 {
 		maxRetained = 64

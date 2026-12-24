@@ -260,7 +260,7 @@ func parseArray(a arena.Arena, s string, depth int) (*Value, string, error) {
 			arr.a = arena.AllocateSlice[*Value](a, 1, 1)
 			arr.a[0] = v
 		} else {
-			arr.a = arena.SliceAppend(a, arr.a, v)
+			arr.a = arena.SliceAppendInPlace(a, arr.a, v)
 		}
 
 		s = skipWS(s)

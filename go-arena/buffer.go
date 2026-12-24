@@ -34,7 +34,7 @@ func (b *Buffer) Write(p []byte) (n int, err error) {
 		return 0, nil
 	}
 
-	b.buf = SliceAppend(b.arena, b.buf, p...)
+	b.buf = SliceAppendInPlace(b.arena, b.buf, p...)
 	b.off = len(b.buf)
 
 	return len(p), nil
@@ -42,7 +42,7 @@ func (b *Buffer) Write(p []byte) (n int, err error) {
 
 // WriteByte writes a single byte to the buffer.
 func (b *Buffer) WriteByte(c byte) error {
-	b.buf = SliceAppend(b.arena, b.buf, c)
+	b.buf = SliceAppendInPlace(b.arena, b.buf, c)
 	b.off = len(b.buf)
 	return nil
 }
@@ -53,7 +53,7 @@ func (b *Buffer) WriteString(s string) (n int, err error) {
 		return 0, nil
 	}
 
-	b.buf = SliceAppend(b.arena, b.buf, []byte(s)...)
+	b.buf = SliceAppendInPlace(b.arena, b.buf, []byte(s)...)
 	b.off = len(b.buf)
 
 	return len(s), nil
