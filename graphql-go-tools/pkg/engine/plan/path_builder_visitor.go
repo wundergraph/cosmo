@@ -928,11 +928,21 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		if plannerConfig.HasPath(field.parentPath) || plannerConfig.HasPath(field.precedingParentPath) {
 			// on the secondary run the client has selected this field twice, or it was planned by the first run
 			isRepeated := !c.firstRun && plannerConfig.HasPath(field.currentPath)
+			canPlan := isProvided || (isRootNode && planningBehaviour.MergeAliasedRootNodes) || isChildNode
+			if canPlan && !plannerConfig.HasPath(field.parentPath) {
+				// The planner may not know the type of a fragment around the field, and then it has no path for the fragments in it.
+				for _, path := range c.fragmentPaths(field.ds) {
+					if !plannerConfig.HasPath(path.path) {
+						c.addPath(plannerIdx, path)
+					}
+				}
+			}
+
 			if pathAdded := c.addPlannerPathForTypename(field, plannerIdx, planningBehaviour); pathAdded {
 				return plannerIdx, true
 			}
 
-			if isProvided || (isRootNode && planningBehaviour.MergeAliasedRootNodes) || isChildNode {
+			if canPlan {
 				c.addPath(plannerIdx, pathConfiguration{
 					parentPath:       field.parentPath,
 					path:             field.currentPath,
@@ -955,6 +965,28 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 	}
 
 	return -1, false
+}
+
+// fragmentPaths returns the paths of the fragments around the current field up to the next field, the outer one first.
+func (c *pathBuilderVisitor) fragmentPaths(ds DataSource) (paths []pathConfiguration) {
+	for i := len(c.walker.Path); i > 0 && c.walker.Path[i-1].Kind == ast.InlineFragmentName; i-- {
+		fragmentRef := c.walker.Path[i-1].FragmentRef
+		typeName := c.operation.InlineFragmentTypeConditionNameString(fragmentRef)
+		if !ds.HasRootNodeWithTypename(typeName) && !ds.HasChildNodeWithTypename(typeName) {
+			// the upstream schema may not have the type, so the planner walks through the fragment without adding it
+			fragmentRef = ast.InvalidRef
+		}
+		paths = append(paths, pathConfiguration{
+			path:             c.walker.Path[:i].DotDelimitedString(),
+			shouldWalkFields: false,
+			dsHash:           ds.Hash(),
+			fieldRef:         ast.InvalidRef,
+			fragmentRef:      fragmentRef,
+			pathType:         PathTypeFragment,
+		})
+	}
+	slices.Reverse(paths)
+	return paths
 }
 
 func (c *pathBuilderVisitor) isParentPathIsRootOperationPath(parentPath string) bool {
@@ -1051,23 +1083,26 @@ func (c *pathBuilderVisitor) addNewPlanner(field *currentFieldInfo, isMutationRo
 	plannerPath := field.parentPath
 
 	if isParentFragment {
-		precedingFragmentPath := c.walker.Path[:len(c.walker.Path)-1].DotDelimitedString()
 		// if the parent is a fragment, we add the preceding parent path as well
 		// to be able to walk selection sets in the fragment
-		paths = append([]pathConfiguration{
+		parentPaths := []pathConfiguration{
 			{
-				path:             precedingFragmentPath,
+				path:             field.precedingParentPath,
 				shouldWalkFields: false,
 				dsHash:           field.ds.Hash(),
 				fieldRef:         ast.InvalidRef,
 				fragmentRef:      ast.InvalidRef,
 				pathType:         PathTypeParent,
 			},
-		}, paths...)
+		}
+		// the same for the fragments around the parent fragment
+		surrounding := c.fragmentPaths(field.ds)
+		parentPaths = append(parentPaths, surrounding[:len(surrounding)-1]...)
+		paths = append(parentPaths, paths...)
 
-		// if the parent is a fragment, we use the preceding parent path as the planner path
+		// if the parent is a fragment, we use the path before all fragments as the planner path
 		// to avoid creating multiple planners for the same upstream
-		plannerPath = precedingFragmentPath
+		plannerPath = field.precedingParentPath
 	}
 
 	fieldDefinition, ok := c.walker.FieldDefinition(field.fieldRef)

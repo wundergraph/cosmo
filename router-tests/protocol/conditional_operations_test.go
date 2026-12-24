@@ -42,6 +42,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":true,"y":false}`,
 			expected:  `{"data":{"employee":{"isAvailable":false,"tag":""}}}`,
 		},
+		{
+			name:      "a field stands next to a nested fragment with a field of the same subgraph",
+			query:     `query Employee($x: Boolean!, $y: Boolean!) { employee(id: 1) { ... @skip(if: $x) { ... @include(if: $y) { products } notes } } }`,
+			variables: `{"x":false,"y":false}`,
+			expected:  `{"data":{"employee":{"notes":"Jens notes resolved by products"}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
