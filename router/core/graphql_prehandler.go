@@ -90,6 +90,7 @@ type PreHandler struct {
 	executor                               *Executor
 	metrics                                RouterMetrics
 	operationProcessor                     *OperationProcessor
+	preparedBodies                         []preparedBodySlot
 	planner                                *OperationPlanner
 	accessController                       *AccessController
 	operationBlocker                       *OperationBlocker
@@ -198,6 +199,7 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 		executor:                           opts.Executor,
 		metrics:                            opts.Metrics,
 		operationProcessor:                 opts.OperationProcessor,
+		preparedBodies:                     newPreparedBodyCache(opts.OperationProcessor),
 		planner:                            opts.Planner,
 		accessController:                   opts.AccessController,
 		operationBlocker:                   opts.OperationBlocker,
@@ -640,8 +642,20 @@ func (s *handlerScope) handleOperation() error {
 
 	}()
 
-	if err := s.unmarshalOperation(operationKit); err != nil {
+	prepared, slot := s.lookupPreparedBody()
+	if err := s.unmarshalOperation(operationKit, prepared); err != nil {
 		return err
+	}
+
+	var pending *preparedBody
+	req := &operationKit.parsedOperation.Request
+	if slot != nil && req.Extensions == nil && !s.h.shouldFetchPersistedOperation(operationKit) {
+		pending = &preparedBody{
+			body:          string(s.body),
+			query:         req.Query,
+			operationName: req.OperationName,
+			variables:     string(req.Variables),
+		}
 	}
 
 	if err := s.setOperationSha256(operationKit); err != nil {
@@ -692,7 +706,13 @@ func (s *handlerScope) handleOperation() error {
 		return err
 	}
 
-	return s.checkDeferAccept()
+	if err := s.checkDeferAccept(); err != nil {
+		return err
+	}
+	if pending != nil {
+		slot.entry.Store(pending)
+	}
+	return nil
 }
 
 // stageKind is one of the stages of handling an operation that are measured with a span,
@@ -791,7 +811,7 @@ func (st operationStage) recordDuration(err error) {
 }
 
 // unmarshalOperation reads the operation from the GET parameters or the POST body.
-func (s *handlerScope) unmarshalOperation(operationKit *OperationKit) error {
+func (s *handlerScope) unmarshalOperation(operationKit *OperationKit, prepared *preparedBody) error {
 	switch s.r.Method {
 	case http.MethodGet:
 		if err := operationKit.UnmarshalOperationFromURL(s.r.URL); err != nil {
@@ -801,7 +821,14 @@ func (s *handlerScope) unmarshalOperation(operationKit *OperationKit) error {
 			}
 		}
 	case http.MethodPost:
-		if err := operationKit.UnmarshalOperationFromBody(s.body); err != nil {
+		if prepared != nil {
+			operationKit.parsedOperation.Request = GraphQLRequest{
+				Query:         prepared.query,
+				OperationName: prepared.operationName,
+				Variables:     []byte(prepared.variables),
+			}
+			operationKit.preparedVariables = prepared.variables
+		} else if err := operationKit.UnmarshalOperationFromBody(s.body); err != nil {
 			return &httpGraphqlError{
 				message:    fmt.Sprintf("invalid request body: %s", err),
 				statusCode: http.StatusBadRequest,

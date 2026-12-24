@@ -217,6 +217,7 @@ type OperationCache struct {
 // After each step, the operation is available as a ParsedOperation.
 // It must be created for each request and freed after the request is done.
 type OperationKit struct {
+	preparedVariables        string // the variables of an exact body match
 	cache                    *OperationCache
 	operationDefinitionRef   int
 	originalOperationNameRef ast.ByteSliceReference
@@ -1601,6 +1602,11 @@ func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) 
 }
 
 func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames []string) {
+	if len(skipIncludeVariableNames) != 0 && o.preparedVariables != "" && o.parsedOperation.Variables == nil {
+		// A prepared body skips the decoder. Read the cached text, because a module can
+		// edit the variables of the request before normalization.
+		o.parsedOperation.Variables = fastjson.MustParse(o.preparedVariables).GetObject()
+	}
 	for i := range skipIncludeVariableNames {
 		value := o.parsedOperation.Variables.Get(skipIncludeVariableNames[i])
 		if value == nil {
