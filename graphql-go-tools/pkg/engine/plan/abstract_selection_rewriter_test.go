@@ -4003,6 +4003,80 @@ func TestInterfaceSelectionRewriter_RewriteOperation(t *testing.T) {
 			shouldRewrite: false,
 		},
 		{
+			name: "field is an interface object with a selected type name and a fragment on a union that the datasource doesn't have",
+			definition: `
+				type User implements Account {
+					id: ID!
+					title: String!
+				}
+
+				type Admin implements Account {
+					id: ID!
+					title: String!
+				}
+
+				interface Account {
+					id: ID!
+					title: String!
+				}
+
+				union Member = User
+
+				type Query {
+					user: Account!
+				}`,
+			upstreamDefinition: `
+				type Account @key(fields: "id") @interfaceObject {
+					id: ID!
+					title: String!
+				}
+
+				type Query {
+					user: Account!
+				}`,
+			dsBuilder: dsb().
+				RootNode("Account", "id", "title").
+				RootNode("Admin", "id", "title").
+				RootNode("User", "id", "title").
+				WithMetadata(func(m *FederationMetaData) {
+					m.InterfaceObjects = []EntityInterfaceConfiguration{
+						{
+							InterfaceTypeName: "Account",
+							ConcreteTypeNames: []string{"Admin", "User"},
+						},
+					}
+				}),
+			fieldName: "user",
+			operation: `
+				query {
+					user {
+						__typename
+						... on Admin {
+							title
+						}
+						... on Member {
+							... on User {
+								id
+							}
+						}
+					}
+				}`,
+			expectedOperation: `
+				query {
+					user {
+						... on Admin {
+							__typename
+							title
+						}
+						... on User {
+							__typename
+							id
+						}
+					}
+				}`,
+			shouldRewrite: true,
+		},
+		{
 			name: "field is an interface with concrete type fragments. one of implementing types is interface object",
 			definition: `
 				interface Named {

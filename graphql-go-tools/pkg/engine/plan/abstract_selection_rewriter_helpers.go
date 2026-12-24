@@ -289,6 +289,15 @@ func (r *fieldSelectionRewriter) interfaceFragmentNeedCleanup(inlineFragmentOnIn
 	return false
 }
 
+// hasFragmentOnUnknownAbstractType reports whether a fragment has an interface or a union that the datasource doesn't have.
+func (r *fieldSelectionRewriter) hasFragmentOnUnknownAbstractType(info selectionSetInfo) bool {
+	return slices.ContainsFunc(info.inlineFragmentsOnInterfaces, func(fragment inlineFragmentSelectionOnInterface) bool {
+		return !r.hasTypeOnDataSource(fragment.typeName) || r.hasFragmentOnUnknownAbstractType(fragment.selectionSetInfo)
+	}) || slices.ContainsFunc(info.inlineFragmentsOnUnions, func(fragment inlineFragmentSelectionOnUnion) bool {
+		return !r.hasTypeOnDataSource(fragment.typeName) || r.hasFragmentOnUnknownAbstractType(fragment.selectionSetInfo)
+	})
+}
+
 func (r *fieldSelectionRewriter) typeHasAllFieldLocal(typeName string, fields []fieldSelection) bool {
 	for _, field := range fields {
 		if field.fieldName == typeNameField {

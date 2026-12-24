@@ -559,7 +559,7 @@ func (r *fieldSelectionRewriter) interfaceFieldSelectionNeedsRewrite(selectionSe
 		// into a single fragment or just a flattened query.
 		// So it should be safe to rewrite a field.
 		if selectionSetInfo.isInterfaceObject {
-			return !selectionSetInfo.hasTypeNameSelection()
+			return !selectionSetInfo.hasTypeNameSelection() || r.hasFragmentOnUnknownAbstractType(selectionSetInfo)
 		}
 	}
 
