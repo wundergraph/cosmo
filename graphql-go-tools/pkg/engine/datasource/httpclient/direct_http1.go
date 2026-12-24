@@ -291,13 +291,11 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 		return nil, nil, true, err
 	}
 	c := t.take(p)
-	if c == nil {
-		conn, err := directDialer.DialContext(ctx, "tcp", addr)
-		if err != nil {
+	reused := c != nil
+	if !reused {
+		if c, err = dialDirect(ctx, addr); err != nil {
 			return nil, nil, true, err
 		}
-		c = &directConn{Conn: conn, writer: bufio.NewWriter(conn), ready: make(chan bool, 1)}
-		c.reader = bufio.NewReader(c)
 	}
 	// Taking an idle socket waits for its reader to stop. Cancellation may
 	// have won during that handoff, before the close callback is installed.
@@ -307,6 +305,17 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	resp, err := c.roundTrip(req, body, &t.cfg)
+	if err != nil && reused && c.remaining == t.cfg.MaxResponseHeaderBytes && replayable(req) &&
+		!errors.Is(err, os.ErrDeadlineExceeded) && stop() {
+		// The server closed the idle connection while the request was on its way.
+		// Like net/http, send a request that may run twice again.
+		_ = c.Close()
+		if c, err = dialDirect(ctx, addr); err != nil {
+			return nil, nil, true, err
+		}
+		stop = context.AfterFunc(ctx, func() { _ = c.Close() })
+		resp, err = c.roundTrip(req, body, &t.cfg)
+	}
 	if err == nil && shouldRedirect(resp) {
 		redirect = resp
 	} else if err == nil {
@@ -338,6 +347,20 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 		_ = c.Close()
 	}
 	return data, redirect, true, err
+}
+
+func dialDirect(ctx context.Context, addr string) (*directConn, error) {
+	conn, err := directDialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	c := &directConn{Conn: conn, writer: bufio.NewWriter(conn), ready: make(chan bool, 1)}
+	c.reader = bufio.NewReader(c)
+	return c, nil
+}
+
+func replayable(req *http.Request) bool {
+	return req.Method != http.MethodPost || req.Header["Idempotency-Key"] != nil || req.Header["X-Idempotency-Key"] != nil
 }
 
 var errHeaderLimit = errors.New("httpclient: response headers exceed MaxResponseHeaderBytes")

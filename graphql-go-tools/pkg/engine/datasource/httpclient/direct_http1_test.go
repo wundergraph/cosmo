@@ -850,6 +850,64 @@ func TestDirectHTTP1ExactDeadlines(t *testing.T) {
 	})
 }
 
+// The server closes an idle connection at the moment the next request arrives.
+func TestDirectHTTP1StaleAfterWrite(t *testing.T) {
+	for _, tc := range []struct {
+		method, headers string
+		retried         bool
+	}{
+		{"GET", "{}", true},
+		{"POST", `{"Idempotency-Key":["a"]}`, true},
+		{"POST", "{}", false},
+	} {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ln.Close() })
+		var requests atomic.Int32
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				reader := bufio.NewReader(conn)
+				for answer := true; ; answer = false {
+					req, err := http.ReadRequest(reader)
+					if err != nil {
+						break
+					}
+					_, _ = io.Copy(io.Discard, req.Body)
+					requests.Add(1)
+					if !answer {
+						break
+					}
+					_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+				}
+				_ = conn.Close()
+			}
+		}()
+		tr := testTransport(t, DirectHTTP1Config{})
+		do := func() (string, error) {
+			data, handled, err := tr.DoDirect(t.Context(), nil, []byte("http://"+ln.Addr().String()), []byte(tc.method), []byte(tc.headers), []byte("{}"), 5*time.Second)
+			require.True(t, handled)
+			return string(data), err
+		}
+		data, err := do()
+		require.NoError(t, err)
+		require.Equal(t, "ok", data)
+		data, err = do()
+		if tc.retried {
+			require.NoError(t, err)
+			require.Equal(t, "ok", data)
+			require.Equal(t, int32(3), requests.Load())
+		} else {
+			require.Error(t, err)
+			require.Equal(t, "", data)
+			require.Equal(t, int32(2), requests.Load())
+		}
+	}
+}
+
 func TestDirectHTTP1StaleBeforeWrite(t *testing.T) {
 	for _, failure := range []int{1, 2, 3} {
 		tr := testTransport(t, DirectHTTP1Config{})
