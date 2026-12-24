@@ -18,6 +18,7 @@ import (
 const (
 	RequestCounter                = "router.http.requests"                      // Incoming request count total
 	ServerLatencyHistogram        = "router.http.request.duration_milliseconds" // Incoming end to end duration, milliseconds
+	RouterOverheadHistogram       = "router.overhead.duration_milliseconds"     // Incoming duration minus time with a subgraph call in flight, milliseconds
 	RequestContentLengthCounter   = "router.http.request.content_length"        // Incoming request bytes total
 	ResponseContentLengthCounter  = "router.http.response.content_length"       // Outgoing response bytes total
 	InFlightRequestsUpDownCounter = "router.http.requests.in_flight"            // Number of requests in flight
@@ -55,6 +56,11 @@ var (
 	ServerLatencyHistogramOptions     = []otelmetric.Float64HistogramOption{
 		otelmetric.WithUnit("ms"),
 		otelmetric.WithDescription(ServerLatencyHistogramDescription),
+	}
+	RouterOverheadHistogramDescription = "Request duration in milliseconds, excluding time during which at least one subgraph call was in flight"
+	RouterOverheadHistogramOptions     = []otelmetric.Float64HistogramOption{
+		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription(RouterOverheadHistogramDescription),
 	}
 	RequestContentLengthCounterDescription = "Total number of request bytes"
 	RequestContentLengthCounterOptions     = []otelmetric.Int64CounterOption{
@@ -148,12 +154,15 @@ type (
 		logger               *zap.Logger
 		routerBaseAttributes otelmetric.ObserveOption
 
-		resolverStats bool
+		resolverStats      bool
+		otlpRouterOverhead bool
+		promRouterOverhead bool
 	}
 
 	MetricOpts struct {
 		EnableCircuitBreaker bool
 		ResolverStats        bool
+		RouterOverhead       bool
 		CostStats            config.CostStats
 	}
 
@@ -165,6 +174,7 @@ type (
 		MeasureRequestSize(ctx context.Context, contentLength int64, opts ...otelmetric.AddOption)
 		MeasureResponseSize(ctx context.Context, size int64, opts ...otelmetric.AddOption)
 		MeasureLatency(ctx context.Context, latency float64, opts ...otelmetric.RecordOption)
+		MeasureRouterOverhead(ctx context.Context, overhead float64, opts ...otelmetric.RecordOption)
 		MeasureRequestError(ctx context.Context, opts ...otelmetric.AddOption)
 		MeasureOperationPlanningTime(ctx context.Context, planningTime float64, opts ...otelmetric.RecordOption)
 		MeasureResolverAcquireDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
@@ -185,6 +195,7 @@ type (
 		MeasureRequestSize(ctx context.Context, contentLength int64, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption)
 		MeasureResponseSize(ctx context.Context, size int64, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption)
 		MeasureLatency(ctx context.Context, latency time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption)
+		MeasureRouterOverhead(ctx context.Context, overhead time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption)
 		MeasureRequestError(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption)
 		MeasureOperationPlanningTime(ctx context.Context, planningTime time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption)
 		MeasureResolverAcquireDuration(ctx context.Context, duration time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption)
@@ -211,6 +222,8 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 
 	h.baseAttributesOpt = otelmetric.WithAttributes(h.baseAttributes...)
 	h.resolverStats = otlpOpts.ResolverStats || promOpts.ResolverStats
+	h.otlpRouterOverhead = otlpOpts.RouterOverhead
+	h.promRouterOverhead = promOpts.RouterOverhead
 
 	// Create OTLP metrics exported to OTEL
 	otlpMetrics, err := NewOtlpMetricStore(h.logger, h.otelMeterProvider, h.routerBaseAttributes, otlpOpts)
@@ -381,6 +394,28 @@ func (h *Metrics) MeasureLatency(ctx context.Context, latency time.Duration, sli
 	opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
 
 	h.otlpRequestMetrics.MeasureLatency(ctx, latencyTime, opts...)
+}
+
+func (h *Metrics) MeasureRouterOverhead(ctx context.Context, overhead time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
+	opts := []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+	milliseconds := float64(overhead) / float64(time.Millisecond)
+
+	if h.promRouterOverhead {
+		if len(sliceAttr) == 0 {
+			h.promRequestMetrics.MeasureRouterOverhead(ctx, milliseconds, opts...)
+		} else {
+			explodeRecordInstrument(ctx, sliceAttr, func(ctx context.Context, newOpts ...otelmetric.RecordOption) {
+				h.promRequestMetrics.MeasureRouterOverhead(ctx, milliseconds, append(newOpts, opts...)...)
+			})
+		}
+	}
+
+	if h.otlpRouterOverhead {
+		if len(sliceAttr) > 0 {
+			opts = append(opts, otelmetric.WithAttributes(sliceAttr...))
+		}
+		h.otlpRequestMetrics.MeasureRouterOverhead(ctx, milliseconds, opts...)
+	}
 }
 
 func (h *Metrics) MeasureRequestError(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {

@@ -49,6 +49,7 @@ type PrometheusConfig struct {
 	Path            string
 	GraphqlCache    bool
 	ResponseCache   bool
+	RouterOverhead  bool
 	EngineStats     EngineStatsConfig
 	CircuitBreaker  bool
 	CostStats       config.CostStats
@@ -119,6 +120,7 @@ type OpenTelemetry struct {
 	RouterRuntime   bool
 	GraphqlCache    bool
 	ResponseCache   bool
+	RouterOverhead  bool
 	CircuitBreaker  bool
 	CostStats       config.CostStats
 	EngineStats     EngineStatsConfig

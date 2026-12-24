@@ -133,6 +133,12 @@ func (h *PromMetricStore) MeasureLatency(ctx context.Context, latency float64, o
 	}
 }
 
+func (h *PromMetricStore) MeasureRouterOverhead(ctx context.Context, overhead float64, opts ...otelmetric.RecordOption) {
+	if c, ok := h.measurements.histograms[RouterOverheadHistogram]; ok {
+		c.Record(ctx, overhead, opts...)
+	}
+}
+
 func (h *PromMetricStore) MeasureRequestError(ctx context.Context, opts ...otelmetric.AddOption) {
 	if c, ok := h.measurements.counters[RequestError]; ok {
 		c.Add(ctx, 1, opts...)

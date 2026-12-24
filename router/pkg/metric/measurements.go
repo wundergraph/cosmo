@@ -173,5 +173,17 @@ func createMeasures(meter otelmetric.Meter, opts MetricOpts) (*Measurements, err
 		h.int64Histograms[OperationCostActualHistogram] = operationCostActual
 	}
 
+	if opts.RouterOverhead {
+		routerOverheadMeasure, err := meter.Float64Histogram(
+			RouterOverheadHistogram,
+			RouterOverheadHistogramOptions...,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create router overhead measure: %w", err)
+		}
+
+		h.histograms[RouterOverheadHistogram] = routerOverheadMeasure
+	}
+
 	return h, nil
 }

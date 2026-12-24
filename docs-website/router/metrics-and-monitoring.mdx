@@ -36,7 +36,9 @@ We collect the following metrics to get useful insights in the HTTP traffic:
 
 * `router.http.request.content_length`: Total bytes of outgoing responses
 
-* `router.http.request.duration_milliseconds`: End-to-end duration of incoming requests in (histogram). The top boundary of the buckets is 10s.
+* `router.http.request.duration_milliseconds` records end-to-end request duration in milliseconds. The histogram also records individual subgraph requests with the `wg.subgraph.id` attribute. The highest finite bucket boundary is 10 seconds.
+
+* [`router.overhead.duration_milliseconds`](#router-overhead) records the time each incoming request spends outside subgraph calls, in milliseconds. This histogram is disabled by default.
 
 * `router.http.requests.in_flight`: Number of in-flight requests. (Only static and subgraph dimensions are attached)
 
@@ -48,6 +50,31 @@ Additionally, we expose the following metric:
   * `wg_router_config_version`: The identifier of the router execution configuration
   * `wg_router_version`: The version of the router that is running
   * `wg_feature_flag`: (Optional) The name of the feature flag if this is a feature flag configuration
+
+#### Router overhead
+
+Set `router_overhead: true` for each exporter that should report the histogram. This example enables both exporters.
+
+```yaml config.yaml
+telemetry:
+  metrics:
+    otlp:
+      enabled: true
+      router_overhead: true
+    prometheus:
+      enabled: true
+      router_overhead: true
+```
+
+Both settings default to `false`. If neither enabled exporter requests the histogram, the router skips the additional HTTP and gRPC timing and creates no per-request tracker.
+
+The router subtracts the time spent waiting for HTTP subgraph fetches and remote unary gRPC calls from the total request duration. The histogram uses the same [dimensions](#dimensions) as the incoming request duration. It has no separate data points for individual subgraphs.
+
+Overlapping calls count only once. For example, if two 40 ms calls overlap for 30 ms, they account for 50 ms of a 70 ms request. The router records 20 ms of overhead. If the request makes no subgraph calls, overhead equals the full request duration.
+
+For HTTP, the router times each attempt until the response headers arrive. It also times each response body read, except for WebSocket upgrades and server-sent event streams. Failed attempts count too. Retry backoff contributes to overhead unless another call is in flight.
+
+OpenTelemetry includes a bucket boundary every 5 ms from 10 to 50 ms. Prometheus uses the standard request duration buckets. See the [Prometheus queries for router overhead](/router/metrics-and-monitoring/prometheus-metric-reference#router_overhead_duration_milliseconds).
 
 #### Circuit Breaker specific metrics
 
@@ -515,8 +542,20 @@ Here you can see a few example queries to query useful information about your cl
 
     #### 95th percentile latency by operation name
 
+    ```promql
+    histogram_quantile(0.95, sum by (wg_operation_name, le) (
+      rate(router_http_request_duration_milliseconds_bucket{wg_subgraph_id="",wg_operation_name!=""}[5m])
+    ))
     ```
-    histogram_quantile(0.95, sum by (wg_operation_name, le) (rate(router_http_request_duration
+
+    #### 95th percentile router overhead by operation name
+
+    Enable [router overhead](#router-overhead) for Prometheus to use this query.
+
+    ```promql
+    histogram_quantile(0.95, sum by (wg_operation_name, le) (
+      rate(router_overhead_duration_milliseconds_bucket{wg_operation_name!=""}[5m])
+    ))
     ```
   </Tab>
 
