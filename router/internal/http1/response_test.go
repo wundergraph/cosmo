@@ -567,3 +567,173 @@ func TestResponseHijackRefused(t *testing.T) {
 	require.Nil(t, rw)
 	require.False(t, w.Hijacked())
 }
+
+func TestResponseReleasesOversizedHeadersBeforeIdle(t *testing.T) {
+	w, c := newWriter(t, &http.Request{})
+	large := strings.Repeat("x", 64<<10)
+	fields := w.Header()
+	fields.Set("X-Large", large)
+	fields.Set("Trailer", "X-End")
+	writeBody(t, w, "one")
+	fields.Set("X-End", "done")
+	require.True(t, w.Finish())
+	require.Equal(t, okLine+"Trailer: X-End\r\nX-Large: "+large+"\r\n"+textType+chunkedHeader+"\r\n3\r\none\r\n0\r\nX-End: done\r\n\r\n", c.wire.String())
+	require.Zero(t, w.wire.Cap())
+	require.Nil(t, w.header)
+	require.Nil(t, w.trailers)
+
+	c.wire.Reset()
+	w.Reset(c, nil, &http.Request{}, nil, nil)
+	w.Header()["Date"] = nil
+	writeBody(t, w, "two")
+	require.True(t, w.Finish())
+	require.Equal(t, okLine+textType+"Content-Length: 3\r\n\r\ntwo", c.wire.String())
+	require.Equal(t, http.Header{
+		"Date": nil, "X-Large": {large}, "Trailer": {"X-End"}, "X-End": {"done"},
+	}, fields)
+}
+
+func TestResponseWireBufferLimit(t *testing.T) {
+	for _, tc := range []struct{ capacity, retained int }{
+		{16384, 16384},
+		{16385, 0},
+	} {
+		w, c := newWriter(t, &http.Request{})
+		w.wire = bytes.NewBuffer(make([]byte, 0, tc.capacity))
+		writeBody(t, w, "abc")
+		require.True(t, w.Finish())
+		require.Equal(t, tc.retained, w.wire.Cap())
+		require.Equal(t, okLine+textType+"Content-Length: 3\r\n\r\nabc", c.wire.String())
+	}
+}
+
+func TestResponseContentLengthHoldLimit(t *testing.T) {
+	// The hold check counts two bytes for CRLF even without chunk framing.
+	for _, tc := range []struct{ size, writesBeforeFinish int }{
+		{4094, 0},
+		{4095, 2},
+	} {
+		w, c := newWriter(t, &http.Request{})
+		const header = okLine + "Content-Length: 0000\r\n" + textType + "\r\n"
+		body := strings.Repeat("x", tc.size-len(header))
+		length := strconv.Itoa(len(body))
+		w.Header().Set("Content-Length", length)
+		writeBody(t, w, body)
+		require.Equal(t, tc.writesBeforeFinish, c.writes)
+		require.True(t, w.Finish())
+		require.Equal(t, okLine+"Content-Length: "+length+"\r\n"+textType+"\r\n"+body, c.wire.String())
+	}
+}
+
+func TestResponseChunkedHoldLimit(t *testing.T) {
+	// The final empty chunk is appended only when the handler returns.
+	for _, tc := range []struct{ size, writesBeforeFinish int }{
+		{4096, 0},
+		{4097, 3},
+	} {
+		w, c := newWriter(t, &http.Request{})
+		const prefix = okLine + textType + chunkedHeader + "\r\n"
+		// Both chunk lengths have three hexadecimal digits.
+		body := strings.Repeat("x", tc.size-len(prefix+"000\r\n\r\n"))
+		writeBody(t, w, body)
+		require.Equal(t, tc.writesBeforeFinish, c.writes)
+		require.True(t, w.Finish())
+		require.Equal(t, prefix+strconv.FormatInt(int64(len(body)), 16)+"\r\n"+body+"\r\n0\r\n\r\n", c.wire.String())
+	}
+}
+
+// Reuse the connection, writer and payload across keep-alive responses.
+func keepAliveResponse(tb testing.TB, w *Response, size, piece int, fixed bool) func() {
+	c := new(recordingConn)
+	r := new(http.Request)
+	body := bytes.Repeat([]byte("x"), size)
+	length := strconv.Itoa(size)
+	return func() {
+		c.wire.Reset()
+		w.Reset(c, nil, r, nil, nil)
+		w.Header()["Date"] = nil
+		w.Header().Set("Content-Type", "text/plain")
+		if fixed {
+			w.Header().Set("Content-Length", length)
+		}
+		for start := 0; start < size; start += piece {
+			if _, err := w.Write(body[start:min(start+piece, size)]); err != nil {
+				tb.Fatal(err)
+			}
+		}
+		if !w.Finish() {
+			tb.Fatal("response closed the connection")
+		}
+	}
+}
+
+func TestResponseKeepsWireBuffer(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		size, piece int
+		fixed       bool
+		allocs      float64
+	}{
+		{"fixed 2253 bytes in one write", 2253, 2253, true, 4},
+		{"fixed 2253 bytes in pieces", 2253, 1024, true, 4},
+		{"fixed 4000 bytes in one write", 4000, 4000, true, 4},
+		{"fixed 4000 bytes in pieces", 4000, 1024, true, 4},
+		{"chunked 2253 bytes in one write", 2253, 2253, false, 3},
+		{"chunked 2253 bytes in pieces", 2253, 1024, false, 3},
+		{"chunked 3 KiB in one write", 3072, 3072, false, 3},
+		{"chunked 3 KiB in pieces", 3072, 1024, false, 3},
+		{"chunked 4 KiB in one write", 4096, 4096, false, 3},
+		{"chunked 4 KiB in pieces", 4096, 1024, false, 3},
+		{"chunked 6 KiB in pieces", 6144, 1024, false, 3},
+		{"chunked 12 KiB in pieces", 12288, 1024, false, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var w Response
+			respond := keepAliveResponse(t, &w, tc.size, tc.piece, tc.fixed)
+			respond()
+			require.Equal(t, !tc.fixed, w.chunked)
+			capacity := w.wire.Cap()
+			require.Positive(t, capacity)
+			require.LessOrEqual(t, capacity, 16<<10)
+			// Setting Content-Length allocates one more header value.
+			require.Equal(t, tc.allocs, testing.AllocsPerRun(200, respond))
+			require.Equal(t, capacity, w.wire.Cap())
+		})
+	}
+}
+
+func BenchmarkResponseMultiWrite(b *testing.B) {
+	for _, size := range []int{3, 6, 12} {
+		b.Run(strconv.Itoa(size)+"KiB", func(b *testing.B) {
+			var w Response
+			respond := keepAliveResponse(b, &w, size<<10, 1024, false)
+			respond()
+			b.ReportAllocs()
+			for b.Loop() {
+				respond()
+			}
+			b.ReportMetric(float64(w.wire.Cap()), "wire-B/conn")
+		})
+	}
+}
+
+func BenchmarkResponseIdleStorage(b *testing.B) {
+	large := strings.Repeat("x", 64<<10)
+	c := new(recordingConn)
+	var w Response
+	respond := func() {
+		c.wire.Reset()
+		w.Reset(c, nil, &http.Request{}, nil, nil)
+		w.Header()["Date"] = nil
+		w.Header().Set("X-Large", large)
+		if !w.Finish() {
+			b.Fatal("response closed the connection")
+		}
+	}
+	respond()
+	b.ReportAllocs()
+	for b.Loop() {
+		respond()
+	}
+	b.ReportMetric(float64(w.wire.Cap()), "wire-B/conn")
+}
