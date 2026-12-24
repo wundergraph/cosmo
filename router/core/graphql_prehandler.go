@@ -687,6 +687,13 @@ func (s *handlerScope) handleOperation() error {
 	if err := s.identifyOperation(operationKit); err != nil {
 		return err
 	}
+	if operationKit.prepared != nil && !prepared.acceptsFormatterEdits(variables, req.Variables) {
+		// Restore the document for ordinary coercion and error reporting.
+		operationKit.prepared = nil
+		if err := operationKit.Parse(); err != nil {
+			return err
+		}
+	}
 
 	validation, err := s.normalizeOperation(operationKit, isApq, pending)
 	if err != nil {
