@@ -11,6 +11,9 @@ metadata:
 data:
   controlplaneWebUrl: "{{ .Values.global.controlplane.webUrl }}"
   studioWebUrl: "{{ .Values.global.studio.webUrl }}"
+  {{- with (.Values.global.hub).webUrl }}
+  hubWebUrl: {{ . | quote }}
+  {{- end }}
   slackClientId: "{{ .Values.configuration.slackClientId }}"
   customHeadScripts: "{{ .Values.configuration.customHeadScripts }}"
   stripePublishableKey: "{{ .Values.configuration.stripePublishableKey }}"

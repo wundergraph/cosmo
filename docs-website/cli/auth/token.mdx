@@ -1,0 +1,32 @@
+---
+title: "Token"
+description: "Prints the access token of the logged in user."
+icon: key
+---
+
+## Usage
+
+```bash
+npx wgc auth token
+```
+
+## Description
+
+The `npx wgc auth token` command prints the access token of the user who logged in with [`wgc auth login`](/cli/auth/login). If the token has expired, the command renews it first. Use it to give the token to another program, for example in a request header:
+
+```bash
+curl -H "Authorization: Bearer $(npx wgc auth token)" https://example.com
+```
+
+If you host Cosmo yourself, set `COSMO_API_URL` and `KC_API_URL` when you run `wgc auth login`. The login remembers the address of Keycloak, so a program that runs `wgc auth token` does not need `KC_API_URL`.
+
+Only the token is written to stdout. Every other message is written to stderr.
+
+The command prints no token and exits with code 1 in these cases:
+
+* Nobody is logged in, or the login has expired. Run `npx wgc auth login`.
+* The environment variable `COSMO_API_KEY` is set. An API key is not the access token of a user. Unset the variable and run the command again.
+
+<Warning>
+  Everybody who has the token can act as you until it expires. Do not store it in a file that you share.
+</Warning>

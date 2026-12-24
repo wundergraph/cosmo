@@ -41,6 +41,7 @@ export interface RouterOptions {
   platformWebhooks: IPlatformWebhookService;
   webhookProxyUrl?: string;
   webBaseUrl: string;
+  hasHub: boolean;
   githubApp?: App;
   slack: { clientID?: string; clientSecret?: string };
   blobStorage: BlobStorage;

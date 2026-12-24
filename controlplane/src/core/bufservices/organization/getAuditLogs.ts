@@ -1,4 +1,5 @@
 import { HandlerContext } from '@connectrpc/connect';
+import { z } from 'zod';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   AuditLog,
@@ -54,22 +55,32 @@ export function getAuditLogs(
       };
     }
 
+    if (req.actorId && !z.guid().safeParse(req.actorId).success) {
+      return {
+        response: {
+          code: EnumStatusCode.ERR,
+          details: 'Invalid actor ID',
+        },
+        logs: [],
+        count: 0,
+      };
+    }
+
     // default to 10 if no limit is provided
     req.limit = clamp(req.limit || 10, 1, 50);
     req.offset = clamp(req.offset || 0, 0, 500_000);
 
-    const auditLogs = await auditLogRepo.getAuditLogs({
-      organizationId: authContext.organizationId,
-      limit: req.limit,
-      offset: req.offset,
-      startDate: dateRange.start,
-      endDate: dateRange.end,
-    });
-    const auditLogsCount = await auditLogRepo.getAuditLogsCount({
+    const filter = {
       organizationId: authContext.organizationId,
       startDate: dateRange.start,
       endDate: dateRange.end,
-    });
+      actorId: req.actorId,
+      agentName: req.agentName,
+      hasHub: opts.hasHub,
+    };
+
+    const auditLogs = await auditLogRepo.getAuditLogs({ ...filter, limit: req.limit, offset: req.offset });
+    const auditLogsCount = await auditLogRepo.getAuditLogsCount(filter);
 
     const logs = auditLogs.map((log) => ({
       actorDisplayName: log.actorDisplayName ?? '',
@@ -84,6 +95,8 @@ export function getAuditLogs(
       id: log.id,
       targetNamespaceDisplayName: log.targetNamespaceDisplayName ?? '',
       targetNamespaceId: log.targetNamespaceId ?? '',
+      agentName: log.agentName ?? undefined,
+      occurredAt: log.occurredAt?.toISOString(),
     }));
 
     return {

@@ -37,7 +37,7 @@ export function getSdlBySchemaVersion(
       } else {
         const subgraphRepo = new SubgraphRepository(logger, opts.db, authContext.organizationId);
         const subgraph = await subgraphRepo.byTargetId(req.targetId);
-        if (subgraph && !authContext.rbac.hasSubGraphReadAccess(subgraph)) {
+        if (subgraph ? !authContext.rbac.hasSubGraphReadAccess(subgraph) : authContext.auth === 'hub_grant') {
           throw new UnauthorizedError();
         }
       }

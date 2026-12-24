@@ -47,7 +47,7 @@ export function useGroupResources({
       children: getNamespaces(rule, accessibleResources),
     });
 
-    if (activeRole?.category === 'graph') {
+    if (activeRole?.category === 'graph' || activeRole?.category === 'hub') {
       result.push({
         type: 'segment',
         label: 'Federated Graphs',

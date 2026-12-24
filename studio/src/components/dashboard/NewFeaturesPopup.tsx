@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Cross2Icon } from '@radix-ui/react-icons';
 import { Button } from '../ui/button';
 import { MdArrowOutward } from 'react-icons/md';
+import { getHubUrl } from '@/lib/hub';
 import { useNewFeaturesPopupDisabled } from '@/hooks/use-new-features-popup-disabled';
 
 export default function NewFeaturesPopup() {
@@ -15,7 +16,7 @@ export default function NewFeaturesPopup() {
   };
 
   // Don't render the popup if it's been dismissed
-  if (isPopupDisabled) {
+  if (isPopupDisabled || getHubUrl()) {
     return null;
   }
 

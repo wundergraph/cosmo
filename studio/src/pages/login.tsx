@@ -7,6 +7,7 @@ import {
 } from '@/components/auth/auth-components';
 import { AuthLayout } from '@/components/layout/auth-layout';
 import { Button } from '@/components/ui/button';
+import { buildUrl } from '@/lib/build-url';
 import { NextPageWithLayout } from '@/lib/page';
 import { ArrowRightIcon, GitHubLogoIcon } from '@radix-ui/react-icons';
 import Link from 'next/link';
@@ -54,9 +55,9 @@ const LoginPage: NextPageWithLayout = () => {
   useEffect(() => {
     if (!router.isReady || sso) return;
     if (cosmoIdpHintCookieValue) {
-      router.replace(`/login?sso=${encodeURIComponent(cosmoIdpHintCookieValue)}`);
+      router.replace(buildUrl('/login', { sso: cosmoIdpHintCookieValue, redirectURL }));
     }
-  }, [cosmoIdpHintCookieValue, sso, router]);
+  }, [cosmoIdpHintCookieValue, sso, redirectURL, router]);
 
   return (
     <div className="flex min-h-full flex-col">

@@ -90,6 +90,7 @@ export function deleteMonograph(
           auditableDisplayName: deletedGraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
+          agentName: authContext.agentName,
           actorType: auditActorType(authContext),
           targetNamespaceId: deletedGraph.namespaceId,
           targetNamespaceDisplayName: deletedGraph.namespace,

@@ -22,7 +22,14 @@ import {
 import { Fragment, createContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { MdOutlineFeaturedPlayList } from 'react-icons/md';
-import { PiBracketsCurlyBold, PiCubeFocus, PiDevices, PiGitBranch, PiToggleRight } from 'react-icons/pi';
+import {
+  PiBracketsCurlyBold,
+  PiCubeFocus,
+  PiDevices,
+  PiGitBranch,
+  PiToggleRight,
+  PiTreeStructure,
+} from 'react-icons/pi';
 import { EmptyState } from '../empty-state';
 import { Button } from '../ui/button';
 import { Link } from '../ui/link';
@@ -35,6 +42,7 @@ import { WorkspaceSelector } from '@/components/dashboard/workspace-selector';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { buildUrl } from '@/lib/build-url';
+import { hubGraphUrl } from '@/lib/hub';
 
 export interface GraphContextProps {
   graph: GetFederatedGraphByNameResponse['graph'];
@@ -70,12 +78,23 @@ const GraphLayoutSidebarNavigation = ({ organizationSlug, namespace, slug }: Gra
       slug,
     });
 
+    const hubUrl = hubGraphUrl({ organizationSlug, namespace, graph: slug });
+
     const graphLinks = [
       {
         title: 'Overview',
         href: basePath,
         icon: <HomeIcon className="h-4 w-4" />,
       },
+      ...(hubUrl
+        ? [
+            {
+              title: 'Open in Hub',
+              href: hubUrl,
+              icon: <PiTreeStructure className="h-4 w-4" />,
+            },
+          ]
+        : []),
       {
         title: 'Subgraphs',
         href: basePath + '/subgraphs',

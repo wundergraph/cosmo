@@ -25,8 +25,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableWra
 import { useToast } from '@/components/ui/use-toast';
 import { useFeature } from '@/hooks/use-feature';
 import { SubmitHandler, useZodForm } from '@/hooks/use-form';
+import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { useUser } from '@/hooks/use-user';
 import { docsBaseURL } from '@/lib/constants';
+import { hubAgentsUrl } from '@/lib/hub';
 import { formatDateTime } from '@/lib/format-date';
 import { NextPageWithLayout } from '@/lib/page';
 import { EllipsisVerticalIcon, ExclamationTriangleIcon, KeyIcon } from '@heroicons/react/24/outline';
@@ -427,6 +429,23 @@ const APIKeyCreatedDialog = ({
   );
 };
 
+const AgentTokensLink = () => {
+  const hubUrl = hubAgentsUrl(useCurrentOrganization()?.slug);
+  if (!hubUrl) {
+    return null;
+  }
+
+  return (
+    <span className="block text-sm text-muted-foreground">
+      Tokens for agents are created in Hub, on its{' '}
+      <Link href={hubUrl} className="text-primary">
+        Agents page
+      </Link>
+      .
+    </span>
+  );
+};
+
 export const Empty = ({
   apiKey,
   setApiKey,
@@ -452,6 +471,7 @@ export const Empty = ({
           <a target="_blank" rel="noreferrer" href={docsBaseURL + '/studio/api-keys'} className="text-primary">
             Learn more.
           </a>
+          <AgentTokensLink />
         </>
       }
       actions={
@@ -685,6 +705,7 @@ const APIKeysPage: NextPageWithLayout = () => {
                 </Link>
                 .
               </p>
+              <AgentTokensLink />
             </div>
             <div>
               <CreateAPIKey

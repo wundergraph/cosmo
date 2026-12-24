@@ -19,7 +19,7 @@ import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb
 import { useToast } from '@/components/ui/use-toast';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { roles } from '@/lib/constants';
+import { offeredRoles } from '@/lib/hub';
 import { useFeature } from '@/hooks/use-feature';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
@@ -88,7 +88,8 @@ function MemberGroupSheetContent({
   const allRulesHaveRole = groupRules.every((rule) => !!rule.role);
   const { mutate, isPending, isSuccess } = useMutation(updateOrganizationGroup);
 
-  const actualRoles = roles.filter((r) => !groupRules.some((gr) => gr.role === r.key));
+  const selectableRoles = offeredRoles();
+  const actualRoles = selectableRoles.filter((r) => !groupRules.some((gr) => gr.role === r.key));
 
   const isDisabled = isPending || isSuccess;
   const onSaveClick = () => {
@@ -148,7 +149,7 @@ function MemberGroupSheetContent({
             <GroupRuleBuilder
               key={`rule-${rule.role}-${index}`}
               builtin={group.builtin}
-              roles={roles.filter((r) => r.key === rule.role || !groupRules.some((gr) => gr.role === r.key))}
+              roles={selectableRoles.filter((r) => r.key === rule.role || !groupRules.some((gr) => gr.role === r.key))}
               rule={rule}
               accessibleResources={data}
               disabled={isDisabled}

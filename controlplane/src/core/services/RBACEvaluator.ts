@@ -2,6 +2,7 @@ import { OrganizationRole } from '../../db/models.js';
 import { NamespaceAccess, OrganizationGroupDTO } from '../../types/index.js';
 import { traced } from '../tracing.js';
 import { isNamespaceAllowed } from '../util.js';
+import { hubRoleForGraph, isHubOnlyRole } from './HubRights.js';
 
 interface RuleData {
   namespaces: string[];
@@ -61,7 +62,7 @@ export class RBACEvaluator {
 
     if (!this.isLegacyApiKey) {
       // Only evaluate the rules if the user is not a legacy API key
-      const flattenRules = groups.flatMap((group) => group.rules);
+      const flattenRules = groups.flatMap((group) => group.rules).filter((rule) => !isHubOnlyRole(rule.role));
       const rulesGroupedByRole = Object.groupBy(flattenRules, (rule) => rule.role);
 
       const result = new Map<OrganizationRole, RuleData>();
@@ -155,6 +156,11 @@ export class RBACEvaluator {
       this.checkTargetAccess(graph, ['graph-admin']) ||
       this.checkTargetAccess(graph, ['graph-viewer']);
     return baseAllowed && this.isAllowedByIdpGate(graph.namespaceId);
+  }
+
+  hasHubEditAccess(graph: Target) {
+    const role = hubRoleForGraph({ groups: this.groups, namespaceAccess: this.idpNamespaceAccess, graph });
+    return role === 'admin' || role === 'editor';
   }
 
   /**

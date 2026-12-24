@@ -15,6 +15,8 @@ export interface KeycloakToken {
   refreshToken: string;
   expiresAt: Date;
   refreshExpiresAt: Date;
+  /** The identity server that issued the tokens. Only this server can renew them. */
+  kcApiURL?: string;
 }
 
 export interface KeycloakTokenResponse {
@@ -133,6 +135,7 @@ export const startPollingForAccessToken = async ({
         refreshToken: body.refresh_token,
         expiresAt: new Date(new Date().setSeconds(present.getSeconds() + body.expires_in)),
         refreshExpiresAt: new Date(new Date().setSeconds(present.getSeconds() + body.refresh_expires_in)),
+        kcApiURL: config.kcApiURL,
       },
     };
   }
@@ -172,7 +175,7 @@ export async function checkAuth(showErrorMessage = true): Promise<void> {
   if (
     userConfig?.accessToken &&
     userConfig?.expiresAt &&
-    new Date(userConfig.expiresAt) > new Date(Date.now() - 60 * 1000)
+    new Date(userConfig.expiresAt) > new Date(Date.now() + 60 * 1000)
   ) {
     // Update the api key to the current valid access token
     config.apiKey = userConfig.accessToken;
@@ -189,7 +192,8 @@ export async function checkAuth(showErrorMessage = true): Promise<void> {
   }
 
   // Refresh tokens with the offline token
-  const resp = await fetch(`${config.kcApiURL}/realms/${config.kcRealm}/protocol/openid-connect/token`, {
+  const kcApiURL = userConfig.kcApiURL ?? config.kcApiURL;
+  const resp = await fetch(`${kcApiURL}/realms/${config.kcRealm}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',

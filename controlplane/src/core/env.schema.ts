@@ -45,6 +45,19 @@ export const envVariables = z
      */
     HOST: z.string().default('localhost'),
     ALLOWED_ORIGINS: z.string().transform((val) => val.split(',')),
+    /**
+     * Origins besides WEB_BASE_URL that a person may return to after signing in, separated by commas
+     */
+    ALLOWED_REDIRECT_ORIGINS: z
+      .string()
+      .default('')
+      .transform((val) =>
+        val
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.url({ protocol: /^https?$/ }).transform((url) => new URL(url).origin))),
     PORT: z
       .string()
       .default('3001')
@@ -235,6 +248,10 @@ export const envVariables = z
      * Admission Webhook
      */
     AUTH_ADMISSION_JWT_SECRET: z.string(),
+    /**
+     * The secret that Hub's server sends with every call. The routes under /v1/hub exist only when it is set
+     */
+    HUB_SERVICE_SECRET: emptyToUndefined(z.string().min(32, 'Must have at least 32 characters')),
     /**
      * Prompt-to-Query
      */

@@ -8,8 +8,10 @@ import { LoginMethod as ProtoLoginMethod } from '@wundergraph/cosmo-connect/dist
 import { useRouter } from 'next/router';
 import { ReactNode, createContext, useEffect, useState } from 'react';
 import { useCookieOrganization } from '@/hooks/use-cookie-organization';
+import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import { setUser as setSentryUser } from '@sentry/nextjs';
 import { OrganizationRole } from '@/lib/constants';
+import { EmptyState } from '@/components/empty-state';
 import { WorkspaceProvider } from '@/components/dashboard/workspace-provider';
 import JoinInvitationsPage from '@/pages/account/join';
 import { useOsanoConsent } from '@/hooks/use-osano-consent';
@@ -106,22 +108,29 @@ export class UnauthorizedError extends Error {
   }
 }
 
-const fetchSession = async () => {
-  try {
-    const response = await fetch(process.env.NEXT_PUBLIC_COSMO_CP_URL + '/v1/auth/session', {
-      method: 'GET',
-      mode: 'cors',
-      credentials: 'include',
-    });
-    if (response.status === 200) {
-      return await response.json();
-    } else if (response.status === 401) {
-      throw new UnauthorizedError();
-    }
-    return null;
-  } catch (e) {
-    throw e;
+export class SessionUnavailableError extends Error {
+  constructor(status: number) {
+    super(`The session could not be read: ${status}`);
+    this.name = 'SessionUnavailableError';
   }
+}
+
+const fetchSession = async (): Promise<Session> => {
+  const response = await fetch(process.env.NEXT_PUBLIC_COSMO_CP_URL + '/v1/auth/session', {
+    method: 'GET',
+    mode: 'cors',
+    credentials: 'include',
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  if (response.status !== 200) {
+    throw new SessionUnavailableError(response.status);
+  }
+
+  return await response.json();
 };
 
 const shouldSeeInvitationsJoinPage = ({
@@ -161,14 +170,11 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [currentOrgSlug, router, setOrgSlugCookie]);
 
-  const { data, error, isFetching } = useQuery<Session | null, UnauthorizedError | Error>(
+  const { data, error, failureReason, isFetching } = useQuery<Session, Error>(
     {
       queryKey: ['user', router.asPath],
       queryFn: () => fetchSession(),
-      retry(failureCount, error) {
-        if (error instanceof UnauthorizedError) return false;
-        return failureCount < 3;
-      },
+      retry: (_failureCount, error) => !(error instanceof UnauthorizedError),
     },
     sessionQueryClient,
   );
@@ -281,6 +287,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     queryClient.resetQueries();
   }, [queryResetCounter, queryClient]);
+
+  const isSessionUnavailable = failureReason !== null && !(failureReason instanceof UnauthorizedError);
+  if (!user && isSessionUnavailable && !publicPaths.includes(router.pathname)) {
+    return (
+      <EmptyState
+        className="h-screen"
+        icon={<ExclamationTriangleIcon />}
+        title="Cosmo cannot be reached"
+        description="Studio keeps trying and opens this page as soon as Cosmo answers."
+      />
+    );
+  }
 
   if (!transport) {
     return (

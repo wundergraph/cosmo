@@ -16,7 +16,7 @@ A **group rule** defines the roles and associated resources that determine what 
 
 When a group rule doesn't have any explicit resources, the group will always have access to all resources within the organization.
 
-In the same way, if a rule is limited to a single resource and that resource is deleted from the organization, the rule will fall back to granting access to all resources in the organization.
+In the same way, if a rule is limited to a single resource and that resource is deleted from the organization, the rule will fall back to granting access to all resources in the organization. [Hub roles](#hub-roles) are the exception.
 
 <Note>
     Unlike assigning specific resources, if a group doesn't have any rule assigned, this will result in the group effectively not having access to any resource.
@@ -174,6 +174,23 @@ To let the platform team approve every check in the `default` namespace, includi
 
 1. **Subgraph** → **Check Approver**, with the `default` namespace selected.
 2. **Graph** → **Viewer**, with the `default` namespace selected.
+
+### Hub Roles
+
+These roles decide what members can do in [Hub](/studio/hub). They appear in the role selector on Cosmo Cloud.
+
+1. **Admin**: Everything an Editor can do. Also approves every change in the assigned graphs in Hub, chooses their owners and can delete the graphs in Hub.
+2. **Editor**: Everything a Viewer can do. Also changes the schema of the assigned graphs in Hub and creates proposals.
+3. **Viewer**: Opens the assigned graphs in Hub and reads everything in them.
+
+Assign a Hub role to namespaces, to specific graphs, or to neither. Without a namespace or a graph, the role covers the whole organization.
+
+Hub roles have two rules of their own:
+
+- They change nothing that members see or do in Studio. The one exception is that an Editor or an Admin can create and update proposals from Hub.
+- When the last namespace or graph of a Hub role is deleted, the role is removed from the group. It never falls back to all resources.
+
+Most members do not need a Hub role, because their other roles already count in Hub. See [Rights](/studio/hub#rights).
 
 ## Resources
 

@@ -39,11 +39,9 @@ export function getChangelogBySchemaVersion(
       };
     }
 
-    if (composition.targetId) {
-      const graph = await fedRepo.byTargetId(composition.targetId);
-      if (graph && !authContext.rbac.hasFederatedGraphReadAccess(graph)) {
-        throw new UnauthorizedError();
-      }
+    const graph = composition.targetId ? await fedRepo.byTargetId(composition.targetId) : undefined;
+    if (graph ? !authContext.rbac.hasFederatedGraphReadAccess(graph) : authContext.auth === 'hub_grant') {
+      throw new UnauthorizedError();
     }
 
     const changelogs = await fedRepo.fetchChangelogByVersion({

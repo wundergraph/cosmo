@@ -128,6 +128,8 @@ This is the official Helm Chart for WunderGraph Cosmo - The Full Lifecycle Graph
 | global.graphqlmetrics.port | int | `4005` |  |
 | global.graphqlmetrics.webUrl | string | `"http://graphqlmetrics.wundergraph.local"` |  |
 | global.helmTests.enabled | bool | `false` |  |
+| global.hub.serviceSecret | string | `""` | The secret that Hub and the control plane share. WunderGraph hosts Hub, so leave this empty on your own installation. |
+| global.hub.webUrl | string | `""` | The URL of Hub. WunderGraph hosts Hub, so leave this empty on your own installation. |
 | global.keycloak.adminPassword | string | `"changeme"` |  |
 | global.keycloak.adminUser | string | `"admin"` |  |
 | global.keycloak.apiUrl | string | `"http://cosmo-keycloak-http:8080"` |  |

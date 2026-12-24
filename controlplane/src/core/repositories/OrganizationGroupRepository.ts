@@ -4,6 +4,7 @@ import * as schema from '../../db/schema.js';
 import { OrganizationGroupDTO } from '../../types/index.js';
 import { OrganizationRole } from '../../db/models.js';
 import { organizationRoleEnum } from '../../db/schema.js';
+import { isForEverything, isHubOnlyRole } from '../services/HubRights.js';
 import { defaultGroupDescription } from '../test-util.js';
 import { traced } from '../tracing.js';
 
@@ -321,7 +322,11 @@ export class OrganizationGroupRepository {
       for (const rule of input.rules) {
         const insertedRule = await tx
           .insert(schema.organizationGroupRules)
-          .values({ groupId: input.groupId, role: rule.role })
+          .values({
+            groupId: input.groupId,
+            role: rule.role,
+            isLimited: rule.namespaces.length > 0 || rule.resources.length > 0,
+          })
           .returning()
           .execute();
 
@@ -372,35 +377,36 @@ export class OrganizationGroupRepository {
   }
 
   public async getGroupRules(input: { organizationId: string; groupId: string }) {
-    const rules = await this.db
-      .select({
-        id: schema.organizationGroupRules.id,
-        role: schema.organizationGroupRules.role,
-      })
-      .from(schema.organizationGroupRules)
-      .where(eq(schema.organizationGroupRules.groupId, input.groupId))
-      .execute();
+    const rulesByGroupId = await this.getRulesOfGroups([input.groupId]);
+    return rulesByGroupId.get(input.groupId) ?? [];
+  }
 
-    return await Promise.all(
-      rules.map(async (rule) => {
-        const namespaces = await this.db
-          .select({ id: schema.organizationGroupRuleNamespaces.namespaceId })
-          .from(schema.organizationGroupRuleNamespaces)
-          .innerJoin(schema.namespaces, eq(schema.namespaces.id, schema.organizationGroupRuleNamespaces.namespaceId))
-          .where(eq(schema.organizationGroupRuleNamespaces.ruleId, rule.id));
+  public async getRulesOfGroups(groupIds: string[]): Promise<Map<string, OrganizationGroupDTO['rules']>> {
+    if (groupIds.length === 0) {
+      return new Map();
+    }
 
-        const targets = await this.db
-          .select({ targetId: schema.targets.id })
-          .from(schema.organizationGroupRuleTargets)
-          .innerJoin(schema.targets, eq(schema.targets.id, schema.organizationGroupRuleTargets.targetId))
-          .where(eq(schema.organizationGroupRuleTargets.ruleId, rule.id));
+    const rules = await this.db.query.organizationGroupRules.findMany({
+      columns: { groupId: true, role: true, isLimited: true },
+      with: {
+        namespaces: { columns: { namespaceId: true } },
+        targets: { columns: { targetId: true } },
+      },
+      where: inArray(schema.organizationGroupRules.groupId, groupIds),
+    });
 
-        return {
-          role: rule.role,
-          namespaces: namespaces.map((ns) => ns.id),
-          resources: targets.map((targ) => targ.targetId),
-        };
-      }),
-    );
+    const rulesByGroupId = new Map<string, OrganizationGroupDTO['rules']>(groupIds.map((groupId) => [groupId, []]));
+    for (const { groupId, role, isLimited, namespaces, targets } of rules) {
+      const rule = {
+        role,
+        namespaces: namespaces.map(({ namespaceId }) => namespaceId),
+        resources: targets.map(({ targetId }) => targetId),
+      };
+      if (!(isHubOnlyRole(role) && isLimited && isForEverything(rule))) {
+        rulesByGroupId.get(groupId)?.push(rule);
+      }
+    }
+
+    return rulesByGroupId;
   }
 }
