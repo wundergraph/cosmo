@@ -3,6 +3,7 @@ package plan
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -55,6 +56,8 @@ func QueryPlanRequiredFieldsFragment(typeName, fieldName, requiredFields string)
 type addRequiredFieldsConfiguration struct {
 	operation, definition        *ast.Document
 	operationSelectionSetRef     int
+	objectSelectionSetRefs       []int                   // the selection sets of all fields that select the same object
+	overwritesResponseKey        func(fieldRef int) bool // whether a field with the alias can hide a required field, nil when it always does
 	isTypeNameForEntityInterface bool
 	isKey                        bool
 	allowTypename                bool
@@ -420,6 +423,10 @@ func (v *requiredFieldsVisitor) handleRequiredRootFieldInDeferScope(fi requiredF
 
 // handleRequiredFieldNonDeferred handles @requires fields outside a deferred context.
 func (v *requiredFieldsVisitor) handleRequiredFieldNonDeferred(field requiredFieldInfo) {
+	if v.handleFieldWithTakenResponseKey(field) {
+		return
+	}
+
 	operationHasField, operationFieldRef := v.config.operation.SelectionSetHasFieldSelectionWithExactName(field.selectionSetRef, field.fieldName)
 
 	// @requires fields can carry arguments (e.g. price(currency: USD)).
@@ -515,7 +522,9 @@ func (v *requiredFieldsVisitor) handleKeyRootFieldInDeferScope(field requiredFie
 
 	// 2. If the field exists but scoped to a different deferId - an alias is required so the new field doesn't collide with the scope of the existing one.
 	// 3. If no field exists yet — it could be added unaliased and unscoped, so any scope can reuse it later.
-	fieldNode := v.addRequiredField(field.ref, field.fieldName, field.selectionSetRef, exists, aliasResult.includeDeferID)
+	// The same is true when an alias of the operation has the name of the field.
+	needAlias := exists || v.responseKeyIsTaken(field)
+	fieldNode := v.addRequiredField(field.ref, field.fieldName, field.selectionSetRef, needAlias, aliasResult.includeDeferID)
 	if !field.isLeaf {
 		v.OperationNodes = append(v.OperationNodes, fieldNode)
 	}
@@ -523,6 +532,10 @@ func (v *requiredFieldsVisitor) handleKeyRootFieldInDeferScope(field requiredFie
 
 // handleKeyFieldNonDeferred handles key fields outside a deferred context.
 func (v *requiredFieldsVisitor) handleKeyFieldNonDeferred(field requiredFieldInfo) {
+	if v.handleFieldWithTakenResponseKey(field) {
+		return
+	}
+
 	operationHasField, operationFieldRef := v.config.operation.SelectionSetHasFieldSelectionWithExactName(field.selectionSetRef, field.fieldName)
 
 	// If the existing field has @deferInternal it belongs to a specific defer scope;
@@ -555,6 +568,86 @@ func (v *requiredFieldsVisitor) handleKeyFieldNonDeferred(field requiredFieldInf
 	if !field.isLeaf {
 		v.OperationNodes = append(v.OperationNodes, fieldNode)
 	}
+}
+
+// handleFieldWithTakenResponseKey adds the field with an alias when the operation uses its name for another field,
+// e.g. the key id next to "id: name". It reports false when the name is free.
+func (v *requiredFieldsVisitor) handleFieldWithTakenResponseKey(field requiredFieldInfo) bool {
+	if v.config.deferInfo != nil || !v.responseKeyIsTaken(field) {
+		return false
+	}
+
+	alias := append([]byte("__internal_"), field.fieldName...)
+	exists, fieldRef := v.config.operation.SelectionSetHasFieldSelectionWithNameOrAliasBytes(field.selectionSetRef, alias)
+	if exists && !v.key.FieldHasArguments(field.ref) && v.canReuseDeferredAlias(fieldRef, field.fieldName, 0) {
+		v.recordRemappedPathIfAliased(fieldRef, field.fieldName)
+		v.storeRequiredFieldRef(fieldRef)
+		if !field.isLeaf {
+			v.modifiedFieldRefs = append(v.modifiedFieldRefs, fieldRef)
+			v.OperationNodes = append(v.OperationNodes, ast.Node{Kind: ast.NodeKindField, Ref: fieldRef})
+		}
+		return true
+	}
+
+	fieldNode := v.addRequiredField(field.ref, field.fieldName, field.selectionSetRef, true, false)
+	if !field.isLeaf {
+		v.OperationNodes = append(v.OperationNodes, fieldNode)
+	}
+	return true
+}
+
+func (v *requiredFieldsVisitor) responseKeyIsTaken(field requiredFieldInfo) bool {
+	if field.isTypeName {
+		return false
+	}
+	if v.selectionSetUsesNameForOtherField(field.selectionSetRef, field) {
+		return true
+	}
+	return v.isRootLevel() && slices.ContainsFunc(v.config.objectSelectionSetRefs, func(set int) bool {
+		return v.selectionSetUsesNameForOtherField(set, field)
+	})
+}
+
+func (v *requiredFieldsVisitor) selectionSetUsesNameForOtherField(set int, field requiredFieldInfo) bool {
+	operation := v.config.operation
+	for _, selectionRef := range operation.SelectionSets[set].SelectionRefs {
+		selection := operation.Selections[selectionRef]
+		switch selection.Kind {
+		case ast.SelectionKindField:
+			if !bytes.Equal(operation.FieldAliasOrNameBytes(selection.Ref), field.fieldName) || bytes.Equal(operation.FieldNameBytes(selection.Ref), field.fieldName) {
+				continue
+			}
+			// values of different types can't be merged, so the order doesn't matter for them
+			if !v.hasTypeOf(selection.Ref, field) || v.config.overwritesResponseKey == nil || v.config.overwritesResponseKey(selection.Ref) {
+				return true
+			}
+		case ast.SelectionKindInlineFragment:
+			fragmentSet, ok := operation.InlineFragmentSelectionSet(selection.Ref)
+			if ok && v.fragmentCanApply(selection.Ref) && v.selectionSetUsesNameForOtherField(fragmentSet, field) {
+				return true
+			}
+		default:
+		}
+	}
+	return false
+}
+
+func (v *requiredFieldsVisitor) hasTypeOf(fieldRef int, field requiredFieldInfo) bool {
+	enclosing := v.Walker.EnclosingTypeDefinition
+	required, requiredExists := v.config.definition.NodeFieldDefinitionByName(enclosing, field.fieldName)
+	other, otherExists := v.config.definition.NodeFieldDefinitionByName(enclosing, v.config.operation.FieldNameBytes(fieldRef))
+	return field.isLeaf && requiredExists && otherExists &&
+		bytes.Equal(v.config.definition.FieldDefinitionTypeNameBytes(required), v.config.definition.FieldDefinitionTypeNameBytes(other))
+}
+
+// fragmentCanApply reports false for a fragment on another object type than the one that gets the required fields.
+func (v *requiredFieldsVisitor) fragmentCanApply(fragmentRef int) bool {
+	if !v.config.operation.InlineFragmentHasTypeCondition(fragmentRef) {
+		return true
+	}
+	condition, ok := v.config.definition.NodeByName(v.config.operation.InlineFragmentTypeConditionName(fragmentRef))
+	enclosing := v.Walker.EnclosingTypeDefinition
+	return !ok || condition.Kind != ast.NodeKindObjectTypeDefinition || enclosing.Kind != ast.NodeKindObjectTypeDefinition || condition.Ref == enclosing.Ref
 }
 
 func (v *requiredFieldsVisitor) LeaveField(ref int) {

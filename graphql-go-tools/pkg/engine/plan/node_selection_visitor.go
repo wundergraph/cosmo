@@ -583,6 +583,71 @@ func (c *nodeSelectionVisitor) addPendingKeyRequirements(fieldCtx fieldRequireme
 	c.pendingKeyRequirements[currentSelectionSet] = requirements
 }
 
+// selectionSetsOfCurrentObject returns the selection sets of all fields with the path of the current object.
+// A field can be repeated, and fields of all these selection sets share the response keys of one object.
+func (c *nodeSelectionVisitor) selectionSetsOfCurrentObject() (sets []int) {
+	for _, ancestor := range c.walker.Ancestors {
+		switch ancestor.Kind {
+		case ast.NodeKindSelectionSet:
+			if sets == nil {
+				sets = []int{ancestor.Ref}
+			}
+		case ast.NodeKindField:
+			var children []int
+			for _, set := range sets {
+				children = c.appendFieldSelectionSets(children, set, c.operation.FieldAliasOrNameBytes(ancestor.Ref))
+			}
+			sets = children
+		default:
+		}
+	}
+	return sets
+}
+
+func (c *nodeSelectionVisitor) appendFieldSelectionSets(sets []int, set int, responseKey ast.ByteSlice) []int {
+	for _, selectionRef := range c.operation.SelectionSets[set].SelectionRefs {
+		selection := c.operation.Selections[selectionRef]
+		switch selection.Kind {
+		case ast.SelectionKindField:
+			if fieldSet, ok := c.operation.FieldSelectionSet(selection.Ref); ok && bytes.Equal(c.operation.FieldAliasOrNameBytes(selection.Ref), responseKey) {
+				sets = append(sets, fieldSet)
+			}
+		case ast.SelectionKindInlineFragment:
+			if fragmentSet, ok := c.operation.InlineFragmentSelectionSet(selection.Ref); ok {
+				sets = c.appendFieldSelectionSets(sets, fragmentSet, responseKey)
+			}
+		default:
+		}
+	}
+	return sets
+}
+
+// overwritesKey reports whether a field that has the name of a key as its alias can be in the response before the key was read.
+func (c *nodeSelectionVisitor) overwritesKey(fieldRef int, key keyRequirements, source DSHash) bool {
+	if c.isLoadedBeforeDefer(fieldRef, key.deferInfo) {
+		return true
+	}
+	// A field with @requires needs another fetch first, which can load the alias. Only the fetch of the alias itself reads the key before.
+	isLoadedLater := func(ref int) bool { return ref != fieldRef && c.hasRequiresConfiguration(ref, key.targetDSHash) }
+	return slices.ContainsFunc(key.requestedByFieldRefs, isLoadedLater) ||
+		c.nodeSuggestions.IsSelectedOnDataSource(fieldRef, source) && !c.hasRequiresConfiguration(fieldRef, source)
+}
+
+func (c *nodeSelectionVisitor) hasRequiresConfiguration(fieldRef int, dsHash DSHash) bool {
+	return slices.ContainsFunc(c.fieldRequirementsConfigs[fieldIndexKey{fieldRef, dsHash}], func(config FederationFieldConfiguration) bool {
+		return config.FieldName != ""
+	})
+}
+
+// isLoadedBeforeDefer reports whether the fields of the defer are loaded after a field that is not a part of it.
+func (c *nodeSelectionVisitor) isLoadedBeforeDefer(fieldRef int, deferInfo *DeferInfo) bool {
+	if deferInfo == nil {
+		return false
+	}
+	deferID, _ := c.operation.FieldInternalDeferID(fieldRef)
+	return deferID != deferInfo.ID
+}
+
 func (c *nodeSelectionVisitor) processPendingFieldRequirements(selectionSetRef int) {
 	configs, hasSelectionSet := c.pendingFieldRequirements[selectionSetRef]
 	if !hasSelectionSet {
@@ -599,9 +664,13 @@ func (c *nodeSelectionVisitor) addFieldRequirementsToOperation(selectionSetRef i
 	typeName := c.walker.EnclosingTypeDefinition.NameString(c.definition)
 
 	input := &addRequiredFieldsConfiguration{
-		operation:                     c.operation,
-		definition:                    c.definition,
-		operationSelectionSetRef:      selectionSetRef,
+		operation:                c.operation,
+		definition:               c.definition,
+		operationSelectionSetRef: selectionSetRef,
+		objectSelectionSetRefs:   c.selectionSetsOfCurrentObject(),
+		overwritesResponseKey: func(fieldRef int) bool {
+			return c.isLoadedBeforeDefer(fieldRef, requirements.deferInfo) || !slices.Contains(requirements.requestedByFieldRefs, fieldRef)
+		},
 		isTypeNameForEntityInterface:  requirements.isTypenameForEntityInterface,
 		isKey:                         false,
 		allowTypename:                 false,
@@ -687,6 +756,7 @@ func (c *nodeSelectionVisitor) addKeyRequirementsToOperation(selectionSetRef int
 
 	var currentFieldRefs []int
 	var previousJump *KeyJump
+	var previousRemappedPaths map[string]string
 	for i, jump := range pendingKey.sc.Jumps {
 		allowTypeName := !dissalowTypeName && i == 0
 		lastJump := i == len(pendingKey.sc.Jumps)-1
@@ -695,6 +765,8 @@ func (c *nodeSelectionVisitor) addKeyRequirementsToOperation(selectionSetRef int
 			operation:                c.operation,
 			definition:               c.definition,
 			operationSelectionSetRef: selectionSetRef,
+			objectSelectionSetRefs:   c.selectionSetsOfCurrentObject(),
+			overwritesResponseKey:    func(fieldRef int) bool { return c.overwritesKey(fieldRef, pendingKey, jump.From) },
 			isKey:                    true,
 			allowTypename:            allowTypeName,
 			typeName:                 jump.TypeName,
@@ -732,7 +804,7 @@ func (c *nodeSelectionVisitor) addKeyRequirementsToOperation(selectionSetRef int
 				c.fieldRequirementsConfigs[fieldKey] = append(c.fieldRequirementsConfigs[fieldKey], FederationFieldConfiguration{
 					TypeName:      previousJump.TypeName,
 					SelectionSet:  previousJump.SelectionSet,
-					RemappedPaths: addFieldsResult.remappedPaths,
+					RemappedPaths: previousRemappedPaths,
 				})
 				for _, requiredFieldRef := range currentFieldRefs {
 					c.fieldDependencyKind[fieldDependencyKey{field: requestedByFieldRef, dependsOn: requiredFieldRef}] = fieldDependencyKindKey
@@ -792,6 +864,7 @@ func (c *nodeSelectionVisitor) addKeyRequirementsToOperation(selectionSetRef int
 		}
 
 		previousJump = &jump
+		previousRemappedPaths = addFieldsResult.remappedPaths
 	}
 
 	c.hasNewFields = true

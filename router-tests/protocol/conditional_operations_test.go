@@ -78,6 +78,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":false,"z":true}`,
 			expected:  `{"data":{"employee":{"hobbies":[{},{"employees":[{"isAvailable":false},{"isAvailable":false},{"isAvailable":false},{"isAvailable":false},{"isAvailable":false}]},{},{},{}]}}}`,
 		},
+		{
+			name:      "an alias has the name of the key that another subgraph needs",
+			query:     `query Employee { employee(id: 1) { id: tag isAvailable } }`,
+			variables: `{}`,
+			expected:  `{"data":{"employee":{"id":"","isAvailable":false}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
