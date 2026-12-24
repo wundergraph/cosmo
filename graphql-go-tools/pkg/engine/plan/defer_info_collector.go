@@ -124,6 +124,13 @@ func (c *deferInfoCollector) outermostListFieldIndex() int {
 	parentType := c.Walker.TypeDefinitions[0]
 	fieldIdx := -1
 	for _, ancestor := range c.Walker.Ancestors {
+		if ancestor.Kind == ast.NodeKindInlineFragment && c.operation.InlineFragmentHasTypeCondition(ancestor.Ref) {
+			fragmentType, ok := c.definition.NodeByName(c.operation.InlineFragmentTypeConditionName(ancestor.Ref))
+			if !ok {
+				return -1
+			}
+			parentType = fragmentType
+		}
 		if ancestor.Kind != ast.NodeKindField {
 			continue
 		}
