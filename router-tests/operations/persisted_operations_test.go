@@ -92,6 +92,31 @@ func TestPersistedOperation(t *testing.T) {
 	})
 }
 
+func TestPersistedOperationWithWrongNameFailsBeforeAndAfterItIsCached(t *testing.T) {
+	t.Parallel()
+
+	testenv.Run(t, &testenv.Config{}, func(t *testing.T, xEnv *testenv.Environment) {
+		header := make(http.Header)
+		header.Add("graphql-client-name", "my-client")
+		request := func(name string) string {
+			res, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+				OperationName: []byte(`"` + name + `"`),
+				Extensions:    []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "9015ddfadd802bb378a14e48cea51e9bf9a07c7f8a71d85c56d7b104fea84937"}}`),
+				Header:        header,
+			})
+			require.NoError(t, err)
+			return res.Body
+		}
+		const notFound = `{"errors":[{"message":"operation with name 'Missing' not found"}]}`
+		const employees = `{"data":{"employees":[{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":7},{"id":8},{"id":10},{"id":11},{"id":12}]}}`
+
+		require.Equal(t, notFound, request("Missing"))
+		require.Equal(t, employees, request("Employees"))
+		require.Equal(t, notFound, request("Missing"))
+		require.Equal(t, employees, request("Employees"))
+	})
+}
+
 func TestPersistedOperationPOExtensionNotTransmittedToSubgraph(t *testing.T) {
 	t.Parallel()
 

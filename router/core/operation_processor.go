@@ -547,6 +547,10 @@ func (o *OperationKit) FetchPersistedOperation(ctx context.Context, clientInfo *
 	}
 	fromCache, includeOperationName, err := o.loadPersistedOperationFromCache(clientInfo.Name)
 	if err != nil {
+		var requestErr *httpGraphqlError
+		if errors.As(err, &requestErr) {
+			return false, false, requestErr
+		}
 		return false, false, &httpGraphqlError{
 			statusCode: http.StatusInternalServerError,
 			message:    "error loading persisted operation from cache",
@@ -1478,6 +1482,14 @@ func (o *OperationKit) handleFoundPersistedOperationEntry(entry NormalizationCac
 	}
 	// Set the operation name
 	name := strings.Clone(o.kit.doc.OperationDefinitionNameString(o.operationDefinitionRef))
+	// The key of a document with one operation has no operation name, so a wrong name finds it too.
+	if requested := o.parsedOperation.Request.OperationName; requested != "" && requested != name {
+		return &httpGraphqlError{
+			message:    fmt.Sprintf("operation with name '%s' not found", requested),
+			statusCode: http.StatusOK,
+			kind:       errorKindInvalidOperationName,
+		}
+	}
 	if name == "" {
 		return nil
 	}
