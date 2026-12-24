@@ -158,13 +158,11 @@ func TestSubgraphTimeTracker(t *testing.T) {
 
 		var wg sync.WaitGroup
 		for range 50 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				end := Begin(ctx)
 				time.Sleep(time.Millisecond)
 				end()
-			}()
+			})
 		}
 		wg.Wait()
 
