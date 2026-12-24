@@ -204,9 +204,10 @@ func TestResponseStreams(t *testing.T) {
 	w.Flush()
 	require.Equal(t, okLine+"Content-Length: 5\r\n"+textType+"\r\n12", c.wire.String())
 	writeBody(t, w, "345")
-	require.Equal(t, 2, c.writes)
+	require.Equal(t, 1, c.writes)
 	require.True(t, w.Finish())
 	require.Equal(t, okLine+"Content-Length: 5\r\n"+textType+"\r\n12345", c.wire.String())
+	require.Equal(t, 2, c.writes)
 }
 
 func TestResponseLargeWrites(t *testing.T) {
@@ -235,14 +236,33 @@ func TestResponseLargeWrites(t *testing.T) {
 	writeBody(t, w, strings.Repeat("a", 2048))
 	require.Zero(t, c.writes)
 	writeBody(t, w, "b")
+	require.Zero(t, c.writes)
 	require.True(t, w.Finish())
 	require.Equal(t, okLine+textType+chunkedHeader+"\r\n801\r\n"+strings.Repeat("a", 2048)+"b\r\n0\r\n\r\n", c.wire.String())
+	require.Equal(t, 1, c.writes)
+
+	w, c = newWriter(t, &http.Request{})
+	writeBody(t, w, strings.Repeat("a", 2049))
+	require.Zero(t, c.writes)
+	w.Flush()
+	require.Equal(t, okLine+textType+chunkedHeader+"\r\n801\r\n"+strings.Repeat("a", 2049)+"\r\n", c.wire.String())
+	require.Equal(t, 1, c.writes)
+	require.True(t, w.Finish())
+
+	w, c = newWriter(t, &http.Request{})
+	w.Header().Set("Content-Length", "5000")
+	w.Flush()
+	body := strings.Repeat("c", 5000)
+	writeBody(t, w, body)
+	require.Equal(t, 2, c.writes)
+	require.Equal(t, okLine+"Content-Length: 5000\r\n\r\n"+body, c.wire.String())
+	require.True(t, w.Finish())
 }
 
 func TestResponseWriteFailure(t *testing.T) {
 	w, c := newWriter(t, &http.Request{})
 	c.err = io.ErrClosedPipe
-	n, err := w.Write(make([]byte, 2049))
+	n, err := w.Write(make([]byte, 4097))
 	require.Zero(t, n)
 	require.ErrorIs(t, err, c.err)
 	require.Zero(t, w.parts)

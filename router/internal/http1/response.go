@@ -17,6 +17,9 @@ import (
 // Response buffers small writes until the handler returns. A larger write
 // can travel with the headers in one writev without retaining the caller's data.
 type Response struct {
+	// OnWriteError, if set after Reset, runs when a write to the connection fails.
+	// Like net/http, the listener cancels the request then, even if the peer is still connected.
+	OnWriteError                            func()
 	stopping                                context.Context
 	onHijack                                func()
 	parts                                   [3][]byte
@@ -74,6 +77,7 @@ func (w *Response) WriteHeader(code int) {
 		w.wire.WriteString("\r\n")
 		_, w.err = w.conn.Write(w.wire.Bytes())
 		w.wire.Reset()
+		w.reportWriteError()
 		return
 	}
 
@@ -244,6 +248,14 @@ func (w *Response) send(p []byte, final bool) error {
 		}
 		w.wire.WriteString("\r\n")
 	}
+	// Like the standard server's connection buffer, hold small output until the handler returns or flushes.
+	if !final && len(p) > 0 && w.wire.Len()+len(p)+len(crlf) <= 4096 {
+		w.wire.Write(p)
+		if chunk {
+			w.wire.Write(crlf)
+		}
+		return nil
+	}
 	if len(p) > 0 && w.wire.Len() == 0 {
 		_, w.err = w.conn.Write(p)
 	} else if len(p) > 0 {
@@ -258,7 +270,14 @@ func (w *Response) send(p []byte, final bool) error {
 		_, w.err = w.conn.Write(w.wire.Bytes())
 	}
 	w.wire.Reset()
+	w.reportWriteError()
 	return w.err
+}
+
+func (w *Response) reportWriteError() {
+	if w.err != nil && w.OnWriteError != nil {
+		w.OnWriteError()
+	}
 }
 
 func (w *Response) FlushError() error { return w.send(nil, false) }
