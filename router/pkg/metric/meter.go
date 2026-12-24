@@ -45,6 +45,13 @@ var (
 		1500, 1750, 2000, 2250, 2500, 2750, 3000, 3500, 4000, 5000, 10000,
 	}
 
+	// 0ms-10s, finer than cloudOtelMsBucketsBounds below 100ms so that an
+	// overhead SLO threshold can sit on a bucket edge in the 10-50ms range.
+	routerOverheadMsBucketsBounds = []float64{
+		0, 1, 2, 3, 4, 5, 7, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 60,
+		75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 2500, 5000, 10000,
+	}
+
 	// Prometheus buckets with fewer buckets to reduce cardinality
 
 	promBytesBuckets = []float64{
@@ -446,6 +453,9 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 	msBucketHistogram := sdkmetric.AggregationExplicitBucketHistogram{
 		Boundaries: cloudOtelMsBucketsBounds,
 	}
+	routerOverheadBucketHistogram := sdkmetric.AggregationExplicitBucketHistogram{
+		Boundaries: routerOverheadMsBucketsBounds,
+	}
 	bytesBucketHistogram := sdkmetric.AggregationExplicitBucketHistogram{
 		Boundaries: cloudOtelBytesBucketBounds,
 	}
@@ -482,7 +492,9 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 		// Filter out attributes that match the excludeMetricAttributes regexes
 		s.AttributeFilter = attributeFilter
 
-		if i.Unit == unitBytes && i.Kind == sdkmetric.InstrumentKindHistogram {
+		if i.Name == RouterOverheadHistogram && i.Kind == sdkmetric.InstrumentKindHistogram {
+			s.Aggregation = routerOverheadBucketHistogram
+		} else if i.Unit == unitBytes && i.Kind == sdkmetric.InstrumentKindHistogram {
 			s.Aggregation = bytesBucketHistogram
 		} else if i.Unit == unitMilliseconds && i.Kind == sdkmetric.InstrumentKindHistogram {
 			s.Aggregation = msBucketHistogram

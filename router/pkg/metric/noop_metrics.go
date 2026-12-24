@@ -35,6 +35,10 @@ func (n NoopMetrics) MeasureLatency(ctx context.Context, latency time.Duration, 
 
 }
 
+func (n NoopMetrics) MeasureRouterOverhead(ctx context.Context, overhead time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
+
+}
+
 func (n NoopMetrics) MeasureRequestError(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
 
 }

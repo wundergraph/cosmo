@@ -45,6 +45,7 @@ func TestPrometheus(t *testing.T) {
 			TraceExporter:      exporter,
 			MetricReader:       metricReader,
 			PrometheusRegistry: promRegistry,
+			MetricOptions:      testenv.MetricOptions{EnablePrometheusRouterOverhead: true},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
 				Query: `query myQuery { employees { id } }`,
@@ -406,6 +407,11 @@ func TestPrometheus(t *testing.T) {
 					Value: new("employees"),
 				},
 			}, requestDurationMetrics[1].Label)
+
+			overhead := findMetricFamilyByName(mf, "router_overhead_duration_milliseconds")
+			require.Len(t, overhead.GetMetric(), 1)
+			require.Equal(t, requestDurationMetrics[0].Label, overhead.GetMetric()[0].Label)
+			require.Equal(t, uint64(1), overhead.GetMetric()[0].GetHistogram().GetSampleCount())
 
 			responseContentLength := findMetricFamilyByName(mf, "router_http_response_content_length_total")
 			responseContentLengthMetrics := responseContentLength.GetMetric()
