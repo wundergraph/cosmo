@@ -706,7 +706,8 @@ func (h *GraphQLHandler) writeError(ctx *resolve.Context, err error, res *resolv
 		}
 	case errorTypeUnauthorized:
 		response.Errors[0].Message = "Unauthorized"
-		if h.authorizer.HasResponseExtensionData(ctx) {
+		// A hook can return ErrUnauthorized even when the schema has no authorizer.
+		if h.authorizer != nil && h.authorizer.HasResponseExtensionData(ctx) {
 			buf := bytes.NewBuffer(make([]byte, 0, 1024))
 			err = h.authorizer.RenderResponseExtension(ctx, buf)
 			if err != nil {

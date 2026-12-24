@@ -78,7 +78,16 @@ type AddExprOpts struct {
 	attrAddFunc func(vals ...attribute.KeyValue)
 }
 
+func (r *attributeExpressions) hasExpressions() bool {
+	return r != nil && len(r.expressions) != 0
+}
+
 func setTelemetryAttributes(ctx context.Context, requestContext *requestContext, key expr.AttributeBucket) {
+	t := requestContext.telemetry
+	if !t.telemetryAttributeExpressions.hasExpressions() && !t.metricAttributeExpressions.hasExpressions() && !t.tracingAttributeExpressions.hasExpressions() {
+		return
+	}
+
 	currSpan := trace.SpanFromContext(ctx)
 	addExpressions(AddExprOpts{
 		logger:      requestContext.logger,

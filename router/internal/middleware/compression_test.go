@@ -158,3 +158,61 @@ func TestHandleCompression(t *testing.T) {
 		require.Equal(t, http.StatusOK, recorder.Code)
 	})
 }
+
+func TestHandleCompressionForwardsUnencodedJSON(t *testing.T) {
+	const payload = `{"query":"{ employee { id } }","variables":{"name":"<雪>&\""}}`
+	for _, tc := range []struct {
+		name     string
+		encoding []string
+	}{
+		{"missing header", nil},
+		{"empty header", []string{""}},
+		{"whitespace around an empty value", []string{" \t "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.encoding != nil {
+				req.Header["Content-Encoding"] = tc.encoding
+			}
+
+			calls := 0
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				require.Equal(t, http.Header{"Content-Type": {"application/json"}}, r.Header)
+				require.Equal(t, int64(len(payload)), r.ContentLength)
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Equal(t, payload, string(body))
+				w.WriteHeader(http.StatusNoContent)
+			})
+			rec := httptest.NewRecorder()
+			HandleCompression(zap.NewNop())(next).ServeHTTP(rec, req)
+			require.Equal(t, 1, calls)
+			require.Equal(t, http.StatusNoContent, rec.Code)
+		})
+	}
+}
+
+func TestHandleCompressionDoesNotAllocateForUnencodedRequests(t *testing.T) {
+	handler := HandleCompression(zap.NewNop())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ __typename }"}`))
+	rec := httptest.NewRecorder()
+	allocs := testing.AllocsPerRun(100, func() {
+		handler.ServeHTTP(rec, req)
+	})
+	require.Zero(t, allocs)
+}
+
+func BenchmarkHandleCompressionUnencoded(b *testing.B) {
+	handler := HandleCompression(zap.NewNop())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ __typename }"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		handler.ServeHTTP(rec, req)
+	}
+}

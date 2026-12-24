@@ -71,23 +71,18 @@ func GetClientDetails(r *http.Request, clientHeader config.ClientHeader) (string
 	return clientName, clientVersion
 }
 
-// AttachErrToSpan attaches an error to a span if it is not nil.
-// If called multiple times, every error will be attached.
+// AttachErrToSpan records each error on a recording span.
 func AttachErrToSpan(span trace.Span, err error) {
-	if err != nil {
-		SetSanitizedSpanStatus(span, codes.Error, err.Error())
-		span.SetAttributes(rotel.WgRequestError.Bool(true))
-		span.RecordError(err)
+	if err == nil || span == nil || !span.IsRecording() {
+		return
 	}
+	SetSanitizedSpanStatus(span, codes.Error, err.Error())
+	span.SetAttributes(rotel.WgRequestError.Bool(true))
+	span.RecordError(err)
 }
 
 func AttachErrToSpanFromContext(ctx context.Context, err error) {
-	span := trace.SpanFromContext(ctx)
-	if err != nil {
-		SetSanitizedSpanStatus(span, codes.Error, err.Error())
-		span.SetAttributes(rotel.WgRequestError.Bool(true))
-		span.RecordError(err)
-	}
+	AttachErrToSpan(trace.SpanFromContext(ctx), err)
 }
 
 func SetSanitizedSpanStatus(span trace.Span, code codes.Code, description string) {
