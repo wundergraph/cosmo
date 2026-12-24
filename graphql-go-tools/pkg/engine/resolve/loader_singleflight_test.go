@@ -59,7 +59,8 @@ func TestSingleFlightParallelFailure(t *testing.T) {
 
 		close(fail)
 		require.ErrorIs(t, <-first, io.ErrUnexpectedEOF)
-		require.ErrorIs(t, leader.subgraphErrors["source1"], context.Canceled)
+		require.Equal(t, map[int]struct{}{1: {}}, leader.erroredFetchIDs)
+		require.Empty(t, leader.subgraphErrors)
 		require.NoError(t, leader.ctx.Context().Err())
 		require.NoError(t, <-second)
 		require.Empty(t, follower.subgraphErrors)
