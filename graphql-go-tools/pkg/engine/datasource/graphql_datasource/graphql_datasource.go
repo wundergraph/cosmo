@@ -887,6 +887,16 @@ func (p *Planner[T]) EnterInlineFragment(ref int) {
 			onTypeName = []byte(newName)
 		}
 
+		if bytes.Equal(typeCondition, p.visitor.Definition.Index.QueryTypeName) {
+			// the subgraph can have another name for its query type, e.g. schema { query: Queries }
+			schema, err := p.config.UpstreamSchema()
+			if err != nil {
+				p.stopWithError(errors.WithStack(fmt.Errorf("EnterInlineFragment: failed to read upstream schema: %w", err)))
+				return
+			}
+			onTypeName = schema.Index.QueryTypeName
+		}
+
 		fragmentTypeRef := p.upstreamOperation.AddNamedType(onTypeName)
 
 		p.upstreamOperation.InlineFragments[inlineFragmentRef].TypeCondition.Type = fragmentTypeRef
