@@ -25,7 +25,7 @@ func extractVariablesDefaultValue(walker *astvisitor.Walker) *variablesDefaultVa
 }
 
 type variablesDefaultValueExtractionVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition                             *ast.Document
 	importer                                          astimport.Importer
@@ -38,10 +38,10 @@ func (v *variablesDefaultValueExtractionVisitor) EnterArgument(ref int) {
 	// variable could be used in directive argument which requires non-null type
 	// in case such variable has default value and not of non-null type, we need to make it non-null
 
-	if len(v.Ancestors) == 0 || v.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
+	if len(v.Walker.Ancestors) == 0 || v.Walker.Ancestors[0].Kind != ast.NodeKindOperationDefinition {
 		return
 	}
-	if v.Ancestors[len(v.Ancestors)-1].Kind != ast.NodeKindDirective {
+	if v.Walker.Ancestors[len(v.Walker.Ancestors)-1].Kind != ast.NodeKindDirective {
 		return // skip non directives
 	}
 
@@ -60,7 +60,7 @@ func (v *variablesDefaultValueExtractionVisitor) EnterArgument(ref int) {
 func (v *variablesDefaultValueExtractionVisitor) EnterField(ref int) {
 	// find field definition from document
 	fieldName := v.operation.FieldNameBytes(ref)
-	fieldDefRef, ok := v.definition.NodeFieldDefinitionByName(v.EnclosingTypeDefinition, fieldName)
+	fieldDefRef, ok := v.definition.NodeFieldDefinitionByName(v.Walker.EnclosingTypeDefinition, fieldName)
 	if !ok {
 		return
 	}
@@ -116,8 +116,7 @@ func (v *variablesDefaultValueExtractionVisitor) EnterVariableDefinition(ref int
 	}
 
 	v.operation.Input.Variables, err = sjson.SetRawBytes(v.operation.Input.Variables, variableName, valueBytes)
-	if err != nil {
-		v.StopWithInternalErr(err)
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 }

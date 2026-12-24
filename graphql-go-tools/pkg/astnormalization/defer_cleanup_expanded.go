@@ -16,12 +16,12 @@ func CleanupExpandedDefers(operation, definition *ast.Document, canMergeDefers f
 	inlineSelectionsFromInlineFragments(&inline)
 
 	merge := astvisitor.NewWalkerWithID(8, "MergeExpandedDefers")
-	mergeVisitor := &inlineFragmentSelectionMergeVisitor{Walker: &merge, adjacentInlineFragmentsOnly: true, canMergeDefers: canMergeDefers}
+	mergeVisitor := &inlineFragmentSelectionMergeVisitor{adjacentInlineFragmentsOnly: true, canMergeDefers: canMergeDefers}
 	merge.RegisterEnterDocumentVisitor(mergeVisitor)
 	merge.RegisterEnterSelectionSetVisitor(mergeVisitor)
 
 	deduplicate := astvisitor.NewWalkerWithID(8, "DeduplicateExpandedDefers")
-	deduplicateVisitor := &deduplicateFieldsVisitor{Walker: &deduplicate, canMergeDefers: canMergeDefers}
+	deduplicateVisitor := &deduplicateFieldsVisitor{canMergeDefers: canMergeDefers}
 	deduplicate.RegisterEnterDocumentVisitor(deduplicateVisitor)
 	deduplicate.RegisterEnterSelectionSetVisitor(deduplicateVisitor)
 

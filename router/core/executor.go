@@ -109,6 +109,7 @@ func (b *ExecutorConfigurationBuilder) Build(ctx context.Context, opts *Executor
 		InboundRequestDeduplicationShardCount:  shards,
 		SubgraphRequestDeduplicationShardCount: shards,
 		AllowCustomExtensionProperties:         opts.RouterEngineConfig.SubgraphExtensionPropagation.Enabled,
+		EnableEntityReuse:                      opts.RouterEngineConfig.Execution.EnableEntityReuse,
 	}
 
 	if opts.ApolloCompatibilityFlags.ValueCompletion.Enabled {

@@ -2320,6 +2320,7 @@ Configure the GraphQL Execution Engine of the Router.
 | Environment Variable                                          | YAML                                                   | Required               | Description                                                                                                                                                                                                                                                                                                                                 | Default Value |
 |---------------------------------------------------------------|--------------------------------------------------------|------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
 | ENGINE_ENABLE_SINGLE_FLIGHT                                   | enable_single_flight                                   | <Icon icon="square" /> | Deduplicate exactly the same in-flight origin request                                                                                                                                                                                                                                                                                       | true          |
+| ENGINE_ENABLE_DIRECT_HTTP1_SUBGRAPHS                          | enable_direct_http1_subgraphs                          | <Icon icon="square" /> | Use direct HTTP/1.1 connections for eligible plain HTTP subgraph requests.                                                                                                                                                                                                                                                                  | false         |
 | ENGINE_ENABLE_REQUEST_TRACING                                 | enable_request_tracing                                 | <Icon icon="square" /> | Enable [Advanced Request Tracing (ART)](/router/advanced-request-tracing-art)This config is not correlated to OTEL tracing.                                                                                                                                                                                                                 | true          |
 | ENGINE_ENABLE_EXECUTION_PLAN_CACHE_RESPONSE_HEADER            | enable_execution_plan_cache_response_header            | <Icon icon="square" /> | **Deprecated**, use ["enable_cache_response_headers"](/router/configuration#debug-configuration) instead. When enabled, the Router sets the response Header "X-WG-Execution-Plan-Cache" to "HIT" or "MISS"                                                                                                                                  | false         |
 | ENGINE_MAX_CONCURRENT_RESOLVERS                               | max_concurrent_resolvers                               | <Icon icon="square" /> | Use this to limit the concurrency in the GraphQL Engine. A high number will lead to more memory usage. A number too low will slow down your Router.                                                                                                                                                                                         | 32            |
@@ -2354,6 +2355,7 @@ Configure the GraphQL Execution Engine of the Router.
 | ENGINE_ENABLE_DEFER                                           | enable_defer                                           | <Icon icon="square" /> | Enables support for the [`@defer`](/router/defer) directive, allowing clients to defer parts of a query so that the initial response is returned faster and deferred fields are streamed incrementally.                                                                                                                                      | false         |
 | ENGINE_ENABLE_CONDITIONAL_PLANNING | enable_conditional_planning | <Icon icon="square" /> | Keeps `@skip`, `@include` and `@defer` conditions in the query plan, so one cached plan serves every combination of their variables. The router skips fetches that no active field needs. Set to `false` to plan each combination separately. | true |
 | ENGINE_ENABLE_MULTI_FETCH                                     | enable_multi_fetch                                     | <Icon icon="square" /> | Merges entity fetches that target the same subgraph and execute at the same point in the query plan into a single request with aliased `_entities` fields. This reduces the number of requests sent to subgraphs.                                                                                                                           | true          |
+| ENGINE_ENABLE_ENTITY_REUSE                                    | enable_entity_reuse                                    | <Icon icon="square" /> | Reuses matching `_entities` results within one query. Rules on subgraph responses (`headers.all.response`, `headers.subgraphs.*.response` or `cache_control_policy`) disable reuse. Router response expressions (`headers.router.response`) do not. See [Entity reuse](/router/request-deduplication#entity-reuse-within-a-query).          | false         |
 | ENGINE_ENABLE_SCHEDULE_FETCHES                                | enable_schedule_fetches                                | <Icon icon="square" /> | Replaces the wave-based fetch execution with a dependency-aware fetch scheduler. Independent fetch chains progress as soon as their own dependencies complete, instead of waiting for the slowest fetch in each wave.                                                                                                                       | true          |
 | ENGINE_ENABLE_GRPC_WIRE_ENCODING                              | enable_grpc_wire_encoding                              | <Icon icon="square" /> | Encodes request messages for [gRPC services and router plugins](/router/gRPC/concepts) directly to the protobuf wire format. This is faster and uses less memory, because the router does not build a dynamic protobuf message for each request. Set to `false` to build request messages with protoreflect instead. Use this only as a fallback if a gRPC subgraph receives an incorrect request with wire encoding. | true          |
 | ENGINE_RELAX_SUBGRAPH_OPERATION_FIELD_SELECTION_MERGING_NULLABILITY | relax_subgraph_operation_field_selection_merging_nullability | <Icon icon="square" /> | Relaxes nullability validation for [field selection merging](/router/relaxed-field-selection-merging-nullability) across union member types.                                                                                                                                                                                    | false         |
@@ -2363,6 +2365,30 @@ Configure the GraphQL Execution Engine of the Router.
   If you're upgrading from a previous release and set `websocket_client_read_timeout`, `websocket_client_poll_timeout`, `websocket_client_conn_buffer_size`, `websocket_client_frame_timeout`, or `websocket_client_write_timeout`, see the [subscriptions overhaul migration guide](/router/subscriptions-migration). Several of these were removed and one (`websocket_client_write_timeout`) kept its name but changed scope.
 </Note>
 
+### Direct HTTP/1.1 subgraph requests
+
+Set `engine.enable_direct_http1_subgraphs` to `true` to reuse direct connections for eligible plain HTTP requests. At startup, the router logs the first blocking setting once per affected transport. An empty `subgraph` field identifies the default transport. The router logs a router-wide blocker separately and omits the `subgraph` field.
+
+These settings keep all subgraphs on the standard transport.
+
+- `telemetry.tracing.enabled`, `telemetry.tracing.propagation`, or a global trace propagator.
+- `telemetry.metrics.otlp.enabled`, `telemetry.metrics.otlp.connection_stats`, or `telemetry.metrics.otlp.network.enabled`.
+- `telemetry.metrics.prometheus.enabled`, `telemetry.metrics.prometheus.connection_stats`, or `telemetry.metrics.prometheus.network.enabled`.
+- `access_logs.subgraphs.enabled`, subgraph trace expressions, or module origin handlers.
+- `traffic_shaping.all.retry.enabled`, `traffic_shaping.all.circuit_breaker.enabled`, or an active `traffic_shaping.subgraphs.<name>.circuit_breaker.enabled`.
+- `localhost_fallback_inside_docker` when running inside Docker.
+
+A proxy or client TLS configuration (`tls.client.all` or `tls.client.subgraphs.<name>`) also requires the standard transport for affected requests. The router also uses the standard transport in the following cases. Check both the global settings and any `traffic_shaping.subgraphs.<name>` overrides.
+
+- `traffic_shaping.all.max_conns_per_host` or `traffic_shaping.all.max_idle_conns` is nonzero, or `traffic_shaping.all.max_idle_conns_per_host` is outside 0–128.
+- `traffic_shaping.all.dial_timeout` differs from 30s, `traffic_shaping.all.keep_alive_probe_interval` differs from 30s, `traffic_shaping.all.tls_handshake_timeout` differs from 10s, or `traffic_shaping.all.keep_alive_idle_timeout` is nonpositive.
+
+Each graph mux, including each feature-flag mux, has its own direct connection pool per eligible transport. Account for the per-host idle limit separately for each pool and for the standard transport.
+
+A direct request writes its whole body before it reads the response. If a subgraph answers a large request early and closes the connection, for example with the status `413`, the router can report a failed fetch instead of the response of the subgraph. A subgraph that sends a large response before it has read a large request can block until the request timeout. The standard transport reads while it writes and usually returns the response.
+
+Requests that the direct client does not support use the standard transport, for example file uploads, `https` URLs and requests with [Advanced Request Tracing](/router/advanced-request-tracing-art).
+
 ### Example YAML config:
 
 
@@ -2371,6 +2397,7 @@ version: "1"
 
 engine:
   enable_single_flight: true
+  enable_direct_http1_subgraphs: false
   enable_request_tracing: true
   max_concurrent_resolvers: 32
   # Server-side WebSocket handler (router accepting clients)
@@ -2398,6 +2425,7 @@ engine:
   enable_subgraph_fetch_operation_name: true
   subscription_fetch_timeout: 30s
   enable_multi_fetch: true
+  enable_entity_reuse: false
   enable_schedule_fetches: true
   enable_conditional_planning: true
   enable_grpc_wire_encoding: true

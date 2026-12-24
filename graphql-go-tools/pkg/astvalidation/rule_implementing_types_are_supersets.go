@@ -21,7 +21,7 @@ func ImplementingTypesAreSupersets() Rule {
 }
 
 type implementingTypesAreSupersetsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition                           *ast.Document
 	implementingTypesWithFields          map[string][]string
@@ -81,14 +81,14 @@ func (v *implementingTypesAreSupersetsVisitor) LeaveDocument(operation, definiti
 			}
 
 			if !typeNameHasFields && len(interfaceFieldRefs) > 0 {
-				v.Report.AddExternalError(operationreport.ErrImplementingTypeDoesNotHaveFields([]byte(typeName)))
+				v.Walker.Report.AddExternalError(operationreport.ErrImplementingTypeDoesNotHaveFields([]byte(typeName)))
 				continue
 			}
 
 			for j := 0; j < len(interfaceFieldRefs); j++ {
 				interfaceFieldName := v.definition.FieldDefinitionNameString(interfaceFieldRefs[j])
 				if existsOnType := typeNameFieldsLookupMap[interfaceFieldName]; !existsOnType {
-					v.Report.AddExternalError(operationreport.ErrTypeDoesNotImplementFieldFromInterface(
+					v.Walker.Report.AddExternalError(operationreport.ErrTypeDoesNotImplementFieldFromInterface(
 						[]byte(typeName),
 						[]byte(interfacesNames[i]),
 						[]byte(interfaceFieldName),

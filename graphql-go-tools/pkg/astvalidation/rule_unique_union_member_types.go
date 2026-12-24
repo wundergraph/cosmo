@@ -11,7 +11,7 @@ import (
 type hashedMembers map[uint64]bool
 
 type uniqueUnionMemberTypesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition       *ast.Document
 	currentUnionName ast.ByteSlice
@@ -85,7 +85,7 @@ func (u *uniqueUnionMemberTypesVisitor) checkMemberName(memberName ast.ByteSlice
 	}
 
 	if memberNames[memberNameHash] {
-		u.Report.AddExternalError(operationreport.ErrUnionMembersMustBeUnique(u.currentUnionName, memberName))
+		u.Walker.Report.AddExternalError(operationreport.ErrUnionMembersMustBeUnique(u.currentUnionName, memberName))
 		return
 	}
 

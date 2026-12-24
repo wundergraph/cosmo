@@ -3,13 +3,17 @@ package core
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/wundergraph/cosmo/router/internal/circuit"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/internal/traceclient"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
+	globalotel "go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 
 	otelmetric "go.opentelemetry.io/otel/metric"
@@ -183,7 +187,153 @@ func (ct *CustomTransport) RoundTrip(req *http.Request) (resp *http.Response, er
 	return resp, err
 }
 
+// Keep the full RoundTripper chain for requests the engine declines before sending.
+type directSubgraphTransport struct {
+	http.RoundTripper
+	httpclient.DirectHTTP1Doer
+}
+
+// Only transports built by the graph server can opt in. Each mux retains its pools
+// across reloads until the last server using that mux shuts it down.
+type directTransports map[*http.Transport]*httpclient.DirectHTTP1Transport
+
+func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphLogging bool) directTransports {
+	if !s.engineExecutionConfiguration.EnableDirectHTTP1Subgraphs {
+		return nil
+	}
+
+	// A later mux can have a router-wide blocker even if the default
+	// transport already reported its own setting.
+	const routerWide = "*"
+	logFallback := func(key, setting string) {
+		if _, logged := s.directFallbackLogged.LoadOrStore(key, true); logged {
+			return
+		}
+		fields := []zap.Field{zap.String("setting", setting)}
+		if key != routerWide {
+			fields = append(fields, zap.String("subgraph", key))
+		}
+		opts.Logger.Info("Using standard HTTP transport for subgraph requests", fields...)
+	}
+	if setting := s.directHTTP1Blocker(opts, subgraphLogging, docker.Inside()); setting != "" {
+		logFallback(routerWide, setting)
+		return nil
+	}
+
+	all := opts.SubgraphTransportOptions
+	pools := make(directTransports)
+	add := func(name string, base *http.Transport, settings *TransportRequestOptions) {
+		if setting := s.directTransportBlocker(name, base, settings); setting != "" {
+			logFallback(name, setting)
+			return
+		}
+		pools[base] = httpclient.NewDirectHTTP1Transport(nil, httpclient.DirectHTTP1Config{
+			IdleConnTimeout:       base.IdleConnTimeout,
+			ResponseHeaderTimeout: base.ResponseHeaderTimeout,
+			MaxIdleConnsPerHost:   base.MaxIdleConnsPerHost,
+		})
+	}
+	add("", s.baseTransport, all.TransportRequestOptions)
+	for name, base := range s.subgraphTransports {
+		settings := all.SubgraphMap[name]
+		if settings == nil {
+			// A TLS-only override inherits the default transport settings.
+			settings = all.TransportRequestOptions
+		}
+		add(name, base, settings)
+	}
+	return pools
+}
+
+func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging, insideDocker bool) string {
+	_, noop := opts.MetricStore.(*metric.NoopMetrics)
+	switch {
+	case s.traceConfig.Enabled:
+		return "telemetry.tracing.enabled"
+	case opts.TracePropagators != nil:
+		return "telemetry.tracing.propagation"
+	case len(globalotel.GetTextMapPropagator().Fields()) != 0:
+		return "global trace propagator"
+	case !noop:
+		if s.metricConfig.OpenTelemetry.Enabled {
+			return "telemetry.metrics.otlp.enabled"
+		}
+		if s.metricConfig.Prometheus.Enabled {
+			return "telemetry.metrics.prometheus.enabled"
+		}
+		return "custom metric store"
+	case subgraphLogging:
+		return "access_logs.subgraphs.enabled"
+	case opts.EnableTraceClient:
+		switch {
+		case s.metricConfig.OpenTelemetry.ConnectionStats:
+			return "telemetry.metrics.otlp.connection_stats"
+		case s.metricConfig.Prometheus.ConnectionStats:
+			return "telemetry.metrics.prometheus.connection_stats"
+		case s.metricConfig.OpenTelemetry.NetworkStats:
+			return "telemetry.metrics.otlp.network.enabled"
+		case s.metricConfig.Prometheus.NetworkStats:
+			return "telemetry.metrics.prometheus.network.enabled"
+		}
+		return "subgraph trace expressions"
+	case opts.RetryOptions.Enabled:
+		return "traffic_shaping.all.retry.enabled"
+	case opts.CircuitBreaker.HasCircuits():
+		if cb := s.subgraphCircuitBreakerOptions; cb != nil && !cb.CircuitBreaker.Enabled {
+			for _, name := range slices.Sorted(maps.Keys(cb.SubgraphMap)) {
+				if opts.CircuitBreaker.GetCircuitBreaker(name) != nil {
+					return "traffic_shaping.subgraphs." + name + ".circuit_breaker.enabled"
+				}
+			}
+		}
+		return "traffic_shaping.all.circuit_breaker.enabled"
+	case opts.LocalhostFallbackInsideDocker && insideDocker:
+		return "localhost_fallback_inside_docker"
+	case len(opts.PreHandlers) != 0 || len(opts.PostHandlers) != 0:
+		return "module origin handlers"
+	}
+	return ""
+}
+
+func (s *graphServer) directTransportBlocker(name string, base *http.Transport, opts *TransportRequestOptions) string {
+	rule, configured := s.subgraphTransportRules[name]
+	setting := func(key string, overridden bool) string {
+		if name == "" || (configured && !overridden) {
+			return "traffic_shaping.all." + key
+		}
+		return "traffic_shaping.subgraphs." + name + "." + key
+	}
+
+	// The engine uses a fixed dialer. Separate direct and fallback pools cannot
+	// enforce a shared connection limit or a cross-host idle limit.
+	switch {
+	case base.Proxy != nil:
+		return "proxy"
+	case base.TLSClientConfig != nil:
+		if _, ok := s.tls.settings.Client.Subgraphs[name]; ok {
+			return "tls.client.subgraphs." + name
+		}
+		return "tls.client.all"
+	case opts.DialTimeout != 30*time.Second:
+		return setting("dial_timeout", rule.DialTimeout != nil)
+	case opts.KeepAliveProbeInterval != 30*time.Second:
+		return setting("keep_alive_probe_interval", rule.KeepAliveProbeInterval != nil)
+	case base.TLSHandshakeTimeout != 10*time.Second:
+		return setting("tls_handshake_timeout", rule.TLSHandshakeTimeout != nil)
+	case base.MaxConnsPerHost != 0:
+		return setting("max_conns_per_host", rule.MaxConnsPerHost != nil)
+	case base.MaxIdleConns != 0:
+		return setting("max_idle_conns", rule.MaxIdleConns != nil)
+	case base.IdleConnTimeout <= 0:
+		return setting("keep_alive_idle_timeout", rule.KeepAliveIdleTimeout != nil)
+	case base.MaxIdleConnsPerHost < 0 || base.MaxIdleConnsPerHost > 128:
+		return setting("max_idle_conns_per_host", rule.MaxIdleConnsPerHost != nil)
+	}
+	return ""
+}
+
 type TransportFactory struct {
+	directTransports              directTransports
 	preHandlers                   []TransportPreHandler
 	postHandlers                  []TransportPostHandler
 	retryOptions                  retrytransport.RetryOptions
@@ -201,6 +351,7 @@ type TransportFactory struct {
 var _ ApiTransportFactory = TransportFactory{}
 
 type TransportOptions struct {
+	directTransports              directTransports
 	PreHandlers                   []TransportPreHandler
 	PostHandlers                  []TransportPostHandler
 	SubgraphTransportOptions      *SubgraphTransportOptions
@@ -231,6 +382,7 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 		spanNameFormatter = DefaultSpanNameFormatter
 	}
 	return &TransportFactory{
+		directTransports:              opts.directTransports,
 		preHandlers:                   opts.PreHandlers,
 		postHandlers:                  opts.PostHandlers,
 		retryOptions:                  opts.RetryOptions,
@@ -296,6 +448,11 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 	tp.postHandlers = t.postHandlers
 	tp.logger = t.logger
 
+	if base, ok := baseTransport.(*http.Transport); ok {
+		if direct := t.directTransports[base]; direct != nil {
+			return &directSubgraphTransport{RoundTripper: tp, DirectHTTP1Doer: direct}
+		}
+	}
 	return tp
 }
 

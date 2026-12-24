@@ -82,7 +82,7 @@ func (n *nestedDepthCalc) depthForFragment(name ast.ByteSlice) int {
 }
 
 type fragmentSpreadDepthVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation  *ast.Document
 	definition *ast.Document
@@ -93,13 +93,13 @@ func (r *fragmentSpreadDepthVisitor) EnterFragmentSpread(ref int) {
 
 	depth := Depth{
 		SpreadRef:  ref,
-		Depth:      r.Depth,
+		Depth:      r.Walker.Depth,
 		SpreadName: r.operation.FragmentSpreadNameBytes(ref),
 	}
 
-	if r.Ancestors[0].Kind == ast.NodeKindFragmentDefinition {
+	if r.Walker.Ancestors[0].Kind == ast.NodeKindFragmentDefinition {
 		depth.isNested = true
-		depth.parentFragmentName = r.operation.FragmentDefinitionNameBytes(r.Ancestors[0].Ref)
+		depth.parentFragmentName = r.operation.FragmentDefinitionNameBytes(r.Walker.Ancestors[0].Ref)
 	}
 
 	*r.depths = append(*r.depths, depth)

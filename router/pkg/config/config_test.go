@@ -354,6 +354,32 @@ poll_interval: 11s
 	require.Equal(t, time.Second*11, cfg.Config.PollInterval)
 }
 
+func TestEntityReuseConfig(t *testing.T) {
+	const base = `
+version: "1"
+router_config_path: "config.json"
+`
+	for _, tc := range []struct {
+		name string
+		yaml string
+		env  string
+		want bool
+	}{
+		{name: "entity reuse is disabled by default"},
+		{name: "YAML enables entity reuse", yaml: "engine:\n  enable_entity_reuse: true", want: true},
+		{name: "the environment variable enables entity reuse", env: "true", want: true},
+		{name: "YAML can disable entity reuse enabled by the environment", yaml: "engine:\n  enable_entity_reuse: false", env: "true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ENGINE_ENABLE_ENTITY_REUSE", tc.env)
+			f := createTempFileFromFixture(t, base+tc.yaml)
+			cfg, err := LoadConfig([]string{f})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.Config.EngineExecutionConfiguration.EnableEntityReuse)
+		})
+	}
+}
+
 func TestForceUnauthenticatedRequestTracingConfigLoading(t *testing.T) {
 	t.Run("defaults to false", func(t *testing.T) {
 		t.Parallel()

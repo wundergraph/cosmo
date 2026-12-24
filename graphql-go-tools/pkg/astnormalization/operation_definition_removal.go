@@ -17,7 +17,7 @@ func removeOperationDefinitions(walker *astvisitor.Walker) *removeOperationDefin
 }
 
 type removeOperationDefinitionsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation          *ast.Document
 	operationName      []byte

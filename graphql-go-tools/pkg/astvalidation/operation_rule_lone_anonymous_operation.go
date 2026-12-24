@@ -14,7 +14,7 @@ func LoneAnonymousOperation() Rule {
 }
 
 type loneAnonymousOperationVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 }
 
 func (l *loneAnonymousOperationVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -24,7 +24,7 @@ func (l *loneAnonymousOperationVisitor) EnterDocument(operation, definition *ast
 
 	for i := range operation.OperationDefinitions {
 		if operation.OperationDefinitions[i].Name.Length() == 0 {
-			l.StopWithExternalErr(operationreport.ErrAnonymousOperationMustBeTheOnlyOperationInDocument())
+			l.Walker.StopWithExternalErr(operationreport.ErrAnonymousOperationMustBeTheOnlyOperationInDocument())
 			return
 		}
 	}

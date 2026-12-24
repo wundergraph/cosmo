@@ -37,7 +37,7 @@ func deferStreamOnValidOperations(ignoreVariableValues bool) Rule {
 }
 
 type deferStreamOnValidOpsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	currentOperationType  ast.OperationType
@@ -81,7 +81,7 @@ func (d *deferStreamOnValidOpsVisitor) EnterDirective(ref int) {
 
 	// The walker can visit a fragment definition before the operation, so the message does not read currentOperationType.
 	if d.isRootSelection(d.definition.Index.MutationTypeName) {
-		d.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveNotAllowedOnRootField(
+		d.Walker.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveNotAllowedOnRootField(
 			directiveName,
 			ast.OperationTypeMutation.Name(),
 			directivePosition,
@@ -92,7 +92,7 @@ func (d *deferStreamOnValidOpsVisitor) EnterDirective(ref int) {
 	if d.isRootSelection(d.definition.Index.SubscriptionTypeName) ||
 		(d.currentOperationType == ast.OperationTypeSubscription &&
 			d.isNestedSubscriptionDeferEnabled(ref, directiveName)) {
-		d.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveNotAllowedOnSubs(
+		d.Walker.StopWithExternalErr(operationreport.ErrDeferStreamDirectiveNotAllowedOnSubs(
 			directiveName,
 			directivePosition,
 		))
@@ -124,7 +124,7 @@ func (d *deferStreamOnValidOpsVisitor) isNestedSubscriptionDeferEnabled(directiv
 }
 
 func (d *deferStreamOnValidOpsVisitor) hasConditionalAncestor() bool {
-	for _, anc := range d.Ancestors {
+	for _, anc := range d.Walker.Ancestors {
 		var dirs ast.DirectiveList
 		switch anc.Kind {
 		case ast.NodeKindField:
@@ -154,12 +154,12 @@ func (d *deferStreamOnValidOpsVisitor) hasConditionalAncestor() bool {
 // The walker pushes the type of a field or of a typed inline fragment before it walks the directives of that node.
 // For these nodes the parent type is one entry lower in TypeDefinitions.
 func (d *deferStreamOnValidOpsVisitor) isRootSelection(rootTypeName ast.ByteSlice) bool {
-	if len(d.Ancestors) == 0 {
+	if len(d.Walker.Ancestors) == 0 {
 		return false
 	}
 
-	typeDefinitions := d.TypeDefinitions
-	switch location := d.Ancestors[len(d.Ancestors)-1]; location.Kind {
+	typeDefinitions := d.Walker.TypeDefinitions
+	switch location := d.Walker.Ancestors[len(d.Walker.Ancestors)-1]; location.Kind {
 	case ast.NodeKindField:
 		typeDefinitions = typeDefinitions[:len(typeDefinitions)-1]
 	case ast.NodeKindInlineFragment:

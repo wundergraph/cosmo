@@ -20,7 +20,6 @@ func mergeInlineFragmentSelections(walker *astvisitor.Walker) {
 // so intervening selections are never reordered.
 func mergeInlineFragmentSelectionsWithOptions(walker *astvisitor.Walker, adjacentInlineFragmentsOnly bool) {
 	visitor := inlineFragmentSelectionMergeVisitor{
-		Walker:                      walker,
 		adjacentInlineFragmentsOnly: adjacentInlineFragmentsOnly,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -28,8 +27,6 @@ func mergeInlineFragmentSelectionsWithOptions(walker *astvisitor.Walker, adjacen
 }
 
 type inlineFragmentSelectionMergeVisitor struct {
-	*astvisitor.Walker
-
 	operation                   *ast.Document
 	adjacentInlineFragmentsOnly bool
 	// canMergeDefers decides whether two fields of different defers may become one. Without it, they may.

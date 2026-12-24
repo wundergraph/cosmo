@@ -57,7 +57,7 @@ func inputCoercionForList(walker *astvisitor.Walker) {
 }
 
 type inputCoercionForListVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation              *ast.Document
 	definition             *ast.Document
@@ -109,8 +109,7 @@ func (i *inputCoercionForListVisitor) EnterVariableDefinition(ref int) {
 		// there is no need for coercion. Stop the operation
 		return
 	}
-	if err != nil {
-		i.StopWithInternalErr(err)
+	if i.Walker.HandleInternalErr(err) {
 		return
 	}
 
@@ -266,16 +265,13 @@ func (i *inputCoercionForListVisitor) walkJsonObject(inputObjDefTypeRef int, dat
 		return nil
 
 	})
-	if err != nil {
-		i.StopWithInternalErr(err)
-	}
+	i.Walker.HandleInternalErr(err)
 }
 
 func (i *inputCoercionForListVisitor) walkJsonArray(document *ast.Document, listItemTypeRef int, data []byte) {
 	index := -1
 	_, err := jsonparser.ArrayEach(data, func(value []byte, dataType jsonparser.ValueType, offset int, cbErr error) {
-		if cbErr != nil {
-			i.StopWithInternalErr(cbErr)
+		if i.Walker.HandleInternalErr(cbErr) {
 			return
 		}
 		index++
@@ -295,10 +291,7 @@ func (i *inputCoercionForListVisitor) walkJsonArray(document *ast.Document, list
 		}
 	})
 
-	if err != nil {
-		i.StopWithInternalErr(err)
-	}
-
+	i.Walker.HandleInternalErr(err)
 }
 
 func (i *inputCoercionForListVisitor) processTypeKindNamed(document *ast.Document, typeRef int, value []byte, dataType jsonparser.ValueType) {
@@ -339,13 +332,11 @@ func (i *inputCoercionForListVisitor) processTypeKindList(document *ast.Document
 	nestingDepth := i.calculateNestingDepth(document, typeRef)
 
 	data, err := i.makeJSONArray(nestingDepth, value, dataType)
-	if err != nil {
-		i.StopWithInternalErr(err)
+	if i.Walker.HandleInternalErr(err) {
 		return
 	}
 	err = i.setVariableValue(i.queryPath(), data)
-	if err != nil {
-		i.StopWithInternalErr(err)
+	if i.Walker.HandleInternalErr(err) {
 		return
 	}
 

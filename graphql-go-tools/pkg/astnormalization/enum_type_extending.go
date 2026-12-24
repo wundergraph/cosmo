@@ -6,16 +6,13 @@ import (
 )
 
 func extendEnumTypeDefinition(walker *astvisitor.Walker) {
-	visitor := extendEnumTypeDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor extendEnumTypeDefinitionVisitor
 	walker.RegisterEnterDocumentVisitor(&visitor)
 	walker.RegisterEnterEnumTypeExtensionVisitor(&visitor)
 }
 
 func extendEnumTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 	visitor := extendEnumTypeDefinitionVisitor{
-		Walker:               walker,
 		keepExtensionOrphans: true,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -23,8 +20,6 @@ func extendEnumTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 }
 
 type extendEnumTypeDefinitionVisitor struct {
-	*astvisitor.Walker
-
 	operation            *ast.Document
 	keepExtensionOrphans bool
 }

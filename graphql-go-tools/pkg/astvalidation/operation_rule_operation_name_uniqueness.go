@@ -14,7 +14,7 @@ func OperationNameUniqueness() Rule {
 }
 
 type operationNameUniquenessVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 }
 
 func (o *operationNameUniquenessVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -33,7 +33,7 @@ func (o *operationNameUniquenessVisitor) EnterDocument(operation, definition *as
 
 			if ast.ByteSliceEquals(left, operation.Input, right, operation.Input) {
 				operationName := operation.Input.ByteSlice(operation.OperationDefinitions[i].Name)
-				o.StopWithExternalErr(operationreport.ErrOperationNameMustBeUnique(operationName))
+				o.Walker.StopWithExternalErr(operationreport.ErrOperationNameMustBeUnique(operationName))
 				return
 			}
 		}

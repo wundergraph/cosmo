@@ -70,13 +70,17 @@ func TestInternTemplateCollision(t *testing.T) {
 	// Force another live template into the slot for input.
 	slot := maphash.String(cache.seed, input) % (1 << 14)
 	original := &[1]resolve.TemplateSegment{{SegmentType: resolve.StaticSegmentType, Data: []byte(other)}}
-	cache.entries[slot] = weak.Make(original)
+	cache.entries = map[uint64]weak.Pointer[[1]resolve.TemplateSegment]{
+		slot:     weak.Make(original),
+		slot ^ 1: weak.Make(original),
+	}
 	got := cache.intern(input)
 	require.Equal(t, []resolve.TemplateSegment{{SegmentType: resolve.StaticSegmentType, Data: []byte(input)}}, got)
 	require.NotSame(t, &original[0], &got[0])
 	require.Equal(t, other, string(original[0].Data))
 	require.Same(t, &got[0], &cache.entries[slot].Value()[0])
-	require.Len(t, cache.entries, 1)
+	require.Len(t, cache.entries, 2)
+	require.Same(t, original, cache.entries[slot^1].Value())
 }
 
 func TestInternTemplatePrivateSegments(t *testing.T) {
@@ -124,7 +128,7 @@ func TestInternTemplatePrivateSegments(t *testing.T) {
 	require.Equal(t, `{"tenant":"first","id":1}`, render(first))
 	require.Equal(t, `{"tenant":"second","id":1}`, render(second))
 	require.Equal(t, `{"tenant":"first","id":2}`, render(third))
-	require.Empty(t, r.static.entries)
+	require.Nil(t, r.static.entries)
 }
 
 func TestInternTemplateWeakLifetime(t *testing.T) {
@@ -162,4 +166,22 @@ func TestInternTemplateConcurrent(t *testing.T) {
 		require.Same(t, &results[0].Segments[0], &result.Segments[0])
 		require.Equal(t, "input", string(result.Segments[0].Data))
 	}
+}
+
+func TestInternTemplateCapacity(t *testing.T) {
+	// AllocsPerRun warms up once. Use a fresh table for each run so
+	// the warm-up cannot hide growth on the first large fetch tree.
+	var tables [11]*staticTemplates
+	for i := range tables {
+		tables[i] = NewProcessor(InternStaticTemplates()).fetchTreeProcessors.resolveInputTemplates.static
+		tables[i].intern("query")
+	}
+	i := 0
+	require.Zero(t, testing.AllocsPerRun(len(tables)-1, func() {
+		entries := tables[i].entries
+		i++
+		for slot := range uint64(255) {
+			entries[slot] = weak.Pointer[[1]resolve.TemplateSegment]{}
+		}
+	}))
 }

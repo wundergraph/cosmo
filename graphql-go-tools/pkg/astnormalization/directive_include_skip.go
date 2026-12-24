@@ -26,7 +26,7 @@ func directiveIncludeSkipKeepNodes(walker *astvisitor.Walker, keepNodes bool) {
 }
 
 type directiveIncludeSkipVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	keepNodes             bool
@@ -65,7 +65,7 @@ func (d *directiveIncludeSkipVisitor) handleSkip(ref int) {
 	if !d.keepNodes && skip {
 		d.removeParentNode()
 	} else {
-		d.operation.RemoveDirectiveFromNode(d.Ancestors[len(d.Ancestors)-1], ref)
+		d.operation.RemoveDirectiveFromNode(d.Walker.Ancestors[len(d.Walker.Ancestors)-1], ref)
 	}
 }
 
@@ -83,19 +83,19 @@ func (d *directiveIncludeSkipVisitor) handleInclude(ref int) {
 		return
 	}
 	if d.keepNodes || include {
-		d.operation.RemoveDirectiveFromNode(d.Ancestors[len(d.Ancestors)-1], ref)
+		d.operation.RemoveDirectiveFromNode(d.Walker.Ancestors[len(d.Walker.Ancestors)-1], ref)
 	} else {
 		d.removeParentNode()
 	}
 }
 
 func (d *directiveIncludeSkipVisitor) removeParentNode() {
-	if len(d.Ancestors) < 2 {
+	if len(d.Walker.Ancestors) < 2 {
 		return
 	}
 
-	parent := d.Ancestors[len(d.Ancestors)-1]
-	grandParent := d.Ancestors[len(d.Ancestors)-2]
+	parent := d.Walker.Ancestors[len(d.Walker.Ancestors)-1]
+	grandParent := d.Walker.Ancestors[len(d.Walker.Ancestors)-2]
 	removed := d.operation.RemoveNodeFromSelectionSetNode(parent, grandParent)
 	if !removed {
 		return

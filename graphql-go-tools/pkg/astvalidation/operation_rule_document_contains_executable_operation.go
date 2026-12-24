@@ -17,12 +17,12 @@ func DocumentContainsExecutableOperation() Rule {
 }
 
 type documentContainsExecutableOperation struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 }
 
 func (d *documentContainsExecutableOperation) EnterDocument(operation, definition *ast.Document) {
 	if len(operation.RootNodes) == 0 {
-		d.StopWithExternalErr(operationreport.ErrDocumentDoesntContainExecutableOperation())
+		d.Walker.StopWithExternalErr(operationreport.ErrDocumentDoesntContainExecutableOperation())
 		return
 	}
 	for i := range operation.RootNodes {
@@ -30,5 +30,5 @@ func (d *documentContainsExecutableOperation) EnterDocument(operation, definitio
 			return
 		}
 	}
-	d.StopWithExternalErr(operationreport.ErrDocumentDoesntContainExecutableOperation())
+	d.Walker.StopWithExternalErr(operationreport.ErrDocumentDoesntContainExecutableOperation())
 }

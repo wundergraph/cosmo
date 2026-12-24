@@ -20,7 +20,7 @@ func ArgumentUniqueness() Rule {
 }
 
 type argumentUniquenessVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation *ast.Document
 }
@@ -32,11 +32,11 @@ func (a *argumentUniquenessVisitor) EnterDocument(operation, definition *ast.Doc
 func (a *argumentUniquenessVisitor) EnterArgument(ref int) {
 
 	argumentName := a.operation.ArgumentNameBytes(ref)
-	argumentsAfter := a.operation.ArgumentsAfter(a.Ancestors[len(a.Ancestors)-1], ref)
+	argumentsAfter := a.operation.ArgumentsAfter(a.Walker.Ancestor(), ref)
 
 	for _, i := range argumentsAfter {
 		if bytes.Equal(argumentName, a.operation.ArgumentNameBytes(i)) {
-			a.StopWithExternalErr(operationreport.ErrArgumentMustBeUnique(argumentName))
+			a.Walker.StopWithExternalErr(operationreport.ErrArgumentMustBeUnique(argumentName))
 			return
 		}
 	}

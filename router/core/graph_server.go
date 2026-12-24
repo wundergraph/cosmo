@@ -701,7 +701,8 @@ type graphMux struct {
 	// tears the mux down.
 	inFlightRequests atomic.Int64
 
-	caches *OperationCaches
+	caches           *OperationCaches
+	directTransports directTransports
 
 	accessLogsFileLogger      *logging.BufferedLogger
 	metricStore               rmetric.Store
@@ -817,6 +818,9 @@ func (s *graphMux) Shutdown(ctx context.Context) error {
 
 	// Operations still being prepared keep the caches open until they are done.
 	s.caches.Close()
+	for _, tr := range s.directTransports {
+		tr.CloseIdleConnections()
+	}
 
 	var err error
 
@@ -1377,6 +1381,9 @@ func (s *graphServer) buildGraphMux(
 		},
 		subscriptionHooks: s.subscriptionHooks,
 	}
+
+	gm.directTransports = s.directSubgraphTransports(ecb.transportOptions, subgraphAccessLogger != nil)
+	ecb.transportOptions.directTransports = gm.directTransports
 
 	executor, providers, err := ecb.Build(
 		graphMuxCtx,

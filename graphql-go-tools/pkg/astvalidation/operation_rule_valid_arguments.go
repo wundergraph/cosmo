@@ -26,22 +26,22 @@ func (v *valuesVisitor) validateIfValueSatisfiesInputFieldDefinition(value ast.V
 	}
 
 	printedValue, err := v.operation.PrintValueBytes(value, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
 	typeRef := v.definition.InputValueDefinitionType(inputValueDefinitionRef)
 	expectedTypeName, err := v.definition.PrintTypeBytes(typeRef, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
 	actualTypeName, err := v.operation.PrintTypeBytes(operationTypeRef, nil)
-	if v.HandleInternalErr(err) {
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
-	v.StopWithExternalErr(operationreport.ErrVariableTypeDoesntSatisfyInputValueDefinition(printedValue, actualTypeName, expectedTypeName, value.Position, v.operation.VariableDefinitions[variableDefinitionRef].VariableValue.Position))
+	v.Walker.StopWithExternalErr(operationreport.ErrVariableTypeDoesntSatisfyInputValueDefinition(printedValue, actualTypeName, expectedTypeName, value.Position, v.operation.VariableDefinitions[variableDefinitionRef].VariableValue.Position))
 }
 
 func (v *valuesVisitor) variableValueSatisfiesInputValueDefinition(variableValue, inputValueDefinition int) (satisfies bool, operationTypeRef int, variableDefRef int) {
@@ -62,8 +62,9 @@ func (v *valuesVisitor) variableValueSatisfiesInputValueDefinition(variableValue
 func (v *valuesVisitor) variableDefinition(variableValueRef int) (ref int, exists bool) {
 	variableName := v.operation.VariableValueNameBytes(variableValueRef)
 
-	if v.Ancestors[0].Kind == ast.NodeKindOperationDefinition {
-		return v.operation.VariableDefinitionByNameAndOperation(v.Ancestors[0].Ref, variableName)
+	root := v.Walker.Ancestors[0]
+	if root.Kind == ast.NodeKindOperationDefinition {
+		return v.operation.VariableDefinitionByNameAndOperation(root.Ref, variableName)
 	}
 
 	for opDefRef := 0; opDefRef < len(v.operation.OperationDefinitions); opDefRef++ {

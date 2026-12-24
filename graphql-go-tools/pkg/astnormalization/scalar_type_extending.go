@@ -6,16 +6,13 @@ import (
 )
 
 func extendScalarTypeDefinition(walker *astvisitor.Walker) {
-	visitor := extendScalarTypeDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor extendScalarTypeDefinitionVisitor
 	walker.RegisterEnterDocumentVisitor(&visitor)
 	walker.RegisterEnterScalarTypeExtensionVisitor(&visitor)
 }
 
 func extendScalarTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 	visitor := extendScalarTypeDefinitionVisitor{
-		Walker:               walker,
 		keepExtensionOrphans: true,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -23,8 +20,6 @@ func extendScalarTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 }
 
 type extendScalarTypeDefinitionVisitor struct {
-	*astvisitor.Walker
-
 	operation            *ast.Document
 	keepExtensionOrphans bool
 }

@@ -35,7 +35,7 @@ func deferEnsureTypename(walker *astvisitor.Walker) {
 }
 
 type deferEnsureTypenameVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation *ast.Document
 }
@@ -47,10 +47,10 @@ func (f *deferEnsureTypenameVisitor) EnterDocument(operation, _ *ast.Document) {
 func (f *deferEnsureTypenameVisitor) EnterSelectionSet(ref int) {
 	// skip root-level selection sets: we need at least depth > 2
 	// and a field ancestor to be inside a field's selection set
-	if len(f.Ancestors) <= 2 {
+	if len(f.Walker.Ancestors) <= 2 {
 		return
 	}
-	if f.EnclosingFieldRef() == ast.InvalidRef {
+	if f.Walker.EnclosingFieldRef() == ast.InvalidRef {
 		return
 	}
 
@@ -108,7 +108,7 @@ func (f *deferEnsureTypenameVisitor) EnterSelectionSet(ref int) {
 // parentFieldDeferID returns the defer id of the nearest enclosing field that
 // carries a @__defer_internal directive, or an empty string if there is none.
 func (f *deferEnsureTypenameVisitor) parentFieldDeferID() int {
-	for _, v := range slices.Backward(f.Ancestors) {
+	for _, v := range slices.Backward(f.Walker.Ancestors) {
 		ancestor := v
 		if ancestor.Kind != ast.NodeKindField {
 			continue

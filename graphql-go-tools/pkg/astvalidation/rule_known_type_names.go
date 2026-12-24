@@ -30,7 +30,7 @@ func KnownTypeNames() Rule {
 }
 
 type knownTypeNamesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition           *ast.Document
 	definedTypeNameHashs map[uint64]bool
@@ -46,7 +46,7 @@ func (u *knownTypeNamesVisitor) EnterDocument(operation, _ *ast.Document) {
 func (u *knownTypeNamesVisitor) LeaveDocument(_, _ *ast.Document) {
 	for referencedTypeNameHash, referencedTypeName := range u.referencedTypeNames {
 		if !u.definedTypeNameHashs[referencedTypeNameHash] {
-			u.Report.AddExternalError(operationreport.ErrTypeUndefined(referencedTypeName))
+			u.Walker.Report.AddExternalError(operationreport.ErrTypeUndefined(referencedTypeName))
 			continue
 		}
 	}

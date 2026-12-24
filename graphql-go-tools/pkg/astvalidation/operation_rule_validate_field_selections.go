@@ -22,7 +22,7 @@ func FieldSelections() Rule {
 }
 
 type fieldDefined struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation  *ast.Document
 	definition *ast.Document
@@ -39,7 +39,7 @@ func (f *fieldDefined) ValidateUnionField(ref int, enclosingTypeDefinition ast.N
 	}
 	fieldName := f.operation.FieldNameBytes(ref)
 	unionName := f.definition.NodeNameBytes(enclosingTypeDefinition)
-	f.StopWithExternalErr(operationreport.ErrFieldSelectionOnUnion(fieldName, unionName))
+	f.Walker.StopWithExternalErr(operationreport.ErrFieldSelectionOnUnion(fieldName, unionName))
 }
 
 func (f *fieldDefined) ValidateInterfaceOrObjectTypeField(ref int, enclosingTypeDefinition ast.Node) {
@@ -64,13 +64,13 @@ func (f *fieldDefined) ValidateInterfaceOrObjectTypeField(ref int, enclosingType
 				if hasSelections {
 					// For field selection errors, use the position of the selection set's opening brace
 					position := f.operation.SelectionSets[f.operation.Fields[ref].SelectionSet].LBrace
-					f.StopWithExternalErr(operationreport.ErrFieldSelectionOnLeaf(definitionName, string(definitionTypeName), position))
+					f.Walker.StopWithExternalErr(operationreport.ErrFieldSelectionOnLeaf(definitionName, string(definitionTypeName), position))
 				}
 			default:
 				if !hasSelections {
 					// Get the position of the field in the operation
 					position := f.operation.Fields[ref].Position
-					f.StopWithExternalErr(operationreport.ErrMissingFieldSelectionOnNonScalar(fieldName, string(definitionTypeName), position))
+					f.Walker.StopWithExternalErr(operationreport.ErrMissingFieldSelectionOnNonScalar(fieldName, string(definitionTypeName), position))
 				}
 			}
 
@@ -78,18 +78,19 @@ func (f *fieldDefined) ValidateInterfaceOrObjectTypeField(ref int, enclosingType
 		}
 	}
 
-	f.StopWithExternalErr(operationreport.ErrFieldUndefinedOnType(fieldName, typeName))
+	f.Walker.StopWithExternalErr(operationreport.ErrFieldUndefinedOnType(fieldName, typeName))
 }
 
 func (f *fieldDefined) EnterField(ref int) {
-	switch f.EnclosingTypeDefinition.Kind {
+	enclosing := f.Walker.EnclosingTypeDefinition
+	switch enclosing.Kind {
 	case ast.NodeKindUnionTypeDefinition:
-		f.ValidateUnionField(ref, f.EnclosingTypeDefinition)
+		f.ValidateUnionField(ref, enclosing)
 	case ast.NodeKindInterfaceTypeDefinition, ast.NodeKindObjectTypeDefinition:
-		f.ValidateInterfaceOrObjectTypeField(ref, f.EnclosingTypeDefinition)
+		f.ValidateInterfaceOrObjectTypeField(ref, enclosing)
 	default:
 		fieldName := f.operation.FieldNameBytes(ref)
-		typeName := f.operation.NodeNameBytes(f.EnclosingTypeDefinition)
-		f.StopWithInternalErr(fmt.Errorf("astvalidation/fieldDefined/EnterField: field: %s selection on type: %s unhandled", fieldName, typeName))
+		typeName := f.operation.NodeNameBytes(enclosing)
+		f.Walker.StopWithInternalErr(fmt.Errorf("astvalidation/fieldDefined/EnterField: field: %s selection on type: %s unhandled", fieldName, typeName))
 	}
 }

@@ -19,20 +19,20 @@ func KnownArguments() Rule {
 }
 
 type knownArgumentsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	enclosingNode         ast.Node
 }
 
 func (v *knownArgumentsVisitor) EnterField(ref int) {
-	_, exists := v.FieldDefinition(ref)
+	_, exists := v.Walker.FieldDefinition(ref)
 	if !exists {
-		v.SkipNode() // ignore arguments of not existing fields
+		v.Walker.SkipNode() // ignore arguments of not existing fields
 		return
 	}
 
-	v.enclosingNode = v.EnclosingTypeDefinition
+	v.enclosingNode = v.Walker.EnclosingTypeDefinition
 }
 
 func (v *knownArgumentsVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -41,13 +41,13 @@ func (v *knownArgumentsVisitor) EnterDocument(operation, definition *ast.Documen
 }
 
 func (v *knownArgumentsVisitor) EnterArgument(ref int) {
-	_, exists := v.ArgumentInputValueDefinition(ref)
+	_, exists := v.Walker.ArgumentInputValueDefinition(ref)
 	if exists {
 		return
 	}
 
-	ancestor := v.Ancestor()
-	ancestorName := v.AncestorNameBytes()
+	ancestor := v.Walker.Ancestor()
+	ancestorName := v.Walker.AncestorNameBytes()
 
 	argumentName := v.operation.ArgumentNameBytes(ref)
 	argumentPosition := v.operation.Arguments[ref].Position
@@ -56,8 +56,8 @@ func (v *knownArgumentsVisitor) EnterArgument(ref int) {
 	case ast.NodeKindField:
 		objectTypeDefName := v.definition.ObjectTypeDefinitionNameBytes(v.enclosingNode.Ref)
 
-		v.Report.AddExternalError(operationreport.ErrArgumentNotDefinedOnField(argumentName, objectTypeDefName, ancestorName, argumentPosition))
+		v.Walker.Report.AddExternalError(operationreport.ErrArgumentNotDefinedOnField(argumentName, objectTypeDefName, ancestorName, argumentPosition))
 	case ast.NodeKindDirective:
-		v.Report.AddExternalError(operationreport.ErrArgumentNotDefinedOnDirective(argumentName, ancestorName, argumentPosition))
+		v.Walker.Report.AddExternalError(operationreport.ErrArgumentNotDefinedOnDirective(argumentName, ancestorName, argumentPosition))
 	}
 }

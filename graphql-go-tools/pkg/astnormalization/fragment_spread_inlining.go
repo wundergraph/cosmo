@@ -19,14 +19,14 @@ func fragmentSpreadInline(walker *astvisitor.Walker, limits Limits) {
 }
 
 type fragmentSpreadInlineVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	limits                Limits
 }
 
 func (f *fragmentSpreadInlineVisitor) EnterFragmentDefinition(ref int) {
-	f.SkipNode()
+	f.Walker.SkipNode()
 }
 
 func (f *fragmentSpreadInlineVisitor) EnterDocument(operation, definition *ast.Document) {
@@ -40,30 +40,31 @@ func (f *fragmentSpreadInlineVisitor) EnterSelectionSet(ref int) {
 			continue
 		}
 		if f.replaceFragmentSpread(ref, f.operation.Selections[selection].Ref) {
-			f.RevisitNode()
+			f.Walker.RevisitNode()
 			return
 		}
-		if f.Report.HasErrors() {
+		if f.Walker.Report.HasErrors() {
 			return
 		}
 	}
 }
 
 func (f *fragmentSpreadInlineVisitor) replaceFragmentSpread(selectionSetRef int, ref int) (replaced bool) {
-	parentTypeName := f.definition.NodeNameBytes(f.EnclosingTypeDefinition)
+	parentType := f.Walker.EnclosingTypeDefinition
+	parentTypeName := f.definition.NodeNameBytes(parentType)
 
 	spreadName := f.operation.FragmentSpreadNameBytes(ref)
 	fragmentDefinitionRef, exists := f.operation.FragmentDefinitionRef(spreadName)
 	if !exists {
 		fragmentName := f.operation.FragmentSpreadNameBytes(ref)
-		f.StopWithExternalErr(operationreport.ErrFragmentUndefined(fragmentName))
+		f.Walker.StopWithExternalErr(operationreport.ErrFragmentUndefined(fragmentName))
 		return
 	}
 
 	fragmentTypeName := f.operation.FragmentDefinitionTypeName(fragmentDefinitionRef)
 	fragmentNode, exists := f.definition.NodeByName(fragmentTypeName)
 	if !exists {
-		f.StopWithExternalErr(operationreport.ErrTypeUndefined(fragmentTypeName))
+		f.Walker.StopWithExternalErr(operationreport.ErrTypeUndefined(fragmentTypeName))
 		return
 	}
 
@@ -76,36 +77,36 @@ func (f *fragmentSpreadInlineVisitor) replaceFragmentSpread(selectionSetRef int,
 	var fragmentInterfaceIntersectsEnclosingUnion bool
 	var fragmentInterfaceIntersectsEnclosingInterface bool
 
-	if fragmentNode.Kind == ast.NodeKindInterfaceTypeDefinition && f.EnclosingTypeDefinition.Kind == ast.NodeKindObjectTypeDefinition {
+	if fragmentNode.Kind == ast.NodeKindInterfaceTypeDefinition && parentType.Kind == ast.NodeKindObjectTypeDefinition {
 		enclosingTypeImplementsFragmentType =
-			f.definition.NodeImplementsInterface(f.EnclosingTypeDefinition, fragmentTypeName) &&
-				f.definition.NodeImplementsInterfaceFields(f.EnclosingTypeDefinition, fragmentNode)
+			f.definition.NodeImplementsInterface(parentType, fragmentTypeName) &&
+				f.definition.NodeImplementsInterfaceFields(parentType, fragmentNode)
 	}
 
-	if fragmentNode.Kind == ast.NodeKindInterfaceTypeDefinition && f.EnclosingTypeDefinition.Kind == ast.NodeKindInterfaceTypeDefinition {
-		fragmentInterfaceIntersectsEnclosingInterface = f.definition.InterfacesIntersect(fragmentNode.Ref, f.EnclosingTypeDefinition.Ref)
+	if fragmentNode.Kind == ast.NodeKindInterfaceTypeDefinition && parentType.Kind == ast.NodeKindInterfaceTypeDefinition {
+		fragmentInterfaceIntersectsEnclosingInterface = f.definition.InterfacesIntersect(fragmentNode.Ref, parentType.Ref)
 	}
 
 	if fragmentNode.Kind == ast.NodeKindUnionTypeDefinition {
-		enclosingTypeIsMemberOfFragmentUnion = f.definition.NodeIsUnionMember(f.EnclosingTypeDefinition, fragmentNode)
+		enclosingTypeIsMemberOfFragmentUnion = f.definition.NodeIsUnionMember(parentType, fragmentNode)
 	}
 
-	if f.EnclosingTypeDefinition.Kind == ast.NodeKindInterfaceTypeDefinition {
+	if parentType.Kind == ast.NodeKindInterfaceTypeDefinition {
 		fragmentTypeImplementsEnclosingType =
 			f.definition.NodeImplementsInterface(fragmentNode, parentTypeName) &&
-				f.definition.NodeImplementsInterfaceFields(fragmentNode, f.EnclosingTypeDefinition)
+				f.definition.NodeImplementsInterfaceFields(fragmentNode, parentType)
 	}
 
-	if f.EnclosingTypeDefinition.Kind == ast.NodeKindInterfaceTypeDefinition && fragmentNode.Kind == ast.NodeKindUnionTypeDefinition {
-		fragmentUnionIntersectsEnclosingInterface = f.definition.UnionNodeIntersectsInterfaceNode(fragmentNode, f.EnclosingTypeDefinition)
+	if parentType.Kind == ast.NodeKindInterfaceTypeDefinition && fragmentNode.Kind == ast.NodeKindUnionTypeDefinition {
+		fragmentUnionIntersectsEnclosingInterface = f.definition.UnionNodeIntersectsInterfaceNode(fragmentNode, parentType)
 	}
 
-	if f.EnclosingTypeDefinition.Kind == ast.NodeKindUnionTypeDefinition && fragmentNode.Kind == ast.NodeKindInterfaceTypeDefinition {
-		fragmentInterfaceIntersectsEnclosingUnion = f.definition.UnionNodeIntersectsInterfaceNode(f.EnclosingTypeDefinition, fragmentNode)
+	if parentType.Kind == ast.NodeKindUnionTypeDefinition && fragmentNode.Kind == ast.NodeKindInterfaceTypeDefinition {
+		fragmentInterfaceIntersectsEnclosingUnion = f.definition.UnionNodeIntersectsInterfaceNode(parentType, fragmentNode)
 	}
 
-	if f.EnclosingTypeDefinition.Kind == ast.NodeKindUnionTypeDefinition {
-		fragmentTypeIsMemberOfEnclosingUnionType = f.definition.NodeIsUnionMember(fragmentNode, f.EnclosingTypeDefinition)
+	if parentType.Kind == ast.NodeKindUnionTypeDefinition {
+		fragmentTypeIsMemberOfEnclosingUnionType = f.definition.NodeIsUnionMember(fragmentNode, parentType)
 	}
 
 	replaceWith := f.operation.FragmentDefinitions[fragmentDefinitionRef].SelectionSet
@@ -130,8 +131,8 @@ func (f *fragmentSpreadInlineVisitor) replaceFragmentSpread(selectionSetRef int,
 		fragmentInterfaceIntersectsEnclosingInterface:
 
 		f.operation.ReplaceFragmentSpreadWithInlineFragment(selectionSetRef, ref, replaceWith, typeCondition, directiveList)
-		if !f.limits.checkSelections(f.operation, f.Report) {
-			f.Stop()
+		if !f.limits.checkSelections(f.operation, f.Walker.Report) {
+			f.Walker.Stop()
 			return false
 		}
 

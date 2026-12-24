@@ -17,7 +17,7 @@ func InlineFragmentAddOnType(walker *astvisitor.Walker) {
 }
 
 type inlineFragmentAddOnTypeVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -28,7 +28,7 @@ func (f *inlineFragmentAddOnTypeVisitor) EnterDocument(operation, definition *as
 }
 
 func (f *inlineFragmentAddOnTypeVisitor) EnterInlineFragment(ref int) {
-	parentTypeName := f.definition.NodeNameBytes(f.EnclosingTypeDefinition)
+	parentTypeName := f.definition.NodeNameBytes(f.Walker.EnclosingTypeDefinition)
 
 	if f.operation.InlineFragmentHasTypeCondition(ref) {
 		return

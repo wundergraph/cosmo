@@ -31,7 +31,7 @@ func SubscriptionSingleRootFieldSymbolic() Rule {
 }
 
 type subscriptionSingleRootFieldVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	symbolic bool
 }
@@ -46,7 +46,7 @@ func (s *subscriptionSingleRootFieldVisitor) EnterDocument(operation, definition
 		if !s.symbolic {
 			selections := len(operation.SelectionSets[selectionSetRef].SelectionRefs)
 			if selections > 1 {
-				s.StopWithExternalErr(operationreport.ErrSubscriptionMustOnlyHaveOneRootSelection(subscriptionName))
+				s.Walker.StopWithExternalErr(operationreport.ErrSubscriptionMustOnlyHaveOneRootSelection(subscriptionName))
 				return
 			}
 			continue
@@ -58,7 +58,7 @@ func (s *subscriptionSingleRootFieldVisitor) EnterDocument(operation, definition
 			return
 		}
 		if len(collectedKeys) != 1 {
-			s.StopWithExternalErr(operationreport.ErrSubscriptionMustOnlyHaveOneRootSelection(subscriptionName))
+			s.Walker.StopWithExternalErr(operationreport.ErrSubscriptionMustOnlyHaveOneRootSelection(subscriptionName))
 			return
 		}
 	}
@@ -114,18 +114,18 @@ func (s *subscriptionSingleRootFieldVisitor) collectRootKeysAndCheckDirectives(
 		switch sel.Kind {
 		case ast.SelectionKindField:
 			if directiveName, found := findConditionalDirective(operation, operation.Fields[sel.Ref].Directives); found {
-				s.StopWithExternalErr(operationreport.ErrSubscriptionRootSelectionCannotBeConditional(subscriptionName, directiveName))
+				s.Walker.StopWithExternalErr(operationreport.ErrSubscriptionRootSelectionCannotBeConditional(subscriptionName, directiveName))
 				return true
 			}
 			// GraphQL §5.2.4.1 prohibits introspection root fields (e.g. __typename, even aliased).
 			if bytes.HasPrefix(operation.FieldNameBytes(sel.Ref), []byte("__")) {
-				s.StopWithExternalErr(operationreport.ErrSubscriptionMustOnlyHaveOneRootSelection(subscriptionName))
+				s.Walker.StopWithExternalErr(operationreport.ErrSubscriptionMustOnlyHaveOneRootSelection(subscriptionName))
 				return true
 			}
 			collectedKeys[operation.FieldAliasOrNameString(sel.Ref)] = struct{}{}
 		case ast.SelectionKindInlineFragment:
 			if directiveName, found := findConditionalDirective(operation, operation.InlineFragments[sel.Ref].Directives); found {
-				s.StopWithExternalErr(operationreport.ErrSubscriptionRootSelectionCannotBeConditional(subscriptionName, directiveName))
+				s.Walker.StopWithExternalErr(operationreport.ErrSubscriptionRootSelectionCannotBeConditional(subscriptionName, directiveName))
 				return true
 			}
 			if operation.InlineFragmentHasTypeCondition(sel.Ref) {
@@ -140,7 +140,7 @@ func (s *subscriptionSingleRootFieldVisitor) collectRootKeysAndCheckDirectives(
 			}
 		case ast.SelectionKindFragmentSpread:
 			if directiveName, found := findConditionalDirective(operation, operation.FragmentSpreads[sel.Ref].Directives); found {
-				s.StopWithExternalErr(operationreport.ErrSubscriptionRootSelectionCannotBeConditional(subscriptionName, directiveName))
+				s.Walker.StopWithExternalErr(operationreport.ErrSubscriptionRootSelectionCannotBeConditional(subscriptionName, directiveName))
 				return true
 			}
 			fragName := operation.FragmentSpreadNameBytes(sel.Ref)

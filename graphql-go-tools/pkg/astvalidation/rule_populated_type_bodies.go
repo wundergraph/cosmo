@@ -9,7 +9,7 @@ import (
 )
 
 type populatedTypeBodiesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition *ast.Document
 }
@@ -39,28 +39,28 @@ func (p *populatedTypeBodiesVisitor) EnterDocument(operation, _ *ast.Document) {
 
 func (p populatedTypeBodiesVisitor) EnterEnumTypeDefinition(ref int) {
 	if !p.definition.EnumTypeDefinitions[ref].HasEnumValuesDefinition {
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("enum", p.definition.EnumTypeDefinitionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("enum", p.definition.EnumTypeDefinitionNameString(ref)))
 		return
 	}
 }
 
 func (p *populatedTypeBodiesVisitor) EnterEnumTypeExtension(ref int) {
 	if !p.definition.EnumTypeExtensions[ref].HasEnumValuesDefinition {
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("enum extension", p.definition.EnumTypeExtensionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("enum extension", p.definition.EnumTypeExtensionNameString(ref)))
 		return
 	}
 }
 
 func (p populatedTypeBodiesVisitor) EnterInputObjectTypeDefinition(ref int) {
 	if !p.definition.InputObjectTypeDefinitions[ref].HasInputFieldsDefinition {
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("input", p.definition.InputObjectTypeDefinitionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("input", p.definition.InputObjectTypeDefinitionNameString(ref)))
 		return
 	}
 }
 
 func (p *populatedTypeBodiesVisitor) EnterInputObjectTypeExtension(ref int) {
 	if !p.definition.InputObjectTypeExtensions[ref].HasInputFieldsDefinition {
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("input extension", p.definition.InputObjectTypeExtensionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("input extension", p.definition.InputObjectTypeExtensionNameString(ref)))
 		return
 	}
 }
@@ -73,14 +73,14 @@ func (p populatedTypeBodiesVisitor) EnterInterfaceTypeDefinition(ref int) {
 		}
 		fallthrough
 	case false:
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("interface", p.definition.InterfaceTypeDefinitionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("interface", p.definition.InterfaceTypeDefinitionNameString(ref)))
 		return
 	}
 }
 
 func (p *populatedTypeBodiesVisitor) EnterInterfaceTypeExtension(ref int) {
 	if !p.definition.InterfaceTypeExtensions[ref].HasFieldDefinitions {
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("interface extension", p.definition.InterfaceTypeExtensionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("interface extension", p.definition.InterfaceTypeExtensionNameString(ref)))
 		return
 	}
 }
@@ -95,14 +95,14 @@ func (p populatedTypeBodiesVisitor) EnterObjectTypeDefinition(ref int) {
 		}
 		fallthrough
 	case false:
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("object", string(nameBytes)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("object", string(nameBytes)))
 		return
 	}
 }
 
 func (p *populatedTypeBodiesVisitor) EnterObjectTypeExtension(ref int) {
 	if !p.definition.ObjectTypeExtensions[ref].HasFieldDefinitions {
-		p.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("object extension", p.definition.ObjectTypeExtensionNameString(ref)))
+		p.Walker.Report.AddExternalError(operationreport.ErrTypeBodyMustNotBeEmpty("object extension", p.definition.ObjectTypeExtensionNameString(ref)))
 		return
 	}
 }

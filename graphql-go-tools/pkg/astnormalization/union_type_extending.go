@@ -6,16 +6,13 @@ import (
 )
 
 func extendUnionTypeDefinition(walker *astvisitor.Walker) {
-	visitor := extendUnionTypeDefinitionVisitor{
-		Walker: walker,
-	}
+	var visitor extendUnionTypeDefinitionVisitor
 	walker.RegisterEnterDocumentVisitor(&visitor)
 	walker.RegisterEnterUnionTypeExtensionVisitor(&visitor)
 }
 
 func extendUnionTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 	visitor := extendUnionTypeDefinitionVisitor{
-		Walker:               walker,
 		keepExtensionOrphans: true,
 	}
 	walker.RegisterEnterDocumentVisitor(&visitor)
@@ -23,8 +20,6 @@ func extendUnionTypeDefinitionKeepingOrphans(walker *astvisitor.Walker) {
 }
 
 type extendUnionTypeDefinitionVisitor struct {
-	*astvisitor.Walker
-
 	operation            *ast.Document
 	keepExtensionOrphans bool
 }

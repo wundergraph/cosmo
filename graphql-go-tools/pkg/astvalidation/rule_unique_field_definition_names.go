@@ -31,7 +31,7 @@ func UniqueFieldDefinitionNames() Rule {
 }
 
 type uniqueFieldDefinitionNamesVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	definition          *ast.Document
 	currentTypeName     ast.ByteSlice
@@ -147,7 +147,7 @@ func (u *uniqueFieldDefinitionNamesVisitor) checkField(fieldName ast.ByteSlice) 
 	}
 
 	if fieldNames[xxhash.Sum64(fieldName)] {
-		u.Report.AddExternalError(operationreport.ErrFieldNameMustBeUniqueOnType(fieldName, u.currentTypeName))
+		u.Walker.Report.AddExternalError(operationreport.ErrFieldNameMustBeUniqueOnType(fieldName, u.currentTypeName))
 		return
 	}
 

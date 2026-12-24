@@ -22,7 +22,7 @@ func AllVariablesUsed() Rule {
 }
 
 type allVariablesUsedVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 	variableDefinitions   []int
@@ -43,9 +43,9 @@ func (a *allVariablesUsedVisitor) LeaveOperationDefinition(ref int) {
 		operationName := a.operation.Input.ByteSlice(a.operation.OperationDefinitions[ref].Name)
 		for _, i := range a.variableDefinitions {
 			variableName := a.operation.VariableDefinitionNameBytes(i)
-			a.Report.AddExternalError(operationreport.ErrVariableDefinedButNeverUsed(variableName, operationName))
+			a.Walker.Report.AddExternalError(operationreport.ErrVariableDefinedButNeverUsed(variableName, operationName))
 		}
-		a.Stop()
+		a.Walker.Stop()
 	}
 }
 

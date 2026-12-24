@@ -24,7 +24,7 @@ func Fragments() Rule {
 }
 
 type fragmentsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition      *ast.Document
 	fragmentDefinitionsVisited []ast.ByteSlice
@@ -34,26 +34,26 @@ func (f *fragmentsVisitor) EnterFragmentSpread(ref int) {
 	fragmentName := f.operation.FragmentSpreadNameBytes(ref)
 	fragmentDefinitionRef, exists := f.operation.FragmentDefinitionRef(fragmentName)
 	if !exists {
-		f.StopWithExternalErr(operationreport.ErrFragmentUndefined(fragmentName))
+		f.Walker.StopWithExternalErr(operationreport.ErrFragmentUndefined(fragmentName))
 		return
 	}
 	fragmentTypeName := f.operation.FragmentDefinitionTypeName(fragmentDefinitionRef)
 	node, exists := f.definition.Index.FirstNonExtensionNodeByNameBytes(fragmentTypeName)
 	if !exists {
 		typePosition := f.operation.Types[f.operation.FragmentDefinitions[fragmentDefinitionRef].TypeCondition.Type].Position
-		f.Report.AddExternalError(operationreport.ErrUnknownType(fragmentTypeName, typePosition))
-		f.SkipNode()
+		f.Walker.Report.AddExternalError(operationreport.ErrUnknownType(fragmentTypeName, typePosition))
+		f.Walker.SkipNode()
 		return
 	}
 
-	if !f.definition.NodeFragmentIsAllowedOnNode(node, f.EnclosingTypeDefinition) {
-		enclosingTypeName := f.definition.NodeNameBytes(f.EnclosingTypeDefinition)
-		f.StopWithExternalErr(operationreport.ErrInvalidFragmentSpread(fragmentName, fragmentTypeName, enclosingTypeName))
+	if !f.definition.NodeFragmentIsAllowedOnNode(node, f.Walker.EnclosingTypeDefinition) {
+		enclosingTypeName := f.definition.NodeNameBytes(f.Walker.EnclosingTypeDefinition)
+		f.Walker.StopWithExternalErr(operationreport.ErrInvalidFragmentSpread(fragmentName, fragmentTypeName, enclosingTypeName))
 		return
 	}
 
-	if f.Ancestors[0].Kind == ast.NodeKindOperationDefinition {
-		f.StopWithExternalErr(operationreport.ErrFragmentSpreadFormsCycle(fragmentName))
+	if f.Walker.Ancestors[0].Kind == ast.NodeKindOperationDefinition {
+		f.Walker.StopWithExternalErr(operationreport.ErrFragmentSpreadFormsCycle(fragmentName))
 	}
 }
 
@@ -61,7 +61,7 @@ func (f *fragmentsVisitor) LeaveDocument(_, _ *ast.Document) {
 	for i := range f.fragmentDefinitionsVisited {
 		if !f.operation.FragmentDefinitionIsUsed(f.fragmentDefinitionsVisited[i]) {
 			fragmentName := f.fragmentDefinitionsVisited[i]
-			f.StopWithExternalErr(operationreport.ErrFragmentDefinedButNotUsed(fragmentName))
+			f.Walker.StopWithExternalErr(operationreport.ErrFragmentDefinedButNotUsed(fragmentName))
 			return
 		}
 	}
@@ -78,19 +78,19 @@ func (f *fragmentsVisitor) EnterInlineFragment(ref int) {
 	node, exists := f.definition.Index.FirstNonExtensionNodeByNameBytes(typeName)
 	if !exists {
 		typePosition := f.operation.Types[f.operation.InlineFragments[ref].TypeCondition.Type].Position
-		f.Report.AddExternalError(operationreport.ErrUnknownType(typeName, typePosition))
-		f.SkipNode() // skipping node cause otherwise visitor will not be able to get enclosing type and will stop with error but error is already added here
+		f.Walker.Report.AddExternalError(operationreport.ErrUnknownType(typeName, typePosition))
+		f.Walker.SkipNode() // skipping node cause otherwise visitor will not be able to get enclosing type and will stop with error but error is already added here
 		return
 	}
 
 	if !node.Kind.IsCompositeType() {
-		f.StopWithExternalErr(operationreport.ErrInlineFragmentOnTypeDisallowed(typeName))
+		f.Walker.StopWithExternalErr(operationreport.ErrInlineFragmentOnTypeDisallowed(typeName))
 		return
 	}
 
-	if !f.definition.NodeFragmentIsAllowedOnNode(node, f.EnclosingTypeDefinition) {
-		enclosingTypeName := f.definition.NodeNameBytes(f.EnclosingTypeDefinition)
-		f.StopWithExternalErr(operationreport.ErrInlineFragmentOnTypeMismatchEnclosingType(typeName, enclosingTypeName))
+	if !f.definition.NodeFragmentIsAllowedOnNode(node, f.Walker.EnclosingTypeDefinition) {
+		enclosingTypeName := f.definition.NodeNameBytes(f.Walker.EnclosingTypeDefinition)
+		f.Walker.StopWithExternalErr(operationreport.ErrInlineFragmentOnTypeMismatchEnclosingType(typeName, enclosingTypeName))
 		return
 	}
 }
@@ -109,18 +109,18 @@ func (f *fragmentsVisitor) EnterFragmentDefinition(ref int) {
 	node, exists := f.definition.Index.FirstNodeByNameBytes(typeName)
 	if !exists {
 		typePosition := f.operation.Types[f.operation.FragmentDefinitions[ref].TypeCondition.Type].Position
-		f.StopWithExternalErr(operationreport.ErrUnknownType(typeName, typePosition))
+		f.Walker.StopWithExternalErr(operationreport.ErrUnknownType(typeName, typePosition))
 		return
 	}
 
 	if !node.Kind.IsCompositeType() {
-		f.StopWithExternalErr(operationreport.ErrFragmentDefinitionOnTypeDisallowed(fragmentDefinitionName, typeName))
+		f.Walker.StopWithExternalErr(operationreport.ErrFragmentDefinitionOnTypeDisallowed(fragmentDefinitionName, typeName))
 		return
 	}
 
 	for i := range f.fragmentDefinitionsVisited {
 		if bytes.Equal(fragmentDefinitionName, f.fragmentDefinitionsVisited[i]) {
-			f.StopWithExternalErr(operationreport.ErrFragmentDefinitionMustBeUnique(fragmentDefinitionName))
+			f.Walker.StopWithExternalErr(operationreport.ErrFragmentDefinitionMustBeUnique(fragmentDefinitionName))
 			return
 		}
 	}

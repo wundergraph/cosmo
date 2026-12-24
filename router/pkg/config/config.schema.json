@@ -4436,10 +4436,20 @@
           "deprecated": true,
           "deprecationMessage": "This option has no effect. Remove it from your configuration."
         },
+        "enable_direct_http1_subgraphs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use direct HTTP/1.1 for plain HTTP subgraph requests without retries, tracing, metrics, subgraph logging, proxy, TLS settings, circuit breakers, Docker localhost fallback or origin hooks. Requires a 30s dial timeout, 30s keep-alive probe interval, 10s TLS handshake timeout, positive idle timeout, zero max_conns_per_host and max_idle_conns, and max_idle_conns_per_host between 0 and 128 per pool. Other requests use the standard transport."
+        },
         "enable_multi_fetch": {
           "type": "boolean",
           "description": "Merges entity fetches to the same subgraph that execute in the same wave into a single batched request with aliased _entities fields. Merging reduces the number of subgraph requests. Set to false to send one request per entity fetch.",
           "default": true
+        },
+        "enable_entity_reuse": {
+          "type": "boolean",
+          "description": "Reuses matching _entities results from the same subgraph within one query, including across parallel fetches. Enable only if identical representations, arguments and headers yield the same values regardless of alias or batch position. Rules on subgraph responses (headers.all.response, headers.subgraphs.*.response or cache_control_policy) disable reuse for all subgraphs. Router response expressions (headers.router.response) allow reuse. See https://cosmo-docs.wundergraph.com/router/request-deduplication#entity-reuse-within-a-query for other exclusions.",
+          "default": false
         },
         "enable_schedule_fetches": {
           "type": "boolean",

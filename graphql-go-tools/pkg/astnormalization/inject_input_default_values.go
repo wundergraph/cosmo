@@ -21,7 +21,7 @@ func injectInputFieldDefaults(walker *astvisitor.Walker) *inputFieldDefaultInjec
 }
 
 type inputFieldDefaultInjectionVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation  *ast.Document
 	definition *ast.Document
@@ -41,8 +41,7 @@ func (v *inputFieldDefaultInjectionVisitor) EnterVariableDefinition(ref int) {
 	if errors.Is(err, jsonparser.KeyPathNotFoundError) {
 		return
 	}
-	if err != nil {
-		v.StopWithInternalErr(err)
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 
@@ -51,14 +50,12 @@ func (v *inputFieldDefaultInjectionVisitor) EnterVariableDefinition(ref int) {
 		return
 	}
 	newVal, replaced, err := v.processObjectOrListInput(typeRef, variableVal, v.operation)
-	if err != nil {
-		v.StopWithInternalErr(err)
+	if v.Walker.HandleInternalErr(err) {
 		return
 	}
 	if replaced {
 		newVariables, err := jsonparser.Set(v.operation.Input.Variables, newVal, v.variableName)
-		if err != nil {
-			v.StopWithInternalErr(err)
+		if v.Walker.HandleInternalErr(err) {
 			return
 		}
 		v.operation.Input.Variables = newVariables
@@ -84,7 +81,7 @@ func (v *inputFieldDefaultInjectionVisitor) recursiveInjectInputFields(inputObje
 
 		varVal, _, _, err := jsonparser.Get(varValue, fieldName)
 		if err != nil && !errors.Is(err, jsonparser.KeyPathNotFoundError) {
-			v.StopWithInternalErr(err)
+			v.Walker.StopWithInternalErr(err)
 			return nil, false, err
 		}
 		existsInVal := !errors.Is(err, jsonparser.KeyPathNotFoundError)

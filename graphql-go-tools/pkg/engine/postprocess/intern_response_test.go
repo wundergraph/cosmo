@@ -29,7 +29,7 @@ func TestInternResponseIdentity(t *testing.T) {
 	p := NewProcessor(share)
 	first := protectedProductsData()
 	require.Same(t, first, processShape(p, first))
-	require.Empty(t, p.responseTreeProcessors.mergeFields.shapes.entries)
+	require.Nil(t, p.responseTreeProcessors.mergeFields.shapes.entries)
 	second := protectedProductsData()
 	root := processShape(NewProcessor(share), second)
 	require.NotSame(t, second, root)
@@ -79,8 +79,27 @@ func TestInternResponseUnique(t *testing.T) {
 		m.processResponse(&inputs[i])
 		i++
 	}))
-	require.Empty(t, m.shapes.entries)
+	require.Nil(t, m.shapes.entries)
 	require.True(t, m.shapes.seenBefore(maphash.String(m.shapes.seed, "products100secret")))
+}
+
+func TestInternResponseFirstEntry(t *testing.T) {
+	m := NewProcessor(InternResponseShapes()).responseTreeProcessors.mergeFields
+	response := &resolve.GraphQLResponse{Data: protectedProductsData()}
+	m.processResponse(response)
+
+	// Publishing the first repeated shape should cost the same as
+	// inserting it into a new map without a capacity hint.
+	allocs := func(emptyMap bool) float64 {
+		return testing.AllocsPerRun(100, func() {
+			m.shapes.entries = nil
+			if emptyMap {
+				m.shapes.entries = make(map[uint64]weak.Pointer[resolve.Object])
+			}
+			m.processResponse(response)
+		})
+	}
+	require.Equal(t, allocs(true), allocs(false))
 }
 
 func TestInternResponseMerge(t *testing.T) {
@@ -123,14 +142,17 @@ func TestInternResponseCollision(t *testing.T) {
 	}
 	processShape(p, build("ab", "c"))
 	first := processShape(p, build("ab", "c"))
+	shapes := p.responseTreeProcessors.mergeFields.shapes
+	slot := maphash.String(shapes.seed, "abc") % responseShapeSlots
+	// Replacing a collision must preserve other slots.
+	shapes.entries[slot^1] = weak.Make(first)
 	second := processShape(p, build("a", "bc"))
 	require.NotSame(t, first, second)
 	require.Equal(t, build("ab", "c"), first)
 	require.Equal(t, build("a", "bc"), second)
 	require.Same(t, second, processShape(p, build("a", "bc")))
-	shapes := p.responseTreeProcessors.mergeFields.shapes
-	require.Len(t, shapes.entries, 1)
-	slot := maphash.String(shapes.seed, "abc") % responseShapeSlots
+	require.Len(t, shapes.entries, 2)
+	require.Same(t, first, shapes.entries[slot^1].Value())
 	require.Same(t, second, shapes.entries[slot].Value())
 }
 
@@ -247,7 +269,7 @@ func TestInternResponseExclusions(t *testing.T) {
 				change(data.Fields[0].Value.(*resolve.Array).Item.(*resolve.Object).Fields[0])
 				require.Same(t, data, processShape(p, data))
 			}
-			require.Empty(t, p.responseTreeProcessors.mergeFields.shapes.entries)
+			require.Nil(t, p.responseTreeProcessors.mergeFields.shapes.entries)
 		})
 	}
 }

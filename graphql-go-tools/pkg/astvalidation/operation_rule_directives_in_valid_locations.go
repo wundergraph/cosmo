@@ -18,7 +18,7 @@ func DirectivesAreInValidLocations() Rule {
 }
 
 type directivesAreInValidLocationsVisitor struct {
-	*astvisitor.Walker
+	Walker *astvisitor.Walker
 
 	operation, definition *ast.Document
 }
@@ -37,11 +37,11 @@ func (d *directivesAreInValidLocationsVisitor) EnterDirective(ref int) {
 		return // not defined, skip
 	}
 
-	ancestor := d.Ancestors[len(d.Ancestors)-1]
+	ancestor := d.Walker.Ancestors[len(d.Walker.Ancestors)-1]
 
 	if !d.directiveDefinitionContainsNodeLocation(definition.Ref, ancestor) {
 		ancestorKindName := d.operation.NodeKindNameBytes(ancestor)
-		d.StopWithExternalErr(operationreport.ErrDirectiveNotAllowedOnNode(directiveName, ancestorKindName))
+		d.Walker.StopWithExternalErr(operationreport.ErrDirectiveNotAllowedOnNode(directiveName, ancestorKindName))
 		return
 	}
 }
