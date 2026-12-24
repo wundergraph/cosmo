@@ -13,7 +13,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -200,10 +199,10 @@ type HeaderPropagation struct {
 	fileSourceContents          map[string]*FileSourceContent
 	hasRequestRules             bool
 	hasResponseRules            bool
-	// Precomputed request rule presence for fast-path checks
-	hasAllRequestRules      bool
-	subgraphHasRequestRules map[string]bool
-	postResponseRules       *PostResponseRules
+	uniformRequestRules         bool
+	globalRequestRules          []preparedRequestRule
+	subgraphRequestRules        map[string][]preparedRequestRule
+	postResponseRules           *PostResponseRules
 	// publicMode decides when fetches merge as public.
 	publicMode publicMergeMode
 	// missingNoStore makes a fetch with no caching directives no-store.
@@ -294,17 +293,19 @@ func NewHeaderPropagation(ctx context.Context, logger *zap.Logger, rules *config
 	hf.hasRequestRules = len(rhrs) > 0
 	hf.hasResponseRules = len(rhrrs) > 0 || postRules.hasRules()
 
-	// Pre-compute request rule presence
-	hf.hasAllRequestRules = len(hf.rules.All.Request) > 0
-	if !hf.hasAllRequestRules {
-		// Only build a per-subgraph map if we don't have global rules
-		hf.subgraphHasRequestRules = make(map[string]bool, len(hf.rules.Subgraphs))
-		for name, sg := range hf.rules.Subgraphs {
-			if sg != nil && len(sg.Request) > 0 {
-				hf.subgraphHasRequestRules[name] = true
-			}
+	hf.globalRequestRules = prepareRequestRules(rules.All.Request)
+	hf.subgraphRequestRules = make(map[string][]preparedRequestRule, len(rules.Subgraphs))
+	for name, sg := range rules.Subgraphs {
+		if name != "" && len(sg.Request) != 0 {
+			hf.subgraphRequestRules[name] = prepareRequestRules(sg.Request)
 		}
 	}
+
+	// Expressions and file contents can change between evaluations. A matching
+	// rule can also rename several input keys to the same output key.
+	hf.uniformRequestRules = len(hf.subgraphRequestRules) == 0 && !slices.ContainsFunc(rules.All.Request, func(r *config.RequestHeaderRule) bool {
+		return r.Expression != "" || r.ValueFrom != nil || r.FromFile != nil || r.Matching != ""
+	})
 
 	if err := hf.collectRuleMatchers(rhrs, rhrrs); err != nil {
 		return nil, err
@@ -533,6 +534,30 @@ func (h *HeaderPropagation) HasResponseRules() bool {
 	return h.hasResponseRules
 }
 
+type preparedRequestRule struct {
+	rule      *config.RequestHeaderRule
+	propagate string
+}
+
+func prepareRequestRules(rules []*config.RequestHeaderRule) []preparedRequestRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	// Keep an empty, non-nil list when all configured headers are ignored.
+	prepared := make([]preparedRequestRule, 0, len(rules))
+	for _, rule := range rules {
+		r := preparedRequestRule{rule: rule}
+		if rule.Operation == config.HeaderRuleOperationPropagate && rule.Named != "" && rule.Rename == "" {
+			if isIgnoredHeader(rule.Named) {
+				continue
+			}
+			r.propagate = http.CanonicalHeaderKey(rule.Named)
+		}
+		prepared = append(prepared, r)
+	}
+	return prepared
+}
+
 // BuildRequestHeaderForSubgraph builds headers for an outbound subgraph request
 // as if the propagation rules were applied during transport. It returns the
 // resulting headers and a stable hash over all header names and values that is
@@ -542,47 +567,29 @@ func (h *HeaderPropagation) BuildRequestHeaderForSubgraph(subgraphName string, c
 		return http.Header{}, 0
 	}
 
-	// Fast-path: if we know no request rules apply to this subgraph, skip cache and building
-	if !h.hasRequestRulesForSubgraph(subgraphName) {
+	local := h.subgraphRequestRules[subgraphName]
+	if h.globalRequestRules == nil && local == nil {
 		return nil, 0
 	}
 
-	// Build headers in a fresh map without relying on a subgraph request seed.
-	outHeader := make(http.Header)
-
-	// Apply global rules
-	for _, rule := range h.rules.All.Request {
-		h.applyRequestRuleToHeader(ctx, outHeader, rule)
-	}
-
-	// Apply subgraph-specific rules
-	if subgraphName != "" {
-		if subRules, ok := h.rules.Subgraphs[subgraphName]; ok {
-			for _, rule := range subRules.Request {
-				h.applyRequestRuleToHeader(ctx, outHeader, rule)
-			}
-		}
-	}
-
-	headerHash := hashHeaderStable(outHeader)
-	return outHeader, headerHash
+	out := make(http.Header)
+	h.applyRequestRules(ctx, out, h.globalRequestRules)
+	h.applyRequestRules(ctx, out, local)
+	return out, hashHeaderStable(out)
 }
 
-// hasRequestRulesForSubgraph returns true if there are request header rules
-// that would apply to the given subgraph. The result is computed at creation time.
-func (h *HeaderPropagation) hasRequestRulesForSubgraph(subgraphName string) bool {
-	if h == nil || h.rules == nil {
-		return false
+func (h *HeaderPropagation) applyRequestRules(ctx *requestContext, out http.Header, rules []preparedRequestRule) {
+	for _, r := range rules {
+		if r.propagate == "" {
+			h.applyRequestRuleToHeader(ctx, out, r.rule)
+			continue
+		}
+		if values := ctx.Request().Header[r.propagate]; len(values) > 0 {
+			out[r.propagate] = values
+		} else if r.rule.Default != "" {
+			out[r.propagate] = []string{r.rule.Default}
+		}
 	}
-	if h.hasAllRequestRules {
-		// At least one global rule applies to all subgraphs
-		return true
-	}
-	if subgraphName == "" {
-		// No subgraph specified and no global rules
-		return false
-	}
-	return h.subgraphHasRequestRules != nil && h.subgraphHasRequestRules[subgraphName]
 }
 
 // hashHeaderStable computes a deterministic 64-bit hash over the provided header map.
@@ -592,27 +599,35 @@ func hashHeaderStable(hdr http.Header) uint64 {
 		return 0
 	}
 
-	keys := make([]string, len(hdr))
-	i := 0
-	for k := range hdr {
-		keys[i] = k
-		i++
-	}
-	sort.Strings(keys)
-
 	d := xxhash.New()
-	for _, k := range keys {
-		_, _ = d.WriteString(k)
+	write := func(key string, values []string) {
+		_, _ = d.WriteString(key)
 		_, _ = d.WriteString("\x00")
-		// Iterate values without creating copies to avoid allocations
-		vals := hdr[k]
-		for i := range vals {
-			_, _ = d.WriteString(vals[i])
+		for _, value := range values {
+			_, _ = d.WriteString(value)
 			_, _ = d.WriteString("\x00")
 		}
 		_, _ = d.WriteString("\x01")
 	}
+	if len(hdr) == 1 {
+		for key, values := range hdr {
+			write(key, values)
+		}
+		return d.Sum64()
+	}
 
+	var scratch [8]string
+	keys := scratch[:0]
+	if len(hdr) > len(scratch) {
+		keys = make([]string, 0, len(hdr))
+	}
+	for key := range hdr {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		write(key, hdr[key])
+	}
 	return d.Sum64()
 }
 
@@ -931,25 +946,6 @@ func (h *HeaderPropagation) applyRequestRuleToHeader(ctx *requestContext, header
 			header.Set(rule.Rename, rule.Default)
 			header.Del(rule.Named)
 			return
-		}
-
-		return
-	}
-
-	/**
-	 *	Propagate the header as is
-	 */
-
-	if rule.Named != "" {
-		if isIgnoredHeader(rule.Named) {
-			return
-		}
-
-		values := ctx.Request().Header.Values(rule.Named)
-		if len(values) > 0 {
-			header[http.CanonicalHeaderKey(rule.Named)] = values
-		} else if rule.Default != "" {
-			header.Set(rule.Named, rule.Default)
 		}
 
 		return

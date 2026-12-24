@@ -3010,6 +3010,20 @@ func (e *Environment) WaitForTriggerCount(desiredCount uint64, timeout time.Dura
 	}
 }
 
+// WaitForNoTriggers waits for the resolver to remove the last trigger after
+// it reports the last subscription removed. WaitForTriggerCount checks a minimum.
+func (e *Environment) WaitForNoTriggers(timeout time.Duration) {
+	e.t.Helper()
+
+	ctx, cancel := context.WithTimeout(e.Context, timeout)
+	defer cancel()
+
+	report := e.syncReporter().Wait(ctx, func(r *statistics.UsageReport) bool {
+		return r.Triggers == 0
+	})
+	require.Zero(e.t, report.Triggers, "timed out waiting for all triggers to stop")
+}
+
 // RequireTriggerCount asserts that the current trigger count equals desiredCount exactly.
 // Call this after WaitForSubscriptionCount has confirmed all subscriptions are active;
 // trigger creation is synchronous with subscription registration so no additional waiting is needed.
