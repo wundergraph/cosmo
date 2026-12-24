@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/wundergraph/cosmo/router/internal/retainedsize"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -25,14 +26,39 @@ type OperationMeasurements struct {
 // and directive variables even if planning fails.
 func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputFormat PlanOutputFormat) (PlannedOperation, error) {
 	operation, timings, err := pl.parseOperationFile(operationFilePath)
-	planned := PlannedOperation{Timings: timings}
 	if err != nil {
-		return planned, err
+		return PlannedOperation{Timings: timings}, err
 	}
+	return pl.planAndMeasure(operation, timings, outputFormat, nil)
+}
 
-	// Preparation inlines fragments and can remove their directives.
-	variableNames := skipIncludeVariableNames(operation)
-	operation, prepareTimes, err := pl.PrepareOperation(operation)
+// PlanVariation evaluates one assignment of the original operation's @skip and
+// @include variables. Each assignment needs a fresh planner and document.
+func (pg *PlanGenerator) PlanVariation(original PlannedOperation, variables map[string]bool, outputFormat PlanOutputFormat) (PlannedOperation, error) {
+	planner, err := pg.GetPlanner()
+	if err != nil {
+		return PlannedOperation{}, fmt.Errorf("failed to get a planner: %w", err)
+	}
+	start := time.Now()
+	operation, report := astparser.ParseGraphqlDocumentBytes(original.source)
+	timings := OperationTimes{ParseTime: time.Since(start)}
+	if report.HasErrors() {
+		return PlannedOperation{Timings: timings}, &PlannerOperationValidationError{err: &report}
+	}
+	return planner.planAndMeasure(&operation, timings, outputFormat, variables)
+}
+
+func (pl *Planner) planAndMeasure(operation *ast.Document, timings OperationTimes, outputFormat PlanOutputFormat, variables map[string]bool) (PlannedOperation, error) {
+	planned := PlannedOperation{Timings: timings}
+	var variableNames []string
+	if variables == nil {
+		// Preparation inlines fragments and can remove their directives.
+		variableNames = skipIncludeVariableNames(operation)
+		if len(variableNames) > 0 {
+			planned.source = operation.Input.RawBytes
+		}
+	}
+	operation, prepareTimes, err := pl.prepareOperation(operation, variables)
 	planned.Timings = planned.Timings.Merge(prepareTimes)
 	if err != nil {
 		return planned, err

@@ -118,6 +118,21 @@ The `complexity` object gives the depth, total field count, root field count and
 
 Operations that fail validation omit these measurements. Operations that fail planning omit `plan_size_bytes`.
 
+### Measure conditional plans
+
+Use `-max-variations` with `-print-report` to plan up to a given number of Boolean assignments per operation. The default is zero, which skips the extra planning work.
+
+```bash
+./router query-plan -execution-config execution-config.json \
+  -operations operations -plans plans -print-report -max-variations 4
+```
+
+For operations with variables in `@include` or `@skip`, the report adds a `variations` array. Each entry contains the Boolean values in `variables` and the resulting `plan`, `timings`, `complexity`, and `plan_size_bytes`. Each plan uses the requested `-print-format`. If an assignment fails, its entry includes the warning or error.
+
+The planner starts with every variable set to `false`. It sorts variable names alphabetically and toggles the first variable on every assignment, the second every two assignments, and so on. For example, a query with three directive variables has `variations_count` of 8. With the limit above, the report includes the first four assignments. Two assignments can produce the same plan when a parent selection excludes a nested condition.
+
+The combined plan, its measurements, and the individual operation files stay unchanged. Operations with only literal conditions or no conditional directives omit `variations`.
+
 ### Fail on planning error
 
 If you want the command to exit with an error if at least one query fails to be planned, you can use the option `-fail-on-error`.
@@ -168,6 +183,8 @@ You can see all the options available launching the command without any argument
         Prints the help message
   -log-level string
         log level to use (debug, info, warn, error, panic, fatal) (default "warn")
+  -max-variations uint
+        maximum number of @skip and @include variable combinations to plan per operation with -print-report (0 disables variations)
   -operations string
         required, source operations folder location
   -plans string
