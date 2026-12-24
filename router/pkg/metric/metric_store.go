@@ -136,6 +136,7 @@ type (
 		processStartTime   time.Time
 		otlpRequestMetrics Provider
 		promRequestMetrics Provider
+		baseAttributes     []attribute.KeyValue
 		baseAttributesOpt  otelmetric.MeasurementOption
 		requestCache       requestOptionCache
 
@@ -211,9 +212,7 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 		opt(h)
 	}
 
-	if h.baseAttributesOpt == nil {
-		h.baseAttributesOpt = otelmetric.WithAttributes()
-	}
+	h.baseAttributesOpt = otelmetric.WithAttributes(h.baseAttributes...)
 	h.resolverStats = otlpOpts.ResolverStats || promOpts.ResolverStats
 
 	// Create OTLP metrics exported to OTEL
@@ -510,9 +509,8 @@ func WithOtlpMeterProvider(otelMeterProvider *metric.MeterProvider) Option {
 }
 
 func WithBaseAttributes(baseAttributes []attribute.KeyValue) Option {
-	opt := otelmetric.WithAttributes(baseAttributes...)
 	return func(h *Metrics) {
-		h.baseAttributesOpt = opt
+		h.baseAttributes = baseAttributes
 	}
 }
 

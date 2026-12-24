@@ -16,70 +16,41 @@ type requestOptionCache struct {
 	slots [64]atomic.Pointer[requestOption]
 }
 
-// Keep the variadic arguments with the merged option. Each array is full,
-// so appending slice attributes always allocates separate storage.
 type requestOption struct {
-	otelmetric.MeasurementOption
-	store  *Metrics
 	attrs  attribute.Set
-	add    [1]otelmetric.AddOption
-	record [1]otelmetric.RecordOption
+	merged otelmetric.MeasurementOption
 }
 
-// RequestOption binds a set of request or fetch labels once for all its
-// measurements. The embedded SDK option contains only the supplied labels,
-// so passing it to a different store still applies that store's graph labels.
-func RequestOption(store Store, attrs attribute.Set) otelmetric.MeasurementOption {
-	if h, ok := store.(*Metrics); ok {
-		return h.requestAttributes(attrs)
-	}
-	return otelmetric.WithAttributeSet(attrs)
-}
-
-func (h *Metrics) requestAttributes(attrs attribute.Set) *requestOption {
+func (h *Metrics) requestAttributes(attrs attribute.Set) otelmetric.MeasurementOption {
 	cache := &h.requestCache
 	index := maphash.Comparable(cache.seed, attrs.Equivalent()) % uint64(len(cache.slots))
 	slot := &cache.slots[index]
 	if entry := slot.Load(); entry != nil && entry.attrs.Equals(&attrs) {
-		return entry
+		return entry.merged
 	}
 
 	// Let the SDK resolve duplicate keys in the usual order. Publish a new
 	// entry because an in-flight decrement can still hold the previous one.
-	opt := otelmetric.WithAttributeSet(attrs)
-	config := otelmetric.NewAddConfig([]otelmetric.AddOption{h.baseAttributesOpt, opt})
+	config := otelmetric.NewAddConfig([]otelmetric.AddOption{h.baseAttributesOpt, otelmetric.WithAttributeSet(attrs)})
 	merged := otelmetric.WithAttributeSet(config.Attributes())
-	entry := &requestOption{
-		MeasurementOption: opt,
-		store:             h,
-		attrs:             attrs,
-		add:               [1]otelmetric.AddOption{merged},
-		record:            [1]otelmetric.RecordOption{merged},
-	}
-	slot.Store(entry)
-	return entry
+	slot.Store(&requestOption{attrs: attrs, merged: merged})
+	return merged
 }
 
 // NewAddConfig and NewRecordConfig ignore experimental options. Pass them
 // through so the instrument can interpret them directly.
 func (h *Metrics) requestAddOptions(opt otelmetric.AddOption) []otelmetric.AddOption {
-	if entry, ok := opt.(*requestOption); ok && entry.store == h {
-		return entry.add[:]
-	}
 	if _, experimental := opt.(interface{ Experimental() }); experimental {
 		return []otelmetric.AddOption{h.baseAttributesOpt, opt}
 	}
 	attrs := otelmetric.NewAddConfig([]otelmetric.AddOption{opt}).Attributes()
-	return h.requestAttributes(attrs).add[:]
+	return []otelmetric.AddOption{h.requestAttributes(attrs)}
 }
 
 func (h *Metrics) requestRecordOptions(opt otelmetric.RecordOption) []otelmetric.RecordOption {
-	if entry, ok := opt.(*requestOption); ok && entry.store == h {
-		return entry.record[:]
-	}
 	if _, experimental := opt.(interface{ Experimental() }); experimental {
 		return []otelmetric.RecordOption{h.baseAttributesOpt, opt}
 	}
 	attrs := otelmetric.NewRecordConfig([]otelmetric.RecordOption{opt}).Attributes()
-	return h.requestAttributes(attrs).record[:]
+	return []otelmetric.RecordOption{h.requestAttributes(attrs)}
 }

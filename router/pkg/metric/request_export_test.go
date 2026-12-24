@@ -101,8 +101,8 @@ func recordRequestMetrics(t *testing.T, ctx context.Context, filter ExemplarFilt
 	hash := otel.WgOperationHash.String("123")
 	attrs := attribute.NewSet(attribute.String("client", "web"), hash, otel.WgSubgraphName.String("products"),
 		attribute.Int("http.status_code", 200), attribute.String("document_id", "456"))
+	opt := otelmetric.WithAttributeSet(attrs)
 	if cached {
-		opt := RequestOption(store, attrs)
 		store.MeasureRequestCount(ctx, nil, opt)
 		store.MeasureLatency(ctx, 1500*time.Microsecond, nil, opt)
 		store.MeasureRequestSize(ctx, 48, nil, opt)
@@ -110,7 +110,6 @@ func recordRequestMetrics(t *testing.T, ctx context.Context, filter ExemplarFilt
 		store.MeasureOperationCostEstimated(ctx, 30, nil, opt)
 		store.MeasureOperationCostActual(ctx, 20, nil, opt)
 	} else {
-		opt := otelmetric.WithAttributeSet(attrs)
 		h := store.(*Metrics)
 		graph := otelmetric.WithAttributes(base...)
 		for _, p := range []Provider{h.promRequestMetrics, h.otlpRequestMetrics} {
