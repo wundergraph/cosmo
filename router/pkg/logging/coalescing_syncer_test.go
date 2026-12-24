@@ -112,8 +112,8 @@ func TestCoalescingSyncerKeepsOversizedRecordsWhole(t *testing.T) {
 			calls = append(calls, string(p))
 			return len(p), nil
 		}}}
-		full := strings.Repeat("x", 65533) + "\n"
-		oversized := strings.Repeat("y", 65536) + "\n"
+		full := strings.Repeat("x", 4093) + "\n"
+		oversized := strings.Repeat("y", 4096) + "\n"
 		lines := []string{"start\n", full, "a\n", "b\n", oversized, "c\n"}
 		var results []<-chan writeResult
 		for _, line := range lines {
@@ -240,13 +240,13 @@ func TestCoalescingSyncerHandsOffOversizedRecordsAndDoesNotRetryRejections(t *te
 		ws := &coalescingWriteSyncer{sink: testSink{write: func(p []byte) (int, error) {
 			<-release
 			calls = append(calls, len(p))
-			if len(p) > 65536 {
+			if len(p) > 4096 {
 				return 0, rejected
 			}
 			return len(p), nil
 		}}}
 		first := enqueue(t, ws, "start\n")
-		large := enqueue(t, ws, strings.Repeat("x", 65536)+"\n")
+		large := enqueue(t, ws, strings.Repeat("x", 4096)+"\n")
 		later := enqueue(t, ws, "next\n")
 		release <- struct{}{}
 		synctest.Wait()
@@ -256,7 +256,7 @@ func TestCoalescingSyncerHandsOffOversizedRecordsAndDoesNotRetryRejections(t *te
 		close(release)
 		require.Equal(t, writeResult{err: rejected}, <-large)
 		require.Equal(t, writeResult{n: 5}, <-later)
-		require.Equal(t, []int{6, 65537, 5}, calls)
+		require.Equal(t, []int{6, 4097, 5}, calls)
 	})
 }
 

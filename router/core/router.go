@@ -226,6 +226,7 @@ func (r *SubgraphCircuitBreakerOptions) IsEnabled() bool {
 func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 	r := &Router{
 		EngineStats: statistics.NewNoopEngineStats(),
+		usage:       &UsageTrackerNoOp{},
 	}
 
 	for _, opt := range opts {
@@ -2333,9 +2334,7 @@ func (r *Router) shutdownRouter(ctx context.Context) (shutdownErr, accessLogErr 
 		}
 	}
 
-	if r.usage != nil {
-		r.usage.Close()
-	}
+	r.usage.Close()
 
 	// Modules can write a final record during Cleanup.
 	wg.Wait()

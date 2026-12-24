@@ -9,7 +9,8 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-const maxLogBatch = 64 << 10
+// A write of up to 4 KiB to a pipe is atomic on Linux, so a batch can't mix with the output of others.
+const maxLogBatch = 4 << 10
 
 // A nil record marks a Sync barrier. Each caller owns its record until
 // the writer has finished with the bytes supplied by zap.
