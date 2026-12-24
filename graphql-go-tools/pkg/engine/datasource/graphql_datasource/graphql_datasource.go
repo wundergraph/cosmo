@@ -72,6 +72,7 @@ type Planner[T Configuration] struct {
 	recordUpstreamVariables            bool
 	representationsVariableNameCached  string
 	nodes                              []ast.Node
+	selectionSetDepths                 []int // selectionSetDepths - holds the length of nodes before each entered selection set
 	variables                          resolve.Variables
 	lastFieldEnclosingTypeName         string
 	fetchClient                        *http.Client
@@ -770,6 +771,8 @@ func (p *Planner[T]) EnterSelectionSet(ref int) {
 		return
 	}
 
+	p.selectionSetDepths = append(p.selectionSetDepths, len(p.nodes))
+
 	parent := p.nodes[len(p.nodes)-1]
 	set := p.upstreamOperation.AddSelectionSet()
 	switch parent.Kind {
@@ -831,10 +834,10 @@ func (p *Planner[T]) LeaveSelectionSet(ref int) {
 		return
 	}
 
-	lastIndex := len(p.nodes) - 1
-	if p.nodes[lastIndex].Kind == ast.NodeKindSelectionSet {
-		p.nodes = p.nodes[:lastIndex]
-	}
+	// Not every selection set adds a node, and the fields of an entity add one that they don't remove.
+	last := len(p.selectionSetDepths) - 1
+	p.nodes = p.nodes[:p.selectionSetDepths[last]]
+	p.selectionSetDepths = p.selectionSetDepths[:last]
 }
 
 func (p *Planner[T]) EnterInlineFragment(ref int) {
@@ -1076,6 +1079,7 @@ func (p *Planner[T]) EnterDocument(_, _ *ast.Document) {
 		p.upstreamOperation.Reset()
 	}
 	p.nodes = p.nodes[:0]
+	p.selectionSetDepths = p.selectionSetDepths[:0]
 	p.parentTypeNodes = p.parentTypeNodes[:0]
 	p.upstreamVariables = nil
 	p.upstreamVariablesList = nil

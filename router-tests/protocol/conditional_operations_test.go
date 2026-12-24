@@ -30,6 +30,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":true}`,
 			expected:  `{"data":{"employee":{"isAvailable":false}}}`,
 		},
+		{
+			name:      "an object of an entity is repeated with different conditions",
+			query:     `query Employee($x: Boolean!, $y: Boolean!) { employee(id: 1) { hobbies { ... @skip(if: $x) { ... on Exercise { category } } } hobbies @include(if: $y) { ... on Gaming { employees { isAvailable } } } } }`,
+			variables: `{"x":false,"y":true}`,
+			expected:  `{"data":{"employee":{"hobbies":[{"category":"SPORT"},{"employees":[{"isAvailable":false},{"isAvailable":false},{"isAvailable":false},{"isAvailable":false},{"isAvailable":false}]},{},{},{}]}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
