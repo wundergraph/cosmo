@@ -84,7 +84,6 @@ type Config struct {
 	tracerProvider                  *sdktrace.TracerProvider
 	otlpMeterProvider               *sdkmetric.MeterProvider
 	promMeterProvider               *sdkmetric.MeterProvider
-	routerMeters                    rmetric.RouterMeters
 	gqlMetricsExporter              *graphqlmetrics.GraphQLMetricsExporter
 	pyroscopeProfiler               *pyroscope.Profiler
 	corsOptions                     *cors.Config

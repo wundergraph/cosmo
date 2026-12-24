@@ -138,7 +138,6 @@ type (
 		promRequestMetrics Provider
 		baseAttributesOpt  otelmetric.MeasurementOption
 		requestCache       requestOptionCache
-		meters             RouterMeters
 
 		// The cardinality limit is the hard limit on the number of metric streams that can be collected for a single instrument
 		//
@@ -224,11 +223,6 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 	}
 
 	h.otlpRequestMetrics = otlpMetrics
-	if s := h.meters.otlp; s != nil && s.provider == h.otelMeterProvider {
-		s.bind(otlpMetrics.(*OtlpMetricStore).measurements)
-	} else {
-		h.meters.otlp = nil
-	}
 
 	// Create prometheus metrics exported to Prometheus scrape endpoint
 	promMetrics, err := NewPromMetricStore(h.logger, h.promMeterProvider, h.routerBaseAttributes, promOpts)
@@ -237,11 +231,6 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 	}
 
 	h.promRequestMetrics = promMetrics
-	if s := h.meters.prom; s != nil && s.provider == h.promMeterProvider {
-		s.bind(promMetrics.(*PromMetricStore).measurements)
-	} else {
-		h.meters.prom = nil
-	}
 
 	return h, nil
 }

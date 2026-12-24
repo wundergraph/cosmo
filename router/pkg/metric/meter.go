@@ -18,7 +18,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
-	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -119,10 +118,6 @@ var (
 )
 
 func NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceID string) (*sdkmetric.MeterProvider, *prometheus.Registry, error) {
-	return (*RouterMeters)(nil).NewPrometheusMeterProvider(ctx, c, serviceInstanceID)
-}
-
-func (r *RouterMeters) NewPrometheusMeterProvider(ctx context.Context, c *Config, serviceInstanceID string) (*sdkmetric.MeterProvider, *prometheus.Registry, error) {
 
 	var registry *prometheus.Registry
 	if c.Prometheus.TestRegistry != nil {
@@ -145,14 +140,6 @@ func (r *RouterMeters) NewPrometheusMeterProvider(ctx context.Context, c *Config
 		otelPromOpts = append(otelPromOpts, otelprom.WithoutScopeInfo())
 	}
 
-	var series *requestSeries
-	if r != nil && allowCumulative(c.Prometheus.ExemplarFilter) {
-		series = &requestSeries{
-			scope:  instrumentation.Scope{Name: cosmoRouterPrometheusMeterName, Version: cosmoRouterPrometheusMeterVersion},
-			filter: prometheusAttributeFilter(c), limit: c.seriesLimit(), bounds: prometheusMsBuckets,
-		}
-		otelPromOpts = append(otelPromOpts, otelprom.WithProducer(series))
-	}
 	promExporter, err := otelprom.New(otelPromOpts...)
 	if err != nil {
 		return nil, nil, err
@@ -170,14 +157,7 @@ func (r *RouterMeters) NewPrometheusMeterProvider(ctx context.Context, c *Config
 		sdkmetric.WithExemplarFilter(c.Prometheus.ExemplarFilter.toOtelExemplarFilter()),
 		sdkmetric.WithReader(promExporter))
 
-	provider := sdkmetric.NewMeterProvider(opts...)
-	if series != nil {
-		series.provider = provider
-	}
-	if r != nil {
-		r.prom = series
-	}
-	return provider, registry, nil
+	return sdkmetric.NewMeterProvider(opts...), registry, nil
 }
 
 func getTemporalitySelector(temporality otelconfig.ExporterTemporality, log *zap.Logger) func(kind sdkmetric.InstrumentKind) metricdata.Temporality {
@@ -281,10 +261,6 @@ func createOTELExporter(log *zap.Logger, exp *OpenTelemetryExporter) (sdkmetric.
 }
 
 func NewOtlpMeterProvider(ctx context.Context, log *zap.Logger, c *Config, serviceInstanceID string) (*sdkmetric.MeterProvider, error) {
-	return (*RouterMeters)(nil).NewOtlpMeterProvider(ctx, log, c, serviceInstanceID)
-}
-
-func (r *RouterMeters) NewOtlpMeterProvider(ctx context.Context, log *zap.Logger, c *Config, serviceInstanceID string) (*sdkmetric.MeterProvider, error) {
 	opts, err := defaultOtlpMetricOptions(ctx, serviceInstanceID, c)
 	if err != nil {
 		return nil, err
@@ -292,7 +268,6 @@ func (r *RouterMeters) NewOtlpMeterProvider(ctx context.Context, log *zap.Logger
 
 	opts = append(opts, sdkmetric.WithExemplarFilter(c.OpenTelemetry.ExemplarFilter.toOtelExemplarFilter()))
 
-	var series *requestSeries
 	if c.OpenTelemetry.TestReader != nil {
 		opts = append(opts, sdkmetric.WithReader(c.OpenTelemetry.TestReader))
 	} else {
@@ -307,7 +282,6 @@ func (r *RouterMeters) NewOtlpMeterProvider(ctx context.Context, log *zap.Logger
 				return nil, err
 			}
 
-			exporter, series = r.requestExporter(c, exporter)
 			opts = append(opts, sdkmetric.WithReader(
 				sdkmetric.NewPeriodicReader(exporter,
 					sdkmetric.WithTimeout(defaultExportTimeout),
@@ -336,12 +310,6 @@ func (r *RouterMeters) NewOtlpMeterProvider(ctx context.Context, log *zap.Logger
 	}
 
 	mp := sdkmetric.NewMeterProvider(opts...)
-	if series != nil {
-		series.provider = mp
-	}
-	if r != nil {
-		r.otlp = series
-	}
 	// Set the global MeterProvider to the SDK metric provider.
 	otel.SetMeterProvider(mp)
 
@@ -398,7 +366,18 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 
 	// Exclude attributes from metrics
 
-	attributeFilter := prometheusAttributeFilter(c)
+	attributeFilter := func(value attribute.KeyValue) bool {
+		if slices.Contains(defaultExcludedOtelKeys, value.Key) {
+			return false
+		}
+		name := SanitizeName(string(value.Key))
+		for _, re := range c.Prometheus.ExcludeMetricLabels {
+			if re.MatchString(name) {
+				return false
+			}
+		}
+		return true
+	}
 
 	msBucketHistogram := sdkmetric.AggregationExplicitBucketHistogram{
 		Boundaries: prometheusMsBuckets,
@@ -447,31 +426,15 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 		sdkmetric.WithResource(r),
 	)
 
-	return append(opts, sdkmetric.WithCardinalityLimit(c.seriesLimit())), nil
-}
-
-func (c *Config) seriesLimit() int {
 	// When the cardinality limit is explicitly set to 0 or negative, the OTEL SDK will not apply a limit.
 	limit := c.CardinalityLimit
 	if limit <= 0 {
 		limit = DefaultCardinalityLimit
 	}
-	return limit
-}
 
-func prometheusAttributeFilter(c *Config) attribute.Filter {
-	return func(value attribute.KeyValue) bool {
-		if slices.Contains(defaultExcludedOtelKeys, value.Key) {
-			return false
-		}
-		name := SanitizeName(string(value.Key))
-		for _, re := range c.Prometheus.ExcludeMetricLabels {
-			if re.MatchString(name) {
-				return false
-			}
-		}
-		return true
-	}
+	opts = append(opts, sdkmetric.WithCardinalityLimit(limit))
+
+	return opts, nil
 }
 
 func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *Config) ([]sdkmetric.Option, error) {
@@ -487,7 +450,14 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 		Boundaries: cloudOtelBytesBucketBounds,
 	}
 
-	attributeFilter := otlpAttributeFilter(c)
+	attributeFilter := func(value attribute.KeyValue) bool {
+		for _, re := range c.OpenTelemetry.ExcludeMetricLabels {
+			if re.MatchString(string(value.Key)) {
+				return false
+			}
+		}
+		return true
+	}
 
 	var view sdkmetric.View = func(i sdkmetric.Instrument) (sdkmetric.Stream, bool) {
 		// In a custom View function, we need to explicitly copy the name, description, and unit.
@@ -521,12 +491,18 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 		return s, true
 	}
 
+	// When the cardinality limit is explicitly set to 0 or negative, the OTEL SDK will not apply a limit.
+	limit := c.CardinalityLimit
+	if limit <= 0 {
+		limit = DefaultCardinalityLimit
+	}
+
 	// Info: There can be only a single view per instrument. A view with less restriction might override a view.
 	return []sdkmetric.Option{
 		// Record information about this application in a Resource.
 		sdkmetric.WithResource(r),
 		sdkmetric.WithView(view),
-		sdkmetric.WithCardinalityLimit(c.seriesLimit()),
+		sdkmetric.WithCardinalityLimit(limit),
 	}, nil
 }
 
@@ -535,15 +511,4 @@ func parseURL(input string) (*url.URL, error) {
 		input = "http://" + input
 	}
 	return url.Parse(input)
-}
-
-func otlpAttributeFilter(c *Config) attribute.Filter {
-	return func(value attribute.KeyValue) bool {
-		for _, re := range c.OpenTelemetry.ExcludeMetricLabels {
-			if re.MatchString(string(value.Key)) {
-				return false
-			}
-		}
-		return true
-	}
 }
