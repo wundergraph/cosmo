@@ -60,6 +60,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{}`,
 			expected:  `{"data":{"employee":{"details":{"forename":"Jens","middlename":""},"isAvailable":false}}}`,
 		},
+		{
+			name:      "a defer has only fields in objects that are not deferred",
+			query:     `query Employee { employee(id: 1) { details { forename } hobbies { ... on Exercise { category } } ... @defer { details { middlename } hobbies { ... on Gaming { name } } } } }`,
+			variables: `{}`,
+			expected:  `{"data":{"employee":{"details":{"forename":"Jens","middlename":""},"hobbies":[{"category":"SPORT"},{"name":"Counter Strike"},{},{},{}]}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
