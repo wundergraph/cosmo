@@ -10,7 +10,7 @@ import (
 // TestRequestOperationBucketVisitor validates that expressions are correctly classified into buckets
 // based on the attributes they access.
 //
-// Priority (low → high): Default < Auth < Sha256 < ParsingTime < NameOrType < PersistedID <
+// Priority (low → high): Default < Auth < Sha256 < PersistedOperation < ParsingTime < NameOrType < PersistedID <
 //	NormalizationTime < Hash < QueryPlanHash < QueryComplexity < ValidationTime < PlanningTime < Subgraph
 
 func TestRequestOperationBucketVisitor(t *testing.T) {
@@ -76,6 +76,54 @@ func TestRequestOperationBucketVisitor(t *testing.T) {
 			description:    "SHA256 hash in complex condition should use sha256 bucket",
 		},
 
+		{
+			name:           "persisted operation cache hit",
+			expression:     `request.operation.persistedOperationCacheHit`,
+			expectedBucket: BucketPersistedOperation,
+			description:    "A cached persisted operation can skip parsing",
+		},
+		{
+			name:           "normalization cache hit",
+			expression:     `request.operation.normalizationCacheHit`,
+			expectedBucket: BucketNormalizationTime,
+			description:    "Operation normalization has completed",
+		},
+		{
+			name:           "variables normalization cache hit",
+			expression:     `request.operation.variablesNormalizationCacheHit`,
+			expectedBucket: BucketNormalizationTime,
+			description:    "Variable normalization has completed",
+		},
+		{
+			name:           "variables remapping cache hit",
+			expression:     `request.operation.variablesRemappingCacheHit`,
+			expectedBucket: BucketNormalizationTime,
+			description:    "Variable remapping has completed",
+		},
+		{
+			name:           "plan cache hit",
+			expression:     `request.operation.planCacheHit`,
+			expectedBucket: BucketPlanningTime,
+			description:    "Planning has completed",
+		},
+		{
+			name:           "a persisted operation hit and its name",
+			expression:     `request.operation.persistedOperationCacheHit && request.operation.name != ""`,
+			expectedBucket: BucketNameOrType,
+			description:    "The name is available after the persisted operation lookup",
+		},
+		{
+			name:           "normalization and persisted operation results",
+			expression:     `request.operation.normalizationCacheHit && request.operation.persistedOperationCacheHit`,
+			expectedBucket: BucketNormalizationTime,
+			description:    "Normalization runs after the persisted operation lookup",
+		},
+		{
+			name:           "planning and variable cache results",
+			expression:     `request.operation.planCacheHit && request.operation.variablesNormalizationCacheHit && request.operation.variablesRemappingCacheHit`,
+			expectedBucket: BucketPlanningTime,
+			description:    "Planning runs after variable normalization and remapping",
+		},
 		// BucketParsingTime - request.operation.parsingTime
 		{
 			name:           "parsingTime",
@@ -155,7 +203,7 @@ func TestRequestOperationBucketVisitor(t *testing.T) {
 			name:           "variables in conditional with cache hit",
 			expression:     `request.operation.variablesRemappingCacheHit ? "" : request.operation.variables`,
 			expectedBucket: BucketNormalizationTime,
-			description:    "Variables conditional with a default-bucket cache-hit flag should still use normalization time bucket",
+			description:    "Variables and the remapping result are both available after normalization",
 		},
 
 		// BucketHash - request.operation.hash

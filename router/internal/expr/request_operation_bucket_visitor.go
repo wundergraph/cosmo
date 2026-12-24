@@ -11,6 +11,7 @@ const (
 	BucketDefault AttributeBucket = iota
 	BucketAuth
 	BucketSha256
+	BucketPersistedOperation
 	BucketParsingTime
 	BucketNameOrType
 	BucketPersistedID
@@ -24,7 +25,7 @@ const (
 )
 
 // RequestOperationBucketVisitor inspects nodes and sets Bucket to the highest-priority match
-// Priority (low -> high): any, auth, sha256, parsingTime, name/type, persistedId, normalizationTime,
+// Priority (low -> high): any, auth, sha256, persisted operation lookup, parsingTime, name/type, persistedId, normalizationTime,
 // hash, queryPlanHash, query complexity, validationTime, planningTime, subgraph
 type RequestOperationBucketVisitor struct {
 	Bucket AttributeBucket
@@ -82,13 +83,16 @@ func (v *RequestOperationBucketVisitor) Visit(baseNode *ast.Node) {
 		switch prop {
 		case "sha256Hash":
 			v.setBucketIfHigher(BucketSha256)
+		case "persistedOperationCacheHit":
+			v.setBucketIfHigher(BucketPersistedOperation)
 		case "parsingTime":
 			v.setBucketIfHigher(BucketParsingTime)
 		case "name", "type":
 			v.setBucketIfHigher(BucketNameOrType)
 		case "persistedId":
 			v.setBucketIfHigher(BucketPersistedID)
-		case "normalizationTime", "variables":
+		case "normalizationTime", "variables", "normalizationCacheHit",
+			"variablesNormalizationCacheHit", "variablesRemappingCacheHit":
 			// Variables are available right after the operation body is parsed, but we group them
 			// with the normalization phase: they are commonly combined with the variables*CacheHit
 			// flags, which are only set during normalization, so evaluating at this phase keeps the
@@ -106,7 +110,7 @@ func (v *RequestOperationBucketVisitor) Visit(baseNode *ast.Node) {
 			v.setBucketIfHigher(BucketQueryComplexity)
 		case "validationTime":
 			v.setBucketIfHigher(BucketValidationTime)
-		case "planningTime":
+		case "planningTime", "planCacheHit":
 			v.setBucketIfHigher(BucketPlanningTime)
 		}
 	}

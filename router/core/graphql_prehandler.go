@@ -906,6 +906,7 @@ func (s *handlerScope) setRequestVariables(operationKit *OperationKit) error {
 // or when safelisting or logging unknown operations requires checking it.
 func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipParse bool, isApq bool, err error) {
 	if !s.h.shouldFetchPersistedOperation(operationKit) {
+		setTelemetryAttributes(s.r.Context(), s.requestContext, expr.BucketPersistedOperation)
 		return false, false, nil
 	}
 
@@ -918,7 +919,11 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 	defer span.End()
 
 	skipParse, isApq, err = operationKit.FetchPersistedOperation(ctx, requestContext.operation.clientInfo)
-	span.SetAttributes(otel.WgEnginePersistedOperationCacheHit.Bool(operationKit.parsedOperation.PersistedOperationCacheHit))
+	hit := operationKit.parsedOperation.PersistedOperationCacheHit
+	requestContext.operation.persistedOperationCacheHit = hit
+	requestContext.expressionContext.Request.Operation.PersistedOperationCacheHit = hit
+	setTelemetryAttributes(ctx, requestContext, expr.BucketPersistedOperation)
+	span.SetAttributes(otel.WgEnginePersistedOperationCacheHit.Bool(hit))
 	if err != nil {
 		span.RecordError(err)
 		if !errors.Is(err, context.Canceled) {
@@ -951,9 +956,6 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 			return false, false, err
 		}
 	}
-
-	requestContext.operation.persistedOperationCacheHit = operationKit.parsedOperation.PersistedOperationCacheHit
-	requestContext.expressionContext.Request.Operation.PersistedOperationCacheHit = operationKit.parsedOperation.PersistedOperationCacheHit
 
 	return skipParse, isApq, nil
 }
