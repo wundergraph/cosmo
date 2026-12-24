@@ -112,6 +112,8 @@ type PlannedOperation struct {
 	Timings OperationTimes
 	// Measurements is populated for reports after successful preparation.
 	Measurements *OperationMeasurements
+	// source is the original operation before normalization removes conditional selections.
+	source []byte
 }
 
 type PlanReportOptions struct {
@@ -176,6 +178,10 @@ func (pl *Planner) parseOperationFile(operationFilePath string) (*ast.Document, 
 
 // PrepareOperation normalizes and validates the operation
 func (pl *Planner) PrepareOperation(operation *ast.Document) (*ast.Document, OperationTimes, error) {
+	return pl.prepareOperation(operation, nil)
+}
+
+func (pl *Planner) prepareOperation(operation *ast.Document, variables map[string]bool) (*ast.Document, OperationTimes, error) {
 	operationName := findOperationName(operation)
 	if operationName == nil {
 		return nil, OperationTimes{}, &PlannerOperationValidationError{err: errors.New("operation name not found")}
@@ -187,7 +193,7 @@ func (pl *Planner) PrepareOperation(operation *ast.Document) (*ast.Document, Ope
 	// Normalize WITHOUT variable extraction first, so schema validation still sees the
 	// original inline argument literals. Extraction serializes them into JSON variables,
 	// erasing their GraphQL type and hiding invalid-type literals.
-	err := pl.normalizeOperation(operation, operationName)
+	err := pl.normalizeOperation(operation, operationName, variables)
 	opTimes.NormalizeTime = time.Since(start)
 	if err != nil {
 		return nil, opTimes, &PlannerOperationValidationError{err: err}
@@ -211,7 +217,7 @@ func (pl *Planner) PrepareOperation(operation *ast.Document) (*ast.Document, Ope
 	return operation, opTimes, nil
 }
 
-func (pl *Planner) normalizeOperation(operation *ast.Document, operationName []byte) (err error) {
+func (pl *Planner) normalizeOperation(operation *ast.Document, operationName []byte, variables map[string]bool) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic during operation normalization: %v", r)
@@ -220,19 +226,27 @@ func (pl *Planner) normalizeOperation(operation *ast.Document, operationName []b
 
 	report := operationreport.Report{}
 
-	normalizer := astnormalization.NewWithOpts(
+	options := []astnormalization.Option{
 		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
 		astnormalization.WithRemoveFragmentDefinitions(),
 		astnormalization.WithInlineFragmentSpreads(),
 		astnormalization.WithRemoveUnusedVariables(),
-		astnormalization.WithIgnoreSkipInclude(),
 		astnormalization.WithEnableDefer(),
 		astnormalization.WithPrevalidationRules(
 			astvalidation.DeferStreamOnValidOperations(),
 			astvalidation.DeferStreamHaveUniqueLabels(),
 			astvalidation.DirectivesAreInValidLocations(),
 			astvalidation.StreamAppliedToListFieldsOnly()),
-	)
+	}
+	if variables == nil {
+		options = append(options, astnormalization.WithIgnoreSkipInclude())
+	} else {
+		operation.Input.Variables, err = json.Marshal(variables)
+		if err != nil {
+			return err
+		}
+	}
+	normalizer := astnormalization.NewWithOpts(options...)
 	normalizer.NormalizeNamedOperation(operation, pl.definition, operationName, &report)
 	if report.HasErrors() {
 		return &report

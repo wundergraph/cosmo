@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"math"
 	"os"
 	"path/filepath"
@@ -29,6 +30,7 @@ type QueryPlanConfig struct {
 	Timeout         string
 	OutputFiles     bool
 	OutputReport    bool
+	MaxVariations   uint64
 	FailOnPlanError bool
 	FailFast        bool
 	OutputFormat    core.PlanOutputFormat
@@ -46,15 +48,25 @@ type QueryPlanResults struct {
 }
 
 type QueryPlanResult struct {
-	FileName string              `json:"file_name,omitempty"`
-	Plan     string              `json:"plan,omitempty"`
-	Error    string              `json:"error,omitempty"`
-	Warning  string              `json:"warning,omitempty"`
-	Timings  core.OperationTimes `json:"timings"`
+	FileName string `json:"file_name,omitempty"`
+	QueryPlanDetails
+	// VariationsCount includes all assignments, even when MaxVariations limits the report.
+	VariationsCount uint64               `json:"variations_count,omitempty"`
+	Variations      []QueryPlanVariation `json:"variations,omitempty"`
+}
+
+type QueryPlanVariation struct {
+	Variables map[string]bool `json:"variables"`
+	QueryPlanDetails
+}
+
+type QueryPlanDetails struct {
+	Plan    string              `json:"plan,omitempty"`
+	Error   string              `json:"error,omitempty"`
+	Warning string              `json:"warning,omitempty"`
+	Timings core.OperationTimes `json:"timings"`
 	// Complexity is missing when the operation did not pass validation.
 	Complexity *QueryPlanComplexity `json:"complexity,omitempty"`
-	// VariationsCount is the number of Boolean assignments to distinct @skip and @include variables.
-	VariationsCount uint64 `json:"variations_count,omitempty"`
 	// PlanSizeBytes estimates the memory the plan takes in the router's plan cache. It is
 	// missing when the operation could not be planned.
 	PlanSizeBytes uint64 `json:"plan_size_bytes,omitempty"`
@@ -75,6 +87,46 @@ func variationsCount(skipIncludeVariables int) uint64 {
 		return math.MaxUint64
 	}
 	return 1 << skipIncludeVariables
+}
+
+// variationAssignments enumerates only the requested prefix, starting with all
+// variables false and toggling the first name in sorted order most frequently.
+func variationAssignments(names []string, limit uint64) iter.Seq[map[string]bool] {
+	return func(yield func(map[string]bool) bool) {
+		if len(names) == 0 {
+			return
+		}
+		for index := range min(limit, variationsCount(len(names))) {
+			variables := make(map[string]bool, len(names))
+			for bit, name := range names {
+				variables[name] = index&(1<<bit) != 0
+			}
+			if !yield(variables) {
+				return
+			}
+		}
+	}
+}
+
+func planDetails(planned core.PlannedOperation, err error) QueryPlanDetails {
+	details := QueryPlanDetails{Plan: planned.Plan, Timings: planned.Timings}
+	if measurements := planned.Measurements; measurements != nil {
+		details.Complexity = &QueryPlanComplexity{
+			Depth:            measurements.Complexity.Depth,
+			TotalFields:      measurements.Complexity.TotalFields,
+			RootFields:       measurements.Complexity.RootFields,
+			RootFieldAliases: measurements.Complexity.RootFieldAliases,
+		}
+		details.PlanSizeBytes = measurements.PlanSizeBytes
+	}
+	if err != nil {
+		if _, ok := err.(*core.PlannerOperationValidationError); ok {
+			details.Warning = err.Error()
+		} else {
+			details.Error = err.Error()
+		}
+	}
+	return details
 }
 
 // PlanGenerator reads GraphQL operation files from cfg.SourceDir,
@@ -149,6 +201,16 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 	}
 
 	var planError atomic.Bool
+	recordPlan := func(planned core.PlannedOperation, err error) QueryPlanDetails {
+		details := planDetails(planned, err)
+		if details.Error != "" {
+			planError.Store(true)
+			if cfg.FailFast {
+				cancel()
+			}
+		}
+		return details
+	}
 	wg := sync.WaitGroup{}
 	wg.Add(cfg.Concurrency)
 	for i := 0; i < cfg.Concurrency; i++ {
@@ -185,37 +247,31 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 					planned, err := planner.PlanOperationWithOptions(queryFilePath, cfg.OutputFormat, core.PlanReportOptions{
 						Measure: cfg.OutputReport,
 					})
-					outContent := planned.Plan
 					res := QueryPlanResult{
-						FileName: queryFile.Name(),
-						Plan:     planned.Plan,
-						Timings:  planned.Timings,
+						FileName:         queryFile.Name(),
+						QueryPlanDetails: recordPlan(planned, err),
 					}
 					if measurements := planned.Measurements; measurements != nil {
-						res.Complexity = &QueryPlanComplexity{
-							Depth:            measurements.Complexity.Depth,
-							TotalFields:      measurements.Complexity.TotalFields,
-							RootFields:       measurements.Complexity.RootFields,
-							RootFieldAliases: measurements.Complexity.RootFieldAliases,
-						}
-						res.VariationsCount = variationsCount(len(measurements.SkipIncludeVariableNames))
-						res.PlanSizeBytes = measurements.PlanSizeBytes
-					}
-					if err != nil {
-						if _, ok := err.(*core.PlannerOperationValidationError); ok {
-							res.Warning = err.Error()
-							outContent = fmt.Sprintf("Warning: %v", err)
-						} else {
-							res.Error = err.Error()
-							outContent = fmt.Sprintf("Error: %v", err)
-							planError.Store(true)
-							if cfg.FailFast {
-								cancel()
+						names := measurements.SkipIncludeVariableNames
+						res.VariationsCount = variationsCount(len(names))
+						for variables := range variationAssignments(names, cfg.MaxVariations) {
+							if ctxError.Err() != nil {
+								break
 							}
+							res.Variations = append(res.Variations, QueryPlanVariation{
+								Variables:        variables,
+								QueryPlanDetails: recordPlan(pg.PlanVariation(planned, variables, cfg.OutputFormat)),
+							})
 						}
 					}
 
 					if cfg.OutputFiles {
+						outContent := res.Plan
+						if res.Warning != "" {
+							outContent = "Warning: " + res.Warning
+						} else if res.Error != "" {
+							outContent = "Error: " + res.Error
+						}
 						outFileName := filepath.Join(outPath, queryFile.Name())
 						err = os.WriteFile(outFileName, []byte(outContent), 0644)
 						if err != nil {

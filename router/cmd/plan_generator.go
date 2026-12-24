@@ -36,6 +36,7 @@ func PlanGenerator(args []string) {
 	f.IntVar(&cfg.Concurrency, "concurrency", 0, "how many query plan run concurrently")
 	f.BoolVar(&cfg.OutputFiles, "print-per-file", true, "write a file for each query, with inside the plan or the query plan error")
 	f.BoolVar(&cfg.OutputReport, "print-report", false, "write a report.json file, with all the query plans and errors sorted by file name")
+	f.Uint64Var(&cfg.MaxVariations, "max-variations", 0, "maximum number of @skip and @include variable combinations to plan per operation with -print-report (0 disables variations)")
 	f.BoolVar(&cfg.FailOnPlanError, "fail-on-error", false, "if at least one plan fails, the command exit code will be 1")
 	f.BoolVar(&cfg.FailFast, "fail-fast", false, "stop as soon as possible if a plan fails")
 	f.StringVar(&cfg.LogLevel, "log-level", "warn", "the log level to use (debug, info, warn, error, panic, fatal)")
