@@ -171,6 +171,8 @@ type FreezeOptions struct {
 	// ROM is an optional shared per-router SchemaROM for deduplicating
 	// abstract PossibleTypes and Enum value lists across all cached plans.
 	ROM *SchemaROM
+	// KeepQueryPlans keeps the printed query of each fetch, to log the plans of cached operations.
+	KeepQueryPlans bool
 }
 
 // Str returns a read-only string view of ref inside f.Bytes with zero allocations.
@@ -984,7 +986,7 @@ func compactFetchTreeForCache(node *FetchTreeNode, opts FreezeOptions) {
 }
 
 func compactFetchForCache(fetch Fetch, opts FreezeOptions, packBytes func([]byte) []byte) {
-	compactFetchInfo(fetch.FetchInfo())
+	compactFetchInfo(fetch.FetchInfo(), opts)
 	switch f := fetch.(type) {
 	case *SingleFetch:
 		internPostProcessing(&f.PostProcessing)
@@ -1007,7 +1009,7 @@ func compactFetchForCache(fetch Fetch, opts FreezeOptions, packBytes func([]byte
 		compactInputTemplate(&f.Input.Footer, opts, packBytes)
 		for i := range f.Input.Entries {
 			e := &f.Input.Entries[i]
-			compactFetchInfo(e.Info)
+			compactFetchInfo(e.Info, opts)
 			internPostProcessing(&e.PostProcessing)
 			e.RepresentationsPrefix = packBytes(e.RepresentationsPrefix)
 			e.IncludePrefix = packBytes(e.IncludePrefix)
@@ -1020,14 +1022,16 @@ func compactFetchForCache(fetch Fetch, opts FreezeOptions, packBytes func([]byte
 	}
 }
 
-func compactFetchInfo(info *FetchInfo) {
+func compactFetchInfo(info *FetchInfo, opts FreezeOptions) {
 	if info == nil {
 		return
 	}
-	// CoordinateDependencies and QueryPlan are only read by FetchTreeNode.QueryPlan(),
-	// which never executes on cached plans (IncludeQueryPlanInResponse sets skipCache=true).
+	// CoordinateDependencies and QueryPlan are only read by FetchTreeNode.QueryPlan().
+	// It runs on cached plans only to log them, and the log doesn't print the dependencies.
 	info.CoordinateDependencies = nil
-	info.QueryPlan = nil
+	if !opts.KeepQueryPlans {
+		info.QueryPlan = nil
+	}
 
 	// Precompute the tiny subset of FetchReasons actually read by getTaintedIndices
 	// at runtime (IsRequires && Nullable), then drop the full FetchReasons slice!
@@ -1163,7 +1167,15 @@ func estimateFetchInfoBytes(info *FetchInfo) int64 {
 	if info == nil {
 		return 0
 	}
-	return int64(unsafe.Sizeof(*info)) +
+	var queryPlan int64
+	if p := info.QueryPlan; p != nil {
+		queryPlan = int64(unsafe.Sizeof(*p)) + int64(len(p.Query)+len(p.Condition)) +
+			int64(cap(p.DependsOnFields))*int64(unsafe.Sizeof(Representation{}))
+		for _, r := range p.DependsOnFields {
+			queryPlan += int64(len(r.Fragment))
+		}
+	}
+	return int64(unsafe.Sizeof(*info)) + queryPlan +
 		int64(cap(info.RootFields))*int64(unsafe.Sizeof(GraphCoordinate{})) +
 		int64(cap(info.CoordinateDependencies))*int64(unsafe.Sizeof(FetchDependency{})) +
 		int64(cap(info.FetchReasons))*int64(unsafe.Sizeof(FetchReason{})) +
