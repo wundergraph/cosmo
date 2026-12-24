@@ -26,6 +26,10 @@ type StaticUsagePlan struct {
 	ImplicitInputs []compactImplicitInput
 	StrRefs        []resolve.StrRef
 	Bytes          []byte
+
+	// scalarInputs is set when the input usage depends only on which variables are present and null.
+	scalarInputs bool
+	shared       atomic.Pointer[sharedUsage]
 }
 
 type compactVarDef struct {
@@ -147,8 +151,15 @@ func (c *CompactTypeFieldUsage) IntoGraphQLMetrics() []*graphqlmetrics.TypeField
 		}
 		metrics[i] = &backing[i]
 	}
-	c.metrics.Store(&metrics)
+	if !c.metrics.CompareAndSwap(nil, &metrics) {
+		return *c.metrics.Load()
+	}
 	return metrics
+}
+
+// HasConditions reports whether @skip or @include exclude fields for some requests.
+func (c *CompactTypeFieldUsage) HasConditions() bool {
+	return c != nil && len(c.ConditionIDs) > 0
 }
 
 // IntoActiveGraphQLMetrics is IntoGraphQLMetrics without the fields that the conditions in mask exclude.
@@ -452,6 +463,7 @@ func CompileStaticUsagePlan(operation, definition *ast.Document, operationPlan p
 		return nil, overflowErr
 	}
 
+	out.scalarInputs = hasOnlyScalarInputs(operation, definition)
 	out.Vars = shrinkUsageSlice(out.Vars)
 	out.Args = shrinkUsageSlice(out.Args)
 	out.ImplicitInputs = shrinkUsageSlice(out.ImplicitInputs)
@@ -521,20 +533,12 @@ func (p *StaticUsagePlan) EvaluateInputUsage(definition *ast.Document, variables
 		return []*graphqlmetrics.InputUsageInfo{}
 	}
 
-	varSubgraphs := make(map[string][]string, len(p.Vars))
-	for i := range p.Vars {
-		varSubgraphs[p.str(p.Vars[i].NormalizedName)] = p.strSlice(p.Vars[i].Subgraphs)
-	}
-	mapper := &subgraphMapper{
-		variableToSubgraphs: varSubgraphs,
-	}
-	traverser := newInputTraverser(definition, mapper)
+	traverser := newInputTraverser(definition)
 
 	for i := range p.Vars {
 		v := &p.Vars[i]
-		normName := p.str(v.NormalizedName)
 		typeName := p.str(v.TypeName)
-		originalVarName := normName
+		originalVarName := p.str(v.NormalizedName)
 		if remapVariables != nil {
 			if remapped, exists := remapVariables[originalVarName]; exists {
 				originalVarName = remapped
@@ -548,18 +552,17 @@ func (p *StaticUsagePlan) EvaluateInputUsage(definition *ast.Document, variables
 		if jsonField == nil {
 			defNode, ok := definition.NodeByNameStr(typeName)
 			if ok && defNode.Kind == ast.NodeKindInputObjectTypeDefinition {
-				traverser.currentVariableName = normName
 				traverser.appendUniqueUsage(&graphqlmetrics.InputUsageInfo{
 					NamedType:   typeName,
 					Path:        []string{typeName},
-					SubgraphIDs: varSubgraphs[normName],
+					SubgraphIDs: p.strSlice(v.Subgraphs),
 					IsNull:      true,
 				})
 			}
 			continue
 		}
 
-		traverser.currentVariableName = normName
+		traverser.subgraphIDs = p.strSlice(v.Subgraphs)
 		isNull := jsonField.Type() == astjson.TypeNull
 		traverser.traverse(jsonField, originalVarName, typeName, "", isNull)
 	}
@@ -588,7 +591,8 @@ func (p *StaticUsagePlan) EstimatedSizeBytes() int64 {
 		int64(cap(p.Args))*int64(unsafe.Sizeof(compactArgUsage{})) +
 		int64(cap(p.ImplicitInputs))*int64(unsafe.Sizeof(compactImplicitInput{})) +
 		int64(cap(p.StrRefs))*int64(unsafe.Sizeof(resolve.StrRef{})) +
-		int64(cap(p.Bytes))
+		int64(cap(p.Bytes)) +
+		p.sharedSizeBytes()
 }
 
 type rawStaticArg struct {

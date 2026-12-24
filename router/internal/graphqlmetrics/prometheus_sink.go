@@ -60,29 +60,24 @@ func (s *PrometheusSink) Export(ctx context.Context, batch []*graphqlmetrics.Sch
 
 	// Record metrics for each unique combination of operation + field attributes
 	for key, count := range aggregatedCounts {
-		// Pre-allocate with max capacity (3 operation attrs + 2 field attrs)
-		allAttrs := make([]attribute.KeyValue, 0, 5)
-
-		allAttrs = append(allAttrs,
-			rotel.WgOperationName.String(key.operationName),
-			rotel.WgOperationType.String(key.operationType),
-		)
-
-		// Include operation SHA256 if it was provided
-		if key.operationHash != "" {
-			allAttrs = append(allAttrs, rotel.WgOperationSha256.String(key.operationHash))
-		}
-
-		allAttrs = append(allAttrs,
+		// These labels are local to the measurement. Build the set in
+		// key order and let NewSet sort in place without a defensive copy.
+		attrs := make([]attribute.KeyValue, 0, 5)
+		attrs = append(attrs,
 			rotel.WgGraphQLFieldName.String(key.fieldName),
 			rotel.WgGraphQLParentType.String(key.parentType),
+			rotel.WgOperationName.String(key.operationName),
 		)
+		if key.operationHash != "" {
+			attrs = append(attrs, rotel.WgOperationSha256.String(key.operationHash))
+		}
+		attrs = append(attrs, rotel.WgOperationType.String(key.operationType))
 
 		s.metricStore.MeasureSchemaFieldUsage(
 			ctx,
 			int64(count),
 			[]attribute.KeyValue{},
-			otelmetric.WithAttributes(allAttrs...),
+			otelmetric.WithAttributeSet(attribute.NewSet(attrs...)),
 		)
 	}
 
@@ -104,49 +99,62 @@ func (s *PrometheusSink) Close(ctx context.Context) error {
 func (s *PrometheusSink) aggregateBatch(batch []*graphqlmetrics.SchemaUsageInfo) map[aggregatedUsageKey]int {
 	aggregatedCounts := make(map[aggregatedUsageKey]int)
 
-	for _, usageInfo := range batch {
-		if usageInfo.OperationInfo == nil || usageInfo.TypeFieldMetrics == nil {
-			continue
-		}
-
-		// Extract operation info
-		opName := usageInfo.OperationInfo.Name
-		opType := s.operationTypeToString(usageInfo.OperationInfo.Type)
-		opHash := ""
+	s.forEachFieldSet(batch, func(usage *graphqlmetrics.SchemaUsageInfo, count int) {
+		op := usage.OperationInfo
+		key := aggregatedUsageKey{operationName: op.Name, operationType: s.operationTypeToString(op.Type)}
 		if s.includeOpSha {
-			opHash = usageInfo.OperationInfo.Hash
+			key.operationHash = op.Hash
 		}
-
-		// Process each field in this usage info
-		for _, field := range usageInfo.TypeFieldMetrics {
-			// Skip fields without valid parent type or path
-			if len(field.Path) == 0 || len(field.TypeNames) < 1 {
+		for _, field := range usage.TypeFieldMetrics {
+			if len(field.Path) == 0 || len(field.TypeNames) == 0 {
 				continue
 			}
-
-			// The parent type is typically the first type in the TypeNames list
-			// The field name is the last element in the path
-			parentType := field.TypeNames[0]
-			fieldName := field.Path[len(field.Path)-1]
-
-			key := aggregatedUsageKey{
-				operationName: opName,
-				operationType: opType,
-				operationHash: opHash,
-				fieldName:     fieldName,
-				parentType:    parentType,
-			}
-
-			// Increment count, using field.Count if available, otherwise 1
-			if field.Count > 0 {
-				aggregatedCounts[key] += int(field.Count)
-			} else {
-				aggregatedCounts[key]++
-			}
+			key.fieldName = field.Path[len(field.Path)-1]
+			key.parentType = field.TypeNames[0]
+			aggregatedCounts[key] += count * int(max(field.Count, 1))
 		}
+	})
+	return aggregatedCounts
+}
+
+// forEachFieldSet counts repeated plans before expanding their fields. Two
+// slices can share the same first field without sharing the remaining fields.
+// Match the address of the first slice slot, the length and all exported labels.
+func (s *PrometheusSink) forEachFieldSet(batch []*graphqlmetrics.SchemaUsageInfo, visit func(*graphqlmetrics.SchemaUsageInfo, int)) {
+	type group struct {
+		index, count int
 	}
 
-	return aggregatedCounts
+	// Bound the extra index when an entire batch consists of distinct plans.
+	const maxGroups = 128
+	groups := make(map[**graphqlmetrics.TypeFieldUsageInfo]group)
+	for i, usage := range batch {
+		fields, op := usage.TypeFieldMetrics, usage.OperationInfo
+		if op == nil || len(fields) == 0 {
+			continue
+		}
+		first := &fields[0]
+		g, ok := groups[first]
+		if !ok {
+			if len(groups) < maxGroups {
+				groups[first] = group{index: i, count: 1}
+			} else {
+				visit(usage, 1)
+			}
+			continue
+		}
+		prev := batch[g.index]
+		other := prev.OperationInfo
+		if len(prev.TypeFieldMetrics) != len(fields) || op.Name != other.Name || op.Type != other.Type || (s.includeOpSha && op.Hash != other.Hash) {
+			visit(usage, 1)
+			continue
+		}
+		g.count++
+		groups[first] = g
+	}
+	for _, g := range groups {
+		visit(batch[g.index], g.count)
+	}
 }
 
 // operationTypeToString converts the protobuf OperationType to a string.
