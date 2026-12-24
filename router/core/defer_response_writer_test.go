@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,33 @@ func newTestDeferWriter(t *testing.T) (*HttpDeferWriter, *httptest.ResponseRecor
 		flusher: rec,
 		buf:     &bytes.Buffer{},
 	}, rec
+}
+
+func TestHttpDeferWriterStopsOnCancellation(t *testing.T) {
+	t.Parallel()
+	w, rec := newTestDeferWriter(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	w.ctx = ctx
+	cancel()
+
+	n, err := w.Write([]byte("data"))
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, n)
+	require.ErrorIs(t, w.Flush(true), context.Canceled)
+	require.Empty(t, rec.Body.String())
+}
+
+func TestHttpDeferWriterAllowsCompletionAfterDeadline(t *testing.T) {
+	t.Parallel()
+	w, rec := newTestDeferWriter(t)
+	ctx, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+	w.ctx = ctx
+
+	_, err := w.Write([]byte(`{"hasNext":false}`))
+	require.NoError(t, err)
+	require.NoError(t, w.Flush(true))
+	require.Equal(t, deferFirstPartHeader+`{"hasNext":false}`+"\r\n"+deferCloseLine, rec.Body.String())
 }
 
 // The CRLF lets a reader finish each part before the next one arrives.
