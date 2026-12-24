@@ -553,7 +553,7 @@ Here you can see a few example queries to query useful information about your cl
 
        `router_http_client_max_connections` reports positive [`max_conns_per_host`](/router/configuration#traffic-shaping) limits. Setting a limit to `0` allows unlimited connections. The next scrape after a successful reload omits unlimited and removed limits. You can still use `router_http_client_active_connections` to track open connections.
 
-       #### Count unused connections per host
+       #### Count the connections that can still be opened per host
        The shared transport matches `wg_subgraph_name=""`. For a dedicated transport, use its subgraph name in both selectors. These queries return no data for a pool without a limit.
 
        ```promql
