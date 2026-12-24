@@ -212,6 +212,7 @@ jobs:
             label: subscriptions
           - test_target: './protocol'
             label: protocol
+            needs_plugins: true # the router plugin tests run the demo plugins
           - test_target: './fuzzquery ./lifecycle ./modules'
             label: fuzzquery_lifecycle_modules
           - test_target: './telemetry'
@@ -352,12 +353,19 @@ jobs:
             router-tests/go.sum
 
       - uses: ./.github/actions/node
+        if: matrix.needs_plugins
 
       - name: Install Cli Node Dependencies
+        if: matrix.needs_plugins
         run: |
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
           pnpm buf generate --template buf.ts.gen.yaml
           pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic run build
+
+      - name: Build plugins
+        if: matrix.needs_plugins
+        working-directory: ./router-tests
+        run: make test-deps
 
       - name: Install dependencies
         working-directory: ./router-tests
@@ -379,7 +387,7 @@ jobs:
 
       - name: Run Integration tests ${{ matrix.label }}
         working-directory: ./router-tests
-        run: make test-coverage test_retry_count=0 test_params="-run '^Test' -skip '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
+        run: make test-coverage test_deps= test_retry_count=0 test_params="-run '^Test' -skip '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
 
       - name: Upload integration results to Codecov
         uses: ./.github/actions/codecov-upload-pr
@@ -391,7 +399,7 @@ jobs:
 
       - name: Run Flaky Integration tests ${{ matrix.label }}
         working-directory: ./router-tests
-        run: make test-coverage test_retry_count=3 test_params="-run '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
+        run: make test-coverage test_deps= test_retry_count=3 test_params="-run '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
 
       - name: Upload flaky integration results to Codecov
         uses: ./.github/actions/codecov-upload-pr
