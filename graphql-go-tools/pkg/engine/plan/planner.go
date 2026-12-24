@@ -105,6 +105,9 @@ func (p *Planner) Plan(operation, definition *ast.Document, operationName string
 	var conditionalState *ConditionalPlanningState
 	if p.config.EnableConditionalPlanning {
 		conditionalState = newConditionalPlanningState(p.config.MaxConditionNodes)
+		for _, ds := range p.config.DataSources {
+			conditionalState.InterfaceObjects = append(conditionalState.InterfaceObjects, ds.FederationConfiguration().InterfaceObjects...)
+		}
 		p.prepareOperationWithConditions(operation, definition, conditionalState, report)
 	} else {
 		p.prepareOperation(operation, definition, report)

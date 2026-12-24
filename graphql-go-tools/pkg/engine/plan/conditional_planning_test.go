@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/wundergraph/astjson"
 
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
@@ -216,6 +218,40 @@ func TestComputeSelectionDemandDetectsRequirementCycle(t *testing.T) {
 	require.Contains(t, err.Error(), "cyclic requirement demand graph")
 }
 
+func TestTypeNamesOfAnInterfaceObjectNeedItsKeyAndNotEachOther(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(`
+		type Query { pet: Pet }
+		interface Pet { id: ID! }
+		type Cat implements Pet { id: ID! }
+	`)
+	op := unsafeparser.ParseGraphqlDocumentString(`
+		query Q($x: Boolean!, $y: Boolean!) {
+			pet { __typename @include(if: $x) __typename @skip(if: $y) id }
+		}
+	`)
+	pet, first, second, key := 3, 0, 1, 2
+	require.Equal(t, []string{"__typename", "__typename", "id", "pet"}, []string{
+		op.FieldNameString(first), op.FieldNameString(second), op.FieldNameString(key), op.FieldNameString(pet),
+	})
+
+	state := newConditionalPlanningState(0)
+	err := ComputeSelectionDemand(&op, &def, state, &NodeSelectionResult{
+		skipFieldsRefs:    []int{key},
+		fieldRefDependsOn: map[int][]int{first: {key}, second: {key}},
+	}, nil, nil)
+	require.NoError(t, err)
+
+	mask, err := resolve.EvaluateConditions(state.Table, resolve.NewVariablesView(astjson.MustParse(`{"x":false,"y":true}`), nil))
+	require.NoError(t, err)
+	require.False(t, mask.IsTrue(state.FieldExecution(key)))
+
+	mask, err = resolve.EvaluateConditions(state.Table, resolve.NewVariablesView(astjson.MustParse(`{"x":true,"y":true}`), nil))
+	require.NoError(t, err)
+	require.Equal(t, []bool{true, true, false}, []bool{
+		mask.IsTrue(state.FieldExecution(key)), mask.IsTrue(state.FieldExecution(first)), mask.IsTrue(state.FieldExecution(second)),
+	})
+}
+
 func TestPlannerOwnedDeferPreparationRecordsConditions(t *testing.T) {
 	const schemaSDL = `
 		type Query {
@@ -378,4 +414,26 @@ func TestCanMergeDefersOnlyWhenBothAreAlwaysDeferredTogether(t *testing.T) {
 		{1, 7}: true,  // both without a condition
 		{4, 7}: false,
 	}, got)
+}
+
+func TestAFragmentOnAConcreteTypeAlsoAcceptsTheNameOfItsInterfaceObject(t *testing.T) {
+	def := unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(`
+		type Query { media: Media }
+		interface Media { id: ID! title: String }
+		type Book implements Media { id: ID! title: String }
+		type Movie implements Media { id: ID! title: String }`)
+	op := unsafeparser.ParseGraphqlDocumentString(`{ media { ... on Book { title } } }`)
+
+	state := newConditionalPlanningState(resolve.DefaultMaxConditionNodes)
+	state.InterfaceObjects = []EntityInterfaceConfiguration{
+		{InterfaceTypeName: "Media", ConcreteTypeNames: []string{"Book", "Movie"}},
+		{InterfaceTypeName: "Person", ConcreteTypeNames: []string{"Author"}},
+	}
+	require.NoError(t, ComputeSelectionDemand(&op, &def, state, &NodeSelectionResult{}, nil, nil))
+
+	titleRef := slices.IndexFunc(op.Fields, func(field ast.Field) bool { return op.Input.ByteSliceString(field.Name) == "title" })
+	assert.Equal(t, resolve.PathGuard{
+		Steps:       []resolve.PathStepTypeCheck{{StepIndex: 0, TypeNames: []string{"Book", "Media"}}},
+		ConditionID: resolve.ConditionAlwaysTrue,
+	}, state.FieldPathGuards[titleRef])
 }

@@ -59,6 +59,8 @@ type ConditionalPlanningState struct {
 	// First-active ownership condition overrides for repeated conditional mutation
 	// root fields sharing a response key (GraphQL mutation field collection).
 	FieldOwnConditionOverrides map[int]resolve.ConditionID
+
+	InterfaceObjects []EntityInterfaceConfiguration
 }
 
 func newConditionalPlanningState(maxNodes int) *ConditionalPlanningState {
@@ -760,7 +762,7 @@ func ComputeSelectionDemand(
 						if tcNode, found := definition.NodeByName(tcBytes); found {
 							nextType = tcNode
 							if enclosingType.Kind.IsAbstractType() || (enclosingType.Kind != ast.NodeKindUnknown && !bytes.Equal(definition.NodeNameBytes(enclosingType), tcBytes)) {
-								possibleTypes := expandTypeConditionNames(definition, tcNode, tcBytes)
+								possibleTypes := state.withInterfaceObjectNames(expandTypeConditionNames(definition, tcNode, tcBytes))
 								nextTypeSteps = append(slices.Clone(typeSteps), resolve.PathStepTypeCheck{
 									StepIndex: len(fieldPath) - 1,
 									TypeNames: possibleTypes,
@@ -857,7 +859,12 @@ func ComputeSelectionDemand(
 		for _, provRef := range providers {
 			addEdge(consumerRef, provRef, true)
 			if ssRef, ok := info.parentSelectionSet[provRef]; ok {
-				for _, tnRef := range info.selectionSetTypeNs[ssRef] {
+				typeNames := info.selectionSetTypeNs[ssRef]
+				if slices.Contains(typeNames, consumerRef) {
+					// The type names of an interface object come from another subgraph, and need its key and not each other.
+					continue
+				}
+				for _, tnRef := range typeNames {
 					addEdge(consumerRef, tnRef, true)
 				}
 			}
@@ -1235,6 +1242,19 @@ func expandTypeConditionNames(definition *ast.Document, tcNode ast.Node, tcBytes
 		}
 	}
 	return []string{string(tcBytes)}
+}
+
+// withInterfaceObjectNames adds the interfaces that a data source knows only as an object: it answers with their name,
+// and the concrete type is not known before the entity fetch.
+func (s *ConditionalPlanningState) withInterfaceObjectNames(typeNames []string) []string {
+	out := slices.Clone(typeNames)
+	for _, interfaceObject := range s.InterfaceObjects {
+		isConcreteType := func(typeName string) bool { return slices.Contains(interfaceObject.ConcreteTypeNames, typeName) }
+		if slices.ContainsFunc(typeNames, isConcreteType) && !slices.Contains(out, interfaceObject.InterfaceTypeName) {
+			out = append(out, interfaceObject.InterfaceTypeName)
+		}
+	}
+	return out
 }
 
 func countPathFieldSegments(parentPath string) int {
