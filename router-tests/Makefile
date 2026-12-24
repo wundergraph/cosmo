@@ -9,13 +9,16 @@ else
  FORMAT := pkgname
 endif
 
+# Set test_deps= to skip building the plugins, e.g. when they are already built.
+test_deps ?= test-deps
+
 test-deps:
 	$(MAKE) -C ../demo plugin-build-ci
 
-test: test-deps
+test: $(test_deps)
 	gotestsum --rerun-fails="$(test_retry_count)" --packages="$(test_target)" -f $(FORMAT) -- -ldflags=-extldflags=-Wl,-ld_classic $(test_params) -race $(test_target)
 
-test-coverage: test-deps
+test-coverage: $(test_deps)
 	gotestsum --rerun-fails="$(test_retry_count)" --packages="$(test_target)" -f $(FORMAT) -- \
 		-ldflags=-extldflags=-Wl,-ld_classic $(test_params) -race \
 		-coverprofile=$(coverage_file) \
