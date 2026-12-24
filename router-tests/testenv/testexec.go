@@ -73,7 +73,7 @@ func (e *Environment) IsLogReceivedFromOutput(ctx context.Context, contains stri
 	}
 }
 
-// BuildRouter runs `make build` inside the router directory and fails the test on error.
+// buildRouterBin builds the router binary with the race detector and fails the test on error.
 func buildRouterBin(t *testing.T, ctx context.Context) {
 	t.Helper()
 
@@ -82,9 +82,10 @@ func buildRouterBin(t *testing.T, ctx context.Context) {
 		t.Log("Building router binary...")
 
 		rDir := filepath.Join(routerTestsDir, "..", "router")
-		cmd := exec.Command("make", "build-race")
+		cmd := exec.Command("go", "build", "-race", "-o", "router", "./cmd/router")
 		cmd.Dir = rDir
-		err := runCmdWithLogs(t, ctx, cmd, true, nil) // Run the build command
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=1") // required by -race
+		err := runCmdWithLogs(t, ctx, cmd, true, nil)   // Run the build command
 		if err != nil {
 			t.Fatalf("failed to execute runCmdWithLogs: %v", err)
 		}
