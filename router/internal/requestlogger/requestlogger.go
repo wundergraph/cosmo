@@ -196,13 +196,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	end := time.Now()
 	latency := end.Sub(start)
 
-	resFields := []zapcore.Field{
-		zap.Duration("latency", latency),
-		zap.Int("status", ww.Status()),
-	}
-
+	completed := append(fields, zap.Duration("latency", latency), zap.Int("status", ww.Status()))
 	if h.accessLogger.fieldsHandler != nil {
-		resFields = append(resFields, h.accessLogger.fieldsHandler(h.logger, h.accessLogger.attributes, h.accessLogger.exprAttributes, nil, r, nil, nil)...)
+		completed = append(completed, h.accessLogger.fieldsHandler(h.logger, h.accessLogger.attributes, h.accessLogger.exprAttributes, nil, r, nil, nil)...)
 	}
 
 	logLevel := zapcore.InfoLevel
@@ -210,7 +206,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		logLevel = h.logLevelHandler(r)
 	}
 
-	fields = append(fields, resFields...)
+	fields = completed
 	if h.filter == nil || h.filter(r, fields) {
 		h.logger.Log(logLevel, path, fields...)
 	}
@@ -255,16 +251,16 @@ func (al *accessLogger) getRequestFields(r *http.Request, logger *zap.Logger) []
 		}
 	}
 
-	// All fields are snake_case
-
-	fields := []zapcore.Field{
+	// Reserve room for the five request fields, latency, status and two optional fields.
+	fields := make([]zapcore.Field, 0, 9+len(al.baseFields))
+	fields = append(fields,
 		zap.String("method", r.Method),
 		zap.String("path", path),
 		zap.String("query", query),
 		// Has to be processed by a middleware before this one
 		zap.String("ip", remoteAddr),
 		zap.String("user_agent", r.UserAgent()),
-	}
+	)
 
 	if len(al.baseFields) > 0 {
 		fields = append(fields, al.baseFields...)
