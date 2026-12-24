@@ -86,6 +86,54 @@ func TestDeferPopulateParentIds(t *testing.T) {
 			}`, withIndent())
 	})
 
+	t.Run("defer with fields inside and outside of an object of another defer - all fields get the same parent", func(t *testing.T) {
+		run(t, deferPopulateParentIds, testDefinition, `
+			query dog {
+				dog {
+					name @__defer_internal(id: 2)
+					extra @__defer_internal(id: 1) {
+						noString @__defer_internal(id: 1)
+						string @__defer_internal(id: 2)
+					}
+				}
+			}`,
+			`
+			query dog {
+				dog {
+					name @__defer_internal(id: 2, parentDeferId: 1)
+					extra @__defer_internal(id: 1) {
+						noString @__defer_internal(id: 1)
+						string @__defer_internal(id: 2, parentDeferId: 1)
+					}
+				}
+			}`, withIndent())
+	})
+
+	t.Run("defer with fields in objects of two other defers - the parents form a chain", func(t *testing.T) {
+		run(t, deferPopulateParentIds, testDefinition, `
+			query dog {
+				dog {
+					extra @__defer_internal(id: 1) {
+						string @__defer_internal(id: 3)
+					}
+					other: extra @__defer_internal(id: 2) {
+						string @__defer_internal(id: 3)
+					}
+				}
+			}`,
+			`
+			query dog {
+				dog {
+					extra @__defer_internal(id: 1) {
+						string @__defer_internal(id: 3, parentDeferId: 2)
+					}
+					other: extra @__defer_internal(id: 2, parentDeferId: 1) {
+						string @__defer_internal(id: 3, parentDeferId: 2)
+					}
+				}
+			}`, withIndent())
+	})
+
 	t.Run("stale parentDeferId discarded into non-deferred path - parent removed", func(t *testing.T) {
 		// parentDeferId 1 references a defer that was merged into a non-deferred
 		// path during field merging, so id 1 no longer exists. With no enclosing

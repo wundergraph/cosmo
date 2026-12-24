@@ -382,6 +382,14 @@ func (v *plannerDeferExpandVisitor) canMergeDefers(left, right int) bool {
 			return true
 		}
 	}
+	// The larger one and the defers around it have to follow the smaller one then,
+	// so a value that skips only the smaller one would take their fields with it.
+	for l, r := left, right; l != r; {
+		if v.state.DeferVisibilities[max(l, r)] != v.state.DeferVisibilities[smaller] {
+			return false
+		}
+		l, r = min(l, r), v.parents[max(l, r)]
+	}
 	if v.parents[left] == v.parents[right] && v.state.DeferConditions[left] == v.state.DeferConditions[right] {
 		return true
 	}

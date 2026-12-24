@@ -54,6 +54,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"z":true}`,
 			expected:  `{"data":{"employee":{"id":1,"notes":"Jens notes resolved by products"}}}`,
 		},
+		{
+			name:      "two defers have the same object, and one of them has another field",
+			query:     `query Employee { employee(id: 1) { ... @defer { details { forename } } ... @defer { details { middlename } isAvailable } } }`,
+			variables: `{}`,
+			expected:  `{"data":{"employee":{"details":{"forename":"Jens","middlename":""},"isAvailable":false}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
