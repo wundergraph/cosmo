@@ -309,3 +309,16 @@ func TestConditionsContextAndHashRelevant(t *testing.T) {
 	require.Equal(t, m1.HashRelevant([]ConditionID{a}), m2.HashRelevant([]ConditionID{a}))
 	require.NotEqual(t, m1.HashRelevant([]ConditionID{a, bv}), m2.HashRelevant([]ConditionID{a, bv}))
 }
+
+func TestAConditionThatIsCoveredByAnotherOneIsLeftOut(t *testing.T) {
+	b := NewConditionBuilder(1000)
+	a, c, d := b.Var("a", false), b.Var("c", false), b.Var("d", false)
+	aWithoutC, or := b.And(a, b.Not(c)), b.Or(a, c)
+
+	require.Equal(t, or, b.Or(b.Or(aWithoutC, a), c))
+	require.Equal(t, or, b.Or(b.Or(aWithoutC, c), a))
+	require.Equal(t, or, b.Or(a, b.Or(c, aWithoutC)))
+	require.Equal(t, or, b.Or(or, b.And(d, aWithoutC)))
+	require.Equal(t, or, b.Or(a, or))
+	require.NotEqual(t, a, b.Or(aWithoutC, d))
+}

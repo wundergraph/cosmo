@@ -407,6 +407,18 @@ func (b *ConditionBuilder) areComplementaryVars(x, y ConditionID) bool {
 		nx.Negated != ny.Negated
 }
 
+// implies reports whether the structure of x and y already shows that y is true whenever x is.
+func (b *ConditionBuilder) implies(x, y ConditionID) bool {
+	if x == y {
+		return true
+	}
+	if n := b.nodes[x]; n.Op == ConditionOpAnd && (b.implies(n.Left, y) || b.implies(n.Right, y)) {
+		return true
+	}
+	n := b.nodes[y]
+	return n.Op == ConditionOpOr && (b.implies(x, n.Left) || b.implies(x, n.Right))
+}
+
 // And interns the conjunction of a and b using sound local rules.
 func (b *ConditionBuilder) And(x, y ConditionID) ConditionID {
 	if x == ConditionAlwaysFalse || y == ConditionAlwaysFalse {
@@ -444,6 +456,23 @@ func (b *ConditionBuilder) Or(x, y ConditionID) ConditionID {
 	}
 	if b.areComplementaryVars(x, y) {
 		return ConditionAlwaysTrue
+	}
+	if b.implies(x, y) {
+		return y
+	}
+	if b.implies(y, x) {
+		return x
+	}
+	for _, pair := range [][2]ConditionID{{x, y}, {y, x}} {
+		// (a && b) || c || a is c || a
+		if n := b.nodes[pair[0]]; n.Op == ConditionOpOr {
+			if b.implies(n.Left, pair[1]) {
+				return b.Or(n.Right, pair[1])
+			}
+			if b.implies(n.Right, pair[1]) {
+				return b.Or(n.Left, pair[1])
+			}
+		}
 	}
 	if x > y {
 		x, y = y, x
