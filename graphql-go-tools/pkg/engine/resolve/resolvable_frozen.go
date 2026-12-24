@@ -568,7 +568,7 @@ func (r *Resolvable) frozenFieldDeferScope(field *FrozenField) (deliveryScope in
 	if len(guards) == 0 {
 		return r.effectiveDeferScopeForID(int(field.DeferID))
 	}
-	// The initial response wins no matter where its occurrence stands,
+	// The initial response wins no matter where its occurrence stands, and then a part around the current one,
 	// so a later part never repeats a field that the client already has.
 	mask := r.activeConditionMask()
 	for i := range guards {
@@ -582,11 +582,22 @@ func (r *Resolvable) frozenFieldDeferScope(field *FrozenField) (deliveryScope in
 		if scope == 0 {
 			return 0, true
 		}
-		if !visible || r.currentDefer != nil && scope == r.currentDefer.ID {
+		if !visible || r.currentDefer != nil && r.deferScopeRank(scope) > r.deferScopeRank(deliveryScope) {
 			deliveryScope, visible = scope, true
 		}
 	}
 	return deliveryScope, visible
+}
+
+// deferScopeRank orders the parts that select a field, as seen from the current part.
+func (r *Resolvable) deferScopeRank(scope int) int {
+	switch {
+	case r.isEffectiveDeferAncestor(scope, r.effectiveDeferParentScope(r.currentDefer.ID)):
+		return 2
+	case scope == r.currentDefer.ID:
+		return 1
+	}
+	return 0
 }
 
 func (r *Resolvable) frozenSelectionGuards(field *FrozenField) []FrozenSelectionGuard {
