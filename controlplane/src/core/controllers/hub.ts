@@ -513,6 +513,20 @@ const plugin: FastifyPluginCallback<HubControllerOptions> = function Hub(fastify
     return linked.ok ? res.code(204).send() : res.code(404).send({ error: 'not_found' });
   });
 
+  fastify.get('/members', async (req, res) => {
+    const query = organizationQuery.safeParse(req.query);
+    if (!query.success) {
+      return invalid(res, query.error);
+    }
+
+    const members = await opts.hubAccess.rightsOfMembers(query.data.organizationId);
+    if (!members) {
+      return res.code(404).send({ error: 'not_found' });
+    }
+
+    return { rights: members.map((entry) => ({ ...entry, role: entry.role ?? null })) };
+  });
+
   fastify.post('/organizations', async (req, res) => {
     const body = organizationsBody.safeParse(req.body);
     if (!body.success) {

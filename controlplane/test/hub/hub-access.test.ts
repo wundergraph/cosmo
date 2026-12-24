@@ -76,11 +76,12 @@ describe('GET /v1/hub/access', () => {
             ['POST', '/organizations'],
             ['POST', '/audit-logs'],
             ['PUT', `/graph-links/${randomUUID()}`],
+            ['GET', `/members?organizationId=${randomUUID()}`],
           ] as const
         ).map(([method, url]) => app.server.inject({ method, url: `/v1/hub${url}`, headers: { cookie, ...headers } })),
       );
 
-      expect(answers.map((answer) => answer.statusCode)).toEqual([403, 403, 403, 403, 403, 403, 403]);
+      expect(answers.map((answer) => answer.statusCode)).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
       expect(answers.flatMap((answer) => answer.headers['set-cookie'] ?? [])).toEqual([]);
     });
 
