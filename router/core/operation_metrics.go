@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"net/http"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -53,8 +52,7 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 
 	attrs = append(attrs, semconv.HTTPStatusCode(statusCode))
 	attrs = append(attrs, reqContext.telemetry.metricAttrs...)
-	cacheStatus, hasCacheStatus := reqContext.responseCacheStatus()
-	if hasCacheStatus {
+	if cacheStatus, ok := reqContext.responseCacheStatus(); ok {
 		attrs = append(attrs, rotel.WgOperationResponseCacheStatus.String(cacheStatus.String()))
 	}
 
@@ -62,13 +60,7 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 
 	latency := time.Since(m.operationStartTime)
 
-	var o otelmetric.MeasurementOption
-	if statusCode == http.StatusOK && reqContext.error == nil && !hasCacheStatus {
-		o = reqContext.planMetricOption(rm, attrs)
-	}
-	if o == nil {
-		o = metric.RequestOption(rm, attribute.NewSet(attrs...))
-	}
+	o := metric.RequestOption(rm, attribute.NewSet(attrs...))
 
 	// Client disconnections are not server-side errors and should not inflate error metrics.
 	isError := reqContext.error != nil && !errors.Is(reqContext.error, context.Canceled)

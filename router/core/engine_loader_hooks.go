@@ -401,13 +401,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		},
 	})
 
-	var metricAddOpt otelmetric.MeasurementOption
-	if responseInfo.StatusCode == http.StatusOK && responseInfo.Err == nil && !f.responseCacheEnabled {
-		metricAddOpt = reqContext.planMetricOption(f.metricStore, metricAttrs)
-	}
-	if metricAddOpt == nil {
-		metricAddOpt = metric.RequestOption(f.metricStore, attribute.NewSet(metricAttrs...))
-	}
+	metricAddOpt := metric.RequestOption(f.metricStore, attribute.NewSet(metricAttrs...))
 
 	if f.accessLogger != nil {
 		fields := []zap.Field{

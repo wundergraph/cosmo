@@ -116,10 +116,7 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(err er
 		}
 		attributes = append(attributes, additionalAttrs...)
 	}
-	o := reqContext.planMetricOption(ct.metricStore, attributes)
-	if o == nil {
-		o = otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
-	}
+	o := otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
 
 	inFlightDone := ct.metricStore.MeasureInFlight(req.Context(), reqContext.telemetry.metricSliceAttrs, o)
 	ct.metricStore.MeasureRequestSize(req.Context(), req.ContentLength, reqContext.telemetry.metricSliceAttrs, o)
@@ -131,15 +128,9 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(err er
 
 		if resp != nil {
 			attributes = append(attributes, semconv.HTTPStatusCode(resp.StatusCode))
-			var responseOption otelmetric.MeasurementOption
-			if resp.StatusCode == http.StatusOK && err == nil {
-				responseOption = reqContext.planMetricOption(ct.metricStore, attributes)
-			}
-			if responseOption == nil {
-				responseOption = otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
-			}
+			o = otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
 
-			ct.metricStore.MeasureResponseSize(req.Context(), resp.ContentLength, reqContext.telemetry.metricSliceAttrs, responseOption)
+			ct.metricStore.MeasureResponseSize(req.Context(), resp.ContentLength, reqContext.telemetry.metricSliceAttrs, o)
 		}
 	}
 }

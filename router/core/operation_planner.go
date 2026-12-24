@@ -4,7 +4,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -23,9 +22,6 @@ import (
 )
 
 type planWithMetaData struct {
-	metricOptions         [8]atomic.Pointer[planMetricOption]
-	operationHash         uint64
-	operationType         OperationType
 	preparedPlan          plan.Plan
 	compactTypeFieldUsage *graphqlschemausage.CompactTypeFieldUsage
 	staticUsage           *graphqlschemausage.StaticUsagePlan
@@ -148,9 +144,7 @@ func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlan
 
 	out := &planWithMetaData{
 		preparedPlan:  preparedPlan,
-		operationName: strings.Clone(ctx.name),
-		operationHash: ctx.hash,
-		operationType: ctx.opType,
+		operationName: ctx.name,
 	}
 
 	if opts.operationContent {
