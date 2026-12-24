@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -650,4 +651,37 @@ func TestFrozenResponseReleasesOriginalNativeTreeToGC(t *testing.T) {
 	}
 	runtime.KeepAlive(resp)
 	assert.True(t, collected.Load(), "original *resolve.Object must be reclaimed by GC after CompactForCache drops Data")
+}
+
+func TestCompactForCacheKeepsQueryPlansOnlyForLogging(t *testing.T) {
+	compact := func(opts FreezeOptions) *GraphQLResponse {
+		queryPlan := func() *QueryPlan {
+			return &QueryPlan{Query: "{ a }", DependsOnFields: []Representation{{Fragment: "fragment Key on A { id }"}}}
+		}
+		resp := &GraphQLResponse{Data: &Object{}, Fetches: Sequence(
+			Single(&SingleFetch{Info: &FetchInfo{QueryPlan: queryPlan()}}),
+			Single(&MultiEntityFetch{
+				Info:  &FetchInfo{QueryPlan: queryPlan()},
+				Input: MultiEntityInput{Entries: []MultiEntityFetchEntry{{Info: &FetchInfo{QueryPlan: queryPlan()}, Item: &FetchItem{}}}},
+			}),
+		)}
+		require.NoError(t, resp.CompactForCache(opts))
+		return resp
+	}
+	plans := func(resp *GraphQLResponse) []*QueryPlan {
+		multi := resp.Fetches.ChildNodes[1].Item.Fetch.(*MultiEntityFetch)
+		return []*QueryPlan{
+			resp.Fetches.ChildNodes[0].Item.Fetch.FetchInfo().QueryPlan,
+			multi.Info.QueryPlan,
+			multi.Input.Entries[0].Info.QueryPlan,
+		}
+	}
+
+	without, with := compact(FreezeOptions{}), compact(FreezeOptions{KeepQueryPlans: true})
+	want := &QueryPlan{Query: "{ a }", DependsOnFields: []Representation{{Fragment: "fragment Key on A { id }"}}}
+	assert.Equal(t, []*QueryPlan{nil, nil, nil}, plans(without))
+	assert.Equal(t, []*QueryPlan{want, want, want}, plans(with))
+	// The estimate counts the text of each plan.
+	size := int64(unsafe.Sizeof(QueryPlan{})) + int64(unsafe.Sizeof(Representation{})) + int64(len("{ a }")+len("fragment Key on A { id }"))
+	assert.Equal(t, 3*size, with.EstimatedSizeBytes()-without.EstimatedSizeBytes())
 }

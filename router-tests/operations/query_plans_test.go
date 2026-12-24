@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebdah/goldie/v2"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router/core"
@@ -310,4 +311,75 @@ func TestQueryPlans(t *testing.T) {
 		})
 	})
 
+	t.Run("logging keeps fetch queries on cache hits when response plans are disabled", func(t *testing.T) {
+		t.Parallel()
+		testenv.Run(t, &testenv.Config{
+			LogObservation: testenv.LogObservationConfig{Enabled: true, LogLevel: zapcore.DebugLevel},
+			RouterOptions:  []core.Option{core.WithQueryPlans(false), core.WithDevelopmentMode(false)},
+			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
+				cfg.Debug.AlwaysIncludeQueryPlan = true
+				cfg.Debug.PrintQueryPlans = true
+				cfg.Debug.SynchronousCacheWrites = true
+			},
+		}, func(t *testing.T, env *testenv.Environment) {
+			const want = `QueryPlan {
+  Sequence {
+    Fetch(service: "employees") {
+      {
+          employee(id: $a){
+              id
+              __typename
+          }
+      }
+    }
+    Fetch(service: "mood") {
+      {
+        fragment Key on Employee {
+            __typename
+            id
+        }
+      } =>
+      {
+          _entities(representations: $representations){
+              ... on Employee {
+                  __typename
+                  currentMood
+              }
+          }
+      }
+    }
+    Fetch(service: "employees") {
+      {
+        fragment Requires_for_derivedMood on Employee {
+            currentMood
+        }
+        fragment Key on Employee {
+            __typename
+            id
+        }
+      } =>
+      {
+          _entities(representations: $representations){
+              ... on Employee {
+                  __typename
+                  derivedMood
+              }
+          }
+      }
+    }
+  }
+}
+`
+			for i, status := range []string{"MISS", "HIT", "HIT"} {
+				res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query: "query Staff { employee(id: 1) { id derivedMood } }",
+				})
+				require.Equal(t, status, res.Response.Header.Get(core.ExecutionPlanCacheHeader))
+				require.JSONEq(t, `{"data":{"employee":{"id":1,"derivedMood":"HAPPY"}}}`, res.Body)
+				entries := env.Observer().FilterMessage("Query Plan").All()
+				require.Len(t, entries, i+1)
+				require.Equal(t, want, entries[i].ContextMap()["query_plan"])
+			}
+		})
+	})
 }

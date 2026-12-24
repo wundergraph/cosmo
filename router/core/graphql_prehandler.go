@@ -90,6 +90,7 @@ type PreHandler struct {
 	executor                               *Executor
 	metrics                                RouterMetrics
 	operationProcessor                     *OperationProcessor
+	preparedBodies                         []preparedBodySlot
 	planner                                *OperationPlanner
 	accessController                       *AccessController
 	operationBlocker                       *OperationBlocker
@@ -198,6 +199,7 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 		executor:                           opts.Executor,
 		metrics:                            opts.Metrics,
 		operationProcessor:                 opts.OperationProcessor,
+		preparedBodies:                     newPreparedBodyCache(opts.OperationProcessor),
 		planner:                            opts.Planner,
 		accessController:                   opts.AccessController,
 		operationBlocker:                   opts.OperationBlocker,
@@ -640,8 +642,20 @@ func (s *handlerScope) handleOperation() error {
 
 	}()
 
-	if err := s.unmarshalOperation(operationKit); err != nil {
+	prepared, slot, variables := s.lookupPreparedBody()
+	if err := s.unmarshalOperation(operationKit, prepared, variables); err != nil {
 		return err
+	}
+
+	var pending *preparedBody
+	req := &operationKit.parsedOperation.Request
+	if slot != nil && req.Extensions == nil && !s.h.shouldFetchPersistedOperation(operationKit) {
+		pending = &preparedBody{
+			body:          string(s.body),
+			query:         req.Query,
+			operationName: req.OperationName,
+			variables:     string(req.Variables),
+		}
 	}
 
 	if err := s.setOperationSha256(operationKit); err != nil {
@@ -662,6 +676,9 @@ func (s *handlerScope) handleOperation() error {
 	// can do it because manifest cache entries are scoped to the captured revision.
 	// Operations outside a manifest must remain immutable within their storage scope.
 	if !skipParse {
+		if prepared != nil && prepared.operation.matches(s) {
+			operationKit.prepared = prepared.operation
+		}
 		if err := s.parseOperation(operationKit, isApq); err != nil {
 			return err
 		}
@@ -670,8 +687,20 @@ func (s *handlerScope) handleOperation() error {
 	if err := s.identifyOperation(operationKit); err != nil {
 		return err
 	}
+	if operationKit.prepared != nil && !prepared.acceptsFormatterEdits(variables, req.Variables) {
+		// Restore the document for ordinary coercion and error reporting.
+		operationKit.prepared = nil
+		if err := operationKit.Parse(); err != nil {
+			return err
+		}
+	}
 
-	validation, err := s.normalizeOperation(operationKit, isApq)
+	if prepared != nil && prepared.retryOperation && s.canAdmitOperation() {
+		updated := *prepared
+		updated.retryOperation = false
+		pending = &updated
+	}
+	validation, err := s.normalizeOperation(operationKit, isApq, pending)
 	if err != nil {
 		return err
 	}
@@ -692,7 +721,24 @@ func (s *handlerScope) handleOperation() error {
 		return err
 	}
 
-	return s.checkDeferAccept()
+	if err := s.checkDeferAccept(); err != nil {
+		return err
+	}
+	if pending != nil {
+		if p := pending.operation; p != nil && !p.finish(operationKit, s.h.disableVariablesRemapping) {
+			pending.operation = nil
+		}
+		if prepared != nil {
+			s.upgradePreparedBody(prepared, pending)
+			return nil
+		}
+		pending.retryOperation = pending.operation == nil && !s.canAdmitOperation()
+		slot.entry.Store(pending)
+		if group, _, raw := s.envelopeSlot(); group != nil && string(raw) == pending.variables {
+			group.envelope.Store(slot)
+		}
+	}
+	return nil
 }
 
 // stageKind is one of the stages of handling an operation that are measured with a span,
@@ -791,7 +837,7 @@ func (st operationStage) recordDuration(err error) {
 }
 
 // unmarshalOperation reads the operation from the GET parameters or the POST body.
-func (s *handlerScope) unmarshalOperation(operationKit *OperationKit) error {
+func (s *handlerScope) unmarshalOperation(operationKit *OperationKit, prepared *preparedBody, variables []byte) error {
 	switch s.r.Method {
 	case http.MethodGet:
 		if err := operationKit.UnmarshalOperationFromURL(s.r.URL); err != nil {
@@ -801,6 +847,31 @@ func (s *handlerScope) unmarshalOperation(operationKit *OperationKit) error {
 			}
 		}
 	case http.MethodPost:
+		if prepared != nil {
+			// Only upload-free requests with a checked operation name enter the cache.
+			req := &operationKit.parsedOperation.Request
+			*req = GraphQLRequest{Query: prepared.query, OperationName: prepared.operationName}
+			if variables == nil {
+				req.Variables = []byte(prepared.variables)
+				operationKit.preparedVariables = prepared.variables
+				return nil
+			}
+
+			// Keep editable variable bytes separate from the HTTP body.
+			req.Variables = bytes.Clone(variables)
+			// The envelope check already verified a JSON object and the
+			// operation has no extensions. Share this request's first
+			// decode with setRequestVariables until normalization.
+			if prepared.operation != nil {
+				if value, err := astjson.ParseBytes(req.Variables); err == nil {
+					operationKit.requestVariables = value
+					return nil
+				}
+			} else if err := operationKit.unmarshalOperation(); err == nil {
+				return nil
+			}
+			// Fall back to preserve the full decoder's error for deeply nested envelopes.
+		}
 		if err := operationKit.UnmarshalOperationFromBody(s.body); err != nil {
 			return &httpGraphqlError{
 				message:    fmt.Sprintf("invalid request body: %s", err),
@@ -884,7 +955,10 @@ func (s *handlerScope) setRequestVariables(operationKit *OperationKit) error {
 	var err error
 	requestContext.operation.extensions = operationKit.parsedOperation.Request.Extensions
 	requestContext.operation.variablesHash = operationKit.parsedOperation.VariablesHash
-	requestContext.operation.variables, err = astjson.ParseBytes(operationKit.parsedOperation.Request.Variables)
+	requestContext.operation.variables = operationKit.requestVariables
+	if requestContext.operation.variables == nil {
+		requestContext.operation.variables, err = astjson.ParseBytes(operationKit.parsedOperation.Request.Variables)
+	}
 	// Expose the variables JSON to expressions as early as possible so it is available for access logs
 	// even if a later stage fails. It is only serialized when an expression references
 	// request.operation.variables, to avoid the (potentially large) serialization cost on every request.
@@ -906,6 +980,7 @@ func (s *handlerScope) setRequestVariables(operationKit *OperationKit) error {
 // or when safelisting or logging unknown operations requires checking it.
 func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipParse bool, isApq bool, err error) {
 	if !s.h.shouldFetchPersistedOperation(operationKit) {
+		setTelemetryAttributes(s.r.Context(), s.requestContext, expr.BucketPersistedOperation)
 		return false, false, nil
 	}
 
@@ -918,7 +993,11 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 	defer span.End()
 
 	skipParse, isApq, err = operationKit.FetchPersistedOperation(ctx, requestContext.operation.clientInfo)
-	span.SetAttributes(otel.WgEnginePersistedOperationCacheHit.Bool(operationKit.parsedOperation.PersistedOperationCacheHit))
+	hit := operationKit.parsedOperation.PersistedOperationCacheHit
+	requestContext.operation.persistedOperationCacheHit = hit
+	requestContext.expressionContext.Request.Operation.PersistedOperationCacheHit = hit
+	setTelemetryAttributes(ctx, requestContext, expr.BucketPersistedOperation)
+	span.SetAttributes(otel.WgEnginePersistedOperationCacheHit.Bool(hit))
 	if err != nil {
 		span.RecordError(err)
 		if !errors.Is(err, context.Canceled) {
@@ -952,9 +1031,6 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 		}
 	}
 
-	requestContext.operation.persistedOperationCacheHit = operationKit.parsedOperation.PersistedOperationCacheHit
-	requestContext.expressionContext.Request.Operation.PersistedOperationCacheHit = operationKit.parsedOperation.PersistedOperationCacheHit
-
 	return skipParse, isApq, nil
 }
 
@@ -968,7 +1044,7 @@ func (s *handlerScope) parseOperation(operationKit *OperationKit, isApq bool) er
 
 	// Introspection checks can inspect both the source and normalized documents.
 	var err error
-	if isApq || s.h.accessController != nil || !operationKit.introspectionEnabled {
+	if operationKit.prepared != nil || isApq || s.h.accessController != nil || !operationKit.introspectionEnabled {
 		err = operationKit.Parse()
 	} else {
 		err = operationKit.parseForNormalization()
@@ -1098,11 +1174,13 @@ type operationValidation struct {
 }
 
 // normalizeOperation normalizes the operation and its variables, and remaps the variables.
-func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool) (operationValidation, error) {
+func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool, pending *preparedBody) (operationValidation, error) {
 	requestContext := s.requestContext
 
 	stage := s.startStage(stageNormalize)
 
+	// Normalization can erase conditional directives and unselected operations.
+	prepare := pending != nil && len(operationKit.kit.doc.Directives) == 0
 	cached, err := operationKit.NormalizeOperation(requestContext.operation.clientInfo.Name, isApq)
 	if err != nil {
 		stage.end(err)
@@ -1120,6 +1198,9 @@ func (s *handlerScope) normalizeOperation(operationKit *OperationKit, isApq bool
 	// that the normalization span reflects only normalization.
 	var validation operationValidation
 	validation.cacheHit, validation.err = operationKit.ValidateOperation()
+	if prepare && validation.err == nil {
+		pending.operation = s.prepareOperation(operationKit)
+	}
 
 	cached, uploadsMapping, err := operationKit.NormalizeVariables()
 	if err != nil {
@@ -1302,7 +1383,7 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 		// variables BEFORE active-only complexity evaluation so invalid conditional
 		// booleans produce GraphQL variable errors cleanly.
 		err := validation.err
-		if err == nil {
+		if err == nil && operationKit.prepared == nil {
 			err = operationKit.ValidateOperationVariables(requestContext.operation.executionOptions.SkipLoader, requestContext.operation.remapVariables, s.h.apolloCompatibilityFlags)
 		}
 		if err != nil {
@@ -1348,7 +1429,7 @@ func (s *handlerScope) validateOperation(operationKit *OperationKit, validation 
 	// coerced variable values). Its error is surfaced here so it appears on the
 	// validation span rather than the normalization span.
 	err := validation.err
-	if err == nil {
+	if err == nil && operationKit.prepared == nil {
 		err = operationKit.ValidateOperationVariables(requestContext.operation.executionOptions.SkipLoader, requestContext.operation.remapVariables, s.h.apolloCompatibilityFlags)
 	}
 	if err != nil {
@@ -1436,11 +1517,10 @@ func (s *handlerScope) exposeQueryPlan(operationKit *OperationKit) {
 		return
 	}
 
-	switch p := operation.preparedPlan.preparedPlan.(type) {
-	case *plan.SynchronousResponsePlan:
+	// Response plans are private to the request. Logging may read a
+	// cached plan shared by operations with different names.
+	if p, ok := operation.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan); ok && operation.executionOptions.IncludeQueryPlanInResponse {
 		p.Response.Fetches.NormalizedQuery = operationKit.parsedOperation.NormalizedRepresentation
-	case *plan.DeferResponsePlan:
-		// TODO: handle ART
 	}
 
 	if !h.queryPlansLoggingEnabled {

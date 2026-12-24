@@ -50,6 +50,7 @@ type OperationPlanner struct {
 	// trackInputUsageInfo adds the usage of arguments and input fields to trackUsageInfo.
 	trackInputUsageInfo bool
 	byteBudgeted        bool
+	logQueryPlans       bool
 
 	// planningDurationOverride, when set, replaces the measured planning duration.
 	// This is used in tests to simulate slow queries.
@@ -60,6 +61,7 @@ type operationPlannerOpts struct {
 	operationContent bool
 	cacheable        bool
 	trackUsage       bool
+	includeQueryPlan bool
 }
 
 type ExecutionPlanCache[K any, V any] interface {
@@ -137,7 +139,7 @@ func (p *OperationPlanner) planOperation(content string, name string, includeQue
 }
 
 func (p *OperationPlanner) preparePlan(ctx *operationContext, opts operationPlannerOpts) (*planWithMetaData, error) {
-	operationDoc, preparedPlan, err := p.planOperation(ctx.content, ctx.name, ctx.executionOptions.IncludeQueryPlanInResponse)
+	operationDoc, preparedPlan, err := p.planOperation(ctx.content, ctx.name, opts.includeQueryPlan)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +222,7 @@ func (p *OperationPlanner) compactPlanForCache(out *planWithMetaData) {
 		costCalc.Compact(p.executor.SharedCostConfigs, p.executor.SchemaROM)
 	}
 
-	freezeOpts := resolve.FreezeOptions{ROM: p.executor.SchemaROM}
+	freezeOpts := resolve.FreezeOptions{ROM: p.executor.SchemaROM, KeepQueryPlans: p.logQueryPlans}
 	switch pl := out.preparedPlan.(type) {
 	case *plan.SynchronousResponsePlan:
 		_ = pl.Response.CompactForCache(freezeOpts)
@@ -307,6 +309,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 			operationContent: false,
 			cacheable:        false,
 			trackUsage:       trackUsage,
+			includeQueryPlan: options.ExecutionOptions.IncludeQueryPlanInResponse || p.logQueryPlans,
 		})
 		if err != nil {
 			return err
@@ -348,6 +351,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 				operationContent: p.slowPlanCache != nil,
 				cacheable:        true,
 				trackUsage:       trackUsage,
+				includeQueryPlan: p.logQueryPlans,
 			})
 			if err != nil {
 				return nil, err
@@ -382,6 +386,7 @@ func (p *OperationPlanner) plan(opContext *operationContext, options PlanOptions
 				operationContent: false,
 				cacheable:        false,
 				trackUsage:       true,
+				includeQueryPlan: p.logQueryPlans,
 			})
 			if prepErr != nil {
 				return prepErr

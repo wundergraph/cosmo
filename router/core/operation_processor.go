@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -46,9 +47,12 @@ import (
 )
 
 var (
-	// staticOperationName is used to replace the operation name in the document when generating the operation ID
-	// this ensures that the operation ID is the same for the same operation regardless of the operation name
+	// The normalizer selects by name. The selected operation gets a temporary name,
+	// and its original name back before printing.
 	staticOperationName = []byte("O")
+	// otherOperationName is given to another operation called like the temporary name.
+	// No GraphQL operation can have it.
+	otherOperationName = []byte("$")
 )
 
 type ParsedOperation struct {
@@ -214,6 +218,9 @@ type OperationCache struct {
 // After each step, the operation is available as a ParsedOperation.
 // It must be created for each request and freed after the request is done.
 type OperationKit struct {
+	preparedVariables        string // the variables of an exact body match
+	requestVariables         *fastjson.Value
+	prepared                 *preparedOperation
 	cache                    *OperationCache
 	operationDefinitionRef   int
 	originalOperationNameRef ast.ByteSliceReference
@@ -680,6 +687,9 @@ func (o *OperationKit) operationIntrospectionRootFields(operationDefinitionRef i
 // isIntrospectionOperation reports whether the normalized operation is a pure introspection
 // query. It must be called after NormalizeOperation.
 func (o *OperationKit) isIntrospectionOperation() bool {
+	if o.prepared != nil {
+		return o.prepared.introspection
+	}
 	_, onlyIntrospectionFields := o.introspectionRootFields()
 	return onlyIntrospectionFields
 }
@@ -720,6 +730,13 @@ func (o *OperationKit) parseForNormalization() error {
 // Parse parses the operation, populates the document and set the operation type.
 // UnmarshalOperationFromBody must be called before calling this method.
 func (o *OperationKit) Parse() error {
+	if p := o.prepared; p != nil {
+		// There is no AST on a hit. Leave the new kit's document references unset.
+		o.parsedOperation.Request.OperationName = p.name
+		o.parsedOperation.Type = p.kind
+		return nil
+	}
+
 	var (
 		anonymousOperationCount         = 0
 		anonymousOperationDefinitionRef = -1
@@ -839,7 +856,12 @@ func (o *OperationKit) Parse() error {
 		}
 	}
 
-	// Replace the operation name with a static name to avoid different IDs for the same operation
+	// Mark only the selected definition for normalization.
+	for ref := range o.kit.doc.OperationDefinitions {
+		if bytes.Equal(o.kit.doc.OperationDefinitionNameBytes(ref), staticOperationName) {
+			o.kit.doc.OperationDefinitions[ref].Name = o.kit.doc.Input.AppendInputBytes(otherOperationName)
+		}
+	}
 	replaceOperationName := o.kit.doc.Input.AppendInputBytes(staticOperationName)
 	o.kit.doc.OperationDefinitions[o.operationDefinitionRef].Name = replaceOperationName
 
@@ -863,6 +885,9 @@ func (o *OperationKit) collectInlineArguments(result *astnormalization.Normaliza
 // and variables is available. Also, the final operation ID is generated.
 // When introspection is disabled, it rejects operations with a __schema or __type root field.
 func (o *OperationKit) NormalizeOperation(clientName string, isApq bool) (cached bool, err error) {
+	if o.prepared != nil {
+		return o.restoreNormalization(), nil
+	}
 	if o.parsedOperation.IsPersistedOperation {
 		cached, err = o.normalizePersistedOperation(clientName, isApq)
 	} else {
@@ -964,8 +989,9 @@ type VariablesNormalizationCacheEntry struct {
 	normalizedRepresentation string
 	id                       uint64
 
-	// variables store JSON of the normalized variables.
-	variables json.RawMessage
+	// Keep the bytes used for variablesHash immutable. Parsed string
+	// values can expose their backing storage to request modules.
+	variables string
 
 	// The uploadsMapping slice tracks file upload variables and how their paths change during
 	// GraphQL operation normalization. This is specifically for handling the GraphQL multipart
@@ -1167,23 +1193,19 @@ func (o *OperationKit) normalizeVariablesCacheKey() uint64 {
 // If an error is returned, then caching is set to false.
 func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.UploadPathMapping, err error) {
 	cacheKey := o.normalizeVariablesCacheKey()
+	op := o.parsedOperation
 	input := o.kit.doc.Input.Variables
 	var buildProgram bool
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-		entry, ok := o.cache.variablesNormalizationCache.Get(cacheKey)
-		if ok {
-			o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
-			o.parsedOperation.ID = entry.id
-			// The request document must not borrow the cached JSON buffer.
-			if entry.reparse {
-				entry.variables = bytes.Clone(entry.variables)
-			}
-			o.parsedOperation.Request.Variables = entry.variables
+		if entry, ok := o.cache.variablesNormalizationCache.Get(cacheKey); ok {
+			op.NormalizedRepresentation = entry.normalizedRepresentation
+			op.ID = entry.id
+			op.Request.Variables = []byte(entry.variables)
 			// Restore VariablesHash from cache — without this, all cache-hit requests get
 			// VariablesHash=0, causing inbound singleflight key collisions across different variables.
-			o.parsedOperation.VariablesHash = entry.variablesHash
-
-			if entry.reparse {
+			op.VariablesHash = entry.variablesHash
+			o.kit.doc.Input.Variables = op.Request.Variables
+			if entry.reparse && o.prepared == nil {
 				if err = o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
@@ -1197,17 +1219,28 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 			if program := o.variableProgram.Load(); program == nil {
 				buildProgram = true
 			} else if vars := program.apply(input); vars != nil {
-				o.parsedOperation.NormalizedRepresentation = program.normalized
-				o.parsedOperation.ID = program.id
-				o.parsedOperation.Request.Variables = vars
+				op.NormalizedRepresentation = program.normalized
+				op.ID = program.id
+				op.Request.Variables = vars
 				if err := o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
 				o.computeVariablesHash()
-				o.cacheExtractedVariables(cacheKey, nil)
+				o.cacheNormalizedVariables(cacheKey, nil, true)
 				return false, nil, nil
 			}
 		}
+	}
+	if p := o.prepared; p != nil {
+		op.ID = p.id
+		if p.hasConstants {
+			op.NormalizedRepresentation = p.extracted
+			op.Request.Variables = p.withConstants(op.Request.Variables)
+			o.kit.doc.Input.Variables = op.Request.Variables
+		}
+		o.computeVariablesHash()
+		o.cacheNormalizedVariables(cacheKey, nil, p.hasConstants)
+		return false, nil, nil
 	}
 
 	if err := o.ensureParsed(); err != nil {
@@ -1224,6 +1257,11 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 
 	report := &operationreport.Report{}
 	uploadsMapping := o.kit.variablesNormalizer.NormalizeOperation(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
+	// The normalizer accumulates upload paths, including on partial walks.
+	// Keep them with this request and its cache entry, never the next kit user.
+	if len(uploadsMapping) != 0 || report.HasErrors() {
+		o.kit.variablesNormalizer = astnormalization.NewVariablesNormalizer()
+	}
 	if report.HasErrors() {
 		return false, nil, &reportError{report: report}
 	}
@@ -1259,18 +1297,7 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 
 	// If the normalized form of the operation didn't change, we don't need to print it again
 	if o.parsedOperation.VariablesHash == variablesBefore && operationRawBytesAfter == operationRawBytesBefore {
-		if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-			entry := VariablesNormalizationCacheEntry{
-				uploadsMapping:           uploadsMapping,
-				id:                       o.parsedOperation.ID,
-				normalizedRepresentation: o.parsedOperation.NormalizedRepresentation,
-				variables:                o.parsedOperation.Request.Variables,
-				reparse:                  false,
-				variablesHash:            o.parsedOperation.VariablesHash,
-			}
-			o.cache.variablesNormalizationCache.Set(cacheKey, entry, 1)
-		}
-
+		o.cacheNormalizedVariables(cacheKey, uploadsMapping, false)
 		return false, uploadsMapping, nil
 	}
 
@@ -1287,21 +1314,21 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	if buildProgram && len(uploadsMapping) == 0 {
 		o.publishVariableProgram(firstGenerated, input)
 	}
-	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-		o.cacheExtractedVariables(cacheKey, uploadsMapping)
-	}
-
+	o.cacheNormalizedVariables(cacheKey, uploadsMapping, true)
 	return false, uploadsMapping, nil
 }
 
-func (o *OperationKit) cacheExtractedVariables(key uint64, mapping []uploads.UploadPathMapping) {
+func (o *OperationKit) cacheNormalizedVariables(key uint64, mapping []uploads.UploadPathMapping, reparse bool) {
+	if o.cache == nil || o.cache.variablesNormalizationCache == nil {
+		return
+	}
 	op := o.parsedOperation
 	o.cache.variablesNormalizationCache.Set(key, VariablesNormalizationCacheEntry{
 		uploadsMapping:           mapping,
 		id:                       op.ID,
 		normalizedRepresentation: op.NormalizedRepresentation,
-		variables:                bytes.Clone(op.Request.Variables),
-		reparse:                  true,
+		variables:                string(o.kit.doc.Input.Variables),
+		reparse:                  reparse,
 		variablesHash:            op.VariablesHash,
 	}, 1)
 }
@@ -1324,6 +1351,12 @@ func (o *OperationKit) remapVariablesCacheKey(disabled bool) uint64 {
 // RemapVariables updates and sorts variable names to have them in a predictable order.
 func (o *OperationKit) RemapVariables(disabled bool) (cached bool, err error) {
 	cacheKey := o.remapVariablesCacheKey(disabled)
+	if p := o.prepared; p != nil {
+		o.parsedOperation.NormalizedRepresentation = p.remapped.normalizedRepresentation
+		o.parsedOperation.InternalID = p.remapped.internalID
+		o.parsedOperation.RemapVariables = p.remapped.remapVariables
+		return reuseEntry(o.cache.remapVariablesCache, cacheKey, p.remapped), nil
+	}
 	if o.cache != nil && o.cache.remapVariablesCache != nil {
 		entry, ok := o.cache.remapVariablesCache.Get(cacheKey)
 		if ok {
@@ -1582,10 +1615,15 @@ func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) 
 	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
 		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
 	}
-	var buf [persistedOperationKeyBufferSize]byte
-	framed := appendLengthPrefixed(buf[:0], o.parsedOperation.Request.Query)
-	framed = appendLengthPrefixed(framed, o.parsedOperation.Request.OperationName)
-	_, _ = o.kit.keyGen.Write(framed)
+	// Keep trailing comments, the selected operation name and conditional
+	// markers distinct without copying the query into a temporary buffer.
+	req := &o.parsedOperation.Request
+	var lengths [16]byte
+	binary.LittleEndian.PutUint64(lengths[:8], uint64(len(req.Query)))
+	binary.LittleEndian.PutUint64(lengths[8:], uint64(len(req.OperationName)))
+	_, _ = o.kit.keyGen.Write(lengths[:])
+	_, _ = o.kit.keyGen.WriteString(req.Query)
+	_, _ = o.kit.keyGen.WriteString(req.OperationName)
 	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1593,6 +1631,11 @@ func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) 
 }
 
 func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames []string) {
+	if len(skipIncludeVariableNames) != 0 && o.preparedVariables != "" && o.parsedOperation.Variables == nil {
+		// A prepared body skips the decoder. Read the cached text, because a module can
+		// edit the variables of the request before normalization.
+		o.parsedOperation.Variables = fastjson.MustParse(o.preparedVariables).GetObject()
+	}
 	for i := range skipIncludeVariableNames {
 		value := o.parsedOperation.Variables.Get(skipIncludeVariableNames[i])
 		if value == nil {
@@ -1634,6 +1677,9 @@ func (o *OperationKit) operationValidationCacheKey() uint64 {
 // satisfy a String argument. Validating before extraction lets the
 // ValuesOfCorrectType rule reject such literals.
 func (o *OperationKit) ValidateOperation() (cacheHit bool, err error) {
+	if o.prepared != nil {
+		return reuseEntry(o.cache.validationCache, o.operationValidationCacheKey(), true), nil
+	}
 	var cacheKey uint64
 	useCache := o.cache != nil && o.cache.validationCache != nil
 	if useCache {
