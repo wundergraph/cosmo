@@ -1046,3 +1046,58 @@ func TestSkipIncludeNestedDeferMatrixE2E(t *testing.T) {
 		assert.Contains(t, res11.Body, `"hasNext":false`)
 	})
 }
+
+func TestMutationsInAConditionalFragmentRunInTheOrderOfTheOperation(t *testing.T) {
+	t.Parallel()
+
+	for _, conditional := range []bool{true, false} {
+		t.Run(fmt.Sprintf("conditional planning %t", conditional), func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var requests []string
+			record := func(subgraph string) {
+				mu.Lock()
+				defer mu.Unlock()
+				requests = append(requests, subgraph)
+			}
+
+			testenv.Run(t, &testenv.Config{
+				NoRetryClient: true,
+				ModifyEngineExecutionConfiguration: func(c *config.EngineExecutionConfiguration) {
+					c.EnableConditionalPlanning = new(conditional)
+				},
+				Subgraphs: testenv.SubgraphsConfig{
+					Employees: testenv.SubgraphConfig{Middleware: func(handler http.Handler) http.Handler {
+						return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+							record("employees")
+							handler.ServeHTTP(w, r)
+						})
+					}},
+					// The subgraph needs a message broker for its mutation.
+					Availability: testenv.SubgraphConfig{Middleware: func(http.Handler) http.Handler {
+						return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+							record("availability")
+							w.Header().Set("Content-Type", "application/json")
+							_, err := w.Write([]byte(`{"data":{"updateAvailability":{"id":1}}}`))
+							assert.NoError(t, err)
+						})
+					}},
+				},
+			}, func(t *testing.T, xEnv *testenv.Environment) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query: `mutation M($x: Boolean!) {
+						... @include(if: $x) {
+							first: updateEmployeeTag(id: 1, tag: "first") { tag }
+							updateAvailability(employeeID: 1, isAvailable: true) { id }
+							last: updateEmployeeTag(id: 1, tag: "last") { tag }
+						}
+					}`,
+					Variables: []byte(`{"x":true}`),
+				})
+				assert.Equal(t, `{"data":{"first":{"tag":"first"},"updateAvailability":{"id":1},"last":{"tag":"last"}}}`, res.Body)
+				assert.Equal(t, []string{"employees", "availability", "employees"}, requests)
+			})
+		})
+	}
+}

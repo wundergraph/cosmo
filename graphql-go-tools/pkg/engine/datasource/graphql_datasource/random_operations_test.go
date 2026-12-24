@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -21,6 +23,8 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvalidation"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/postprocess"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -32,10 +36,13 @@ import (
 // is compared with the answer of one server that has all the data.
 const officeSupergraph = `
 	directive @defer(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
-	type Query { staff: [Employee] boss: Employee }
-	type Employee { id: ID! title: String name: String note(n: Int): String badge: String manager: Employee peers: [Employee] lead: Employee pet: Animal pets: [Animal] }
+	type Query { staff: [Employee] boss: Employee things: [Thing] }
+	type Mutation { hire: Employee promote: Employee praise: Employee }
+	type Subscription { hired: Employee praised: Employee joined: Thing }
+	union Thing = Employee | Dog | Cat
+	type Employee { id: ID! title: String size: String award: String name: String note(n: Int): String badge: String manager: Employee peers: [Employee] lead: Employee pet: Animal pets: [Animal] }
 	interface Animal { name: String }
-	type Dog implements Animal { name: String bark: String }
+	type Dog implements Animal { name: String bark: String friends: [Employee] toys: Int }
 	type Cat implements Animal { name: String lives: Int }`
 
 type officeOptions struct {
@@ -44,21 +51,38 @@ type officeOptions struct {
 	intern bool
 }
 
-func officePlanConfig(t *testing.T, transport http.RoundTripper, opts officeOptions) plan.Configuration {
+// the options of the router
+func officeRouterOptions(conditional bool) officeOptions {
+	return officeOptions{conditional: conditional, multi: true, schedule: true}
+}
+
+// officeSource adds a subgraph to the transport.
+func officeSource(t *testing.T, transport *officeTransport, host, schema string, metadata *plan.DataSourceMetadata) plan.DataSource {
+	t.Helper()
+	sdl, err := NewSchemaConfiguration(schema, &FederationConfiguration{Enabled: true, ServiceSDL: schema})
+	require.NoError(t, err)
+	config, err := NewConfiguration(ConfigurationInput{SchemaConfiguration: sdl, Fetch: &FetchConfiguration{URL: "http://" + host}, Subscription: &SubscriptionConfiguration{URL: "http://" + host}})
+	require.NoError(t, err)
+	transport.schemas[host], err = config.UpstreamSchema()
+	require.NoError(t, err)
+	ds, err := plan.NewDataSourceConfiguration(host, &Factory[Configuration]{httpClient: &http.Client{Transport: transport}, subscriptionClient: transport}, metadata, config)
+	require.NoError(t, err)
+	return ds
+}
+
+func officePlanConfig(t *testing.T, transport *officeTransport, opts officeOptions) plan.Configuration {
 	t.Helper()
 	source := func(host, schema string, metadata *plan.DataSourceMetadata) plan.DataSource {
-		sdl, err := NewSchemaConfiguration(schema, &FederationConfiguration{Enabled: true, ServiceSDL: schema})
-		require.NoError(t, err)
-		config, err := NewConfiguration(ConfigurationInput{SchemaConfiguration: sdl, Fetch: &FetchConfiguration{URL: "http://" + host}})
-		require.NoError(t, err)
 		metadata.Keys = plan.FederationFieldConfigurations{{TypeName: "Employee", SelectionSet: "id"}}
-		ds, err := plan.NewDataSourceConfiguration(host, &Factory[Configuration]{httpClient: &http.Client{Transport: transport}}, metadata, config)
-		require.NoError(t, err)
-		return ds
+		if host != "directory" {
+			metadata.Keys = append(metadata.Keys, plan.FederationFieldConfiguration{TypeName: "Dog", SelectionSet: "name"})
+		}
+		return officeSource(t, transport, host, schema, metadata)
 	}
 	return plan.Configuration{
 		EnableConditionalPlanning:    opts.conditional,
 		EnableEntityReuse:            opts.reuse,
+		EnableDefer:                  true,
 		EnableMultiFetch:             opts.multi,
 		DisableResolveFieldPositions: true,
 		Fields: plan.FieldConfigurations{{
@@ -66,21 +90,23 @@ func officePlanConfig(t *testing.T, transport http.RoundTripper, opts officeOpti
 			Arguments: plan.ArgumentsConfigurations{{Name: "n", SourceType: plan.FieldArgumentSource}},
 		}},
 		DataSources: []plan.DataSource{
-			source("directory", `type Query { staff: [Employee] boss: Employee } type Employee @key(fields: "id") { id: ID! title: String }`, &plan.DataSourceMetadata{
-				RootNodes: []plan.TypeField{{TypeName: "Query", FieldNames: []string{"staff", "boss"}}, {TypeName: "Employee", FieldNames: []string{"id", "title"}}},
+			source("directory", `type Query { staff: [Employee] boss: Employee } type Mutation { hire: Employee promote: Employee } type Subscription { hired: Employee } type Employee @key(fields: "id") { id: ID! title: String size: String }`, &plan.DataSourceMetadata{
+				RootNodes: []plan.TypeField{{TypeName: "Query", FieldNames: []string{"staff", "boss"}}, {TypeName: "Mutation", FieldNames: []string{"hire", "promote"}}, {TypeName: "Subscription", FieldNames: []string{"hired"}}, {TypeName: "Employee", FieldNames: []string{"id", "title", "size"}}},
 			}),
-			source("people", `type Employee @key(fields: "id") { id: ID! title: String @external name: String note(n: Int): String badge: String @requires(fields: "title") manager: Employee pet: Animal pets: [Animal] }
-				interface Animal { name: String } type Dog implements Animal { name: String bark: String } type Cat implements Animal { name: String lives: Int }`, &plan.DataSourceMetadata{
-				RootNodes: []plan.TypeField{{TypeName: "Employee", FieldNames: []string{"id", "name", "note", "badge", "manager", "pet", "pets"}, ExternalFieldNames: []string{"title"}}},
+			source("people", `schema { query: Queries mutation: Mutations subscription: Events } type Queries { things: [Thing] } type Mutations { praise: Employee } type Events { praised: Employee joined: Thing } union Thing = Employee | Dog | Cat type Employee @key(fields: "id") { id: ID! title: String @external size: String @external award: String @requires(fields: "title size") name: String note(n: Int): String badge: String @requires(fields: "title") manager: Employee pet: Animal pets: [Animal] }
+				interface Animal { name: String } type Dog implements Animal @key(fields: "name") { name: String bark: String friends: [Employee] } type Cat implements Animal { name: String lives: Int }`, &plan.DataSourceMetadata{
+				RootNodes: []plan.TypeField{{TypeName: "Query", FieldNames: []string{"things"}}, {TypeName: "Mutation", FieldNames: []string{"praise"}}, {TypeName: "Subscription", FieldNames: []string{"praised", "joined"}}, {TypeName: "Employee", FieldNames: []string{"id", "name", "note", "badge", "award", "manager", "pet", "pets"}, ExternalFieldNames: []string{"title", "size"}}, {TypeName: "Dog", FieldNames: []string{"name", "bark", "friends"}}},
 				ChildNodes: []plan.TypeField{
 					{TypeName: "Animal", FieldNames: []string{"name"}},
-					{TypeName: "Dog", FieldNames: []string{"name", "bark"}},
 					{TypeName: "Cat", FieldNames: []string{"name", "lives"}},
 				},
-				FederationMetaData: plan.FederationMetaData{Requires: plan.FederationFieldConfigurations{{TypeName: "Employee", FieldName: "badge", SelectionSet: "title"}}},
+				FederationMetaData: plan.FederationMetaData{Requires: plan.FederationFieldConfigurations{
+					{TypeName: "Employee", FieldName: "badge", SelectionSet: "title"},
+					{TypeName: "Employee", FieldName: "award", SelectionSet: "title size"},
+				}},
 			}),
-			source("teams", `type Employee @key(fields: "id") { id: ID! peers: [Employee] lead: Employee }`, &plan.DataSourceMetadata{
-				RootNodes: []plan.TypeField{{TypeName: "Employee", FieldNames: []string{"id", "peers", "lead"}}},
+			source("teams", `type Employee @key(fields: "id") { id: ID! peers: [Employee] lead: Employee } type Dog @key(fields: "name") { name: String toys: Int }`, &plan.DataSourceMetadata{
+				RootNodes: []plan.TypeField{{TypeName: "Employee", FieldNames: []string{"id", "peers", "lead"}}, {TypeName: "Dog", FieldNames: []string{"name", "toys"}}},
 			}),
 		},
 	}
@@ -88,41 +114,69 @@ func officePlanConfig(t *testing.T, transport http.RoundTripper, opts officeOpti
 
 type officeObject map[string]any
 
-// officeValue resolves one field. Everything depends only on the parent, so answers never change between requests.
-func officeValue(parent officeObject, field string, args map[string]string) any {
+// officeData has the answers of a server.
+type officeData struct {
+	resolve func(parent officeObject, field string, args map[string]string, mutations int) any
+	matches func(parent officeObject, typeName string) bool // whether the object has the type of a fragment
+}
+
+var officeServer = officeData{
+	resolve: officeValue,
+	matches: func(parent officeObject, typeName string) bool {
+		return typeName == parent["__typename"] || typeName == "Thing" || typeName == "Animal" && parent["__typename"] != "Employee"
+	},
+}
+
+// officeValue resolves one field. Only mutations change something, the titles, so between them an answer is always the same.
+func officeValue(parent officeObject, field string, args map[string]string, mutations int) any {
 	employee := func(id int) any {
 		return officeObject{"__typename": "Employee", "id": fmt.Sprint(id)}
 	}
-	if parent == nil {
-		if field == "staff" {
-			return []any{employee(1), employee(2), nil, employee(3), employee(1)}
-		}
-		return employee(2)
-	}
-	if v, ok := parent[field]; ok && field != "title" {
-		return v
-	}
-	if parent["__typename"] != "Employee" {
-		return nil
-	}
-	id := int(parent["id"].(string)[0] - '0')
 	animal := func(i int) any {
 		if i%2 == 0 {
 			return officeObject{"__typename": "Dog", "name": fmt.Sprintf("Dog \"%d\"", i), "bark": "wuff"}
 		}
 		return officeObject{"__typename": "Cat", "name": fmt.Sprintf("Cat %d", i), "lives": i}
 	}
+	if parent == nil {
+		switch field {
+		case "staff":
+			return []any{employee(1), employee(2), nil, employee(3), employee(1)}
+		case "things":
+			return []any{employee(3), animal(2), animal(1), nil, employee(1), animal(4)}
+		case "joined":
+			return animal(2)
+		}
+		return employee(2)
+	}
+	if v, ok := parent[field]; ok && field != "title" {
+		return v
+	}
+	switch field {
+	case "friends":
+		return []any{employee(1), employee(3)}
+	case "toys":
+		return 3
+	case "bark":
+		return "wuff"
+	}
+	if parent["__typename"] != "Employee" {
+		return nil
+	}
+	id := int(parent["id"].(string)[0] - '0')
 	switch field {
 	case "title":
 		if id == 3 {
 			return nil
 		}
-		return fmt.Sprintf("title %d", id)
-	case "badge":
-		if title, sent := parent["title"]; sent && title != officeValue(officeObject{"__typename": "Employee", "id": parent["id"]}, "title", nil) {
+		return fmt.Sprintf("title %d after %d mutations", id, mutations)
+	case "size":
+		return "small"
+	case "badge", "award":
+		if title, sent := parent["title"]; sent && title != officeValue(officeObject{"__typename": "Employee", "id": parent["id"]}, "title", nil, mutations) {
 			return "wrong title"
 		}
-		return fmt.Sprintf("badge %d", id)
+		return fmt.Sprintf("%s %d", field, id)
 	case "name":
 		return fmt.Sprintf("name\n%d", id)
 	case "note":
@@ -146,8 +200,13 @@ func officeValue(parent officeObject, field string, args map[string]string) any 
 
 // officeExecution executes the selection sets of one document as the specification says.
 type officeExecution struct {
-	doc       *ast.Document
-	variables *astjson.Value
+	officeData
+
+	doc        *ast.Document
+	variables  *astjson.Value
+	isSubgraph bool // has only the required fields that the engine sends
+	// mutations counts how many mutations ran before the current field, nil when they change nothing.
+	mutations *atomic.Int64
 }
 
 func (e *officeExecution) selected(directives []int) bool {
@@ -203,8 +262,7 @@ func (e *officeExecution) collect(set int, parent officeObject, fields []officeF
 				continue
 			}
 			if e.doc.InlineFragmentHasTypeCondition(selection.Ref) {
-				name, typeName := e.doc.InlineFragmentTypeConditionNameString(selection.Ref), parent["__typename"]
-				if name != typeName && (name != "Animal" || typeName == "Employee") {
+				if parent != nil && !e.matches(parent, e.doc.InlineFragmentTypeConditionNameString(selection.Ref)) {
 					continue
 				}
 			}
@@ -243,9 +301,19 @@ func (e *officeExecution) object(out *bytes.Buffer, sets []int, parent officeObj
 			}
 			value = list
 		case name == "__typename" && parent == nil:
-			value = "Query"
+			value = map[ast.OperationType]string{ast.OperationTypeQuery: "Query", ast.OperationTypeMutation: "Mutation", ast.OperationTypeSubscription: "Subscription"}[e.doc.OperationDefinitions[0].OperationType]
 		default:
-			value = officeValue(parent, name, args)
+			if parent == nil && e.mutations != nil && e.doc.OperationDefinitions[0].OperationType == ast.OperationTypeMutation {
+				e.mutations.Add(1)
+			}
+			var mutations int
+			if e.mutations != nil {
+				mutations = int(e.mutations.Load())
+			}
+			value = e.resolve(parent, name, args, mutations)
+			if _, sent := parent["title"]; e.isSubgraph && !sent && (name == "badge" || name == "award") {
+				value = "no title"
+			}
 		}
 		var children []int
 		for _, ref := range field.refs {
@@ -285,12 +353,12 @@ func (e *officeExecution) write(out *bytes.Buffer, sets []int, value any) {
 	}
 }
 
-func executeOffice(query, variables string) (string, error) {
+func (d officeData) execute(query, variables string, isSubgraph bool, mutations *atomic.Int64) (string, error) {
 	doc, report := astparser.ParseGraphqlDocumentString(query)
 	if report.HasErrors() {
 		return "", &report
 	}
-	e := &officeExecution{doc: &doc, variables: astjson.MustParse(variables)}
+	e := &officeExecution{officeData: d, doc: &doc, variables: astjson.MustParse(variables), isSubgraph: isSubgraph, mutations: mutations}
 	var out bytes.Buffer
 	out.WriteString(`{"data":`)
 	e.object(&out, []int{doc.OperationDefinitions[0].SelectionSet}, nil)
@@ -298,10 +366,91 @@ func executeOffice(query, variables string) (string, error) {
 	return out.String(), nil
 }
 
-type officeTransport struct{ requests atomic.Int64 }
+// officeTransport answers for all subgraphs, and rejects a query that is not valid for the schema of its subgraph.
+type officeTransport struct {
+	schemas map[string]*ast.Document
+	server  func(host string) officeData
+	failing string // the host that answers with an error
+	offline string // the host that does not answer
+
+	rejectRepeated bool // rejects a request that has the same field with @requires twice
+
+	mu        sync.Mutex
+	requests  int
+	state     *atomic.Int64 // what mutations change, nil when they change nothing
+	rejected  error         // why the last invalid request was invalid
+	mutations []string      // the root fields of mutations in the order in which they ran
+}
+
+// record keeps what the subgraph got.
+func (o *officeTransport) record(doc *ast.Document) error {
+	root := doc.OperationDefinitions[0]
+	for _, ref := range doc.SelectionSetFieldRefs(root.SelectionSet) {
+		if !o.rejectRepeated || doc.FieldNameString(ref) != "_entities" {
+			continue
+		}
+		for _, fragment := range doc.SelectionSetInlineFragmentSelections(doc.Fields[ref].SelectionSet) {
+			seen := make(map[string]struct{})
+			for _, field := range doc.SelectionSetFieldRefs(doc.InlineFragments[doc.Selections[fragment].Ref].SelectionSet) {
+				key := string(doc.FieldAliasOrNameBytes(field))
+				if _, exists := seen[key]; exists && (key == "badge" || key == "award") {
+					return fmt.Errorf("the field %s is repeated", key)
+				}
+				seen[key] = struct{}{}
+			}
+		}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.requests++
+	if root.OperationType == ast.OperationTypeMutation {
+		for _, ref := range doc.SelectionSetFieldRefs(root.SelectionSet) {
+			o.mutations = append(o.mutations, doc.FieldNameString(ref))
+		}
+	}
+	return nil
+}
 
 func (o *officeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	o.requests.Add(1)
+	if req.URL.Host == o.offline {
+		return nil, errors.New("offline")
+	}
+	res, err := o.answer(req)
+	if err != nil {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.rejected = err
+	}
+	return res, err
+}
+
+// Subscribe sends one event.
+func (o *officeTransport) Subscribe(ctx *resolve.Context, options GraphQLSubscriptionOptions, updater resolve.SubscriptionUpdater) error {
+	body, err := json.Marshal(options.Body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx.Context(), http.MethodPost, options.URL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	res, err := o.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	event, err := io.ReadAll(res.Body)
+	if err = errors.Join(err, res.Body.Close()); err != nil {
+		return err
+	}
+	go func() {
+		updater.Update(event, nil)
+		updater.Complete()
+		updater.Done()
+	}()
+	return nil
+}
+
+func (o *officeTransport) answer(req *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(req.Body)
 	if err = errors.Join(err, req.Body.Close()); err != nil {
 		return nil, err
@@ -311,9 +460,26 @@ func (o *officeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if v := request.Get("variables"); v != nil {
 		variables = v.String()
 	}
-	response, err := executeOffice(string(request.GetStringBytes("query")), variables)
+	query := string(request.GetStringBytes("query"))
+	doc, report := astparser.ParseGraphqlDocumentString(query)
+	if !report.HasErrors() {
+		astvalidation.DefaultOperationValidator().Validate(&doc, o.schemas[req.URL.Host], &report)
+	}
+	if report.HasErrors() {
+		return nil, fmt.Errorf("%w: %s", &report, body)
+	}
+	if err := o.record(&doc); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, body)
+	}
+	if o.state != nil && doc.OperationDefinitions[0].OperationType == ast.OperationTypeQuery {
+		time.Sleep(200 * time.Microsecond) // so that a mutation that does not wait changes the title too early
+	}
+	response, err := o.server(req.URL.Host).execute(query, variables, true, o.state)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", err, body)
+	}
+	if req.URL.Host == o.failing {
+		response = `{"errors":[{"message":"failed"}],"data":null}`
 	}
 	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response)), Request: req}, nil
 }
@@ -324,8 +490,9 @@ type officeOperation struct {
 
 	out        strings.Builder
 	directives bool
-	deferred   bool
-	defers     int
+	defers     []string
+	flat       bool // employees and dogs have no fragments
+	renamed    bool // aliases have the names of other fields, also of those that the engine needs for itself
 }
 
 func (o *officeOperation) condition() {
@@ -343,14 +510,94 @@ func (o *officeOperation) employee(depth int) {
 	o.out.WriteString(" }")
 }
 
+func (o *officeOperation) animal(depth int) {
+	name := " name"
+	if o.renamed {
+		name = " label: name"
+	}
+	o.out.WriteString(" {" + []string{name, " __typename" + name, ""}[o.IntN(3)] + " ... on Dog")
+	o.condition()
+	o.dog(depth)
+	o.out.WriteString(" ... on Cat { lives }")
+	if depth > 0 && o.IntN(3) == 0 {
+		o.fragment(" ... on Animal")
+		o.animal(depth - 1)
+	}
+	o.out.WriteString(" }")
+}
+
+func (o *officeOperation) dog(depth int) {
+	name := " name"
+	if o.renamed {
+		name = " name: bark"
+	}
+	o.out.WriteString(" { bark" + []string{"", name, " toys"}[o.IntN(3)])
+	o.condition()
+	if depth > 0 && o.IntN(3) == 0 {
+		o.out.WriteString(" friends")
+		o.condition()
+		o.employee(depth - 1)
+	}
+	if depth > 0 && !o.flat && o.IntN(3) == 0 {
+		o.fragment(" ... on Dog")
+		o.dog(depth - 1)
+	}
+	o.out.WriteString(" }")
+}
+
+// thing selects from a union of entities of several subgraphs and an object without a key.
+func (o *officeOperation) thing(depth int) {
+	o.out.WriteString(" { __typename")
+	for range 1 + o.IntN(3) {
+		switch o.IntN(5) {
+		case 0, 1:
+			o.typedFragment(" ... on Employee")
+			o.employee(depth - 1)
+		case 2:
+			o.typedFragment(" ... on Dog")
+			o.dog(depth - 1)
+		case 3:
+			o.typedFragment(" ... on Animal")
+			o.animal(depth - 1)
+		case 4:
+			o.fragment(" ... on Thing")
+			if depth > 1 {
+				o.thing(depth - 1)
+			} else {
+				o.out.WriteString(" { ... on Cat { lives } }")
+			}
+		}
+	}
+	o.out.WriteString(" }")
+}
+
+// fragment starts a fragment, which can be deferred and have a condition.
+func (o *officeOperation) fragment(typed string) {
+	o.typedFragment([]string{" ...", typed}[o.IntN(2)])
+}
+
+func (o *officeOperation) typedFragment(typed string) {
+	o.out.WriteString(typed)
+	if len(o.defers) != 0 && o.IntN(2) == 0 {
+		o.out.WriteString(o.defers[o.IntN(len(o.defers))])
+	}
+	o.condition()
+}
+
 func (o *officeOperation) employeeSelection(depth int) {
 	kind := o.IntN(14)
 	if depth == 0 {
 		kind = o.IntN(7)
+	} else if o.flat {
+		kind = o.IntN(11)
 	}
 	switch kind {
 	case 0, 1, 2, 3, 4:
-		o.out.WriteString([]string{" id", " name", " title", " label: name", " badge"}[kind])
+		fields := []string{" id", " name", " title", " label: name", []string{" badge", " award"}[o.IntN(2)]}
+		if o.renamed {
+			fields[0], fields[1], fields[2] = " id: name", " name: title", " title: size"
+		}
+		o.out.WriteString(fields[kind])
 		o.condition()
 	case 5:
 		o.out.WriteString([]string{" one: note(n: 1)", " many: note(n: $n)", " other: note(n: $n)"}[o.IntN(3)])
@@ -358,53 +605,108 @@ func (o *officeOperation) employeeSelection(depth int) {
 	case 6:
 		o.out.WriteString([]string{" pet", " pets"}[o.IntN(2)])
 		o.condition()
-		o.out.WriteString(" {" + []string{" name", " __typename name", ""}[o.IntN(3)] + " ... on Dog")
-		o.condition()
-		o.out.WriteString(" { bark" + []string{"", " name"}[o.IntN(2)])
-		o.condition()
-		o.out.WriteString(" } ... on Cat { lives } }")
+		o.animal(depth)
 	case 7, 8, 9, 10:
 		o.out.WriteString([]string{" manager", " peers", " lead", " superior: manager"}[kind-7])
 		o.condition()
 		o.employee(depth - 1)
 	default:
-		o.out.WriteString([]string{" ...", " ... on Employee"}[o.IntN(2)])
-		if o.deferred && o.IntN(2) == 0 {
-			o.defers++
-			o.out.WriteString([]string{" @defer", " @defer(if: $z)", " @defer(if: $x)"}[o.IntN(3)])
-		}
-		o.condition()
+		o.fragment(" ... on Employee")
 		o.employee(depth - 1)
 	}
 }
 
-func randomOfficeOperation(seed uint64, directives, deferred bool) string {
-	o := &officeOperation{Rand: rand.New(rand.NewPCG(seed, 7)), directives: directives, deferred: deferred}
-	o.out.WriteString("query Office($x: Boolean!, $y: Boolean!, $z: Boolean!, $n: Int) {")
-	if o.IntN(3) != 0 {
-		o.out.WriteString(" staff")
+func (o *officeOperation) rootFields(depth int, fields []string, mutation bool) {
+	for _, field := range fields {
+		if o.IntN(3) == 0 {
+			continue
+		}
+		if depth > 0 && o.IntN(4) == 0 {
+			defers := o.defers
+			if mutation {
+				o.defers = nil // a root field of a mutation can't be deferred
+			}
+			o.fragment("...")
+			o.defers = defers
+			o.out.WriteString(" {")
+			o.rootFields(depth-1, []string{field}, mutation)
+			o.out.WriteString(" __typename }")
+			continue
+		}
+		o.out.WriteString(" " + field)
 		o.condition()
-		o.employee(3)
+		if field == "things" || field == "joined" {
+			o.thing(2)
+		} else {
+			o.employee(3)
+		}
 	}
-	o.out.WriteString(" boss")
-	o.condition()
-	o.employee(3)
-	o.out.WriteString(" }")
-	return o.out.String()
+}
+
+func randomOfficeOperation(seed uint64, kind string) string {
+	o := &officeOperation{
+		Rand:       rand.New(rand.NewPCG(seed, 7)),
+		directives: strings.Contains(kind, "conditions"),
+		flat:       strings.Contains(kind, "repeated fields"),
+	}
+	if strings.Contains(kind, "defers") {
+		o.defers = []string{" @defer", " @defer(if: $z)", " @defer(if: $x)"}
+	}
+	o.renamed = o.IntN(4) == 0
+	operationType, fields := "query", []string{"staff", "things", "boss"}
+	if strings.Contains(kind, "mutations") {
+		operationType, fields = "mutation", []string{"hire", "praise", "promote", "praise", "hire"}
+		if len(o.defers) != 0 {
+			o.defers = o.defers[1:]
+		}
+	}
+	if strings.Contains(kind, "subscriptions") {
+		field := []string{"hired", "praised", "joined"}[o.IntN(3)]
+		o.out.WriteString(field)
+		if field == "joined" {
+			o.thing(3)
+		} else {
+			o.employee(3)
+		}
+		return declareOffice("subscription", " {"+o.out.String()+" }")
+	}
+	o.rootFields(2, fields, operationType == "mutation")
+	return declareOffice(operationType, " {"+o.out.String()+" __typename }")
+}
+
+// declareOffice declares the variables that a selection set uses.
+func declareOffice(operationType, selections string) string {
+	var used []string
+	for _, declaration := range []string{"$x: Boolean!", "$y: Boolean!", "$z: Boolean!", "$n: Int"} {
+		if strings.Contains(selections, declaration[:2]) {
+			used = append(used, declaration)
+		}
+	}
+	if len(used) == 0 {
+		return operationType + " Office" + selections
+	}
+	return operationType + " Office(" + strings.Join(used, ", ") + ")" + selections
 }
 
 type officeRunner struct {
+	server     officeData // answers the whole operation
 	opts       officeOptions
+	transport  *officeTransport
 	config     plan.Configuration
 	definition ast.Document
 	resolver   *resolve.Resolver
-	transport  *officeTransport
 	processors []postprocess.ProcessorOption
+	authorizer resolve.Authorizer
 }
 
 func newOfficeRunner(t *testing.T, opts officeOptions) *officeRunner {
 	t.Helper()
-	transport := &officeTransport{}
+	transport := &officeTransport{schemas: map[string]*ast.Document{}, server: func(string) officeData { return officeServer }}
+	return newGraphRunner(t, opts, officeServer, transport, officePlanConfig(t, transport, opts), officeSupergraph)
+}
+
+func newGraphRunner(t *testing.T, opts officeOptions, server officeData, transport *officeTransport, config plan.Configuration, supergraph string) *officeRunner {
+	t.Helper()
 	var processors []postprocess.ProcessorOption
 	if opts.conditional {
 		processors = append(processors, postprocess.EnableConditionalPlanning())
@@ -419,10 +721,13 @@ func newOfficeRunner(t *testing.T, opts officeOptions) *officeRunner {
 		processors = append(processors, postprocess.InternResponseShapes(), postprocess.InternStaticTemplates())
 	}
 	return &officeRunner{
-		processors: processors,
-		opts:       opts, config: officePlanConfig(t, transport, opts), transport: transport,
-		definition: unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(officeSupergraph),
+		server:     server,
+		opts:       opts,
+		transport:  transport,
+		config:     config,
+		definition: unsafeparser.ParseGraphqlDocumentStringWithBaseSchema(supergraph),
 		resolver:   resolve.New(t.Context(), resolve.ResolverOptions{MaxConcurrency: 4, EnableEntityReuse: opts.reuse}),
+		processors: processors,
 	}
 }
 
@@ -431,20 +736,20 @@ type officeFrames struct {
 	bytes.Buffer
 
 	data    *astjson.Value
-	pending map[string][]string
 	parts   int
+	pending map[string][]string
 	err     error
 }
 
 func (f *officeFrames) Complete() {}
 
 func (f *officeFrames) Flush(bool) error {
+	f.parts++
 	frame, err := astjson.ParseBytes(bytes.Clone(f.Bytes()))
 	f.Reset()
 	if err != nil {
 		return err
 	}
-	f.parts++
 	if f.data == nil {
 		f.data, f.pending = frame.Get("data"), make(map[string][]string)
 	}
@@ -478,33 +783,60 @@ func (f *officeFrames) path(value *astjson.Value) (path []string) {
 	return path
 }
 
+// officeEvents keeps the response of the only event.
+type officeEvents struct {
+	bytes.Buffer
+}
+
+func (e *officeEvents) Complete() {}
+
+func (e *officeEvents) Heartbeat() error { return nil }
+
+func (e *officeEvents) Flush() error { return nil }
+
+func (e *officeEvents) Error(data []byte) { e.Write(data) }
+
 type officePlan struct {
 	planned   plan.Plan
 	variables string // the arguments that normalization extracted
 }
 
+// plan prepares the operation in the same steps as the router.
 func (r *officeRunner) plan(query, variables string) (p officePlan, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("panic: %v", recovered)
-		}
-	}()
 	operation := unsafeparser.ParseGraphqlDocumentString(query)
 	operation.Input.Variables = []byte(variables)
 	options := []astnormalization.Option{
+		astnormalization.WithRemoveNotMatchingOperationDefinitions(),
 		astnormalization.WithInlineFragmentSpreads(), astnormalization.WithRemoveFragmentDefinitions(),
-		astnormalization.WithExtractVariables(), astnormalization.WithRemoveUnusedVariables(),
+		astnormalization.WithRemoveUnusedVariables(),
 	}
+	extract := []astnormalization.Option{astnormalization.WithExtractVariables()}
 	if r.opts.conditional {
 		options = append(options, astnormalization.WithPreserveConditionals())
+		extract = append(extract, astnormalization.WithPreserveConditionals())
 	} else {
 		options = append(options, astnormalization.WithEnableDefer())
 	}
 	var report operationreport.Report
-	astnormalization.NewWithOpts(options...).NormalizeOperation(&operation, &r.definition, &report)
+	astnormalization.NewWithOpts(options...).NormalizeNamedOperation(&operation, &r.definition, []byte("Office"), &report)
 	if report.HasErrors() {
 		return p, &report
 	}
+	astvalidation.DefaultOperationValidator().Validate(&operation, &r.definition, &report)
+	if report.HasErrors() {
+		return p, &report
+	}
+	astnormalization.NewWithOpts(extract...).NormalizeNamedOperation(&operation, &r.definition, []byte("Office"), &report)
+	if report.HasErrors() {
+		return p, &report
+	}
+	content, err := astprinter.PrintString(&operation)
+	if err != nil {
+		return p, err
+	}
+	variablesAfter := operation.Input.Variables
+	operation = unsafeparser.ParseGraphqlDocumentString(content)
+	operation.Input.Variables = variablesAfter
 	planner, err := plan.NewPlanner(r.config)
 	if err != nil {
 		return p, err
@@ -527,12 +859,16 @@ func planResponse(planned plan.Plan) *resolve.GraphQLResponse {
 	if deferred, ok := planned.(*plan.DeferResponsePlan); ok {
 		return deferred.Response.Response
 	}
+	if subscription, ok := planned.(*plan.SubscriptionResponsePlan); ok {
+		return subscription.Response.Response
+	}
 	return planned.(*plan.SynchronousResponsePlan).Response
 }
 
-// run returns the response and in how many parts it came, 0 for an ordinary one.
+// run returns the response with all of its parts merged, and in how many parts it came, 0 for an ordinary one.
 func (r *officeRunner) run(ctx context.Context, p officePlan, variables string) (response string, parts int, err error) {
 	resolveCtx := resolve.NewContext(ctx)
+	resolveCtx.SetAuthorizer(r.authorizer)
 	resolveCtx.Variables = astjson.MustParse(variables)
 	if p.variables != "" {
 		// The request wins, because a cached plan also carries the variables of the request that it was made for.
@@ -540,6 +876,11 @@ func (r *officeRunner) run(ctx context.Context, p officePlan, variables string) 
 		if err != nil {
 			return "", 0, err
 		}
+	}
+	if subscription, ok := p.planned.(*plan.SubscriptionResponsePlan); ok {
+		events := &officeEvents{}
+		err = r.resolver.ResolveGraphQLSubscription(resolveCtx, subscription.Response, events, nil)
+		return events.String(), 0, err
 	}
 	var out bytes.Buffer
 	deferred, ok := p.planned.(*plan.DeferResponsePlan)
@@ -574,13 +915,186 @@ func sortedJSON(t *testing.T, input string) string {
 	return string(out)
 }
 
+// mutationsInOrder returns the root fields of a response in the order in which one server runs them.
+func mutationsInOrder(t *testing.T, response string) (fields []string) {
+	t.Helper()
+	data, err := astjson.MustParse(response).Get("data").Object()
+	require.NoError(t, err)
+	data.Visit(func(key []byte, _ *astjson.Value) {
+		if string(key) != "__typename" {
+			fields = append(fields, string(key))
+		}
+	})
+	return fields
+}
+
+func officeVariables(bits int) string {
+	return fmt.Sprintf(`{"x":%t,"y":%t,"z":%t,"n":%d}`, bits&1 != 0, bits&2 != 0, bits&4 != 0, bits%3)
+}
+
+// requireOneServerResponses compares the responses for every value of the variables.
+func (r *officeRunner) requireOneServerResponses(t *testing.T, query string) {
+	t.Helper()
+	var p officePlan
+	for bits := range 8 {
+		variables := officeVariables(bits)
+		// Conditional planning makes one plan for all values.
+		if bits == 0 || !r.opts.conditional {
+			var err error
+			p, err = r.plan(query, variables)
+			require.NoError(t, err, "%s\n%s", query, variables)
+		}
+		var state *atomic.Int64
+		r.transport.mutations, r.transport.state = nil, nil
+		// Deferred fields see what the last mutation did, or they come with the initial response and see what the one before them did.
+		// Both are right, so the mutations only change something when no fragment is deferred.
+		if strings.HasPrefix(query, "mutation") && (!strings.Contains(query, "@defer") || bits&5 == 0) {
+			state, r.transport.state = new(atomic.Int64), new(atomic.Int64)
+		}
+		want, err := r.server.execute(query, variables, false, state)
+		require.NoError(t, err)
+		got, _, err := r.run(t.Context(), p, variables)
+		require.NoError(t, r.transport.rejected, "%s\n%s", query, variables)
+		require.NoError(t, err, "%s\n%s", query, variables)
+		require.Equal(t, sortedJSON(t, want), sortedJSON(t, got), "%s\n%s", query, variables)
+		if strings.HasPrefix(query, "mutation") {
+			require.Equal(t, mutationsInOrder(t, want), r.transport.mutations, "%s\n%s", query, variables)
+		}
+	}
+}
+
+func TestOperationsGetTheResponseOfOneServer(t *testing.T) {
+	for _, tc := range []struct{ name, selections string }{
+		{"a repeated field of an entity, and only one with a condition (1)", "{boss {badge @skip(if: $x) badge}}"},
+		{"a repeated field of an entity, and only one with a condition (2)", "{boss {pets {name} pets @skip(if: $x) {... on Dog {bark}}}}"},
+		{"repeated objects of an entity with different conditions (1)", "{boss {lead {... @skip(if: $x) {badge}} lead @include(if: $y) {superior: manager {title}}}}"},
+		{"repeated objects of an entity with different conditions (2)", "{boss {peers {badge} peers @skip(if: $y) {name} peers @skip(if: $z) {pets {... on Cat {lives}}}}}"},
+		{"nested fragments with fields of another subgraph", "{boss {badge ... @skip(if: $y) {... @include(if: $x) {id}}}}"},
+		{"a field next to a nested fragment with a field of the same subgraph (1)", "{boss {... @skip(if: $x) {... @include(if: $y) {label: name} badge}}}"},
+		{"a field next to a nested fragment with a field of the same subgraph (2)", "{boss {pet {... @skip(if: $x) {... @include(if: $y) {... on Dog {toys}}}}}}"},
+		{"a field next to a nested fragment with a field of the same subgraph (3)", "{boss {pet {... @skip(if: $x) {... on Dog {first: toys}} ... @include(if: $y) {... on Dog {second: toys}}}}}"},
+		{"a field next to a nested fragment at the root (1)", "{... @skip(if: $x) {... @include(if: $y) {first: boss {title}} second: boss {badge}}}"},
+		{"a field next to a nested fragment at the root (2)", "{... @skip(if: $x) {... @include(if: $y) {... @skip(if: $z) {boss {title}}} staff {badge}}}"},
+		{"an alias with the name of a key that another subgraph needs (1)", "{boss {id: title name}}"},
+		{"an alias with the name of a key that another subgraph needs (2)", "{boss {title ... @skip(if: $x) {id: title} name}}"},
+		{"an alias with the name of a key that another subgraph needs (3)", "{boss {pet {... on Dog {name: bark toys}}}}"},
+		{"an alias with the name of a key that another subgraph needs (4)", "{boss {id: title ... @defer {name}}}"},
+		{"an alias with the name of a field that another one requires", "{boss {title: size badge}}"},
+		{"a field in a conditional fragment inside of a fragment with a type (1)", "{staff {pet {... on Dog {... @skip(if: $x) {bark} bark}}}}"},
+		{"a field in a conditional fragment inside of a fragment with a type (2)", "{things {... on Dog {... @include(if: $x) {... on Animal {... on Cat {lives}}}}}}"},
+		{"a conditional fragment inside of a fragment with a type that is written anew for the subgraph", "{things {... on Dog {... @include(if: $x) {bark}} ... on Animal {... on Cat {lives}}}}"},
+		{"a condition on a fragment for the query type of a subgraph with another name", "{... on Query @include(if: $x) {things {... on Cat {lives}}}}"},
+		{"a deferred field that requires another one of the same defer", "{things {... on Employee {... @defer {badge name}}}}"},
+		{"two defers with the same object in fragments that are written anew for the subgraph", "{things {... on Employee @defer {lead {id}} ... on Animal {... on Cat {lives}} ... on Employee @defer {lead {title}}}}"},
+		{"two defers with the same object in fragments that are written anew, and one of them with another field", "{boss {name} things {... on Animal {... on Cat {lives}} ... on Employee @defer {lead {id}}} ... @defer(if: $z) {boss {title} things {... on Employee {lead {title}}}}}"},
+		{"a deferred key next to a fragment that needs the key (1)", "{boss {... @skip(if: $z) {label: name} badge ... @defer(if: $z) {id}}}"},
+		{"a deferred key next to a fragment that needs the key (2)", "{boss {peers {pets {... on Cat {lives}}} peers @skip(if: $z) {... @defer {id} pets {... on Cat {lives}}}}}"},
+		{"a deferred key next to a fragment that needs the key (3)", "{boss {... @include(if: $x) {badge} award ... @defer {title}}}"},
+		{"two defers with the same object, and one of them with another field (1)", "{staff {... @defer {lead {name}} ... @defer {lead {title} name}}}"},
+		{"two defers with the same object, and one of them with another field (2)", "{boss {... @defer {lead {name}} ... @defer {manager {name}} ... @defer {lead {title} manager {title} name}}}"},
+		{"two defers with the same object, and one of them with another field (3)", "{boss {lead @include(if: $x) {... @defer {pet {name}}} ... @defer {lead @include(if: $x) {pet {... on Dog {bark}}} title}}}"},
+		{"two defers with the same object, and one of them with another field (4)", "{boss {lead @include(if: $x) {... @defer {pet {name}}} ... @defer {title lead @include(if: $x) {... @defer {pet {... on Dog {bark}}}}}}}"},
+		{"a defer with fields only in objects that are not deferred (1)", "{boss {lead {name} manager {name} ... @defer {lead {id} manager {title}}}}"},
+		{"a defer with fields only in objects that are not deferred (2)", "{boss {manager {badge} ... @defer {... @defer(if: $x) {pet {name}} manager {id}}}}"},
+		{"a defer with fields only in objects that are not deferred (3)", "{boss {lead {manager {manager {id} ... @defer {manager {lead {name}}} ... @defer {manager {lead {title}} badge}}}}}"},
+		{"a defer inside of an object that two defers have (1)", "{boss {... @defer {lead {badge}} ... @defer(if: $z) {lead {... @defer(if: $x) {label: name}}}}}"},
+		{"a defer inside of an object that two defers have (2)", "{boss {... @defer {... @defer(if: $x) {peers {pets {name}}} ... @defer(if: $z) {peers {badge}} title}}}"},
+		{"a defer around another one that has no field of its own for any value", "{boss {lead {... @defer @skip(if: $x) {title @include(if: $x) ... @defer(if: $z) {badge}}}}}"},
+		{"a defer in an object of a list that only one type of an interface has", "{boss {pet {... on Dog {friends {lead {name ... @defer {title}}}}}}}"},
+	} {
+		for _, conditional := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
+				newOfficeRunner(t, officeRouterOptions(conditional)).requireOneServerResponses(t, declareOffice("query", tc.selections))
+			})
+		}
+	}
+}
+
+func TestAMutationWaitsForAllFieldsOfTheOneBefore(t *testing.T) {
+	for _, tc := range []struct{ name, selections string }{
+		{"a field that requires one of another subgraph", "{praise {badge} hire {title} promote {id}}"},
+		{"a chain of fields below a field of another subgraph", "{hire {lead {manager {title}}} promote {id}}"},
+		{"a field with a condition", "{praise {lead @include(if: $x) {title}} hire @skip(if: $y) {title} promote {id}}"},
+		{"the same mutation before and after another one, with different conditions", "{praise @include(if: $x) {badge} hire {title} praise {badge}}"},
+		{"a field that is not deferred for some values", "{praise {... @defer(if: $z) {badge}} hire {title} promote {id}}"},
+		{"a field that is not deferred for some values and needs one of two objects that come with one request", "{praise {lead {id} manager {lead {... @defer(if: $z) {title}}}} hire {title}}"},
+	} {
+		for _, conditional := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
+				newOfficeRunner(t, officeRouterOptions(conditional)).requireOneServerResponses(t, declareOffice("mutation", tc.selections))
+			})
+		}
+	}
+}
+
+func TestAMutationRunsAfterOneWithAFieldThatFailed(t *testing.T) {
+	for _, conditional := range []bool{false, true} {
+		t.Run(fmt.Sprintf("conditional planning %t", conditional), func(t *testing.T) {
+			r := newOfficeRunner(t, officeRouterOptions(conditional))
+			r.transport.offline = "directory"
+			p, err := r.plan("mutation Office {first: praise {title} last: praise {name}}", "{}")
+			require.NoError(t, err)
+			response, _, err := r.run(t.Context(), p, "{}")
+			require.NoError(t, err)
+			require.Equal(t, `{"errors":[{"message":"Failed to fetch from Subgraph 'directory' at Path 'first'."}],"data":{"first":{"title":null},"last":{"name":"name\n2"}}}`, response)
+			require.Equal(t, []string{"praise", "praise"}, r.transport.mutations)
+		})
+	}
+}
+
+var officeKinds = []string{"plain", "conditions", "defers", "conditions and defers", "mutations with conditions", "mutations with conditions and defers", "subscriptions with conditions", "repeated fields with conditions"}
+
+func TestRandomOperationsGetTheResponseOfOneServer(t *testing.T) {
+	t.Parallel()
+	const seeds = 100
+	for _, conditional := range []bool{false, true} {
+		for _, kind := range officeKinds {
+			t.Run(fmt.Sprintf("%s, conditional planning %t", kind, conditional), func(t *testing.T) {
+				t.Parallel()
+				r := newOfficeRunner(t, officeRouterOptions(conditional))
+				r.transport.rejectRepeated = kind == "repeated fields with conditions"
+				for seed := range uint64(seeds) {
+					r.requireOneServerResponses(t, randomOfficeOperation(seed, kind))
+				}
+			})
+		}
+	}
+}
+
+func TestResponsesWithoutOneSubgraphAreTheSameWithConditionalPlanning(t *testing.T) {
+	t.Parallel()
+	const seeds = 30
+	for _, failing := range []string{"directory", "people", "teams"} {
+		t.Run(failing, func(t *testing.T) {
+			t.Parallel()
+			runners := []*officeRunner{newOfficeRunner(t, officeRouterOptions(false)), newOfficeRunner(t, officeRouterOptions(true))}
+			for seed := range uint64(seeds) {
+				query := randomOfficeOperation(seed, "conditions")
+				for bits := range 8 {
+					variables := officeVariables(bits)
+					var data []string
+					for _, r := range runners {
+						r.transport.failing = failing
+						p, err := r.plan(query, variables)
+						require.NoError(t, err, "%s\n%s", query, variables)
+						response, _, err := r.run(t.Context(), p, variables)
+						require.NoError(t, err, "%s\n%s", query, variables)
+						data = append(data, sortedJSON(t, astjson.MustParse(response).Get("data").String()))
+					}
+					require.Equal(t, data[0], data[1], "%s\n%s", query, variables)
+				}
+			}
+		})
+	}
+}
+
 // TestRandomOperationsMatchOneServer compares every way to plan and to execute with the plain one,
 // and the plain one with the answer of a single server.
 func TestRandomOperationsMatchOneServer(t *testing.T) {
 	t.Parallel()
 	const seeds = 40
 	for _, conditional := range []bool{false, true} {
-		for _, kind := range []string{"plain", "conditions", "defer"} {
+		for _, kind := range []string{"plain", "conditions", "defers", "conditions and defers"} {
 			t.Run(fmt.Sprintf("conditional planning %t, %s", conditional, kind), func(t *testing.T) {
 				t.Parallel()
 				plain := newOfficeRunner(t, officeOptions{conditional: conditional})
@@ -595,22 +1109,18 @@ func TestRandomOperationsMatchOneServer(t *testing.T) {
 					opts.conditional = conditional
 					runners = append(runners, newOfficeRunner(t, opts))
 				}
-				compared := 0
 				for seed := range uint64(seeds) {
-					query := randomOfficeOperation(seed, kind != "plain", kind == "defer")
+					query := randomOfficeOperation(seed, kind)
 					plans := make([]officePlan, len(runners)+1)
 					for bits := range 8 {
 						if kind == "plain" && bits != 0 {
 							break
 						}
-						variables := fmt.Sprintf(`{"x":%t,"y":%t,"z":%t,"n":%d}`, bits&1 != 0, bits&2 != 0, bits&4 != 0, bits%3)
+						variables := officeVariables(bits)
 						if bits == 0 || !conditional {
 							var err error
-							// Conditional planning does not support all of these operations.
-							if plans[0], err = plain.plan(query, variables); err != nil {
-								require.True(t, conditional, "%s\n%s", err, query)
-								break
-							}
+							plans[0], err = plain.plan(query, variables)
+							require.NoError(t, err, query)
 							for i, runner := range runners {
 								repeats := 1
 								if runner.opts.intern {
@@ -622,17 +1132,11 @@ func TestRandomOperationsMatchOneServer(t *testing.T) {
 								}
 							}
 						}
-						one, err := executeOffice(query, variables)
+						one, err := officeServer.execute(query, variables, false, nil)
 						require.NoError(t, err)
 						want, wantParts, err := plain.run(t.Context(), plans[0], variables)
 						require.NoError(t, err, query)
-						if one, want := sortedJSON(t, one), sortedJSON(t, want); one != want {
-							// Fields that several parts share can get lost, and so can fields that
-							// conditional planning repeats for @requires.
-							require.True(t, conditional || kind == "defer", "%s\n%s\n%s\n%s", query, variables, one, want)
-							continue
-						}
-						compared++
+						require.Equal(t, sortedJSON(t, one), sortedJSON(t, want), "%s\n%s", query, variables)
 						for i, runner := range runners {
 							got, gotParts, err := runner.run(t.Context(), plans[i+1], variables)
 							require.NoError(t, err, "%+v\n%s", runner.opts, query)
@@ -644,8 +1148,10 @@ func TestRandomOperationsMatchOneServer(t *testing.T) {
 						}
 					}
 				}
-				require.Less(t, seeds/2, compared)
-				require.Less(t, runners[0].transport.requests.Load(), plain.transport.requests.Load())
+				// A fetch with a condition doesn't reuse entities, and here conditional planning has hardly any other.
+				if !conditional || !strings.Contains(kind, "conditions") {
+					require.Less(t, runners[0].transport.requests, plain.transport.requests)
+				}
 			})
 		}
 	}

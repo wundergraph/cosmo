@@ -59,6 +59,8 @@ type ConditionalPlanningState struct {
 	// First-active ownership condition overrides for repeated conditional mutation
 	// root fields sharing a response key (GraphQL mutation field collection).
 	FieldOwnConditionOverrides map[int]resolve.ConditionID
+
+	InterfaceObjects []EntityInterfaceConfiguration
 }
 
 func newConditionalPlanningState(maxNodes int) *ConditionalPlanningState {
@@ -381,6 +383,14 @@ func (v *plannerDeferExpandVisitor) canMergeDefers(left, right int) bool {
 		if id == smaller {
 			return true
 		}
+	}
+	// The larger one and the defers around it have to follow the smaller one then,
+	// so a value that skips only the smaller one would take their fields with it.
+	for l, r := left, right; l != r; {
+		if v.state.DeferVisibilities[max(l, r)] != v.state.DeferVisibilities[smaller] {
+			return false
+		}
+		l, r = min(l, r), v.parents[max(l, r)]
 	}
 	if v.parents[left] == v.parents[right] && v.state.DeferConditions[left] == v.state.DeferConditions[right] {
 		return true
@@ -752,7 +762,7 @@ func ComputeSelectionDemand(
 						if tcNode, found := definition.NodeByName(tcBytes); found {
 							nextType = tcNode
 							if enclosingType.Kind.IsAbstractType() || (enclosingType.Kind != ast.NodeKindUnknown && !bytes.Equal(definition.NodeNameBytes(enclosingType), tcBytes)) {
-								possibleTypes := expandTypeConditionNames(definition, tcNode, tcBytes)
+								possibleTypes := state.withInterfaceObjectNames(expandTypeConditionNames(definition, tcNode, tcBytes))
 								nextTypeSteps = append(slices.Clone(typeSteps), resolve.PathStepTypeCheck{
 									StepIndex: len(fieldPath) - 1,
 									TypeNames: possibleTypes,
@@ -790,9 +800,11 @@ func ComputeSelectionDemand(
 		walkSelectionSet(opDef.SelectionSet, resolve.ConditionAlwaysTrue, -1, nil, nil, nil, rootType)
 	}
 
+	dependsOn := withProvidersOfSharedFetches(operation, info.parentField, selectionsConfig, planners)
+
 	// Build set of fields that are targets of requirement edges.
 	requiredProviderSet := make(map[int]struct{})
-	for _, providers := range selectionsConfig.fieldRefDependsOn {
+	for _, providers := range dependsOn {
 		for _, provRef := range providers {
 			requiredProviderSet[provRef] = struct{}{}
 		}
@@ -843,11 +855,16 @@ func ComputeSelectionDemand(
 	}
 
 	// Add requirement edges (consumer -> provider) + conditional __typename edges.
-	for consumerRef, providers := range selectionsConfig.fieldRefDependsOn {
+	for consumerRef, providers := range dependsOn {
 		for _, provRef := range providers {
 			addEdge(consumerRef, provRef, true)
 			if ssRef, ok := info.parentSelectionSet[provRef]; ok {
-				for _, tnRef := range info.selectionSetTypeNs[ssRef] {
+				typeNames := info.selectionSetTypeNs[ssRef]
+				if slices.Contains(typeNames, consumerRef) {
+					// The type names of an interface object come from another subgraph, and need its key and not each other.
+					continue
+				}
+				for _, tnRef := range typeNames {
 					addEdge(consumerRef, tnRef, true)
 				}
 			}
@@ -1152,6 +1169,67 @@ func ComputeSelectionDemand(
 	return nil
 }
 
+// withProvidersOfSharedFetches returns the providers of every field.
+// A representation reads a required field from one response key, also when the fields of the fetch got different aliases for it.
+// So each of these fields demands the aliases of the others, or the key would be missing when only one of them is selected.
+func withProvidersOfSharedFetches(operation *ast.Document, parentField map[int]int, selections *NodeSelectionResult, planners []PlannerConfiguration) map[int][]int {
+	hasAlias := false
+	for _, configs := range selections.fieldRequirementsConfigs {
+		hasAlias = hasAlias || slices.ContainsFunc(configs, func(config FederationFieldConfiguration) bool { return len(config.RemappedPaths) > 0 })
+	}
+	if !hasAlias {
+		return selections.fieldRefDependsOn
+	}
+
+	dependsOn := maps.Clone(selections.fieldRefDependsOn)
+	for _, planner := range planners {
+		dsHash := planner.DataSourceConfiguration().Hash()
+		var consumers []int
+		planner.ForEachPath(func(path *pathConfiguration) bool {
+			if path.pathType == PathTypeField && len(selections.fieldRequirementsConfigs[fieldIndexKey{path.fieldRef, dsHash}]) > 0 {
+				consumers = append(consumers, path.fieldRef)
+			}
+			return false
+		})
+		for _, consumer := range consumers {
+			for _, other := range consumers {
+				paths := fieldsFromOtherResponseKeys(
+					selections.fieldRequirementsConfigs[fieldIndexKey{consumer, dsHash}],
+					selections.fieldRequirementsConfigs[fieldIndexKey{other, dsHash}],
+				)
+				for _, provider := range selections.fieldRefDependsOn[other] {
+					if slices.Contains(paths, pathOfProvider(operation, parentField, other, provider)) && !slices.Contains(dependsOn[consumer], provider) {
+						dependsOn[consumer] = append(slices.Clone(dependsOn[consumer]), provider)
+					}
+				}
+			}
+		}
+	}
+	return dependsOn
+}
+
+// pathOfProvider returns the names of the fields from the object of the consumer to its provider, e.g. profile.id
+func pathOfProvider(operation *ast.Document, parentField map[int]int, consumer, provider int) string {
+	path := operation.FieldNameString(provider)
+	for {
+		parent, ok := parentField[provider]
+		if !ok || parent < 0 || parent == parentField[consumer] {
+			return path
+		}
+		path = operation.FieldNameString(parent) + "." + path
+		provider = parent
+	}
+}
+
+func fieldsFromOtherResponseKeys(left, right []FederationFieldConfiguration) (paths []string) {
+	for _, l := range left {
+		for _, r := range right {
+			paths = append(paths, l.fieldsFromOtherResponseKeys(r)...)
+		}
+	}
+	return paths
+}
+
 func expandTypeConditionNames(definition *ast.Document, tcNode ast.Node, tcBytes ast.ByteSlice) []string {
 	switch tcNode.Kind {
 	case ast.NodeKindInterfaceTypeDefinition:
@@ -1164,6 +1242,19 @@ func expandTypeConditionNames(definition *ast.Document, tcNode ast.Node, tcBytes
 		}
 	}
 	return []string{string(tcBytes)}
+}
+
+// withInterfaceObjectNames adds the interfaces that a data source knows only as an object: it answers with their name,
+// and the concrete type is not known before the entity fetch.
+func (s *ConditionalPlanningState) withInterfaceObjectNames(typeNames []string) []string {
+	out := slices.Clone(typeNames)
+	for _, interfaceObject := range s.InterfaceObjects {
+		isConcreteType := func(typeName string) bool { return slices.Contains(interfaceObject.ConcreteTypeNames, typeName) }
+		if slices.ContainsFunc(typeNames, isConcreteType) && !slices.Contains(out, interfaceObject.InterfaceTypeName) {
+			out = append(out, interfaceObject.InterfaceTypeName)
+		}
+	}
+	return out
 }
 
 func countPathFieldSegments(parentPath string) int {

@@ -1904,6 +1904,9 @@ RefsChanged:
 func (w *Walker) walkField(ref int, skipFor SkipVisitors) {
 	w.increaseDepth()
 
+	// A visitor that was not called on enter, because it skips the parent, must not be called on leave.
+	parentSkipFor := skipFor
+
 	selectionsBefore := w.SelectionsBefore
 	selectionsAfter := w.SelectionsAfter
 
@@ -1969,7 +1972,7 @@ func (w *Walker) walkField(ref int, skipFor SkipVisitors) {
 	w.setCurrent(ast.NodeKindField, ref)
 
 	for i := len(w.visitors.leaveField) - 1; i > -1; {
-		ancestorAllowed := skipFor.Allow(w.visitors.leaveField[i])
+		ancestorAllowed := parentSkipFor.Allow(w.visitors.leaveField[i])
 		allowedToVisit := w.filter == nil || w.filter.AllowVisitor(LeaveField, ref, w.visitors.leaveField[i], skipFor)
 
 		if allowedToVisit && ancestorAllowed {
@@ -2182,6 +2185,9 @@ func (w *Walker) walkFragmentSpread(ref int, skipFor SkipVisitors) {
 func (w *Walker) walkInlineFragment(ref int, skipFor SkipVisitors) {
 	w.increaseDepth()
 
+	// A visitor that was not called on enter, because it skips the parent, must not be called on leave.
+	parentSkipFor := skipFor
+
 	selectionsBefore := w.SelectionsBefore
 	selectionsAfter := w.SelectionsAfter
 
@@ -2236,7 +2242,7 @@ func (w *Walker) walkInlineFragment(ref int, skipFor SkipVisitors) {
 	w.setCurrent(ast.NodeKindInlineFragment, ref)
 
 	for i := len(w.visitors.leaveInlineFragment) - 1; i > -1; {
-		ancestorAllowed := skipFor.Allow(w.visitors.leaveInlineFragment[i])
+		ancestorAllowed := parentSkipFor.Allow(w.visitors.leaveInlineFragment[i])
 		allowedToVisit := w.filter == nil || w.filter.AllowVisitor(LeaveInlineFragment, ref, w.visitors.leaveInlineFragment[i], skipFor)
 
 		if allowedToVisit && ancestorAllowed {

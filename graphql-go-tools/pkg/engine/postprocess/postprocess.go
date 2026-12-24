@@ -54,7 +54,22 @@ func (p *FetchTreeProcessors) processFlatFetchTree(response *resolve.GraphQLResp
 // organizeFetchTree merges same-subgraph entity fetches and organizes the tree into
 // a nested Parallel/Sequence structure, either via the scheduler or
 // as a Sequence of waves (Parallel groups) when the scheduler is disabled
+//
+// The fetches below one root field of a mutation finish before the next root field starts.
+// The structure guarantees it instead of more dependencies, because a fetch that fails must not stop the next mutation.
 func (p *FetchTreeProcessors) organizeFetchTree(fetches *resolve.FetchTreeNode) bool {
+	mutations := splitByMutation(fetches)
+	if len(mutations) < 2 {
+		return p.organizeFetches(fetches)
+	}
+	for _, mutation := range mutations {
+		p.organizeFetches(mutation)
+	}
+	fetches.ChildNodes = sequenceOf(mutations).ChildNodes
+	return false
+}
+
+func (p *FetchTreeProcessors) organizeFetches(fetches *resolve.FetchTreeNode) bool {
 	merged := false
 	if !p.scheduleFetches.disable && fetches != nil && fetches.Kind == resolve.FetchTreeNodeKindSequence {
 		if !p.createMultiFetch.disable {

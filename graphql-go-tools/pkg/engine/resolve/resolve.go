@@ -925,6 +925,12 @@ func recordCompletedFetchIDs(node *FetchTreeNode, completed map[int]struct{}) {
 	}
 	if node.Kind == FetchTreeNodeKindSingle && node.Item != nil && node.Item.Fetch != nil {
 		completed[node.FetchID()] = struct{}{}
+		if merged, ok := node.Item.Fetch.(*MultiEntityFetch); ok {
+			// a deferred fetch still names the fetch that it needs, and not the one that it was merged into
+			for _, id := range merged.MergedFetchIDs {
+				completed[id] = struct{}{}
+			}
+		}
 		return
 	}
 	for _, child := range node.ChildNodes {

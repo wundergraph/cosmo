@@ -120,6 +120,17 @@ func (v *Visitor) FieldDeferScope(fieldRef int) (int, bool) {
 	return id, ok && id != 0
 }
 
+// IsRepeatedField reports whether the planner selects the same field a second time with fieldRef.
+func (v *Visitor) IsRepeatedField(plannerID, fieldRef int) bool {
+	path, ok := v.planners[plannerID].PathWithFieldRef(fieldRef)
+	return ok && path.isRepeated
+}
+
+// AnyCondition returns the condition that holds when x or y holds, or false when the plan can't have more conditions.
+func (v *Visitor) AnyCondition(x, y resolve.ConditionID) (resolve.ConditionID, bool) {
+	return v.conditionalState.Builder.OrInTable(v.conditionalState.Table, x, y)
+}
+
 // FetchCondition returns the derived execution condition for plannerID.
 func (v *Visitor) FetchCondition(plannerID int) resolve.ConditionID {
 	if v.conditionalState == nil {
@@ -529,39 +540,54 @@ func (v *Visitor) resolveFieldPosition(ref int) resolve.Position {
 }
 
 func (v *Visitor) resolveOnTypeNames(fieldRef int, fieldName ast.ByteSlice) (onTypeNames [][]byte) {
-	if len(v.Walker.Ancestors) < 2 {
+	return v.resolveOnTypeNamesOfFragments(fieldRef, fieldName, v.Walker.Ancestors, v.Walker.TypeDefinitions)
+}
+
+// resolveOnTypeNamesOfFragments returns the types to which the innermost inline fragment of the ancestors restricts a field.
+// An empty non-nil result means that no type fulfils all the fragments around the field.
+func (v *Visitor) resolveOnTypeNamesOfFragments(fieldRef int, fieldName ast.ByteSlice, ancestors, typeDefinitions []ast.Node) (onTypeNames [][]byte) {
+	if len(ancestors) < 2 {
 		return nil
 	}
-	inlineFragment := v.Walker.Ancestors[len(v.Walker.Ancestors)-2]
+	inlineFragment := ancestors[len(ancestors)-2]
 	if inlineFragment.Kind != ast.NodeKindInlineFragment {
 		return nil
 	}
 	typeName := v.Operation.InlineFragmentTypeConditionName(inlineFragment.Ref)
 	if typeName == nil {
-		typeName = v.Walker.EnclosingTypeDefinition.NameBytes(v.Definition)
+		typeName = typeDefinitions[len(typeDefinitions)-1].NameBytes(v.Definition)
+	}
+	outerTypeNames := func() [][]byte {
+		return v.resolveOnTypeNamesOfFragments(fieldRef, fieldName, ancestors[:len(ancestors)-2], typeDefinitions[:len(typeDefinitions)-1])
 	}
 	if v.Config.EnableConditionalPlanning {
+		// A fragment without an own restriction still has the one of the fragment around it.
 		if v.Operation.InlineFragmentIsOfTheSameType(inlineFragment.Ref) {
-			return nil
+			return outerTypeNames()
 		}
 		// If the enclosing type before this inline fragment is already a concrete
 		// ObjectTypeDefinition matching typeName, the fragment imposes no runtime
 		// type restriction (and the subgraph does not need __typename for it).
-		if len(v.Walker.TypeDefinitions) >= 2 {
-			parentType := v.Walker.TypeDefinitions[len(v.Walker.TypeDefinitions)-2]
+		if len(typeDefinitions) >= 2 {
+			parentType := typeDefinitions[len(typeDefinitions)-2]
 			if parentType.Kind == ast.NodeKindObjectTypeDefinition && bytes.Equal(v.Definition.NodeNameBytes(parentType), typeName) {
-				return nil
+				return outerTypeNames()
 			}
 		}
 	}
 	node, exists := v.Definition.NodeByName(typeName)
 	// If not an interface, return the concrete type
 	if !exists || !node.Kind.IsAbstractType() {
+		if v.Config.EnableConditionalPlanning {
+			if outer := outerTypeNames(); outer != nil && !slices.ContainsFunc(outer, func(name []byte) bool { return bytes.Equal(name, typeName) }) {
+				return [][]byte{}
+			}
+		}
 		return v.addInterfaceObjectNameToTypeNames(fieldRef, typeName, [][]byte{v.Config.Types.RenameTypeNameOnMatchBytes(typeName)})
 	}
 
 	if node.Kind == ast.NodeKindUnionTypeDefinition {
-		if !bytes.Equal(fieldName, literal.TYPENAME) {
+		if len(ancestors) == len(v.Walker.Ancestors) && !bytes.Equal(fieldName, literal.TYPENAME) {
 			// Union can't have field selections other than __typename
 			v.Walker.StopWithInternalErr(fmt.Errorf("resolveOnTypeNames called with a union type and field %s", fieldName))
 			return nil
@@ -579,9 +605,9 @@ func (v *Visitor) resolveOnTypeNames(fieldRef int, fieldName ast.ByteSlice) (onT
 		}
 	}
 
-	if len(v.Walker.TypeDefinitions) > 1 {
+	if len(typeDefinitions) > 1 {
 		// filter obtained onTypeNames to only those that are allowed by the grandparent type
-		grandParent := v.Walker.TypeDefinitions[len(v.Walker.TypeDefinitions)-2]
+		grandParent := typeDefinitions[len(typeDefinitions)-2]
 		switch grandParent.Kind {
 		case ast.NodeKindUnionTypeDefinition:
 			for i := 0; i < len(onTypeNames); i++ {
@@ -612,6 +638,14 @@ func (v *Visitor) resolveOnTypeNames(fieldRef int, fieldName ast.ByteSlice) (onT
 				}
 			}
 		default:
+		}
+	}
+
+	if v.Config.EnableConditionalPlanning {
+		if outer := outerTypeNames(); outer != nil {
+			onTypeNames = slices.DeleteFunc(onTypeNames, func(name []byte) bool {
+				return !slices.ContainsFunc(outer, func(outerName []byte) bool { return bytes.Equal(name, outerName) })
+			})
 		}
 	}
 

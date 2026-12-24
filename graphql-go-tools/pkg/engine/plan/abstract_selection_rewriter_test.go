@@ -4003,6 +4003,80 @@ func TestInterfaceSelectionRewriter_RewriteOperation(t *testing.T) {
 			shouldRewrite: false,
 		},
 		{
+			name: "field is an interface object with a selected type name and a fragment on a union that the datasource doesn't have",
+			definition: `
+				type User implements Account {
+					id: ID!
+					title: String!
+				}
+
+				type Admin implements Account {
+					id: ID!
+					title: String!
+				}
+
+				interface Account {
+					id: ID!
+					title: String!
+				}
+
+				union Member = User
+
+				type Query {
+					user: Account!
+				}`,
+			upstreamDefinition: `
+				type Account @key(fields: "id") @interfaceObject {
+					id: ID!
+					title: String!
+				}
+
+				type Query {
+					user: Account!
+				}`,
+			dsBuilder: dsb().
+				RootNode("Account", "id", "title").
+				RootNode("Admin", "id", "title").
+				RootNode("User", "id", "title").
+				WithMetadata(func(m *FederationMetaData) {
+					m.InterfaceObjects = []EntityInterfaceConfiguration{
+						{
+							InterfaceTypeName: "Account",
+							ConcreteTypeNames: []string{"Admin", "User"},
+						},
+					}
+				}),
+			fieldName: "user",
+			operation: `
+				query {
+					user {
+						__typename
+						... on Admin {
+							title
+						}
+						... on Member {
+							... on User {
+								id
+							}
+						}
+					}
+				}`,
+			expectedOperation: `
+				query {
+					user {
+						... on Admin {
+							__typename
+							title
+						}
+						... on User {
+							__typename
+							id
+						}
+					}
+				}`,
+			shouldRewrite: true,
+		},
+		{
 			name: "field is an interface with concrete type fragments. one of implementing types is interface object",
 			definition: `
 				interface Named {
@@ -4479,6 +4553,126 @@ func TestInterfaceSelectionRewriter_RewriteOperation(t *testing.T) {
 						__typename @__defer_internal(id: 1)
 						... on Admin {
 							id
+						}
+					}
+				}`,
+			shouldRewrite: true,
+		},
+		{
+			name: "a fragment with a condition loses the fragments on types that the object can't have",
+			definition: `
+				interface Pet {
+					name: String!
+				}
+
+				type Cat implements Pet {
+					name: String!
+					lives: Int!
+				}
+
+				type Dog implements Pet {
+					name: String!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			upstreamDefinition: `
+				interface Pet {
+					name: String!
+				}
+
+				type Cat implements Pet {
+					name: String!
+					lives: Int!
+				}
+
+				type Dog implements Pet {
+					name: String!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			dsBuilder: dsb().
+				RootNode("Query", "pet").
+				ChildNode("Pet", "name").
+				ChildNode("Cat", "name", "lives").
+				ChildNode("Dog", "name"),
+			fieldName: "pet",
+			operation: `
+				query {
+					pet {
+						... on Dog {
+							... on Dog @include(if: $x) {
+								... on Pet {
+									name
+									... on Cat { lives }
+								}
+							}
+						}
+					}
+				}`,
+			expectedOperation: `
+				query {
+					pet {
+						... on Dog @include(if: $x) { name }
+					}
+				}`,
+			shouldRewrite: true,
+		},
+		{
+			name: "nested fragments on the same object keep all of their conditions",
+			definition: `
+				union Pet = Cat | Dog
+
+				type Cat {
+					name: String!
+					lives: Int!
+				}
+
+				type Dog {
+					name: String!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			upstreamDefinition: `
+				union Pet = Cat
+
+				type Cat {
+					name: String!
+					lives: Int!
+				}
+
+				type Query {
+					pet: Pet!
+				}`,
+			dsBuilder: dsb().
+				RootNode("Query", "pet").
+				ChildNode("Cat", "name", "lives"),
+			fieldName: "pet",
+			operation: `
+				query {
+					pet {
+						... on Dog { name }
+						... on Pet {
+							__typename @skip(if: $x)
+							... on Cat @skip(if: $x) {
+								... on Cat @skip(if: $x) { name }
+								... on Cat @include(if: $x) @skip(if: $y) { lives }
+							}
+						}
+					}
+				}`,
+			expectedOperation: `
+				query {
+					pet {
+						__typename @skip(if: $x)
+						... on Cat @skip(if: $x) { name }
+						... on Cat @skip(if: $x) @include(if: $x) {
+							... on Cat @skip(if: $y) { lives }
 						}
 					}
 				}`,

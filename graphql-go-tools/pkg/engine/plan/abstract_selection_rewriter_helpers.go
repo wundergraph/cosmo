@@ -188,7 +188,8 @@ func (r *fieldSelectionRewriter) objectFragmentNeedCleanup(inlineFragmentOnObjec
 		return true
 	}
 
-	return false
+	// a nested fragment on the same object stays when it has a condition
+	return r.objectFragmentsRequiresCleanup(inlineFragmentOnObject.selectionSetInfo.inlineFragmentsOnObjects, []string{inlineFragmentOnObject.typeName})
 }
 
 func (r *fieldSelectionRewriter) unionFragmentNeedCleanup(inlineFragmentOnUnion inlineFragmentSelectionOnUnion, parentSelectionValidTypes []string) bool {
@@ -286,6 +287,15 @@ func (r *fieldSelectionRewriter) interfaceFragmentNeedCleanup(inlineFragmentOnIn
 	}
 
 	return false
+}
+
+// hasFragmentOnUnknownAbstractType reports whether a fragment has an interface or a union that the datasource doesn't have.
+func (r *fieldSelectionRewriter) hasFragmentOnUnknownAbstractType(info selectionSetInfo) bool {
+	return slices.ContainsFunc(info.inlineFragmentsOnInterfaces, func(fragment inlineFragmentSelectionOnInterface) bool {
+		return !r.hasTypeOnDataSource(fragment.typeName) || r.hasFragmentOnUnknownAbstractType(fragment.selectionSetInfo)
+	}) || slices.ContainsFunc(info.inlineFragmentsOnUnions, func(fragment inlineFragmentSelectionOnUnion) bool {
+		return !r.hasTypeOnDataSource(fragment.typeName) || r.hasFragmentOnUnknownAbstractType(fragment.selectionSetInfo)
+	})
 }
 
 func (r *fieldSelectionRewriter) typeHasAllFieldLocal(typeName string, fields []fieldSelection) bool {
@@ -411,6 +421,15 @@ func (r *fieldSelectionRewriter) createFragmentSelection(typeName string, fields
 		selectionRefs = append(selectionRefs, newFieldSelectionRef)
 	}
 
+	return r.createFragmentWithSelections(typeName, selectionRefs, directiveRefs)
+}
+
+func (r *fieldSelectionRewriter) createFragmentWithSelections(typeName string, selectionRefs []int, directiveRefs []int) (selectionRef int) {
+	directiveRefs, repeatedRefs := r.splitRepeatedConditions(directiveRefs)
+	if len(repeatedRefs) > 0 {
+		selectionRefs = []int{r.createFragmentWithSelections(typeName, selectionRefs, repeatedRefs)}
+	}
+
 	selectionSetRef := r.operation.AddSelectionSetToDocument(ast.SelectionSet{
 		SelectionRefs: selectionRefs,
 	})
@@ -436,6 +455,30 @@ func (r *fieldSelectionRewriter) createFragmentSelection(typeName string, fields
 		Kind: ast.SelectionKindInlineFragment,
 		Ref:  inlineFragmentRef,
 	})
+}
+
+// splitRepeatedConditions separates the @skip and @include directives that a fragment can't have a second time.
+// Nested fragments with own conditions become one fragment, and equal conditions are needed only once.
+func (r *fieldSelectionRewriter) splitRepeatedConditions(refs []int) (directiveRefs, repeatedRefs []int) {
+	conditions := r.filterConditionalDirectiveRefs(refs)
+	for _, ref := range refs {
+		if !slices.Contains(conditions, ref) {
+			directiveRefs = append(directiveRefs, ref)
+			continue
+		}
+		hasEqual := func(other int) bool { return r.operation.DirectivesAreEqual(other, ref) }
+		hasName := func(other int) bool {
+			return bytes.Equal(r.operation.DirectiveNameBytes(other), r.operation.DirectiveNameBytes(ref))
+		}
+		switch {
+		case slices.ContainsFunc(directiveRefs, hasEqual) || slices.ContainsFunc(repeatedRefs, hasEqual):
+		case slices.ContainsFunc(directiveRefs, hasName):
+			repeatedRefs = append(repeatedRefs, ref)
+		default:
+			directiveRefs = append(directiveRefs, ref)
+		}
+	}
+	return directiveRefs, repeatedRefs
 }
 
 func (r *fieldSelectionRewriter) typeNameSelection(deferID int) (selectionRef int, fieldRef int) {
@@ -473,6 +516,10 @@ func (r *fieldSelectionRewriter) preserveTypeNameSelection(selectionSetInfo sele
 		if len(condDirs) > 0 && r.operation.Selections[copiedSelRef].Kind == ast.SelectionKindField {
 			copiedFieldRef := r.operation.Selections[copiedSelRef].Ref
 			for _, dirRef := range condDirs {
+				hasEqual := func(other int) bool { return r.operation.DirectivesAreEqual(other, dirRef) }
+				if slices.ContainsFunc(r.operation.FieldDirectives(copiedFieldRef), hasEqual) {
+					continue
+				}
 				copiedDir := r.operation.CopyDirective(dirRef)
 				r.operation.AddDirectiveToNode(copiedDir, ast.Node{
 					Kind: ast.NodeKindField,

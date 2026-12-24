@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jensneuse/diffview"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -479,6 +480,44 @@ func (s *skipUserVisitor) EnterField(ref int) {
 	if bytes.Equal(s.operation.FieldNameBytes(ref), []byte("user")) {
 		s.SkipNode()
 	}
+}
+
+func TestVisitorIsNotCalledOnLeaveWhenItWasNotCalledOnEnter(t *testing.T) {
+	definition := unsafeparser.ParseGraphqlDocumentString(testDefinition)
+	operation := unsafeparser.ParseGraphqlDocumentString(`{ posts { description user { name } } }`)
+
+	walker := astvisitor.NewWalker(48)
+	visitor := &skippingVisitor{operation: &operation}
+	walker.RegisterFieldVisitor(visitor)
+	walker.SetVisitorFilter(visitor)
+
+	report := operationreport.Report{}
+	walker.Walk(&operation, &definition, &report)
+	require.False(t, report.HasErrors())
+
+	// posts is not allowed, so description and user are not visited, but what is below user is.
+	assert.Equal(t, []string{"enter name", "leave name"}, visitor.events)
+}
+
+type skippingVisitor struct {
+	operation *ast.Document
+	events    []string
+}
+
+func (s *skippingVisitor) ID() int { return 1 }
+
+func (s *skippingVisitor) SetID(int) {}
+
+func (s *skippingVisitor) AllowVisitor(_ astvisitor.VisitorKind, ref int, _ any, _ astvisitor.SkipVisitors) bool {
+	return s.operation.FieldNameString(ref) != "posts"
+}
+
+func (s *skippingVisitor) EnterField(ref int) {
+	s.events = append(s.events, "enter "+s.operation.FieldNameString(ref))
+}
+
+func (s *skippingVisitor) LeaveField(ref int) {
+	s.events = append(s.events, "leave "+s.operation.FieldNameString(ref))
 }
 
 func BenchmarkVisitor(b *testing.B) {

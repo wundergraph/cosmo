@@ -1,6 +1,9 @@
 package plan
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astvisitor"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -14,9 +17,9 @@ import (
 // entered, every direct field child is inspected; the first time we see
 // a given defer id on any direct child, that selection set's path becomes
 // the candidate descriptor path. The candidate is then truncated at the
-// outermost list-typed field ancestor. Any field not on a direct child of this
-// selection set is ignored — its defer id will be picked up at a more
-// specific selection set higher in the document order.
+// outermost list-typed field ancestor. When the defer id appears again outside of
+// that path, the path is shortened to the part that both have in common: field merging
+// can leave the fields of one @defer only in different objects below its fragment.
 type deferInfoCollector struct {
 	*astvisitor.Walker
 
@@ -29,6 +32,7 @@ func registerDeferInfoCollector(walker *astvisitor.Walker) *deferInfoCollector {
 	c := &deferInfoCollector{Walker: walker}
 	walker.RegisterEnterDocumentVisitor(c)
 	walker.RegisterEnterSelectionSetVisitor(c)
+	walker.RegisterLeaveDocumentVisitor(c)
 	return c
 }
 
@@ -45,7 +49,9 @@ func (c *deferInfoCollector) EnterSelectionSet(ref int) {
 		if !ok {
 			continue
 		}
-		if _, seen := c.descriptors[id]; seen {
+		if descriptor, seen := c.descriptors[id]; seen {
+			descriptor.Path = commonPath(descriptor.Path, c.deferPath())
+			c.descriptors[id] = descriptor
 			continue
 		}
 		c.descriptors[id] = resolve.DeferDescriptor{
@@ -55,6 +61,31 @@ func (c *deferInfoCollector) EnterSelectionSet(ref int) {
 			Path:     c.deferPath(),
 		}
 	}
+}
+
+func (c *deferInfoCollector) LeaveDocument(_, _ *ast.Document) {
+	includePathsOfInnerDefers(c.descriptors)
+}
+
+// includePathsOfInnerDefers makes the path of a @defer lead to the fields of the ones inside of it as well: it delivers
+// these fields when they are not deferred, and when nothing is at its path, the ones inside are not delivered.
+func includePathsOfInnerDefers(descriptors map[int]resolve.DeferDescriptor) {
+	for _, id := range slices.Backward(slices.Sorted(maps.Keys(descriptors))) {
+		descriptor := descriptors[id]
+		if outer, ok := descriptors[descriptor.ParentID]; ok {
+			outer.Path = commonPath(outer.Path, descriptor.Path)
+			descriptors[descriptor.ParentID] = outer
+		}
+	}
+}
+
+func commonPath(left, right []string) []string {
+	for i := range left {
+		if i == len(right) || left[i] != right[i] {
+			return left[:i]
+		}
+	}
+	return left
 }
 
 // deferPath returns the response path of the inline fragment for the defer
@@ -97,6 +128,13 @@ func (c *deferInfoCollector) outermostListFieldIndex() int {
 	parentType := c.Walker.TypeDefinitions[0]
 	fieldIdx := -1
 	for _, ancestor := range c.Walker.Ancestors {
+		if ancestor.Kind == ast.NodeKindInlineFragment && c.operation.InlineFragmentHasTypeCondition(ancestor.Ref) {
+			fragmentType, ok := c.definition.NodeByName(c.operation.InlineFragmentTypeConditionName(ancestor.Ref))
+			if !ok {
+				return -1
+			}
+			parentType = fragmentType
+		}
 		if ancestor.Kind != ast.NodeKindField {
 			continue
 		}

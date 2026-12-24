@@ -72,6 +72,7 @@ type Planner[T Configuration] struct {
 	recordUpstreamVariables            bool
 	representationsVariableNameCached  string
 	nodes                              []ast.Node
+	selectionSetDepths                 []int // selectionSetDepths - holds the length of nodes before each entered selection set
 	variables                          resolve.Variables
 	lastFieldEnclosingTypeName         string
 	fetchClient                        *http.Client
@@ -107,6 +108,8 @@ type Planner[T Configuration] struct {
 	fieldConditions          map[int]resolve.SubgraphNodeCondition
 	inlineFragmentConditions map[int]resolve.SubgraphNodeCondition
 	hasConditionalSelections bool
+
+	repeatedFields map[int]struct{} // fields of the upstream operation that repeat an earlier one
 }
 
 func (p *Planner[T]) EnableSubgraphRequestMinifier() {
@@ -768,6 +771,8 @@ func (p *Planner[T]) EnterSelectionSet(ref int) {
 		return
 	}
 
+	p.selectionSetDepths = append(p.selectionSetDepths, len(p.nodes))
+
 	parent := p.nodes[len(p.nodes)-1]
 	set := p.upstreamOperation.AddSelectionSet()
 	switch parent.Kind {
@@ -829,10 +834,10 @@ func (p *Planner[T]) LeaveSelectionSet(ref int) {
 		return
 	}
 
-	lastIndex := len(p.nodes) - 1
-	if p.nodes[lastIndex].Kind == ast.NodeKindSelectionSet {
-		p.nodes = p.nodes[:lastIndex]
-	}
+	// Not every selection set adds a node, and the fields of an entity add one that they don't remove.
+	last := len(p.selectionSetDepths) - 1
+	p.nodes = p.nodes[:p.selectionSetDepths[last]]
+	p.selectionSetDepths = p.selectionSetDepths[:last]
 }
 
 func (p *Planner[T]) EnterInlineFragment(ref int) {
@@ -880,6 +885,16 @@ func (p *Planner[T]) EnterInlineFragment(ref int) {
 		shouldRenameInterfaceObjectType, newName := p.interfaceObjectTypeShouldBeRenamed(string(onTypeName))
 		if shouldRenameInterfaceObjectType {
 			onTypeName = []byte(newName)
+		}
+
+		if bytes.Equal(typeCondition, p.visitor.Definition.Index.QueryTypeName) {
+			// the subgraph can have another name for its query type, e.g. schema { query: Queries }
+			schema, err := p.config.UpstreamSchema()
+			if err != nil {
+				p.stopWithError(errors.WithStack(fmt.Errorf("EnterInlineFragment: failed to read upstream schema: %w", err)))
+				return
+			}
+			onTypeName = schema.Index.QueryTypeName
 		}
 
 		fragmentTypeRef := p.upstreamOperation.AddNamedType(onTypeName)
@@ -1003,6 +1018,12 @@ func (p *Planner[T]) recordUpstreamFieldCondition(downstreamFieldRef, upstreamFi
 	if !p.dataSourcePlannerConfig.Options.EnableConditionalPlanning {
 		return
 	}
+	if p.visitor.IsRepeatedField(p.id, downstreamFieldRef) {
+		if p.repeatedFields == nil {
+			p.repeatedFields = make(map[int]struct{})
+		}
+		p.repeatedFields[upstreamFieldRef] = struct{}{}
+	}
 	execCond := p.visitor.FieldExecutionCondition(downstreamFieldRef)
 	deferScope, hasDeferScope := p.visitor.FieldDeferScope(downstreamFieldRef)
 	if p.fieldConditions == nil {
@@ -1068,6 +1089,7 @@ func (p *Planner[T]) EnterDocument(_, _ *ast.Document) {
 		p.upstreamOperation.Reset()
 	}
 	p.nodes = p.nodes[:0]
+	p.selectionSetDepths = p.selectionSetDepths[:0]
 	p.parentTypeNodes = p.parentTypeNodes[:0]
 	p.upstreamVariables = nil
 	p.upstreamVariablesList = nil
@@ -1075,6 +1097,7 @@ func (p *Planner[T]) EnterDocument(_, _ *ast.Document) {
 	p.representationsVariableNameCached = ""
 	p.fieldConditions = nil
 	p.inlineFragmentConditions = nil
+	p.repeatedFields = nil
 	p.hasConditionalSelections = false
 	p.variables = p.variables[:0]
 	p.hasFederationRoot = false
@@ -1785,6 +1808,8 @@ func (p *Planner[T]) printOperation() (operationBytes []byte, variablesBytes []b
 	// When datasource is nested and definition's query type does not contain operation field
 	// we have to replace a query type with a current root type.
 	p.replaceQueryType(definition)
+
+	p.mergeRepeatedFields()
 
 	// When conditional selections exist on this fetch (Tier 2 or conditional gRPC),
 	// preserve the upstream AST node refs intact for SubgraphQueryTemplate / gRPC

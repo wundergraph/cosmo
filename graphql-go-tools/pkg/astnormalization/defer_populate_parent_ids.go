@@ -1,6 +1,7 @@
 package astnormalization
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -21,7 +22,10 @@ var parentDeferIDArgName = []byte("parentDeferId")
 //   - keeps an existing parent that still references a live defer (this also
 //     preserves the delivery ordering of genuinely-nested defers),
 //   - repairs a stale parent (its defer id no longer exists in the document) to
-//     the nearest enclosing deferred ancestor, or removes it when there is none.
+//     the nearest enclosing deferred ancestor, or removes it when there is none,
+//   - gives all fields of a defer the same parent. A defer has only one parent, but
+//     merging can move some of its fields into an object of another defer. The parents
+//     then form a chain, so that every object is delivered before the fields in it.
 //
 // DeferPopulateParentIds finalizes parentDeferId attributes on @__defer_internal fields.
 func DeferPopulateParentIds(walker *astvisitor.Walker) {
@@ -32,6 +36,7 @@ func deferPopulateParentIds(walker *astvisitor.Walker) {
 	visitor := &deferPopulateParentIdsVisitor{}
 	walker.RegisterEnterDocumentVisitor(visitor)
 	walker.RegisterFieldVisitor(visitor)
+	walker.RegisterLeaveDocumentVisitor(visitor)
 }
 
 type deferStackEntry struct {
@@ -43,12 +48,16 @@ type deferPopulateParentIdsVisitor struct {
 	operation        *ast.Document
 	deferStack       []deferStackEntry
 	existingDeferIds map[int]struct{}
+	directives       map[int][]int            // defer id to the refs of its directives
+	requiredParents  map[int]map[int]struct{} // defer id to the ids that have to be delivered before it
 }
 
 func (v *deferPopulateParentIdsVisitor) EnterDocument(operation, _ *ast.Document) {
 	v.operation = operation
 	v.deferStack = v.deferStack[:0]
 	v.existingDeferIds = make(map[int]struct{})
+	v.directives = make(map[int][]int)
+	v.requiredParents = make(map[int]map[int]struct{})
 	v.collectExistingDeferIds()
 }
 
@@ -123,7 +132,43 @@ func (v *deferPopulateParentIdsVisitor) EnterField(ref int) {
 		}
 	}
 
+	v.directives[id] = append(v.directives[id], directiveRef)
+	if parentValue, ok := v.operation.DirectiveArgumentValueByName(directiveRef, parentDeferIDArgName); ok && parentValue.Kind == ast.ValueKindInteger {
+		v.requireParent(id, int(v.operation.IntValueAsInt(parentValue.Ref)))
+	}
+	if enclosing, ok := v.nearestEnclosingDeferID(id); ok {
+		v.requireParent(id, enclosing)
+	}
+
 	v.deferStack = append(v.deferStack, deferStackEntry{id: id, fieldRef: ref})
+}
+
+func (v *deferPopulateParentIdsVisitor) requireParent(id, parentID int) {
+	// a parent always has a smaller id, because ids follow the document order and merging keeps the smaller one
+	if parentID >= id {
+		return
+	}
+	if v.requiredParents[id] == nil {
+		v.requiredParents[id] = make(map[int]struct{})
+	}
+	v.requiredParents[id][parentID] = struct{}{}
+}
+
+// LeaveDocument sets the largest required id as the parent of all fields of a defer,
+// and passes the other required ids on to that parent.
+func (v *deferPopulateParentIdsVisitor) LeaveDocument(_, _ *ast.Document) {
+	for _, id := range slices.Backward(slices.Sorted(maps.Keys(v.directives))) {
+		if len(v.requiredParents[id]) == 0 {
+			continue
+		}
+		parentID := slices.Max(slices.Collect(maps.Keys(v.requiredParents[id])))
+		for other := range v.requiredParents[id] {
+			v.requireParent(parentID, other)
+		}
+		for _, directiveRef := range v.directives[id] {
+			v.setParentDeferID(directiveRef, parentID)
+		}
+	}
 }
 
 func (v *deferPopulateParentIdsVisitor) LeaveField(ref int) {

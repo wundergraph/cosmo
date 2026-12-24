@@ -79,6 +79,31 @@ func TestConditionBuilderSimplificationAndTruthTables(t *testing.T) {
 	require.True(t, cmRemap.IsTrue(expr))
 }
 
+func TestConditionBuilderAddsAnAlternativeToTheTableThatItBuilt(t *testing.T) {
+	b := NewConditionBuilder(0)
+	x, y := b.Var("x", false), b.Var("y", false)
+	table, err := b.Build()
+	require.NoError(t, err)
+
+	both, ok := b.OrInTable(table, x, y)
+	require.True(t, ok)
+	again, ok := b.OrInTable(table, y, x)
+	require.True(t, ok)
+	require.Equal(t, both, again)
+	require.NoError(t, table.ValidateFrozen(both))
+
+	for variables, expected := range map[string]bool{
+		`{"x":false,"y":false}`: false,
+		`{"x":true,"y":false}`:  true,
+		`{"x":false,"y":true}`:  true,
+		`{"x":true,"y":true}`:   true,
+	} {
+		mask, err := EvaluateConditions(table, NewVariablesView(astjson.MustParse(variables), nil))
+		require.NoError(t, err)
+		require.Equal(t, expected, mask.IsTrue(both), variables)
+	}
+}
+
 func TestConditionMaskWordBoundaries(t *testing.T) {
 	b := NewConditionBuilder(512)
 	ids := make([]ConditionID, 135)
@@ -283,4 +308,17 @@ func TestConditionsContextAndHashRelevant(t *testing.T) {
 	// Same hash when projecting only onto relevant condition `a`, different when including `b`
 	require.Equal(t, m1.HashRelevant([]ConditionID{a}), m2.HashRelevant([]ConditionID{a}))
 	require.NotEqual(t, m1.HashRelevant([]ConditionID{a, bv}), m2.HashRelevant([]ConditionID{a, bv}))
+}
+
+func TestAConditionThatIsCoveredByAnotherOneIsLeftOut(t *testing.T) {
+	b := NewConditionBuilder(1000)
+	a, c, d := b.Var("a", false), b.Var("c", false), b.Var("d", false)
+	aWithoutC, or := b.And(a, b.Not(c)), b.Or(a, c)
+
+	require.Equal(t, or, b.Or(b.Or(aWithoutC, a), c))
+	require.Equal(t, or, b.Or(b.Or(aWithoutC, c), a))
+	require.Equal(t, or, b.Or(a, b.Or(c, aWithoutC)))
+	require.Equal(t, or, b.Or(or, b.And(d, aWithoutC)))
+	require.Equal(t, or, b.Or(a, or))
+	require.NotEqual(t, a, b.Or(aWithoutC, d))
 }

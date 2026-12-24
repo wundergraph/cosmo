@@ -124,6 +124,8 @@ type objectFetchConfiguration struct {
 	rootFieldRefs      [][]int
 	operationType      ast.OperationType
 	deferID            int
+	// mutationRootFieldRef is the root field of a mutation that the fetch belongs to, ast.InvalidRef in other operations.
+	mutationRootFieldRef int
 }
 
 type currentFieldInfo struct {
@@ -835,6 +837,25 @@ func (c *pathBuilderVisitor) isPlannerDependenciesAllowsToPlanField(fieldRef int
 	return true
 }
 
+// addsNothingToPlanner reports whether the planner already has the same scalar field of the same selection set
+// for every value of the variables.
+func (c *pathBuilderVisitor) addsNothingToPlanner(field *currentFieldInfo, planner PlannerConfiguration) bool {
+	if c.operation.FieldHasSelections(field.fieldRef) {
+		return false
+	}
+	siblings := c.operation.SelectionSetFieldRefs(c.walker.Ancestor().Ref)
+	adds := true
+	planner.ForEachPath(func(path *pathConfiguration) (shouldBreak bool) {
+		if path.pathType == PathTypeField && path.path == field.currentPath && slices.Contains(siblings, path.fieldRef) {
+			directives := c.operation.FieldDirectives(path.fieldRef)
+			adds = !c.operation.DirectiveSetsAreEqual(directives, nil) &&
+				!c.operation.DirectiveSetsAreEqual(directives, c.operation.FieldDirectives(field.fieldRef))
+		}
+		return !adds
+	})
+	return !adds
+}
+
 func (c *pathBuilderVisitor) currentMutationRootFieldRef() int {
 	if len(c.mutationRootFieldPlanners) == 0 {
 		return ast.InvalidRef
@@ -853,10 +874,9 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		mutRootRef = c.currentMutationRootFieldRef()
 	}
 	for plannerIdx, plannerConfig := range c.planners {
-		if mutRootRef != ast.InvalidRef && slices.Contains(c.mutationRootFieldPlanners, plannerIdx) {
-			if ofc := plannerConfig.ObjectFetchConfiguration(); ofc != nil && ofc.fieldRef != mutRootRef {
-				continue
-			}
+		// Two root fields with the same response key and different conditions run at different times, and so do the fetches below them.
+		if mutRootRef != ast.InvalidRef && plannerConfig.ObjectFetchConfiguration().mutationRootFieldRef != mutRootRef {
+			continue
 		}
 		dsConfiguration := plannerConfig.DataSourceConfiguration()
 		planningBehaviour := dsConfiguration.PlanningBehavior()
@@ -881,8 +901,7 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		isRootNode := field.suggestion.IsRootNode
 		isChildNode := !isRootNode
 
-		if !c.firstRun && plannerConfig.HasPath(field.currentPath) {
-			// on the secondary run we need to process only new fields added by the first run
+		if !c.firstRun && !c.plannerConfiguration.EnableConditionalPlanning && c.addsNothingToPlanner(field, plannerConfig) {
 			return plannerIdx, true
 		}
 
@@ -894,6 +913,12 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		})
 
 		if fieldHasRequiresDirective {
+			// the required fields are sent in the representation of the object, so a planner that gets the object
+			// as the child of another one can't have the field, e.g. another field of the same defer
+			if plannerConfig.ParentPath() != field.precedingParentPath {
+				continue
+			}
+
 			// we should not plan fields with requires on the same planner as its dependencies,
 			// because field with requires always will need an additional fetch before could be planned.
 			// or the current planner provides dependencies for one of the requires dependency
@@ -908,11 +933,23 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		}
 
 		if plannerConfig.HasPath(field.parentPath) || plannerConfig.HasPath(field.precedingParentPath) {
+			// on the secondary run the client has selected this field twice, or it was planned by the first run
+			isRepeated := !c.firstRun && plannerConfig.HasPath(field.currentPath)
+			canPlan := isProvided || (isRootNode && planningBehaviour.MergeAliasedRootNodes) || isChildNode
+			if canPlan && !plannerConfig.HasPath(field.parentPath) {
+				// The planner may not know the type of a fragment around the field, and then it has no path for the fragments in it.
+				for _, path := range c.fragmentPaths(field.ds) {
+					if !plannerConfig.HasPath(path.path) {
+						c.addPath(plannerIdx, path)
+					}
+				}
+			}
+
 			if pathAdded := c.addPlannerPathForTypename(field, plannerIdx, planningBehaviour); pathAdded {
 				return plannerIdx, true
 			}
 
-			if isProvided || (isRootNode && planningBehaviour.MergeAliasedRootNodes) || isChildNode {
+			if canPlan {
 				c.addPath(plannerIdx, pathConfiguration{
 					parentPath:       field.parentPath,
 					path:             field.currentPath,
@@ -926,6 +963,7 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 					pathType:         PathTypeField,
 					deferID:          field.deferID,
 					deferredField:    field.deferField,
+					isRepeated:       isRepeated,
 				})
 
 				return plannerIdx, true
@@ -934,6 +972,28 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 	}
 
 	return -1, false
+}
+
+// fragmentPaths returns the paths of the fragments around the current field up to the next field, the outer one first.
+func (c *pathBuilderVisitor) fragmentPaths(ds DataSource) (paths []pathConfiguration) {
+	for i := len(c.walker.Path); i > 0 && c.walker.Path[i-1].Kind == ast.InlineFragmentName; i-- {
+		fragmentRef := c.walker.Path[i-1].FragmentRef
+		typeName := c.operation.InlineFragmentTypeConditionNameString(fragmentRef)
+		if !ds.HasRootNodeWithTypename(typeName) && !ds.HasChildNodeWithTypename(typeName) {
+			// the upstream schema may not have the type, so the planner walks through the fragment without adding it
+			fragmentRef = ast.InvalidRef
+		}
+		paths = append(paths, pathConfiguration{
+			path:             c.walker.Path[:i].DotDelimitedString(),
+			shouldWalkFields: false,
+			dsHash:           ds.Hash(),
+			fieldRef:         ast.InvalidRef,
+			fragmentRef:      fragmentRef,
+			pathType:         PathTypeFragment,
+		})
+	}
+	slices.Reverse(paths)
+	return paths
 }
 
 func (c *pathBuilderVisitor) isParentPathIsRootOperationPath(parentPath string) bool {
@@ -1030,23 +1090,26 @@ func (c *pathBuilderVisitor) addNewPlanner(field *currentFieldInfo, isMutationRo
 	plannerPath := field.parentPath
 
 	if isParentFragment {
-		precedingFragmentPath := c.walker.Path[:len(c.walker.Path)-1].DotDelimitedString()
 		// if the parent is a fragment, we add the preceding parent path as well
 		// to be able to walk selection sets in the fragment
-		paths = append([]pathConfiguration{
+		parentPaths := []pathConfiguration{
 			{
-				path:             precedingFragmentPath,
+				path:             field.precedingParentPath,
 				shouldWalkFields: false,
 				dsHash:           field.ds.Hash(),
 				fieldRef:         ast.InvalidRef,
 				fragmentRef:      ast.InvalidRef,
 				pathType:         PathTypeParent,
 			},
-		}, paths...)
+		}
+		// the same for the fragments around the parent fragment
+		surrounding := c.fragmentPaths(field.ds)
+		parentPaths = append(parentPaths, surrounding[:len(surrounding)-1]...)
+		paths = append(parentPaths, paths...)
 
-		// if the parent is a fragment, we use the preceding parent path as the planner path
+		// if the parent is a fragment, we use the path before all fragments as the planner path
 		// to avoid creating multiple planners for the same upstream
-		plannerPath = precedingFragmentPath
+		plannerPath = field.precedingParentPath
 	}
 
 	fieldDefinition, ok := c.walker.FieldDefinition(field.fieldRef)
@@ -1073,9 +1136,12 @@ func (c *pathBuilderVisitor) addNewPlanner(field *currentFieldInfo, isMutationRo
 		sourceName:         field.ds.Name(),
 		operationType:      c.resolveRootFieldOperationType(field.typeName),
 		filter:             c.resolveSubscriptionFilterCondition(field.typeName, field.fieldName),
+
+		mutationRootFieldRef: c.currentMutationRootFieldRef(),
 	}
 
 	if isMutationRoot {
+		fetchConfiguration.mutationRootFieldRef = field.fieldRef
 		nextPlannerId := len(c.planners)
 
 		if len(c.mutationRootFieldPlanners) > 0 {
@@ -1385,11 +1451,6 @@ func (c *pathBuilderVisitor) addPlannerPathForTypename(
 		return false
 	}
 
-	if c.planners[plannerIndex].HasPath(field.currentPath) {
-		// do not add a path for __typename if it already exists
-		return true
-	}
-
 	c.addPath(plannerIndex, pathConfiguration{
 		parentPath:       field.parentPath,
 		path:             field.currentPath,
@@ -1401,6 +1462,7 @@ func (c *pathBuilderVisitor) addPlannerPathForTypename(
 		pathType:         PathTypeField,
 		deferID:          field.deferID,
 		deferredField:    field.deferField,
+		isRepeated:       c.planners[plannerIndex].HasPath(field.currentPath),
 	})
 	return true
 }
@@ -1430,7 +1492,7 @@ func (c *pathBuilderVisitor) isMutationRoot(path string) bool {
 	if rootOperationType != ast.OperationTypeMutation {
 		return false
 	}
-	return strings.Count(path, ".") == 1
+	return countPathFieldSegments(path) == 1
 }
 
 func (c *pathBuilderVisitor) isNotOperationDefinitionRoot() bool {

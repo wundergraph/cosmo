@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -102,7 +103,6 @@ func newPlannerPathsConfiguration(parentPath string, parentPathType PlannerPathT
 		index:           make(map[string][]int),
 		indexByFieldRef: make(map[int]*pathConfiguration),
 		fragmentPaths:   make(map[pathConfiguration]struct{}),
-		nonLeafPaths:    make(map[string]struct{}),
 	}
 
 	for _, path := range paths {
@@ -122,7 +122,6 @@ type plannerPathsConfiguration struct {
 	index           map[string][]int
 	indexByFieldRef map[int]*pathConfiguration
 	fragmentPaths   map[pathConfiguration]struct{}
-	nonLeafPaths    map[string]struct{}
 }
 
 func (p *plannerPathsConfiguration) ForEachPath(callback func(*pathConfiguration) (shouldNathanDreak bool)) {
@@ -147,9 +146,6 @@ func (p *plannerPathsConfiguration) AddPath(configuration pathConfiguration) {
 
 	p.index[configuration.path] = append(p.index[configuration.path], idx)
 
-	if configuration.parentPath != "" {
-		p.nonLeafPaths[configuration.parentPath] = struct{}{}
-	}
 	if configuration.pathType == PathTypeFragment {
 		p.fragmentPaths[configuration] = struct{}{}
 	}
@@ -208,16 +204,11 @@ func (p *plannerPathsConfiguration) ShouldWalkFieldsOnPath(path string, typeName
 	return false
 }
 
-func (p *plannerPathsConfiguration) hasPathPrefix(prefix string) bool {
-	_, exists := p.nonLeafPaths[prefix]
-	return exists
-}
-
 func (p *plannerPathsConfiguration) RemoveLeafFragmentPaths() (hasRemovals bool) {
 	pathsToRemove := make([]pathConfiguration, 0, len(p.fragmentPaths))
 
 	for path := range p.fragmentPaths {
-		if !p.hasPathPrefix(path.path) {
+		if !p.hasFieldInFragment(path.path) {
 			pathsToRemove = append(pathsToRemove, path)
 			hasRemovals = true
 		}
@@ -227,6 +218,14 @@ func (p *plannerPathsConfiguration) RemoveLeafFragmentPaths() (hasRemovals bool)
 	}
 
 	return
+}
+
+// hasFieldInFragment reports whether the planner has a field in the fragment, or in a fragment inside of it.
+func (p *plannerPathsConfiguration) hasFieldInFragment(fragmentPath string) bool {
+	prefix := fragmentPath + "."
+	return slices.ContainsFunc(p.paths, func(path pathConfiguration) bool {
+		return path.pathType == PathTypeField && strings.HasPrefix(path.path, prefix)
+	})
 }
 
 func (p *plannerPathsConfiguration) removePath(path pathConfiguration) {
@@ -260,6 +259,8 @@ type pathConfiguration struct {
 
 	deferredField bool
 	deferID       int
+
+	isRepeated bool // the planner has another field with the same path
 }
 
 type PathType int
