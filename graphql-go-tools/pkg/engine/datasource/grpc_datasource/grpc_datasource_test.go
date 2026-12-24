@@ -101,6 +101,39 @@ func setupTestGRPCServer(t testing.TB) (conn *grpc.ClientConn, cleanup func()) {
 	return conn, cleanup
 }
 
+func TestGRPCSourceBorrowedInput(t *testing.T) {
+	conn, cleanup := setupTestGRPCServer(t)
+	t.Cleanup(cleanup)
+	src := &DataSource{
+		transport: NewGRPCTransport(conn),
+		mapping:   testMapping(),
+		pool:      arena.NewArenaPool(),
+		program:   compileProgramFromQuery(t, `query($id: ID!) { user(id: $id) { id name } }`),
+	}
+	require.True(t, src.CanBorrowFetchInput(src))
+	wrapper := struct{ *DataSource }{src}
+	require.False(t, wrapper.CanBorrowFetchInput(wrapper))
+
+	for _, tc := range []struct{ id, want string }{
+		{"first", `{"data":{"user":{"id":"first","name":"User first"}}}`},
+		{"error-user", `{"errors":[{"message":"rpc error: code = NotFound desc = user not found: error-user","extensions":{"code":"NotFound"}}]}`},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			request := `{"body":{"variables":{"id":"` + tc.id + `"}}}`
+			input := []byte(request)
+			first, err := src.Load(t.Context(), nil, input)
+			require.NoError(t, err)
+			require.Equal(t, request, string(input))
+			second, err := src.Load(t.Context(), nil, input)
+			require.NoError(t, err)
+			clear(input)
+			require.JSONEq(t, tc.want, string(first))
+			clear(first)
+			require.JSONEq(t, tc.want, string(second))
+		})
+	}
+}
+
 func Test_DataSource_Load_NilTransport(t *testing.T) {
 	ds := &DataSource{pool: arena.NewArenaPool(), disabled: false}
 

@@ -420,6 +420,9 @@ func Do(client *http.Client, ctx context.Context, baseHeaders http.Header, reque
 		// Isolate fallback headers just as the direct request builder does.
 		baseHeaders = baseHeaders.Clone()
 	}
+	// RoundTrip can return before the transport finishes reading Body.
+	// GetBody also retains the reader's bytes for redirects and retries.
+	body = bytes.Clone(body)
 	return makeHTTPRequest(client, ctx, baseHeaders, string(url), string(method), headers, queryParams, bytes.NewReader(body), enableTrace, ContentTypeJSON, len(body))
 }
 

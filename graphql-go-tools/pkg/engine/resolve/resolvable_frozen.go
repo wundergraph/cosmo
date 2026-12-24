@@ -48,6 +48,16 @@ func (r *Resolvable) ResolveFrozen(ctx context.Context, frozen *FrozenResponse, 
 		return r.printErr
 	}
 
+	if buf, ok := out.(*bytes.Buffer); ok {
+		// Append after any unread prefix, then adopt the result. If append
+		// grew the slice, writing it back would allocate and copy it again.
+		if response := r.appendFastResponse(buf.Bytes(), frozen); response != nil {
+			*buf = *bytes.NewBuffer(response)
+			r.wroteData = true
+			return nil
+		}
+	}
+
 	r.skipAddingNullErrors = r.hasErrors() && !r.hasData()
 
 	if r.authorization.preFetchEnabled() {
@@ -108,6 +118,21 @@ func (r *Resolvable) ResolveFrozenNode(frozen *FrozenResponse, data *astjson.Val
 	r.printErr = nil
 	r.authorizationError = nil
 	r.errors = nil
+
+	// Variable rendering starts at depth one, so even the outer object
+	// needs braces. Preserve the write sequence for arbitrary writers.
+	switch out.(type) {
+	case *bytes.Buffer, *arena.Buffer:
+		if r.depth == 1 && r.fastEligible(frozen) {
+			if rendered := r.appendFastNode(r.marshalBuf[:0], &frozen.Nodes[frozen.Root-1], data); rendered != nil {
+				if cap(rendered) <= maxRetainedResponseSize {
+					r.marshalBuf = rendered
+				}
+				_, err := out.Write(rendered)
+				return err
+			}
+		}
+	}
 
 	hasErrors := r.walkFrozenNode(frozen.Root, data)
 	if hasErrors {
@@ -779,11 +804,13 @@ func (r *Resolvable) frozenTypeNamesContain(names ListRef, typeName []byte) bool
 }
 
 func (r *Resolvable) skipFrozenFieldOnTypeNames(names ListRef) bool {
-	typeName := r.typeNames[len(r.typeNames)-1]
+	return r.frozen.skipOnTypeNames(names, r.typeNames[len(r.typeNames)-1])
+}
+
+func (f *FrozenResponse) skipOnTypeNames(names ListRef, typeName []byte) bool {
 	if typeName == nil {
 		return true
 	}
-	f := r.frozen
 	refs := f.TypeNameRefs[names.Off : names.Off+names.Len]
 	for i := range refs {
 		if bytes.Equal(typeName, f.Slice(refs[i])) {

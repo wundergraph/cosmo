@@ -296,9 +296,15 @@ type FetchConfiguration struct {
 	// MultiFetch stage; it is cleared during postprocessing and never reaches
 	// the executable plan. Nil unless plan.Configuration.EnableMultiFetch is set.
 	SubgraphOperation *SubgraphOperation
+
+	entityReuse *EntityReusePlan
 }
 
+func (fc *FetchConfiguration) EntityReuse() *EntityReusePlan        { return fc.entityReuse }
+func (fc *FetchConfiguration) SetEntityReuse(spec *EntityReusePlan) { fc.entityReuse = spec }
+
 func (fc *FetchConfiguration) Equals(other *FetchConfiguration) bool {
+	// entityReuse is derived from the request and does not affect input or merge semantics.
 	// When both sides deferred input assembly (empty Input) and carry a
 	// SubgraphOperation artifact, compare the structured artifact (envelope,
 	// recorded variables, and the print-once operation bytes) instead of the
@@ -433,6 +439,7 @@ type FetchInfo struct {
 	RootFieldConditions []ConditionID // optional parallel slice to RootFields; nil/empty means ConditionAlwaysTrue
 	OperationType       ast.OperationType
 	QueryPlan           *QueryPlan
+	EntityReuse         *EntityReusePlan `json:"-"`
 
 	// CoordinateDependencies contain a list of GraphCoordinates (typeName+fieldName)
 	// and which fields from other fetches they depend on.

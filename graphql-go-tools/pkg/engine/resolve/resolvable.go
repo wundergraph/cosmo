@@ -948,7 +948,7 @@ func (r *Resolvable) printInlineArgumentsExtension() {
 
 func (r *Resolvable) hasExtensions() bool {
 	// Apply the filter first to avoid missing extensions or applying empty extensions.
-	if r.filterAllowedSubgraphExtensions(getDefaultReservedExtensions()) {
+	if r.filterAllowedSubgraphExtensions() {
 		return true
 	}
 	if r.cursor != "" {
@@ -975,11 +975,12 @@ func (r *Resolvable) hasExtensions() bool {
 	return false
 }
 
-func (r *Resolvable) filterAllowedSubgraphExtensions(writtenExtensions map[string]struct{}) bool {
+func (r *Resolvable) filterAllowedSubgraphExtensions() bool {
 	if len(r.subgraphExtensions) == 0 {
 		return false
 	}
 
+	writtenExtensions := getDefaultReservedExtensions()
 	r.allowedExtensions = make(map[string]*astjson.Value)
 	algorithm := r.options.ExtensionForwardingAlgorithm
 

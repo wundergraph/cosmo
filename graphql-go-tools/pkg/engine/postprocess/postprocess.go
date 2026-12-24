@@ -118,6 +118,7 @@ func (p *FetchTreeProcessors) processOrganizedFetchTree(fetches *resolve.FetchTr
 	p.renderSubgraphInputs.ProcessFetchTree(fetches)
 	p.resolveInputTemplates.ProcessFetchTree(fetches)
 	p.createConcreteSingleFetchTypes.ProcessFetchTree(fetches)
+	pruneEntityReuse(fetches)
 }
 
 type ResponseTreeProcessors struct {

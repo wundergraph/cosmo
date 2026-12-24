@@ -1461,6 +1461,7 @@ func (v *Visitor) configureFetch(internal *objectFetchConfiguration, external re
 		RootFieldConditions: rootFieldConds,
 		OperationType:       internal.operationType,
 		QueryPlan:           external.QueryPlan,
+		EntityReuse:         external.EntityReuse(),
 	}
 
 	if v.Config.DisableIncludeFieldDependencies {

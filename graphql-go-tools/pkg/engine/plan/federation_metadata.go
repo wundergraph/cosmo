@@ -27,8 +27,8 @@ type FederationMetaData struct {
 	// ContextArguments lists the field arguments in this data source that read a context (@fromContext).
 	ContextArguments []ContextArgument
 
-	// entityTypeNames holds the type names that have at least one key.
-	entityTypeNames map[string]struct{}
+	// entityKeys holds the keys of each type that has at least one.
+	entityKeys map[string][]entityKey
 	// contextArgumentsIndex maps a field to its context arguments. Nil when there are none.
 	contextArgumentsIndex map[FieldCoordinate][]ContextArgument
 	// contextProvidersIndex maps a type and context name to the provider through which the type sets it.
@@ -67,7 +67,7 @@ func (d *FederationMetaData) RequiredFieldsByKey(typeName string) []FederationFi
 }
 
 func (d *FederationMetaData) HasEntity(typeName string) bool {
-	_, ok := d.entityTypeNames[typeName]
+	_, ok := d.entityKeys[typeName]
 	return ok
 }
 
@@ -384,4 +384,42 @@ func (f *FederationFieldConfigurations) AppendIfNotPresent(config FederationFiel
 	*f = append(*f, config)
 
 	return true
+}
+
+type entityKey struct {
+	selection string
+	fields    []resolve.EntityKeyField
+}
+
+// EntityKeyFields returns the immutable shape of an unconditional key.
+// Per-fetch requirements can remap an otherwise reusable schema key.
+func (d *FederationMetaData) EntityKeyFields(cfg FederationFieldConfiguration) []resolve.EntityKeyField {
+	if len(cfg.RemappedPaths) != 0 || len(cfg.Conditions) != 0 {
+		return nil
+	}
+	for _, key := range d.entityKeys[cfg.TypeName] {
+		if key.selection == cfg.SelectionSet {
+			return key.fields
+		}
+	}
+	return nil
+}
+
+func entityKeyFields(key *ast.Document, keySet int) []resolve.EntityKeyField {
+	fields := make([]resolve.EntityKeyField, 0, len(key.SelectionSets[keySet].SelectionRefs))
+	for _, ref := range key.SelectionSets[keySet].SelectionRefs {
+		s := key.Selections[ref]
+		if s.Kind != ast.SelectionKindField || key.Fields[s.Ref].HasArguments || key.Fields[s.Ref].HasDirectives {
+			return nil
+		}
+		field := resolve.EntityKeyField{Name: key.FieldNameString(s.Ref)}
+		if key.Fields[s.Ref].HasSelections {
+			field.Children = entityKeyFields(key, key.Fields[s.Ref].SelectionSet)
+			if len(field.Children) == 0 {
+				return nil
+			}
+		}
+		fields = append(fields, field)
+	}
+	return fields
 }

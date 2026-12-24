@@ -107,6 +107,8 @@ func followRedirect(ctx context.Context, base http.RoundTripper, resp *http.Resp
 	req := resp.Request.WithContext(ctx)
 	// Only redirects that preserve a nonempty body need a reader.
 	if len(body) > 0 && (resp.StatusCode == http.StatusTemporaryRedirect || resp.StatusCode == http.StatusPermanentRedirect) {
+		// The redirected request can outlive the caller's input buffer.
+		body = bytes.Clone(body)
 		req.GetBody = func() (io.ReadCloser, error) {
 			return io.NopCloser(bytes.NewReader(body)), nil
 		}

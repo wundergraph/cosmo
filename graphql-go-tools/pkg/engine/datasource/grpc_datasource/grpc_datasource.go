@@ -211,6 +211,12 @@ func NewDataSource(transport RPCTransport, config DataSourceConfig) (*DataSource
 	}, nil
 }
 
+// CanBorrowFetchInput applies only to the unwrapped source. Load waits for
+// all fetches and marshals both successful and error responses into new slices.
+func (d *DataSource) CanBorrowFetchInput(source resolve.DataSource) bool {
+	return source == d
+}
+
 // Load implements resolve.DataSource interface.
 // It processes the input JSON data to make gRPC calls and returns
 // the response data.

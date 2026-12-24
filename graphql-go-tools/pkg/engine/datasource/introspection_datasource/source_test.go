@@ -14,6 +14,28 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/testing/goldie"
 )
 
+func TestIntrospectionSourceBorrowedInput(t *testing.T) {
+	src := &Source{}
+	require.True(t, src.CanBorrowFetchInput(src))
+	wrapper := struct{ *Source }{src}
+	require.False(t, wrapper.CanBorrowFetchInput(wrapper))
+}
+
+func TestIntrospectionMissingTypeOwnership(t *testing.T) {
+	src := &Source{introspectionData: &introspection.Data{}}
+	const request = `{"request_type":2,"type_name":"Missing"}`
+	input := []byte(request)
+	first, err := src.Load(t.Context(), nil, input)
+	require.NoError(t, err)
+	require.Equal(t, request, string(input))
+	second, err := src.Load(t.Context(), nil, input)
+	require.NoError(t, err)
+	clear(input)
+	require.Equal(t, "null", string(first))
+	clear(first)
+	require.Equal(t, "null", string(second))
+}
+
 func TestSource_Load(t *testing.T) {
 	run := func(schema string, input string, fixtureName string) func(t *testing.T) {
 		t.Helper()
