@@ -184,6 +184,7 @@ export function createFederatedGraph(
       auditableDisplayName: federatedGraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
+      agentName: authContext.agentName,
       actorType: auditActorType(authContext),
       targetNamespaceId: federatedGraph.namespaceId,
       targetNamespaceDisplayName: federatedGraph.namespace,

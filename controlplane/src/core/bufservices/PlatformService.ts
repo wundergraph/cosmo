@@ -1,7 +1,9 @@
 import { HandlerContext, ServiceImpl } from '@connectrpc/connect';
+import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { PlatformService } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import type { AuthContext } from '../../types/index.js';
 import type { Authenticator } from '../services/Authentication.js';
+import { readHubGrantCredential } from '../services/HubGrantAuthenticator.js';
 import { isAllowedWhileActingAsStaff } from '../services/StaffAccess.js';
 import { UnauthorizedError } from '../errors/errors.js';
 import { handleError } from '../util.js';
@@ -123,6 +125,7 @@ import { createOrganization } from './organization/createOrganization.js';
 import { deleteOrganization } from './organization/deleteOrganization.js';
 import { restoreOrganization } from './organization/restoreOrganization.js';
 import { getAuditLogs } from './organization/getAuditLogs.js';
+import { getAuditLogFilterOptions } from './organization/getAuditLogFilterOptions.js';
 import { getOrganizationMembers } from './organization/getOrganizationMembers.js';
 import { createOrganizationGroup } from './organization/createOrganizationGroup.js';
 import { getOrganizationGroups } from './organization/getOrganizationGroups.js';
@@ -223,8 +226,8 @@ import { listAllOrganizations } from './organization/listAllOrganizations.js';
 import { recomposeGraph } from './graph/recomposeGraph.js';
 
 /**
- * The platform service, closed to staff acting as staff except for the RPCs they may call. Checking here, by method
- * name, covers every handler, including ones added later.
+ * The platform service, closed to staff acting as staff and to grants of Hub except for the RPCs they may call.
+ * Checking here, by method name, covers every handler, including ones added later.
  */
 export default function (opts: RouterOptions): Partial<ServiceImpl<typeof PlatformService>> {
   const authenticator = authenticateOncePerRequest(opts.authenticator);
@@ -232,12 +235,17 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
   return Object.fromEntries(
     Object.entries(service).map(([methodName, method]) => {
-      if (isAllowedWhileActingAsStaff(methodName)) {
-        return [methodName, method];
-      }
-
       const gatedMethod = async (req: never, ctx: HandlerContext) => {
-        if (await isRequestFromStaffActingAsStaff(authenticator, ctx)) {
+        authenticator.setCall(ctx.requestHeader, methodName);
+
+        if (readHubGrantCredential(ctx.requestHeader)) {
+          const refusal = await refusalOfHubGrant(opts, authenticator, ctx);
+          if (refusal) {
+            return refusal;
+          }
+        }
+
+        if (!isAllowedWhileActingAsStaff(methodName) && (await isRequestFromStaffActingAsStaff(authenticator, ctx))) {
           return handleError(ctx, opts.logger, () => {
             throw new UnauthorizedError();
           });
@@ -254,13 +262,19 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
  * Handlers authenticate on their own, so the gate's authentication is shared with the handler's to avoid running it
  * twice for one request.
  */
-function authenticateOncePerRequest(authenticator: Authenticator): Authenticator {
+function authenticateOncePerRequest(
+  authenticator: Authenticator,
+): Authenticator & { setCall: (headers: Headers, call: string) => void } {
   const authContexts = new WeakMap<Headers, Promise<AuthContext>>();
+  const calls = new WeakMap<Headers, string>();
   return {
+    setCall(headers, call) {
+      calls.set(headers, call);
+    },
     authenticate(headers) {
       let authContext = authContexts.get(headers);
       if (!authContext) {
-        authContext = authenticator.authenticate(headers);
+        authContext = authenticator.authenticate(headers, calls.get(headers));
         authContexts.set(headers, authContext);
       }
       return authContext;
@@ -280,6 +294,17 @@ async function isRequestFromStaffActingAsStaff(authenticator: Authenticator, ctx
   } catch {
     return false;
   }
+}
+
+function refusalOfHubGrant(opts: RouterOptions, authenticator: Authenticator, ctx: HandlerContext) {
+  return handleError<{ response?: { code: EnumStatusCode; details?: string } } | undefined>(
+    ctx,
+    opts.logger,
+    async () => {
+      await authenticator.authenticate(ctx.requestHeader);
+      return undefined;
+    },
+  );
 }
 
 function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof PlatformService>> {
@@ -851,6 +876,10 @@ function platformService(opts: RouterOptions): Partial<ServiceImpl<typeof Platfo
 
     getAuditLogs: (req, ctx) => {
       return getAuditLogs(opts, req, ctx);
+    },
+
+    getAuditLogFilterOptions: (req, ctx) => {
+      return getAuditLogFilterOptions(opts, req, ctx);
     },
 
     createOrganization: (req, ctx) => {

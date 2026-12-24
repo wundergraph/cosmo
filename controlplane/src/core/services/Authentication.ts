@@ -11,6 +11,7 @@ import { OrganizationLoginMethodRepository } from '../repositories/OrganizationL
 import { traced } from '../tracing.js';
 import AccessTokenAuthenticator from './AccessTokenAuthenticator.js';
 import ApiKeyAuthenticator from './ApiKeyAuthenticator.js';
+import { HubGrantAuthenticator, readHubGrantCredential } from './HubGrantAuthenticator.js';
 import GraphApiTokenAuthenticator, { GraphKeyAuthContext } from './GraphApiTokenAuthenticator.js';
 import WebSessionAuthenticator from './WebSessionAuthenticator.js';
 import { StaffAccess } from './StaffAccess.js';
@@ -19,7 +20,7 @@ import { StaffAccess } from './StaffAccess.js';
 const maxAuthCacheTtl = 30 * 1000; // 30 seconds
 
 export interface Authenticator {
-  authenticate(headers: Headers): Promise<AuthContext>;
+  authenticate(headers: Headers, call?: string): Promise<AuthContext>;
   authenticateRouter(headers: Headers): Promise<GraphKeyAuthContext>;
   getUserInfo(token: string): Promise<UserInfoEndpointResponse | undefined>;
 }
@@ -38,6 +39,7 @@ export class Authentication implements Authenticator {
     private namespaceLoginMethodRepo: NamespaceLoginMethodRepository,
     private orgLoginMethodRepo: OrganizationLoginMethodRepository,
     private staffAccess: StaffAccess,
+    private hubGrantAuth: HubGrantAuthenticator,
     private logger: FastifyBaseLogger,
   ) {}
 
@@ -48,7 +50,17 @@ export class Authentication implements Authenticator {
    * the `cosmo-org-id` header to be set and will validate that the user is a member of the organization.
    * If none of these are found, an error is thrown.
    */
-  public async authenticate(headers: Headers): Promise<AuthContext> {
+  public async authenticate(headers: Headers, call?: string): Promise<AuthContext> {
+    const authContext = await this.authenticateCredential(headers, call);
+    return this.hubGrantAuth.isCallOfHub(headers) ? { ...authContext, isFromHub: true } : authContext;
+  }
+
+  private async authenticateCredential(headers: Headers, call?: string): Promise<AuthContext> {
+    const hubGrant = readHubGrantCredential(headers);
+    if (hubGrant) {
+      return this.hubGrantAuth.authenticate(headers, hubGrant, call);
+    }
+
     try {
       /**
        * API keys are authenticated first.
@@ -75,9 +87,8 @@ export class Authentication implements Authenticator {
         throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'Organization not found');
       }
 
-      // Cache key now includes sessionId so that re-login via a different IdP
-      // within the cache TTL invalidates cleanly.
-      const cacheKey = `${user.userId}:${organization.id}:${user.sessionId}`;
+      // The way of signing in is part of the key, because it decides what the person may open.
+      const cacheKey = `${user.userId}:${organization.id}:${user.sessionId}:${user.idpAlias ?? ''}`;
       const cachedUserContext = this.#cache.get(cacheKey);
 
       if (cachedUserContext) {

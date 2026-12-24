@@ -38,7 +38,10 @@ export function getSubgraphSDLFromLatestComposition(
       };
     }
 
-    if (!authContext.rbac.hasSubGraphReadAccess(subgraph)) {
+    if (
+      !authContext.rbac.hasSubGraphReadAccess(subgraph) ||
+      (authContext.auth === 'hub_grant' && !authContext.rbac.hasFederatedGraphReadAccess(federatedGraph))
+    ) {
       throw new UnauthorizedError();
     }
 

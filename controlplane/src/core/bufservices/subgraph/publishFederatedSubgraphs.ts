@@ -503,6 +503,7 @@ async function runBatchPublish({
       auditableDisplayName: subgraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
+      agentName: authContext.agentName,
       actorType: auditActorType(authContext),
       targetNamespaceId: subgraph.namespaceId,
       targetNamespaceDisplayName: subgraph.namespace,

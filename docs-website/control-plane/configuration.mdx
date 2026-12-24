@@ -17,6 +17,8 @@ Check the [WunderGraph Demo](https://github.com/wundergraph/cosmo) for a [setup 
 | CLICKHOUSE_DSN | The connection URL of clickhouse | "" |<Icon icon="square-check" />|
 | AUTH_REDIRECT_URI | The authorized redirect URLs | http://localhost:3001/v1/auth/callback |<Icon icon="square-check" />|
 | WEB_BASE_URL | The URL of studio | "" |<Icon icon="square-check" />|
+| ALLOWED_REDIRECT_ORIGINS | Origins other than Studio to which people can return after they log in, separated by commas. Add the origin of [Hub](/studio/hub), for example `https://hub.example.com` | "" |<Icon icon="square" />|
+| HUB_SERVICE_SECRET | The secret that the control plane shares with [Hub](/studio/hub), at least 32 characters. The routes for Hub exist only when it is set | "" |<Icon icon="square" />|
 | AUTH_JWT_SECRET | The JWT secret used for verifying and signing JWTs (32 characters) | "" |<Icon icon="square-check" />|
 | OPENAI_API_KEY | The api key of OPEN API | "" |<Icon icon="square-check" />|
 | KC_LOGIN_REALM | The realm of the login credentials | "master" |<Icon icon="square" />|

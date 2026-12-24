@@ -196,6 +196,7 @@ export function createMonograph(
         auditableDisplayName: graph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
+        agentName: authContext.agentName,
         actorType: auditActorType(authContext),
         targetNamespaceId: graph.namespaceId,
         targetNamespaceDisplayName: graph.namespace,

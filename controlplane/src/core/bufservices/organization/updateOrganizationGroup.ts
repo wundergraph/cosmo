@@ -10,6 +10,7 @@ import { organizationRoleEnum } from '../../../db/schema.js';
 import { OrganizationGroupRepository } from '../../repositories/OrganizationGroupRepository.js';
 import { OrganizationRole } from '../../../db/models.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
+import { isForEverything, isHubOnlyRole } from '../../services/HubRights.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import type { PlainMessage } from '../../../types/index.js';
 
@@ -75,12 +76,27 @@ export function updateOrganizationGroup(
     for (const key of Object.keys(allResourcesGroupedByRole)) {
       const role = organizationRoleEnum.enumValues.find((r) => r === key.toLowerCase());
       if (!role) {
-        continue;
+        return {
+          response: {
+            code: EnumStatusCode.ERR_BAD_REQUEST,
+            details: `The role "${key}" does not exist.`,
+          },
+        };
       }
 
       const groupRules = allResourcesGroupedByRole[key] ?? [];
       const namespaces = groupRules.flatMap((x) => x.namespaces);
       const resources = groupRules.flatMap((x) => x.resources);
+
+      if (isHubOnlyRole(role)) {
+        const isUnlimited = groupRules.some((rule) => isForEverything(rule));
+        resourcesByRole.push({
+          role,
+          namespaces: isUnlimited ? [] : [...new Set(namespaces)],
+          resources: isUnlimited ? [] : [...new Set(resources)],
+        });
+        continue;
+      }
 
       const isOrganizationRole = orgRoles.has(role);
       resourcesByRole.push({

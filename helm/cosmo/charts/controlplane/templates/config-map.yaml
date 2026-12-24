@@ -14,6 +14,9 @@ data:
   logLevel: "{{ .Values.configuration.logLevel }}"
   authSsoCookieDomain: "{{ .Values.configuration.authSsoCookieDomain }}"
   allowedOrigins: "{{ join "," .Values.configuration.allowedOrigins }}"
+  {{- with (.Values.global.hub).webUrl }}
+  allowedRedirectOrigins: {{ . | quote }}
+  {{- end }}
   webBaseUrl: "{{ .Values.global.studio.webUrl }}"
   debugSQL: "{{ .Values.configuration.debugSQL }}"
   authRedirectUri: "{{ .Values.configuration.authRedirectUri }}"

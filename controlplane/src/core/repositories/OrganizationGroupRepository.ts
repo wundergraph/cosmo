@@ -4,6 +4,7 @@ import * as schema from '../../db/schema.js';
 import { OrganizationGroupDTO } from '../../types/index.js';
 import { OrganizationRole } from '../../db/models.js';
 import { organizationRoleEnum } from '../../db/schema.js';
+import { isHubOnlyRole } from '../services/HubRights.js';
 import { defaultGroupDescription } from '../test-util.js';
 import { traced } from '../tracing.js';
 
@@ -321,7 +322,11 @@ export class OrganizationGroupRepository {
       for (const rule of input.rules) {
         const insertedRule = await tx
           .insert(schema.organizationGroupRules)
-          .values({ groupId: input.groupId, role: rule.role })
+          .values({
+            groupId: input.groupId,
+            role: rule.role,
+            isLimited: rule.namespaces.length > 0 || rule.resources.length > 0,
+          })
           .returning()
           .execute();
 
@@ -376,12 +381,13 @@ export class OrganizationGroupRepository {
       .select({
         id: schema.organizationGroupRules.id,
         role: schema.organizationGroupRules.role,
+        isLimited: schema.organizationGroupRules.isLimited,
       })
       .from(schema.organizationGroupRules)
       .where(eq(schema.organizationGroupRules.groupId, input.groupId))
       .execute();
 
-    return await Promise.all(
+    const rulesWithScope = await Promise.all(
       rules.map(async (rule) => {
         const namespaces = await this.db
           .select({ id: schema.organizationGroupRuleNamespaces.namespaceId })
@@ -397,10 +403,18 @@ export class OrganizationGroupRepository {
 
         return {
           role: rule.role,
+          isLimited: rule.isLimited,
           namespaces: namespaces.map((ns) => ns.id),
           resources: targets.map((targ) => targ.targetId),
         };
       }),
     );
+
+    return rulesWithScope
+      .filter(
+        ({ role, isLimited, namespaces, resources }) =>
+          !(isHubOnlyRole(role) && isLimited && namespaces.length === 0 && resources.length === 0),
+      )
+      .map(({ isLimited, ...rule }) => rule);
   }
 }

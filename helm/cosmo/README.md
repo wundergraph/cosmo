@@ -128,6 +128,8 @@ This is the official Helm Chart for WunderGraph Cosmo - The Full Lifecycle Graph
 | global.graphqlmetrics.port | int | `4005` |  |
 | global.graphqlmetrics.webUrl | string | `"http://graphqlmetrics.wundergraph.local"` |  |
 | global.helmTests.enabled | bool | `false` |  |
+| global.hub.serviceSecret | string | `""` | The secret that Hub and the control plane share, at least 32 characters. Required when `webUrl` is set. Hub needs the same value. If the control plane uses an existing secret, add it there with the key `hubServiceSecret` instead. |
+| global.hub.webUrl | string | `""` | The URL of Hub, for example https://hub.example.com. Hub and Studio must be subdomains of the same domain. Studio links to Hub, and the control plane sends people back to it after they log in. Leave it empty if you do not run Hub. |
 | global.keycloak.adminPassword | string | `"changeme"` |  |
 | global.keycloak.adminUser | string | `"admin"` |  |
 | global.keycloak.apiUrl | string | `"http://cosmo-keycloak-http:8080"` |  |

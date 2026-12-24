@@ -19,6 +19,7 @@ import fastifyClickHouse from './plugins/clickhouse.js';
 import fastifyRedis from './plugins/redis.js';
 import AuthController from './controllers/auth.js';
 import ScimController from './controllers/scim.js';
+import HubController from './controllers/hub.js';
 import GitHubWebhookController from './controllers/github.js';
 import StripeWebhookController from './controllers/stripe.js';
 import { pkceCodeVerifierCookieName, userSessionCookieName } from './crypto/jwt.js';
@@ -72,6 +73,8 @@ import {
   DeleteBatchPublishJobDetailsQueue,
 } from './workers/DeleteBatchPublishJobDetailsWorker.js';
 import { StaffAccess } from './services/StaffAccess.js';
+import { HubAccess } from './services/HubAccess.js';
+import { HubGrantAuthenticator } from './services/HubGrantAuthenticator.js';
 import { OrganizationGroupRepository } from './repositories/OrganizationGroupRepository.js';
 import { configureComposeGraphsPool, destroyComposeGraphsPool } from './composition/composeGraphs.pool.js';
 
@@ -93,6 +96,8 @@ export interface BuildConfig {
   openaiAPIKey?: string;
   apolloAPIURL?: string;
   allowedOrigins?: string[];
+  allowedRedirectOrigins?: string[];
+  hubServiceSecret?: string;
   debugSQL?: boolean;
   production?: boolean;
   clickhouseDsn?: string;
@@ -329,6 +334,14 @@ export default async function build(opts: BuildConfig) {
     organizationLoginMethodRepository,
     staffAccess,
   );
+  const hubAccess = new HubAccess(fastify.db, {
+    orgRepo: organizationRepository,
+    oidcRepo: oidcRepository,
+    orgLoginMethodRepo: organizationLoginMethodRepository,
+    namespaceLoginMethodRepo: namespaceLoginMethodRepository,
+    staffAccess,
+  });
+  const hubGrantAuth = new HubGrantAuthenticator(fastify.db, hubAccess, opts.hubServiceSecret);
   const authenticator = new Authentication(
     webAuth,
     apiKeyAuth,
@@ -339,6 +352,7 @@ export default async function build(opts: BuildConfig) {
     namespaceLoginMethodRepository,
     organizationLoginMethodRepository,
     staffAccess,
+    hubGrantAuth,
     logger,
   );
 
@@ -596,6 +610,7 @@ export default async function build(opts: BuildConfig) {
       cookieName: pkceCodeVerifierCookieName,
     },
     webBaseUrl: opts.auth.webBaseUrl,
+    allowedRedirectOrigins: opts.allowedRedirectOrigins ?? [],
     keycloakClient,
     keycloakRealm: opts.keycloak.realm,
     platformWebhooks,
@@ -614,6 +629,18 @@ export default async function build(opts: BuildConfig) {
     keycloakClient,
     keycloakRealm: opts.keycloak.realm,
   });
+
+  if (opts.hubServiceSecret) {
+    await fastify.register(HubController, {
+      prefix: '/v1/hub',
+      db: fastify.db,
+      authUtils,
+      sessionCookieName: userSessionCookieName,
+      hubAccess,
+      hubGrantAuth,
+      serviceSecret: opts.hubServiceSecret,
+    });
+  }
 
   //
   let promptToQueryClient: Client<typeof PromptToQueryService> | undefined;
@@ -676,6 +703,7 @@ export default async function build(opts: BuildConfig) {
       platformWebhooks,
       githubApp,
       webBaseUrl: opts.auth.webBaseUrl,
+      hasHub: opts.hubServiceSecret !== undefined,
       slack: opts.slack,
       blobStorage,
       mailerClient,

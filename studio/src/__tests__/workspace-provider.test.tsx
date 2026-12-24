@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { NamespaceGate } from '@/components/dashboard/namespace-gate';
 import { WorkspaceProvider } from '@/components/dashboard/workspace-provider';
 import { useWorkspace } from '@/hooks/use-workspace';
 
@@ -21,8 +22,10 @@ const workspaceQuery = {
 };
 const applyParams = vi.fn();
 
+const query = vi.hoisted(() => ({ current: {} as object }));
+
 vi.mock('@connectrpc/connect-query', () => ({
-  useQuery: () => workspaceQuery,
+  useQuery: () => query.current,
 }));
 
 vi.mock('@/components/analytics/use-apply-params', () => ({
@@ -50,6 +53,7 @@ function renderProvider(searchParams = '') {
 
 beforeEach(() => {
   routeParams.current = {};
+  query.current = workspaceQuery;
   window.localStorage.clear();
 });
 
@@ -75,4 +79,41 @@ test('that the route params win over the querystring', () => {
   renderProvider('?namespace=from-query');
 
   expect(screen.getByTestId('namespace').textContent).toBe('from-route');
+});
+
+const renderPage = () =>
+  render(
+    <NuqsTestingAdapter>
+      <WorkspaceProvider>
+        <NamespaceGate>
+          <span>the page</span>
+        </NamespaceGate>
+      </WorkspaceProvider>
+    </NuqsTestingAdapter>,
+  );
+
+test('that a workspace that could not be read says so and is read again on request', () => {
+  const refetch = vi.fn();
+  query.current = { isLoading: false, data: undefined, isError: true, refetch };
+
+  renderPage();
+
+  expect(screen.getByText('Could not load the namespaces')).toBeTruthy();
+  expect(screen.queryByText('No namespaces are available')).toBeNull();
+  screen.getByRole('button', { name: 'Retry' }).click();
+  expect(refetch).toHaveBeenCalledOnce();
+});
+
+test('that a person whose login method opens no namespace is told so', () => {
+  query.current = { isLoading: false, isError: false, data: { response: { code: EnumStatusCode.OK }, namespaces: [] } };
+
+  renderPage();
+
+  expect(screen.getByText('No namespaces are available')).toBeTruthy();
+});
+
+test('that the page is shown when there are namespaces', () => {
+  renderPage();
+
+  expect(screen.getByText('the page')).toBeTruthy();
 });

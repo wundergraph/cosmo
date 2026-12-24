@@ -129,7 +129,20 @@ export function updateProposal(
     }
 
     // check whether the user is authorized to perform the action
-    if (!authContext.rbac.hasFederatedGraphWriteAccess(federatedGraph)) {
+    const clientHdr = ctx.requestHeader.get('user-agent')?.toLowerCase() ?? '';
+    const expectedOrigin: ProposalOrigin = clientHdr.includes(hubUserAgent) ? 'EXTERNAL' : 'INTERNAL';
+    if (
+      !authContext.rbac.hasFederatedGraphWriteAccess(federatedGraph) &&
+      !(authContext.isFromHub && expectedOrigin === 'EXTERNAL' && authContext.rbac.hasHubEditAccess(federatedGraph))
+    ) {
+      throw new UnauthorizedError();
+    }
+
+    if (
+      authContext.isAgent &&
+      req.updateAction.case === 'state' &&
+      (req.updateAction.value === 'APPROVED' || req.updateAction.value === 'PUBLISHED')
+    ) {
       throw new UnauthorizedError();
     }
 
@@ -159,8 +172,6 @@ export function updateProposal(
       };
     }
 
-    const clientHdr = ctx.requestHeader.get('user-agent')?.toLowerCase() ?? '';
-    const expectedOrigin: ProposalOrigin = clientHdr.includes(hubUserAgent) ? 'EXTERNAL' : 'INTERNAL';
     if (proposal.proposal.origin !== expectedOrigin) {
       return {
         response: {
@@ -185,11 +196,7 @@ export function updateProposal(
 
     if (req.updateAction.case === 'state') {
       const stateValue = req.updateAction.value as ProposalState;
-      await proposalRepo.updateProposal({
-        id: proposal.proposal.id,
-        state: stateValue,
-        proposalSubgraphs: [],
-      });
+      await proposalRepo.updateState({ id: proposal.proposal.id, state: stateValue });
 
       await auditLogRepo.addAuditLog({
         organizationId: authContext.organizationId,
@@ -208,6 +215,7 @@ export function updateProposal(
         auditableDisplayName: proposal.proposal.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
+        agentName: authContext.agentName,
         actorType: auditActorType(authContext),
         targetNamespaceId: federatedGraph.namespaceId,
         targetNamespaceDisplayName: federatedGraph.namespace,
@@ -459,10 +467,28 @@ export function updateProposal(
         });
       }
 
-      await proposalRepo.updateProposal({
-        id: proposal.proposal.id,
-        proposalSubgraphs,
-      });
+      const replaced = await proposalRepo.replaceSubgraphs({ id: proposal.proposal.id, proposalSubgraphs });
+      if (!replaced.ok) {
+        return {
+          response: {
+            code: replaced.error.code,
+            details: replaced.error.message,
+          },
+          breakingChanges: [],
+          nonBreakingChanges: [],
+          compositionErrors: [],
+          checkId: '',
+          lintWarnings: [],
+          lintErrors: [],
+          graphPruneWarnings: [],
+          graphPruneErrors: [],
+          compositionWarnings: [],
+          lintingSkipped: false,
+          graphPruningSkipped: false,
+          checkUrl: '',
+          composedSchemaBreakingChanges: [],
+        };
+      }
 
       await auditLogRepo.addAuditLog({
         organizationId: authContext.organizationId,
@@ -474,6 +500,7 @@ export function updateProposal(
         auditableDisplayName: proposal.proposal.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
+        agentName: authContext.agentName,
         actorType: auditActorType(authContext),
         targetNamespaceId: federatedGraph.namespaceId,
         targetNamespaceDisplayName: federatedGraph.namespace,
@@ -550,6 +577,7 @@ export function updateProposal(
           opts.webhookProxyUrl,
         ),
         webhookProxyUrl: opts.webhookProxyUrl,
+        reader: authContext.isFromHub ? authContext.rbac : undefined,
       });
 
       if (checkId) {

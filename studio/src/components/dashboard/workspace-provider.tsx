@@ -17,6 +17,8 @@ const DEFAULT_NAMESPACE_NAME = 'default';
 
 export interface WorkspaceContextType {
   isLoading: boolean;
+  hasFailed: boolean;
+  retry(): void;
   namespace: WorkspaceNamespace;
   namespaceByName: ReadonlyMap<string, WorkspaceNamespace>;
   setNamespace(namespace: string, applyParams: boolean): void;
@@ -26,7 +28,7 @@ export const WorkspaceContext = createContext<WorkspaceContextType | null>(null)
 
 export function WorkspaceProvider({ children }: React.PropsWithChildren) {
   const applyParams = useApplyParams();
-  const { data, isLoading } = useQuery(getWorkspace, {});
+  const { data, isLoading, isError, refetch } = useQuery(getWorkspace, {});
 
   // Initialize the namespace
   const { namespace: namespaceParam } = useParams<{ namespace: string }>();
@@ -110,6 +112,8 @@ export function WorkspaceProvider({ children }: React.PropsWithChildren) {
     <WorkspaceContext.Provider
       value={{
         isLoading,
+        hasFailed: isError && !data,
+        retry: refetch,
         namespace: currentNamespace,
         namespaceByName,
         setNamespace: setNamespaceCallback,

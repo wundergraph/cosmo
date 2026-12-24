@@ -6,6 +6,7 @@ import {
   PublishMonographResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { buildSchema } from '../../composition/composition.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -163,7 +164,7 @@ export function publishMonograph(
       mapperUpdater,
     );
 
-    const { deploymentErrors, compositionErrors, compositionWarnings, updatedFederatedGraphs } =
+    const { deploymentErrors, compositionErrors, compositionWarnings, updatedFederatedGraphs, subgraphChanged } =
       await new SubgraphRepository(logger, opts.db, authContext.organizationId).update(
         {
           targetId: subgraphs[0].targetId,
@@ -204,27 +205,27 @@ export function publishMonograph(
       // Best effort approach. This way of counting tokens is not accurate.
       subgraphSchemaSDL.length <= 10_000
     ) {
-      const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-      const feature = await orgRepo.getEffectiveFeature({
-        organizationId: authContext.organizationId,
-        featureId: 'ai',
-      });
+      try {
+        const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
+        const feature = await orgRepo.getEffectiveFeature({
+          organizationId: authContext.organizationId,
+          featureId: 'ai',
+        });
 
-      if (feature.enabled) {
-        try {
+        if (feature.enabled) {
           await opts.queues.readmeQueue.addJob({
             organizationId: authContext.organizationId,
             targetId: subgraphs[0].targetId,
             type: 'subgraph',
           });
-        } catch (e) {
-          logger.error(e, `Error adding job to subgraph readme queue`);
-          // Swallow error because this is not critical
         }
+      } catch (e) {
+        logger.error(e, `Error adding job to subgraph readme queue`);
+        // Swallow error because this is not critical
       }
     }
 
-    return flushMapperIntoResponse(mapperUpdater, {
+    const published = await flushMapperIntoResponse(mapperUpdater, {
       response: {
         code:
           compositionErrors.length > 0
@@ -237,5 +238,25 @@ export function publishMonograph(
       deploymentErrors,
       compositionWarnings,
     });
+
+    if (subgraphChanged) {
+      await new AuditLogRepository(opts.db).addAuditLog({
+        organizationId: authContext.organizationId,
+        organizationSlug: authContext.organizationSlug,
+        auditAction: 'monograph.updated',
+        action: 'updated',
+        actorId: authContext.userId,
+        auditableType: 'monograph',
+        auditableDisplayName: graph.name,
+        actorDisplayName: authContext.userDisplayName,
+        apiKeyName: authContext.apiKeyName,
+        agentName: authContext.agentName,
+        actorType: auditActorType(authContext),
+        targetNamespaceId: graph.namespaceId,
+        targetNamespaceDisplayName: graph.namespace,
+      });
+    }
+
+    return published;
   });
 }

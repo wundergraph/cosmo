@@ -17,6 +17,7 @@ import { SubmitHandler, useZodForm } from '@/hooks/use-form';
 import { captureOnboardingEvent } from '@/lib/track';
 import { cn } from '@/lib/utils';
 import { docsBaseURL } from '@/lib/constants';
+import { discoverHubUrl } from '@/lib/hub';
 import { OnboardingContainer } from './onboarding-container';
 import { Form, FormField, FormControl, FormItem, FormMessage, FormLabel, FormDescription } from '../ui/form';
 import { Input } from '../ui/input';
@@ -74,7 +75,7 @@ const DocumentationLinkItem = ({
 
 const HubPromoLink = () => (
   <a
-    href="https://hub.wundergraph.com/login?utm_source=cosmo&utm_content=onboarding&utm_medium=internal"
+    href={discoverHubUrl()}
     target="_blank"
     rel="noopener noreferrer"
     className="group block overflow-hidden rounded-md bg-gradient-to-r from-[hsla(271,91%,65%,1)] to-[hsla(330,81%,60%,1)] p-[1px] transition-all duration-300 ease-out hover:shadow-[0_0_24px_-4px_hsla(271,91%,65%,0.4)]"

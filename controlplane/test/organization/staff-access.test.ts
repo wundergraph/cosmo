@@ -9,6 +9,8 @@ import AccessTokenAuthenticator from '../../src/core/services/AccessTokenAuthent
 import ApiKeyAuthenticator from '../../src/core/services/ApiKeyAuthenticator.js';
 import { Authentication } from '../../src/core/services/Authentication.js';
 import GraphApiTokenAuthenticator from '../../src/core/services/GraphApiTokenAuthenticator.js';
+import type { HubAccess } from '../../src/core/services/HubAccess.js';
+import { HubGrantAuthenticator } from '../../src/core/services/HubGrantAuthenticator.js';
 import WebSessionAuthenticator from '../../src/core/services/WebSessionAuthenticator.js';
 import AuthUtils from '../../src/core/auth-utils.js';
 import { StaffAccess } from '../../src/core/services/StaffAccess.js';
@@ -146,6 +148,7 @@ function requestAuthenticatorFor(setup: Setup, user: TestUserData, staffAccessGr
     new NamespaceLoginMethodRepository(setup.server.db),
     new OrganizationLoginMethodRepository(setup.server.db),
     staffAccessFor(setup, staffAccessGroupId),
+    new HubGrantAuthenticator(setup.server.db, {} as HubAccess, undefined),
     setup.server.log,
   );
 }
@@ -623,6 +626,7 @@ describe('Staff access, with company A as the WunderGraph organization, which ow
         new NamespaceLoginMethodRepository(setup.server.db),
         new OrganizationLoginMethodRepository(setup.server.db),
         staffAccess,
+        new HubGrantAuthenticator(setup.server.db, {} as HubAccess, undefined),
         setup.server.log,
       );
 

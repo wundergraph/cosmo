@@ -71,6 +71,7 @@ export function createOrganizationWebhookConfig(
       auditableDisplayName: req.endpoint,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
+      agentName: authContext.agentName,
       actorType: auditActorType(authContext),
     });
 

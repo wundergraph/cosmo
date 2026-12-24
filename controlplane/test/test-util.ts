@@ -88,6 +88,8 @@ export const SetupTest = async function ({
   organizationId,
   enableSplitConfigLoadingByDefault = true,
   billingDefaultPlanId,
+  hasHub = false,
+  openaiApiKey,
 }: {
   dbname: string;
   chClient?: ClickHouseClient;
@@ -100,6 +102,8 @@ export const SetupTest = async function ({
   organizationId?: UUID;
   enableSplitConfigLoadingByDefault?: boolean;
   billingDefaultPlanId?: string;
+  hasHub?: boolean;
+  openaiApiKey?: string;
 }) {
   const log = pino();
   const databaseConnectionUrl = `postgresql://postgres:changeme@localhost:5432/${dbname}`;
@@ -172,6 +176,8 @@ export const SetupTest = async function ({
       keycloakClient,
       platformWebhooks,
       webBaseUrl,
+      hasHub,
+      openaiApiKey,
       slack: {
         clientID: '1',
         clientSecret: 'test',
