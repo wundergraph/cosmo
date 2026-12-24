@@ -304,7 +304,7 @@ func TestFetchOverlapParentMergeFailure(t *testing.T) {
 		require.Zero(t, tail.calls)
 		require.Zero(t, join.calls)
 		require.JSONEq(t, `{"items":[1],"parent":true}`, string(l.dataBuffer.Get().MarshalTo(nil)))
-		require.ErrorIs(t, l.subgraphErrors["source3"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source3"])
 		require.NoError(t, l.subgraphErrors["source5"])
 	})
 }
@@ -332,7 +332,7 @@ func TestFetchOverlapChildMergeFailure(t *testing.T) {
 		tree := Sequence(first, Parallel(Sequence(bad, overlapNode(4, tail, 3)), overlapNode(5, slow, 1, 2)))
 		tree.PlanFetchOverlap()
 		require.EqualError(t, l.ResolveFetchNode(tree), "unable to merge results from subgraph source3: differing array lengths")
-		require.ErrorIs(t, l.subgraphErrors["source5"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source5"])
 		require.NoError(t, l.ctx.Context().Err())
 		require.Zero(t, tail.calls)
 		require.JSONEq(t, `{"items":[1],"a":1,"b":2}`, string(l.dataBuffer.Get().MarshalTo(nil)))
@@ -386,7 +386,7 @@ func TestFetchOverlapHeadPreparationError(t *testing.T) {
 		require.EqualError(t, l.ResolveFetchNode(tree), "InputTemplate.Render: cannot resolve variable of kind: 99")
 		require.Zero(t, unused.calls)
 		require.NoError(t, l.ctx.Context().Err())
-		require.ErrorIs(t, l.subgraphErrors["source2"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source2"])
 	})
 }
 
@@ -424,7 +424,7 @@ func TestFetchOverlapDrainsOnPreparationPanic(t *testing.T) {
 		})
 		require.Equal(t, int32(2), stopped.Load())
 		require.NoError(t, l.ctx.Context().Err())
-		require.ErrorIs(t, l.subgraphErrors["source2"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source2"])
 		require.NoError(t, l.subgraphErrors["source3"])
 	})
 }
@@ -540,7 +540,7 @@ func TestFetchOverlapJoinAfterPreparationPanic(t *testing.T) {
 		require.Equal(t, io.ErrUnexpectedEOF, <-unwound)
 		require.NoError(t, l.ctx.Context().Err())
 		require.NoError(t, l.subgraphErrors["source3"])
-		require.ErrorIs(t, l.subgraphErrors["source4"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source4"])
 		require.JSONEq(t, `{"a":1,"b":2}`, string(l.dataBuffer.Get().MarshalTo(nil)))
 	})
 }
@@ -571,7 +571,7 @@ func TestFetchOverlapQueuedChildFailure(t *testing.T) {
 		require.Empty(t, done)
 		close(release)
 		require.EqualError(t, <-done, "unable to merge results from subgraph source2: differing array lengths")
-		require.ErrorIs(t, l.subgraphErrors["source3"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source3"])
 		require.NoError(t, l.ctx.Context().Err())
 		require.Equal(t, `{"items":[1]}`, string(l.dataBuffer.Get().MarshalTo(nil)))
 	})
@@ -611,7 +611,7 @@ func TestFetchOverlapDrainsParentsOnPreparationPanic(t *testing.T) {
 		require.Empty(t, unwound)
 		close(release)
 		require.Equal(t, io.ErrUnexpectedEOF, <-unwound)
-		require.ErrorIs(t, l.subgraphErrors["source1"], context.Canceled)
+		require.NoError(t, l.subgraphErrors["source1"])
 		require.NoError(t, l.ctx.Context().Err())
 		require.Zero(t, child.calls)
 	})

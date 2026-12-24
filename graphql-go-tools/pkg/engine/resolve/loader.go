@@ -644,6 +644,14 @@ func (t *parallelTask) release() error {
 	return err
 }
 
+func (l *Loader) newParallelScope() *parallelScope {
+	ctx, cancel := context.WithCancel(l.ctx.ctx)
+	return &parallelScope{ctx: ctx, cancel: func() {
+		l.siblingsCanceled.Store(true)
+		cancel()
+	}}
+}
+
 func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) error {
 	if node == nil {
 		return nil
@@ -660,11 +668,7 @@ func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) err
 		if scope == nil {
 			// Only failures cancel the group. After success, hooks and sources
 			// may keep their contexts until the request ends.
-			ctx, cancel := context.WithCancel(l.ctx.ctx)
-			scope = &parallelScope{ctx: ctx, cancel: func() {
-				l.siblingsCanceled.Store(true)
-				cancel()
-			}}
+			scope = l.newParallelScope()
 			// Only the outer group has exclusive use of the loader's join.
 			// Nested groups must still wait independently.
 			if l.workerPool != nil {

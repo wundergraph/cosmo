@@ -1,7 +1,6 @@
 package resolve
 
 import (
-	"context"
 	"sync"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -130,8 +129,7 @@ func (t *parallelTask) resolveEarly() error {
 
 func (l *Loader) resolveOverlapping(first *FetchTreeNode) (err error) {
 	plan := first.overlap
-	ctx, cancel := context.WithCancel(l.ctx.ctx)
-	scope := &parallelScope{ctx: ctx, cancel: cancel}
+	scope := l.newParallelScope()
 	// If the groups run back to back, reuse the drained completion channel.
 	parents := make(chan *parallelTask, max(len(first.ChildNodes), len(plan.next.ChildNodes)))
 	var barrier *mergeBarrier
@@ -140,7 +138,7 @@ func (l *Loader) resolveOverlapping(first *FetchTreeNode) (err error) {
 	defer func() {
 		// Preparation may unwind before all parents are drained.
 		if barrier != nil && !barrier.allow {
-			cancel()
+			scope.cancel()
 		}
 		for range pending {
 			_ = (<-parents).release()
