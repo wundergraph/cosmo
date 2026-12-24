@@ -1733,7 +1733,11 @@ func (o *OperationKit) ValidateOperationVariables(skipLoader bool, remapVariable
 		// this is useful to return a query plan without having to provide variables
 		return nil
 	}
-	err := o.kit.variablesValidator.ValidateWithRemap(o.kit.doc, o.operationProcessor.executor.ClientSchema, o.kit.doc.Input.Variables, remapVariables)
+	validate := o.kit.variablesValidator.ValidateWithRemap
+	if o.validated {
+		validate = o.kit.variablesValidator.ValidateNormalizedWithRemap
+	}
+	err := validate(o.kit.doc, o.operationProcessor.executor.ClientSchema, o.kit.doc.Input.Variables, remapVariables)
 	if err != nil {
 		var invalidVarErr *variablesvalidation.InvalidVariableError
 		if errors.As(err, &invalidVarErr) {
