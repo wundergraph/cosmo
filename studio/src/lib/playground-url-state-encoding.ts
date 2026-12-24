@@ -3,8 +3,7 @@
  */
 import { compressToEncodedURIComponent } from 'lz-string';
 import { PlaygroundUrlState, ShareOptionId, TabState } from '../components/playground/types';
-import { hideScriptsSharing, PLAYGROUND_STATE_QUERY_PARAM } from './constants';
-import { getPreFlightScript, getScriptTabState } from './playground-storage';
+import { PLAYGROUND_STATE_QUERY_PARAM } from './constants';
 
 /**
  * Helper which generates the state to share based on the selected options
@@ -13,7 +12,7 @@ export const buildStateToShare = (
   selectedOptions: Record<ShareOptionId, boolean>,
   currentTab: TabState,
 ): PlaygroundUrlState => {
-  const { query, variables, headers, id } = currentTab;
+  const { query, variables, headers } = currentTab;
 
   const stateToShare: PlaygroundUrlState = {
     // Always include operation
@@ -26,24 +25,6 @@ export const buildStateToShare = (
 
   if (selectedOptions.headers && headers !== null) {
     stateToShare.headers = headers;
-  }
-
-  // todo: [ENG-7093] when adding the pre-flight, pre-operation and post-operation options,
-  // remove this !hideScriptsSharing check.
-  // Instead of using playground-storage, make sure we instead rely on useLocalStorage here
-  if (!hideScriptsSharing) {
-    if (selectedOptions.preFlight) {
-      const preFlight = getPreFlightScript();
-      if (preFlight) stateToShare.preFlight = preFlight;
-    }
-
-    if (selectedOptions.preOperation && id) {
-      stateToShare.preOperation = getScriptTabState(id, 'pre-operation');
-    }
-
-    if (selectedOptions.postOperation && id) {
-      stateToShare.postOperation = getScriptTabState(id, 'post-operation');
-    }
   }
 
   if (process.env.NODE_ENV === 'development') {
