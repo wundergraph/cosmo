@@ -17,6 +17,7 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/postprocess"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 
+	graphqlmetricsv1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
 	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
 	"github.com/wundergraph/cosmo/router/pkg/slowplancache"
 )
@@ -34,6 +35,14 @@ type planWithMetaData struct {
 	planningDuration      time.Duration
 	estimatedBytes        int64
 	usageCompiled         bool
+	graphQLUsage          atomic.Pointer[usageTemplate]
+	prometheusUsage       atomic.Pointer[graphqlmetricsv1.SchemaUsageInfo]
+}
+
+// keepsUsageRecords reports whether requests can share usage records. The field usage of a plan
+// with conditions differs per request, and the size of a plan doesn't include the records.
+func (p *planWithMetaData) keepsUsageRecords() bool {
+	return p != nil && p.estimatedBytes == 0 && !p.compactTypeFieldUsage.HasConditions()
 }
 
 type OperationPlanner struct {
@@ -284,8 +293,7 @@ type PlanOptions struct {
 func (p *OperationPlanner) applyUsageInfo(opContext *operationContext, prepared *planWithMetaData) {
 	opContext.compactTypeFieldUsage = prepared.compactTypeFieldUsage
 	if prepared.staticUsage != nil {
-		opContext.argumentUsageInfo = prepared.staticUsage.EvaluateArgumentUsage(opContext.variables, opContext.remapVariables)
-		opContext.inputUsageInfo = prepared.staticUsage.EvaluateInputUsage(p.executor.RouterSchema, opContext.variables, opContext.remapVariables)
+		opContext.argumentUsageInfo, opContext.inputUsageInfo = prepared.staticUsage.EvaluateSharedUsage(p.executor.RouterSchema, opContext.variables, opContext.remapVariables)
 	}
 }
 
