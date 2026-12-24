@@ -97,7 +97,8 @@ func (rs *RouterSupervisor) createRouter() error {
 
 func (rs *RouterSupervisor) startRouter() error {
 	if err := rs.router.Start(rs.routerCtx); err != nil {
-		return err
+		// The access log writer already belongs to this router during startup.
+		return errors.Join(err, rs.stopRouter(false))
 	}
 
 	return nil
@@ -118,11 +119,15 @@ func (rs *RouterSupervisor) stopRouter(shutdown bool) error {
 		rs.router.drain(shutdownCtx, drainPeriod)
 	}
 
-	if err := rs.router.Shutdown(shutdownCtx); err != nil {
+	defer rs.routerCancel()
+	shutdownErr, accessLogErr := rs.router.shutdownRouter(shutdownCtx)
+	if !shutdown && accessLogErr != nil {
+		rs.logger.Warn("Failed to flush access logs", zap.Error(accessLogErr))
+		accessLogErr = nil
+	}
+	if err := errors.Join(shutdownErr, accessLogErr); err != nil {
 		return fmt.Errorf("failed to shutdown router gracefully: %w", err)
 	}
-
-	rs.routerCancel()
 
 	return nil
 }
