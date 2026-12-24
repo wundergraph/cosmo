@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 
 	"github.com/wundergraph/cosmo/router/pkg/otel"
 
@@ -18,7 +19,6 @@ import (
 // We maintain two providers, one for OTEL and one for Prometheus.
 type ConnectionMetricProvider interface {
 	MeasureConnectionAcquireDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
-	MeasureMaxConnections(ctx context.Context, count int64, opts ...otelmetric.RecordOption)
 	MeasureDNSLookupDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
 	MeasureTCPConnectDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
 	MeasureTLSHandshakeDuration(ctx context.Context, duration float64, opts ...otelmetric.RecordOption)
@@ -42,7 +42,13 @@ type ConnectionMetricStore interface {
 	Shutdown(ctx context.Context) error
 }
 
+type connectionLimit struct {
+	count  int64
+	labels otelmetric.ObserveOption
+}
+
 type ConnectionMetrics struct {
+	limits         atomic.Pointer[[]connectionLimit]
 	baseAttributes []attribute.KeyValue
 	logger         *zap.Logger
 
@@ -58,14 +64,14 @@ func NewConnectionMetricStore(
 	connectionPoolStats *ConnectionPoolStats,
 ) (*ConnectionMetrics, error) {
 	connMetrics := &ConnectionMetrics{
-		baseAttributes:        baseAttributes,
+		baseAttributes:        slices.Clone(baseAttributes),
 		logger:                logger,
 		otlpConnectionMetrics: &noopConnectionMetricProvider{},
 		promConnectionMetrics: &noopConnectionMetricProvider{},
 	}
 
 	if metricsConfig.OpenTelemetry.ConnectionStats || metricsConfig.OpenTelemetry.NetworkStats {
-		otlpMetrics, err := newOtlpConnectionMetrics(logger, otelProvider, connectionPoolStats, baseAttributes, metricsConfig.OpenTelemetry.NetworkStats)
+		otlpMetrics, err := newOtlpConnectionMetrics(logger, otelProvider, connectionPoolStats, connMetrics, metricsConfig.OpenTelemetry.NetworkStats)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create otlp connection metrics: %w", err)
 		}
@@ -73,7 +79,7 @@ func NewConnectionMetricStore(
 	}
 
 	if metricsConfig.Prometheus.ConnectionStats || metricsConfig.Prometheus.NetworkStats {
-		promMetrics, err := newPromConnectionMetrics(logger, promProvider, connectionPoolStats, baseAttributes, metricsConfig.Prometheus.NetworkStats)
+		promMetrics, err := newPromConnectionMetrics(logger, promProvider, connectionPoolStats, connMetrics, metricsConfig.Prometheus.NetworkStats)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create prometheus connection metrics: %w", err)
 		}
@@ -83,17 +89,39 @@ func NewConnectionMetricStore(
 	return connMetrics, nil
 }
 
-// RecordMaxConnections records the configured per-subgraph connection ceiling.
-// Must be called on every graph server build.
-func (c *ConnectionMetrics) RecordMaxConnections(ctx context.Context, connectionPoolStats *ConnectionPoolStats) {
-	for subgraph, maxConns := range connectionPoolStats.GetMaxConnsPerSubgraph() {
+// RecordMaxConnections replaces all connection limits for the current graph.
+// Prepare the labels once so both exporters see complete snapshots on reload.
+func (c *ConnectionMetrics) RecordMaxConnections(counts map[string]int64) {
+	limits := make([]connectionLimit, 0, len(counts))
+	for subgraph, count := range counts {
+		if count <= 0 {
+			continue
+		}
 		attrs := make([]attribute.KeyValue, 0, 1)
 		if subgraph != "" {
 			attrs = append(attrs, otel.WgSubgraphName.String(subgraph))
 		}
-		opts := c.recordOpts(attrs)
-		c.otlpConnectionMetrics.MeasureMaxConnections(ctx, maxConns, opts)
-		c.promConnectionMetrics.MeasureMaxConnections(ctx, maxConns, opts)
+		limits = append(limits, connectionLimit{count, c.recordOpts(attrs)})
+	}
+	c.limits.Store(&limits)
+}
+
+func (c *ConnectionMetrics) observeConnections(stats *ConnectionPoolStats, instruments *connectionInstruments) otelmetric.Callback {
+	return func(_ context.Context, o otelmetric.Observer) error {
+		if limits := c.limits.Load(); limits != nil {
+			for _, limit := range *limits {
+				o.ObserveInt64(instruments.maxConnections, limit.count, limit.labels)
+			}
+		}
+
+		for key, activeConnections := range stats.GetStats() {
+			attrs := otel.GetServerAttributes(key.Host)
+			if key.Subgraph != "" {
+				attrs = append(attrs, otel.WgSubgraphName.String(key.Subgraph))
+			}
+			o.ObserveInt64(instruments.connectionsActive, activeConnections, c.recordOpts(attrs))
+		}
+		return nil
 	}
 }
 
@@ -145,7 +173,7 @@ func (c *ConnectionMetrics) MeasureTimeToLastByte(ctx context.Context, duration 
 	c.promConnectionMetrics.MeasureTimeToLastByte(ctx, duration, opts)
 }
 
-func (c *ConnectionMetrics) recordOpts(attrs []attribute.KeyValue) otelmetric.RecordOption {
+func (c *ConnectionMetrics) recordOpts(attrs []attribute.KeyValue) otelmetric.MeasurementOption {
 	return otelmetric.WithAttributes(append(slices.Clone(c.baseAttributes), attrs...)...)
 }
 

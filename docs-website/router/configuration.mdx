@@ -1822,7 +1822,7 @@ These rules apply to requests being made from the Router to all Subgraphs.
 |                      | keep_alive_idle_timeout   | <Icon icon="square" />                        |                                                                                     | 90s           |
 |                      | keep_alive_probe_interval | <Icon icon="square" />                        |                                                                                     | 30s           |
 |                      | max_idle_conns            | <Icon icon="square" />                        |                                                                                     | 1024          |
-|                      | max_conns_per_host        | <Icon icon="square" />                        |                                                                                     | 100           |
+|                      | max_conns_per_host        | <Icon icon="square" />                        | Maximum connections to each host. Set to `0` for unlimited connections. | 100           |
 |                      | max_idle_conns_per_host   | <Icon icon="square" />                        |                                                                                     | 20            |
 
 ### Subgraph specific request rules
@@ -1838,7 +1838,7 @@ In addition to the general traffic shaping rules, we also allow users to set sub
 |                      | keep_alive_idle_timeout   | <Icon icon="square" /> |             | 90s           |
 |                      | keep_alive_probe_interval | <Icon icon="square" /> |             | 30s           |
 |                      | max_idle_conns            | <Icon icon="square" /> |             | 1024          |
-|                      | max_conns_per_host        | <Icon icon="square" /> |             | 100           |
+|                      | max_conns_per_host        | <Icon icon="square" /> | A positive value sets a limit for this subgraph. Set to `0` to remove the limit. | 100           |
 |                      | max_idle_conns_per_host   | <Icon icon="square" /> |             | 20            |
 
 ### Circuit Breaker

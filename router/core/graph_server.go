@@ -273,8 +273,7 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 		}
 	}
 
-	// Created here so the transports above have seeded the max connection counts.
-	connStore, err := r.connectionMetricStore(routerCtx, traceDialer)
+	connStore, err := r.connectionMetricStore(traceDialer)
 	if err != nil {
 		return nil, err
 	}
@@ -482,6 +481,17 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 	httpRouter.Get(s.readinessCheckPath, r.healthcheck.Readiness())
 
 	s.mux = httpRouter
+
+	// Only a successful build may replace the limits. Include transports
+	// created for subgraph TLS overrides that inherit the global limit.
+	if s.connectionMetrics != nil {
+		limits := make(map[string]int64, len(subgraphTransports)+1)
+		limits[""] = int64(baseTransport.MaxConnsPerHost)
+		for name, transport := range subgraphTransports {
+			limits[name] = int64(transport.MaxConnsPerHost)
+		}
+		s.connectionMetrics.RecordMaxConnections(limits)
+	}
 
 	// commitReusedMuxes MUST be the last call before returning success. If any
 	// step above returns early with an error, the previous server's muxes stay

@@ -243,7 +243,7 @@ telemetry:
 
 #### Metrics
 
-* `router_http_client_max_connections`: Static configuration values with the maximum connections allowed per host with a subgraph dimension.
+* `router_http_client_max_connections`: The configured maximum of connections per host ([`max_conns_per_host`](/router/configuration#traffic-shaping)). A subgraph with its own transport settings has a subgraph dimension. Only limits that exist are reported: a value of `0` means unlimited and has no series, and the series of a removed limit disappears after the next configuration reload.
 
 * `router_http_client_active_connections`: The number of currently active connections, grouped by both subgraph and host. A connection is considered active once it has completed DNS resolution, TLS handshake, and dialing. While it's less common, multiple subgraphs can share the same host, which is why both dimensions are included.
 

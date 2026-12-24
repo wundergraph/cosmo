@@ -116,13 +116,13 @@ func (h *PromMetricStore) SetCircuitBreakerState(ctx context.Context, state bool
 }
 
 func (h *PromMetricStore) MeasureRequestSize(ctx context.Context, contentLength int64, opts ...otelmetric.AddOption) {
-	if c, ok := h.measurements.counters[RequestContentLengthCounter]; ok {
+	if c, ok := h.measurements.counters[RequestContentLengthCounter]; ok && contentLength >= 0 {
 		c.Add(ctx, contentLength, opts...)
 	}
 }
 
 func (h *PromMetricStore) MeasureResponseSize(ctx context.Context, size int64, opts ...otelmetric.AddOption) {
-	if c, ok := h.measurements.counters[ResponseContentLengthCounter]; ok {
+	if c, ok := h.measurements.counters[ResponseContentLengthCounter]; ok && size >= 0 {
 		c.Add(ctx, size, opts...)
 	}
 }
@@ -152,7 +152,7 @@ func (h *PromMetricStore) MeasureResolverAcquireDuration(ctx context.Context, du
 }
 
 func (h *PromMetricStore) MeasureSchemaFieldUsage(ctx context.Context, schemaUsage int64, opts ...otelmetric.AddOption) {
-	if c, ok := h.measurements.counters[SchemaFieldUsageCounter]; ok {
+	if c, ok := h.measurements.counters[SchemaFieldUsageCounter]; ok && schemaUsage >= 0 {
 		c.Add(ctx, schemaUsage, opts...)
 	}
 }
