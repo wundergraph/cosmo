@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -244,4 +245,37 @@ func TestPreparedOperationWithADeferredParse(t *testing.T) {
 		require.Equal(t, "Second", p.name)
 		require.Equal(t, map[string]string{"a": "id", "b": "count"}, p.remapped.remapVariables)
 	}
+}
+
+func TestPreparedOperationDecodesChangingInputsOnce(t *testing.T) {
+	server := newReplayServer(t, catalogSchema, true)
+	h := server.h
+	configureCatalog(t, h, http.DefaultClient)
+	in := replayInput{subject: "user", body: operationBody(stockQuery, `{"id":"one"}`)}
+	for range 3 {
+		require.Empty(t, server.replay(t, in).err)
+	}
+	p := preparedFor(t, h, in)
+	require.NotNil(t, p)
+	in.body = operationBody(stockQuery, `{"id":"two"}`)
+	s := handlerScope{h: h, r: in.request(t), body: []byte(in.body), requestContext: &requestContext{operation: &operationContext{}}}
+	entry, _, raw := s.lookupPreparedBody()
+	func() {
+		kit := NewOperationKit(h.operationProcessor)
+		defer kit.Free()
+		require.NoError(t, s.unmarshalOperation(kit, entry, raw))
+		require.NotNil(t, kit.requestVariables)
+		require.NoError(t, s.setRequestVariables(kit))
+		require.Same(t, kit.requestVariables, s.requestContext.operation.variables)
+		// A module can edit the shared value, so directives never look at it.
+		require.Nil(t, kit.parsedOperation.Variables)
+		clear(s.body)
+		require.Equal(t, `{"id":"two"}`, string(kit.parsedOperation.Request.Variables))
+		require.Equal(t, "two", string(kit.requestVariables.GetStringBytes("id")))
+	}()
+	in.body = operationBody(stockQuery, `{"id":`+strings.Repeat("[", 512)+strings.Repeat("]", 512)+"}")
+	ordinary := newReplayServer(t, catalogSchema, false)
+	want := ordinary.replay(t, in)
+	require.NotEmpty(t, want.err)
+	require.Equal(t, want, server.replay(t, in))
 }

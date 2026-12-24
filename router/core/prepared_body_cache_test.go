@@ -596,7 +596,7 @@ func TestPreparedBodyChangingVariables(t *testing.T) {
 	require.NoError(t, s.unmarshalOperation(kit, entry, raw))
 	clear(s.body)
 	require.Equal(t, `{"id":1}`, string(kit.parsedOperation.Request.Variables))
-	require.Equal(t, "1", kit.parsedOperation.Variables.Get("id").String())
+	require.Equal(t, "1", kit.requestVariables.Get("id").String())
 	require.Equal(t, "Second", kit.parsedOperation.Request.OperationName)
 	require.Equal(t, entry.query, kit.parsedOperation.Request.Query)
 

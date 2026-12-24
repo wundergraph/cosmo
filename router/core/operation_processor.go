@@ -219,6 +219,7 @@ type OperationCache struct {
 // It must be created for each request and freed after the request is done.
 type OperationKit struct {
 	preparedVariables        string // the variables of an exact body match
+	requestVariables         *fastjson.Value
 	prepared                 *preparedOperation
 	cache                    *OperationCache
 	operationDefinitionRef   int
