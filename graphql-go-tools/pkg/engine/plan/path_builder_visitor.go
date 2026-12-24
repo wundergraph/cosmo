@@ -124,6 +124,8 @@ type objectFetchConfiguration struct {
 	rootFieldRefs      [][]int
 	operationType      ast.OperationType
 	deferID            int
+	// mutationRootFieldRef is the root field of a mutation that the fetch belongs to, ast.InvalidRef in other operations.
+	mutationRootFieldRef int
 }
 
 type currentFieldInfo struct {
@@ -872,10 +874,9 @@ func (c *pathBuilderVisitor) planWithExistingPlanners(field *currentFieldInfo) (
 		mutRootRef = c.currentMutationRootFieldRef()
 	}
 	for plannerIdx, plannerConfig := range c.planners {
-		if mutRootRef != ast.InvalidRef && slices.Contains(c.mutationRootFieldPlanners, plannerIdx) {
-			if ofc := plannerConfig.ObjectFetchConfiguration(); ofc != nil && ofc.fieldRef != mutRootRef {
-				continue
-			}
+		// Two root fields with the same response key and different conditions run at different times, and so do the fetches below them.
+		if mutRootRef != ast.InvalidRef && plannerConfig.ObjectFetchConfiguration().mutationRootFieldRef != mutRootRef {
+			continue
 		}
 		dsConfiguration := plannerConfig.DataSourceConfiguration()
 		planningBehaviour := dsConfiguration.PlanningBehavior()
@@ -1135,9 +1136,12 @@ func (c *pathBuilderVisitor) addNewPlanner(field *currentFieldInfo, isMutationRo
 		sourceName:         field.ds.Name(),
 		operationType:      c.resolveRootFieldOperationType(field.typeName),
 		filter:             c.resolveSubscriptionFilterCondition(field.typeName, field.fieldName),
+
+		mutationRootFieldRef: c.currentMutationRootFieldRef(),
 	}
 
 	if isMutationRoot {
+		fetchConfiguration.mutationRootFieldRef = field.fieldRef
 		nextPlannerId := len(c.planners)
 
 		if len(c.mutationRootFieldPlanners) > 0 {
