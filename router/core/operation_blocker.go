@@ -18,6 +18,7 @@ var (
 )
 
 type OperationBlocker struct {
+	hasBlockingRules   bool
 	blockMutations     BlockMutationOptions
 	blockSubscriptions BlockSubscriptionOptions
 	blockNonPersisted  BlockNonPersistedOptions
@@ -67,6 +68,7 @@ type OperationBlockerOptions struct {
 
 func NewOperationBlocker(opts *OperationBlockerOptions) (*OperationBlocker, error) {
 	ob := &OperationBlocker{
+		hasBlockingRules:   opts.BlockMutations.Enabled || opts.BlockSubscriptions.Enabled || opts.BlockNonPersisted.Enabled || opts.BlockPersisted.Enabled,
 		blockMutations:     opts.BlockMutations,
 		blockSubscriptions: opts.BlockSubscriptions,
 		blockNonPersisted:  opts.BlockNonPersisted,
@@ -120,14 +122,22 @@ func (o *OperationBlocker) compileExpressions(exprManager *expr.Manager) error {
 	return nil
 }
 
-func (o *OperationBlocker) OperationIsBlocked(requestLogger *zap.Logger, exprContext expr.Context, operation *ParsedOperation) error {
+func (o *OperationBlocker) OperationIsBlocked(requestLogger *zap.Logger, exprContext *expr.Context, operation *ParsedOperation) error {
+	if !o.hasBlockingRules {
+		return nil
+	}
+	return o.checkBlocked(requestLogger, exprContext, operation)
+}
+
+// Only copy the expression context when a matching rule has a condition to evaluate.
+func (o *OperationBlocker) checkBlocked(requestLogger *zap.Logger, exprContext *expr.Context, operation *ParsedOperation) error {
 	if !operation.IsPersistedOperation && o.blockNonPersisted.Enabled {
 		// Block all non-persisted operations when no expression is provided
 		if o.nonPersistedExpr == nil {
 			return ErrNonPersistedOperationBlocked
 		}
 
-		ok, err := expr.ResolveBoolExpression(o.nonPersistedExpr, exprContext)
+		ok, err := expr.ResolveBoolExpression(o.nonPersistedExpr, *exprContext)
 		if err != nil {
 			requestLogger.Error("failed to resolve non-persisted block expression", zap.Error(err))
 			return ErrNonPersistedOperationBlocked
@@ -144,7 +154,7 @@ func (o *OperationBlocker) OperationIsBlocked(requestLogger *zap.Logger, exprCon
 			return ErrPersistedOperationBlocked
 		}
 
-		ok, err := expr.ResolveBoolExpression(o.persistedExpr, exprContext)
+		ok, err := expr.ResolveBoolExpression(o.persistedExpr, *exprContext)
 		if err != nil {
 			requestLogger.Error("failed to resolve persisted block expression", zap.Error(err))
 			return ErrPersistedOperationBlocked
@@ -164,7 +174,7 @@ func (o *OperationBlocker) OperationIsBlocked(requestLogger *zap.Logger, exprCon
 				return ErrMutationOperationBlocked
 			}
 
-			ok, err := expr.ResolveBoolExpression(o.mutationExpr, exprContext)
+			ok, err := expr.ResolveBoolExpression(o.mutationExpr, *exprContext)
 			if err != nil {
 				requestLogger.Error("failed to resolve mutation block expression", zap.Error(err))
 				return ErrMutationOperationBlocked
@@ -182,7 +192,7 @@ func (o *OperationBlocker) OperationIsBlocked(requestLogger *zap.Logger, exprCon
 				return ErrSubscriptionOperationBlocked
 			}
 
-			ok, err := expr.ResolveBoolExpression(o.subscriptionExpr, exprContext)
+			ok, err := expr.ResolveBoolExpression(o.subscriptionExpr, *exprContext)
 			if err != nil {
 				requestLogger.Error("failed to resolve subscription block expression", zap.Error(err))
 				return ErrSubscriptionOperationBlocked

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sync/semaphore"
 )
@@ -18,7 +19,8 @@ type PlaygroundOptions struct {
 
 type Playground struct {
 	next          http.Handler
-	opts          *PlaygroundOptions
+	opts          PlaygroundOptions
+	initOnce      sync.Once
 	templateBytes []byte
 	sem           *semaphore.Weighted
 }
@@ -33,32 +35,41 @@ func NewPlayground(opts *PlaygroundOptions) func(http.Handler) http.Handler {
 		if limit == 0 {
 			limit = defaultLimitUsage
 		}
-		p := &Playground{
+		return &Playground{
 			next: next,
-			opts: opts,
+			opts: *opts,
 			sem:  semaphore.NewWeighted(limit),
 		}
-		p.initPlayground()
-		return p
 	}
 }
 
 func (p *Playground) initPlayground() {
 	tpl := strings.ReplaceAll(p.opts.Html, "{{graphqlURL}}", p.opts.GraphqlURL)
 	tpl = strings.ReplaceAll(tpl, "{{playgroundPath}}", p.opts.PlaygroundPath)
-	play := []byte(tpl)
-	p.templateBytes = play
+	p.templateBytes = []byte(tpl)
+}
+
+func acceptsTextHTML(accept string) bool {
+	const html = "text/html"
+	for i := 0; i+len(html) <= len(accept); i++ {
+		if (accept[i] == 't' || accept[i] == 'T') && strings.EqualFold(accept[i:i+len(html)], html) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Playground) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Only serve the playground if the request is for text/html
 	// if not, just pass through to the next handler
-	if !strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+	if !acceptsTextHTML(r.Header.Get("Accept")) {
 		if p.next != nil {
 			p.next.ServeHTTP(w, r)
 		}
 		return
 	}
+
+	p.initOnce.Do(p.initPlayground)
 
 	if err := p.sem.Acquire(r.Context(), 1); err != nil {
 		http.Error(w, "Too many requests", http.StatusTooManyRequests)

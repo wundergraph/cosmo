@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/buger/jsonparser"
@@ -147,8 +148,8 @@ type OperationProcessor struct {
 	persistedOperationClient *persistedoperation.Client
 	operationCache           *OperationCache
 	caches                   *OperationCaches
-	parseKits                map[int]*parseKit
-	parseKitSemaphore        chan int
+	parseKits                sync.Pool
+	parseKitSemaphore        chan struct{}
 	introspectionEnabled     bool
 	parseKitOptions          *parseKitOptions
 	complexityLimits         *config.ComplexityLimits
@@ -157,9 +158,16 @@ type OperationProcessor struct {
 	operationNameLengthLimit int
 }
 
+// Only directive-free documents qualify, so the normalization key for an
+// exact match is independent of request variables.
+type parseMemo struct {
+	query, name, operationType string
+}
+
 // parseKit is a helper struct to parse, normalize and validate operations
 type parseKit struct {
-	i             int
+	recentParses  [8]parseMemo
+	nextParse     int
 	numOperations int
 	parser        *astparser.Parser
 	doc           *ast.Document
@@ -213,6 +221,13 @@ type OperationKit struct {
 	kit                      *parseKit
 	parsedOperation          *ParsedOperation
 	introspectionEnabled     bool
+	pooled                   bool
+	validated                bool
+	rememberParse            bool
+	reusedParse              bool
+	deferIntermediateParse   bool
+	pendingParse             bool
+	variableProgram          *atomic.Pointer[variableProgram]
 
 	// pendingNormalizationCacheEntry holds the normalization cache entry of a non-persisted
 	// operation until ValidateOperation passes. A document that fails validation must not
@@ -225,6 +240,10 @@ type OperationKit struct {
 	// every persisted operation lookup, cache key and variable metadata check in
 	// this request must read this snapshot instead of the live store.
 	persistedOperationManifest *operationmanifest.Manifest
+
+	// persistedOperationKeyHasName is set when the persisted operation was found under the key
+	// with the operation name. Such a request doesn't parse, so numOperations doesn't tell.
+	persistedOperationKeyHasName bool
 }
 
 type GraphQLRequest struct {
@@ -268,6 +287,7 @@ func NewOperationKit(processor *OperationProcessor) *OperationKit {
 	return &OperationKit{
 		operationProcessor:     processor,
 		kit:                    processor.getKit(),
+		pooled:                 true,
 		operationDefinitionRef: -1,
 		cache:                  processor.operationCache,
 		parsedOperation:        &ParsedOperation{},
@@ -281,7 +301,7 @@ func NewOperationKit(processor *OperationProcessor) *OperationKit {
 func NewIndependentOperationKit(processor *OperationProcessor) *OperationKit {
 	return &OperationKit{
 		operationProcessor:     processor,
-		kit:                    createParseKit(0, processor.parseKitOptions),
+		kit:                    createParseKit(processor.parseKitOptions),
 		operationDefinitionRef: -1,
 		cache:                  processor.operationCache,
 		parsedOperation:        &ParsedOperation{},
@@ -293,7 +313,11 @@ func NewIndependentOperationKit(processor *OperationProcessor) *OperationKit {
 
 // Free releases the resources used by the OperationKit
 func (o *OperationKit) Free() {
-	o.operationProcessor.freeKit(o.kit)
+	if o.pooled {
+		o.operationProcessor.freeKit(o.kit)
+		o.pooled = false
+	}
+	o.kit = nil
 }
 
 // UnmarshalOperationFromURL loads the operation from the URL and unmarshal it into the ParsedOperation
@@ -522,6 +546,7 @@ func (o *OperationKit) FetchPersistedOperation(ctx context.Context, clientInfo *
 		}
 	}
 	if fromCache {
+		o.persistedOperationKeyHasName = includeOperationName
 		if fromCacheHasTTL, _ := o.persistedOperationCacheKeyHasTtl(clientInfo.Name, includeOperationName); fromCacheHasTTL {
 			if err := o.renewAPQTTL(ctx); err != nil {
 				return false, false, err
@@ -664,6 +689,32 @@ func (o *OperationKit) isOperationNameLengthLimitExceeded(operationName string) 
 		return false
 	}
 	return len(operationName) > o.operationProcessor.operationNameLengthLimit
+}
+
+// HTTP identification only needs the selected name and type. The parser
+// belongs to one processor, so its limits are the same as on the first parse.
+func (o *OperationKit) parseForNormalization() error {
+	if o.parsedOperation.IsPersistedOperation || o.cache == nil || o.cache.normalizationCache == nil {
+		return o.Parse()
+	}
+	o.deferIntermediateParse = true
+	req := &o.parsedOperation.Request
+	if req.OperationName == "" || len(req.Query)+len(req.OperationName) > 4096 {
+		return o.Parse()
+	}
+	for i := range o.kit.recentParses {
+		last := &o.kit.recentParses[i]
+		if req.OperationName == last.name && req.Query == last.query {
+			o.parsedOperation.Type = last.operationType
+			o.reusedParse = true
+			return nil
+		}
+	}
+	if err := o.Parse(); err != nil {
+		return err
+	}
+	o.rememberParse = len(o.kit.doc.Directives) == 0
+	return nil
 }
 
 // Parse parses the operation, populates the document and set the operation type.
@@ -846,10 +897,15 @@ type pendingNormalizationCacheEntry struct {
 // commitNormalizationCacheEntry writes the pending normalization cache entry.
 // Call it only after the operation passed validation.
 func (o *OperationKit) commitNormalizationCacheEntry() {
+	o.validated = true
 	pending := o.pendingNormalizationCacheEntry
 	o.pendingNormalizationCacheEntry = nil
 	if pending == nil || o.cache == nil || o.cache.normalizationCache == nil {
 		return
+	}
+	if o.cache.variablesNormalizationCache != nil && len(pending.entry.normalizedRepresentation) <= maxVariableProgramSize &&
+		hasScalarLiterals(o.kit.doc) {
+		pending.entry.variableProgram = new(atomic.Pointer[variableProgram])
 	}
 	o.cache.normalizationCache.Set(pending.key, pending.entry, 1)
 }
@@ -857,8 +913,8 @@ func (o *OperationKit) commitNormalizationCacheEntry() {
 func (o *OperationKit) normalizePersistedOperation(clientName string, isApq bool) (cached bool, err error) {
 	if o.parsedOperation.NormalizedRepresentation != "" {
 		// when dealing with APQ requests which have a TTL set, we need to renew the TTL
-		if shouldRenew, skipIncludeNames := o.persistedOperationCacheKeyHasTtl(clientName, o.kit.numOperations > 1); shouldRenew {
-			o.savePersistedOperationToCache(clientName, true, skipIncludeNames)
+		if shouldRenew, skipIncludeNames := o.persistedOperationCacheKeyHasTtl(clientName, o.persistedOperationKeyHasName); shouldRenew {
+			o.savePersistedOperationToCache(clientName, true, skipIncludeNames, o.persistedOperationKeyHasName)
 		}
 		// normalized operation was loaded from cache
 		return true, nil
@@ -887,13 +943,14 @@ func (o *OperationKit) normalizePersistedOperation(clientName string, isApq bool
 	o.parsedOperation.Request.Variables = o.kit.doc.Input.Variables
 
 	if o.cache != nil && o.cache.persistedOperationNormalizationCache != nil {
-		o.savePersistedOperationToCache(clientName, isApq, skipIncludeNames)
+		o.savePersistedOperationToCache(clientName, isApq, skipIncludeNames, o.kit.numOperations > 1)
 	}
 
 	return false, nil
 }
 
 type NormalizationCacheEntry struct {
+	variableProgram          *atomic.Pointer[variableProgram]
 	normalizedRepresentation string
 	operationType            string
 	operationDefinitionRef   int
@@ -945,9 +1002,21 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 	if o.cache != nil && o.cache.normalizationCache != nil {
 		entry, ok := o.cache.normalizationCache.Get(cacheKey)
 		if ok {
+			// Admit only on a hit so one-off operations cannot displace
+			// repeat requests. Each parser owns at most 32 KiB of text.
+			if o.rememberParse {
+				req := &o.parsedOperation.Request
+				o.kit.recentParses[o.kit.nextParse] = parseMemo{
+					query:         strings.Clone(req.Query),
+					name:          strings.Clone(req.OperationName),
+					operationType: o.parsedOperation.Type,
+				}
+				o.kit.nextParse = (o.kit.nextParse + 1) % len(o.kit.recentParses)
+			}
 			o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 			o.parsedOperation.Type = entry.operationType
 			o.parsedOperation.NormalizationCacheHit = true
+			o.variableProgram = entry.variableProgram
 			o.parsedOperation.InlineArguments = entry.inlineArguments
 
 			// Variables are not cached, so the skip/include variables that normalization
@@ -957,11 +1026,18 @@ func (o *OperationKit) normalizeNonPersistedOperation() (cached bool, err error)
 				o.parsedOperation.Request.Variables = jsonparser.Delete(o.parsedOperation.Request.Variables, varName)
 			}
 
-			err = o.setAndParseOperationDoc()
+			err = o.setIntermediateDoc()
 			if err != nil {
 				return false, err
 			}
 			return true, nil
+		}
+	}
+
+	// The normalization entry can be evicted independently of the parser.
+	if o.reusedParse {
+		if err := o.Parse(); err != nil {
+			return false, err
 		}
 	}
 
@@ -1048,6 +1124,28 @@ func (o *OperationKit) setAndParseOperationDoc() error {
 			report: report,
 		}
 	}
+	// Cached text contains only the selected operation, even when it
+	// was the second or a later definition in the source document.
+	o.operationDefinitionRef = 0
+	o.pendingParse = false
+	return nil
+}
+
+// Cache lookups and scalar extraction only need the text and variables.
+// A remap hit replaces this document before any visitor needs it.
+func (o *OperationKit) setIntermediateDoc() error {
+	if !o.deferIntermediateParse || !o.parsedOperation.NormalizationCacheHit {
+		return o.setAndParseOperationDoc()
+	}
+	o.kit.doc.Input.Variables = o.parsedOperation.Request.Variables
+	o.pendingParse = true
+	return nil
+}
+
+func (o *OperationKit) ensureParsed() error {
+	if o.pendingParse {
+		return o.setAndParseOperationDoc()
+	}
 	return nil
 }
 
@@ -1069,25 +1167,53 @@ func (o *OperationKit) normalizeVariablesCacheKey() uint64 {
 // If an error is returned, then caching is set to false.
 func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.UploadPathMapping, err error) {
 	cacheKey := o.normalizeVariablesCacheKey()
+	input := o.kit.doc.Input.Variables
+	var buildProgram bool
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
 		entry, ok := o.cache.variablesNormalizationCache.Get(cacheKey)
 		if ok {
 			o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 			o.parsedOperation.ID = entry.id
+			// The request document must not borrow the cached JSON buffer.
+			if entry.reparse {
+				entry.variables = bytes.Clone(entry.variables)
+			}
 			o.parsedOperation.Request.Variables = entry.variables
 			// Restore VariablesHash from cache — without this, all cache-hit requests get
 			// VariablesHash=0, causing inbound singleflight key collisions across different variables.
 			o.parsedOperation.VariablesHash = entry.variablesHash
 
 			if entry.reparse {
-				if err = o.setAndParseOperationDoc(); err != nil {
+				if err = o.setIntermediateDoc(); err != nil {
 					return false, nil, err
 				}
 			}
 			return true, entry.uploadsMapping, nil
 		}
+
+		// The value-specific cache missed. Replaying a validated operation
+		// still counts as a miss and fills the same cache entry.
+		if o.validated && o.variableProgram != nil {
+			if program := o.variableProgram.Load(); program == nil {
+				buildProgram = true
+			} else if vars := program.apply(input); vars != nil {
+				o.parsedOperation.NormalizedRepresentation = program.normalized
+				o.parsedOperation.ID = program.id
+				o.parsedOperation.Request.Variables = vars
+				if err := o.setIntermediateDoc(); err != nil {
+					return false, nil, err
+				}
+				o.computeVariablesHash()
+				o.cacheExtractedVariables(cacheKey, nil)
+				return false, nil, nil
+			}
+		}
 	}
 
+	if err := o.ensureParsed(); err != nil {
+		return false, nil, err
+	}
+	firstGenerated := len(o.kit.doc.VariableDefinitions)
 	_, _ = o.kit.keyGen.Write(o.kit.doc.Input.Variables)
 	variablesBefore := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
@@ -1100,13 +1226,6 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	uploadsMapping := o.kit.variablesNormalizer.NormalizeOperation(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
 	if report.HasErrors() {
 		return false, nil, &reportError{report: report}
-	}
-
-	// Assuming the user sends a multi-operation document
-	// During normalization, we removed the unused operations from the document
-	// This will always lead to operation definitions of a length of 1 even when multiple operations are sent
-	if o.parsedOperation.NormalizationCacheHit {
-		o.operationDefinitionRef = 0
 	}
 
 	// Print the operation without the operation name to get the pure normalized form
@@ -1165,19 +1284,26 @@ func (o *OperationKit) NormalizeVariables() (cached bool, mapping []uploads.Uplo
 	o.parsedOperation.NormalizedRepresentation = o.kit.normalizedOperation.String()
 	o.parsedOperation.Request.Variables = o.kit.doc.Input.Variables
 
+	if buildProgram && len(uploadsMapping) == 0 {
+		o.publishVariableProgram(firstGenerated, input)
+	}
 	if o.cache != nil && o.cache.variablesNormalizationCache != nil {
-		entry := VariablesNormalizationCacheEntry{
-			uploadsMapping:           uploadsMapping,
-			id:                       o.parsedOperation.ID,
-			normalizedRepresentation: o.parsedOperation.NormalizedRepresentation,
-			variables:                o.parsedOperation.Request.Variables,
-			reparse:                  true,
-			variablesHash:            o.parsedOperation.VariablesHash,
-		}
-		o.cache.variablesNormalizationCache.Set(cacheKey, entry, 1)
+		o.cacheExtractedVariables(cacheKey, uploadsMapping)
 	}
 
 	return false, uploadsMapping, nil
+}
+
+func (o *OperationKit) cacheExtractedVariables(key uint64, mapping []uploads.UploadPathMapping) {
+	op := o.parsedOperation
+	o.cache.variablesNormalizationCache.Set(key, VariablesNormalizationCacheEntry{
+		uploadsMapping:           mapping,
+		id:                       op.ID,
+		normalizedRepresentation: op.NormalizedRepresentation,
+		variables:                bytes.Clone(op.Request.Variables),
+		reparse:                  true,
+		variablesHash:            op.VariablesHash,
+	}, 1)
 }
 
 func (o *OperationKit) remapVariablesCacheKey(disabled bool) uint64 {
@@ -1213,6 +1339,9 @@ func (o *OperationKit) RemapVariables(disabled bool) (cached bool, err error) {
 		}
 	}
 
+	if err := o.ensureParsed(); err != nil {
+		return false, err
+	}
 	report := &operationreport.Report{}
 
 	// even if the variables are disabled, we still need to execute rest of the method,
@@ -1310,9 +1439,6 @@ func (o *OperationKit) handleFoundPersistedOperationEntry(entry NormalizationCac
 	o.parsedOperation.NormalizedRepresentation = entry.normalizedRepresentation
 	o.parsedOperation.Type = entry.operationType
 	o.parsedOperation.InlineArguments = entry.inlineArguments
-	// We will always only have a single operation definition in the document
-	// Because we removed the unused operations during normalization
-	o.operationDefinitionRef = 0
 	err := o.setAndParseOperationDoc()
 	if err != nil {
 		return err
@@ -1357,8 +1483,8 @@ func (o *OperationKit) persistedOperationCacheKeyHasTtl(clientName string, inclu
 	return ok && ttl > 0, variableNames
 }
 
-func (o *OperationKit) savePersistedOperationToCache(clientName string, isApq bool, skipIncludeVariableNames []string) {
-	cacheKey := o.generatePersistedOperationCacheKey(clientName, skipIncludeVariableNames, o.kit.numOperations > 1)
+func (o *OperationKit) savePersistedOperationToCache(clientName string, isApq bool, skipIncludeVariableNames []string, includeOperationName bool) {
+	cacheKey := o.generatePersistedOperationCacheKey(clientName, skipIncludeVariableNames, includeOperationName)
 	entry := NormalizationCacheEntry{
 		normalizedRepresentation: o.parsedOperation.NormalizedRepresentation,
 		operationType:            o.parsedOperation.Type,
@@ -1520,6 +1646,9 @@ func (o *OperationKit) ValidateOperation() (cacheHit bool, err error) {
 				return cacheHit, nil
 			}
 		}
+	}
+	if err := o.ensureParsed(); err != nil {
+		return cacheHit, err
 	}
 	report := &operationreport.Report{}
 	o.kit.operationValidator.Validate(o.kit.doc, o.operationProcessor.executor.ClientSchema, report)
@@ -1841,11 +1970,10 @@ type parseKitOptions struct {
 	normalizationLimits                                    astnormalization.Limits
 }
 
-func createParseKit(i int, options *parseKitOptions) *parseKit {
+func createParseKit(options *parseKitOptions) *parseKit {
 	normalizationOptions := buildNormalizationOptions(options.enableDefer, options.enableConditionalPlanning, options.validateInlineArguments, options.normalizationLimits)
 
 	return &parseKit{
-		i:                   i,
 		parser:              astparser.NewParser(),
 		doc:                 ast.NewSmallDocument(),
 		keyGen:              xxhash.New(),
@@ -1944,8 +2072,7 @@ func NewOperationProcessor(opts OperationProcessorOptions) (*OperationProcessor,
 		executor:                 opts.Executor,
 		maxOperationSizeInBytes:  opts.MaxOperationSizeInBytes,
 		persistedOperationClient: opts.PersistedOperationClient,
-		parseKits:                make(map[int]*parseKit, opts.ParseKitPoolSize),
-		parseKitSemaphore:        make(chan int, opts.ParseKitPoolSize),
+		parseKitSemaphore:        make(chan struct{}, opts.ParseKitPoolSize),
 		introspectionEnabled:     opts.IntrospectionEnabled,
 		parserTokenizerLimits:    opts.ParserTokenizerLimits,
 		operationNameLengthLimit: opts.OperationNameLengthLimit,
@@ -1964,10 +2091,8 @@ func NewOperationProcessor(opts OperationProcessorOptions) (*OperationProcessor,
 			normalizationLimits:                                    opts.NormalizationLimits,
 		},
 	}
-	for i := 0; i < opts.ParseKitPoolSize; i++ {
-		processor.parseKitSemaphore <- i
-		processor.parseKits[i] = createParseKit(i, processor.parseKitOptions)
-	}
+	kitOptions := processor.parseKitOptions
+	processor.parseKits.New = func() any { return createParseKit(kitOptions) }
 	caches := opts.Caches
 	if caches.Normalization != nil || caches.Validation != nil || caches.ComplexityCalculation != nil || caches.OperationHash != nil || opts.EnablePersistedOperationsCache ||
 		caches.VariablesNormalization != nil || caches.RemapVariables != nil {
@@ -1991,23 +2116,24 @@ func NewOperationProcessor(opts OperationProcessorOptions) (*OperationProcessor,
 }
 
 func (p *OperationProcessor) getKit() *parseKit {
-	i := <-p.parseKitSemaphore
-	return p.parseKits[i]
+	// Bound active parsers separately so idle kits can be collected after a burst.
+	p.parseKitSemaphore <- struct{}{}
+	return p.parseKits.Get().(*parseKit)
 }
 
 func (p *OperationProcessor) freeKit(kit *parseKit) {
-	kit.keyGen.Reset()
-	kit.doc.Reset()
-	kit.sha256Hash.Reset()
-	kit.normalizedOperation.Reset()
-	// because we're re-using the kit, and we're having a static number of kits based on the number of CPUs
-	// we're resetting the doc, parser, and buffer for the normalized operation if they grow too large (>1MB of query size)
-	if cap(kit.doc.Input.RawBytes) > 1024*1024 {
-		kit.doc = ast.NewSmallDocument()
-		kit.parser = astparser.NewParser()
-		kit.normalizedOperation = &bytes.Buffer{}
+	// Walkers can also hold references to the document. Discard the whole
+	// kit if the input or the normalized operation grew too large.
+	if cap(kit.doc.Input.RawBytes) <= 1<<20 && kit.normalizedOperation.Cap() <= 1<<20 {
+		kit.numOperations = 0
+		kit.keyGen.Reset()
+		kit.doc.Reset()
+		kit.doc.Input.Variables = nil
+		kit.sha256Hash.Reset()
+		kit.normalizedOperation.Reset()
+		p.parseKits.Put(kit)
 	}
-	p.parseKitSemaphore <- kit.i
+	<-p.parseKitSemaphore
 }
 
 func (p *OperationProcessor) ReadBody(reader io.Reader, buf *bytes.Buffer) ([]byte, error) {

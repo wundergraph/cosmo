@@ -24,6 +24,15 @@ type CosmoAuthorizerOptions struct {
 	EnablePreFetchFieldAuthorization bool
 }
 
+// A schema with no protected fields needs no per-request authorization extension.
+// Use the same predicate that marks protected fields in the execution plan.
+func newSchemaAuthorizer(opts *CosmoAuthorizerOptions) *CosmoAuthorizer {
+	if !slices.ContainsFunc(opts.FieldConfigurations, fieldHasAuthorizationRule) {
+		return nil
+	}
+	return NewCosmoAuthorizer(opts)
+}
+
 func NewCosmoAuthorizer(opts *CosmoAuthorizerOptions) *CosmoAuthorizer {
 	return &CosmoAuthorizer{
 		fieldConfigurations:              opts.FieldConfigurations,

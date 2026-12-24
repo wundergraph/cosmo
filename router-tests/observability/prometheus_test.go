@@ -4292,6 +4292,8 @@ func TestPrometheus(t *testing.T) {
 			require.NoError(t, conn.Close())
 
 			xEnv.WaitForSubscriptionCount(0, time.Second*5)
+			xEnv.WaitForConnectionCount(0, time.Second*5)
+			xEnv.WaitForNoTriggers(time.Second * 5)
 
 			promMetrics, err = promRegistry.Gather()
 			require.NoError(t, err)
@@ -5744,6 +5746,7 @@ func TestExcludeAttributesWithCustomExporterPrometheus(t *testing.T) {
 					require.NoError(t, conn.Close())
 
 					xEnv.WaitForSubscriptionCount(0, time.Second*5)
+					xEnv.WaitForConnectionCount(0, time.Second*5)
 
 					promMetrics, err = promRegistry.Gather()
 					require.NoError(t, err)

@@ -662,7 +662,7 @@ func (s *handlerScope) handleOperation() error {
 	// can do it because manifest cache entries are scoped to the captured revision.
 	// Operations outside a manifest must remain immutable within their storage scope.
 	if !skipParse {
-		if err := s.parseOperation(operationKit); err != nil {
+		if err := s.parseOperation(operationKit, isApq); err != nil {
 			return err
 		}
 	}
@@ -958,7 +958,7 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 	return skipParse, isApq, nil
 }
 
-func (s *handlerScope) parseOperation(operationKit *OperationKit) error {
+func (s *handlerScope) parseOperation(operationKit *OperationKit, isApq bool) error {
 	stage := s.startStage(stageParse)
 
 	// Set the original operation on the parse span
@@ -966,7 +966,13 @@ func (s *handlerScope) parseOperation(operationKit *OperationKit) error {
 		stage.span.SetAttributes(otel.WgOperationOriginalContent.String(operationKit.parsedOperation.Request.Query))
 	}
 
-	err := operationKit.Parse()
+	// Introspection checks can inspect both the source and normalized documents.
+	var err error
+	if isApq || s.h.accessController != nil || !operationKit.introspectionEnabled {
+		err = operationKit.Parse()
+	} else {
+		err = operationKit.parseForNormalization()
+	}
 	stage.end(err)
 
 	return err
@@ -1060,7 +1066,7 @@ func (s *handlerScope) identifyOperation(operationKit *OperationKit) error {
 	// Set the operation name and type to the operation metrics and the router span as early as possible
 	s.routerSpan.SetAttributes(attributesAfterParse...)
 
-	if err := s.h.operationBlocker.OperationIsBlocked(requestContext.logger, requestContext.expressionContext, operationKit.parsedOperation); err != nil {
+	if err := s.h.operationBlocker.OperationIsBlocked(requestContext.logger, &requestContext.expressionContext, operationKit.parsedOperation); err != nil {
 		return &httpGraphqlError{
 			message:    err.Error(),
 			statusCode: http.StatusOK,
