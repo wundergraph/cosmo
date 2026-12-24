@@ -90,51 +90,72 @@ func (m *routerMetrics) ExportSchemaUsageInfo(operationContext *operationContext
 		return
 	}
 
-	var opType graphqlmetricsv1.OperationType
-	switch operationContext.opType {
-	case OperationTypeQuery:
-		opType = graphqlmetricsv1.OperationType_QUERY
-	case OperationTypeMutation:
-		opType = graphqlmetricsv1.OperationType_MUTATION
-	case OperationTypeSubscription:
-		opType = graphqlmetricsv1.OperationType_SUBSCRIPTION
+	m.gqlMetricsExporter.RecordUsage(m.usageRecord(operationContext, statusCode, hasError), exportSynchronous)
+}
+
+type usageTemplate struct {
+	graphqlmetricsv1.SchemaUsageInfo
+	op      graphqlmetricsv1.OperationInfo
+	schema  graphqlmetricsv1.SchemaInfo
+	client  graphqlmetricsv1.ClientInfo
+	request graphqlmetricsv1.RequestInfo
+	hash    uint64
+}
+
+func sameUsageSlice[T any](a, b []T) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+func (m *routerMetrics) usageRecord(ctx *operationContext, statusCode int, hasError bool) *graphqlmetricsv1.SchemaUsageInfo {
+	plan := ctx.preparedPlan
+	keep := plan.keepsUsageRecords()
+	var cached *usageTemplate
+	if keep {
+		cached = plan.graphQLUsage.Load()
+		if cached != nil && cached.hash == ctx.hash &&
+			cached.request.Error == hasError && cached.request.StatusCode == int32(statusCode) &&
+			cached.op.Type == usageOperationType(ctx.opType) && cached.op.Name == ctx.name &&
+			cached.client.Name == ctx.clientInfo.Name && cached.client.Version == ctx.clientInfo.Version &&
+			cached.schema.Version == m.routerConfigVersion && cached.RequestDocument == ctx.content &&
+			sameUsageSlice(cached.TypeFieldMetrics, ctx.GetTypeFieldUsageInfoMetrics()) &&
+			sameUsageSlice(cached.ArgumentMetrics, ctx.argumentUsageInfo) &&
+			sameUsageSlice(cached.InputMetrics, ctx.inputUsageInfo) {
+			return &cached.SchemaUsageInfo
+		}
+	}
+	item := new(usageTemplate)
+	item.SchemaUsageInfo = graphqlmetricsv1.SchemaUsageInfo{
+		RequestDocument:  ctx.content,
+		TypeFieldMetrics: ctx.GetTypeFieldUsageInfoMetrics(),
+		ArgumentMetrics:  ctx.argumentUsageInfo,
+		InputMetrics:     ctx.inputUsageInfo,
+		OperationInfo:    &item.op,
+		SchemaInfo:       &item.schema,
+		ClientInfo:       &item.client,
+		RequestInfo:      &item.request,
 	}
 
-	// If you refactor the code below or code within the exporter,
-	// make sure to never "mutate" SchemaUsageInfo
-	// We're re-using typeFieldUsageInfo and argumentUsageInfo across requests
-	// they are being cached across requests using the planner cache
-	// because the two are unique for each plan and can be re-used
-	// If you need to modify them, make a copy
-	// However, in the current form, the aggregation layer adds an envelope around Schema Usage with the RequestCount
-	// This allows batching / aggregation without having to modify the original slices,
-	// which seems to be efficient in terms of memory usage and CPU
-	item := &graphqlmetricsv1.SchemaUsageInfo{
-		RequestDocument:  operationContext.content,
-		TypeFieldMetrics: operationContext.GetTypeFieldUsageInfoMetrics(),
-		ArgumentMetrics:  operationContext.argumentUsageInfo,
-		InputMetrics:     operationContext.inputUsageInfo,
-		OperationInfo: &graphqlmetricsv1.OperationInfo{
-			Type: opType,
-			Hash: operationContext.HashString(),
-			// parsed operation names are re-used across requests
-			// for that reason, we need to copy the name, or it might get corrupted
-			Name: strings.Clone(operationContext.name),
-		},
-		SchemaInfo: &graphqlmetricsv1.SchemaInfo{
-			Version: m.routerConfigVersion,
-		},
-		ClientInfo: &graphqlmetricsv1.ClientInfo{
-			Name:    operationContext.clientInfo.Name,
-			Version: operationContext.clientInfo.Version,
-		},
-		RequestInfo: &graphqlmetricsv1.RequestInfo{
-			Error:      hasError,
-			StatusCode: int32(statusCode),
-		},
+	item.op.Type = usageOperationType(ctx.opType)
+	item.op.Hash = ctx.HashString()
+	// Parsed operation names can alias request buffers.
+	item.op.Name = strings.Clone(ctx.name)
+	item.schema.Version = m.routerConfigVersion
+	item.client.Name = ctx.clientInfo.Name
+	item.client.Version = ctx.clientInfo.Version
+	item.request.Error = hasError
+	item.request.StatusCode = int32(statusCode)
+	// Keep at most one bounded record per plan. Only shared arguments and scalar
+	// inputs qualify. Other input records may contain request-specific values.
+	if keep && cached == nil && len(ctx.content) <= 8192 && len(ctx.name) <= 256 &&
+		len(item.client.Name) <= 256 && len(item.client.Version) <= 256 &&
+		plan.staticUsage.IsShared(item.ArgumentMetrics, item.InputMetrics) {
+		item.hash = ctx.hash
+		item.RequestDocument = strings.Clone(ctx.content)
+		item.client.Name = strings.Clone(item.client.Name)
+		item.client.Version = strings.Clone(item.client.Version)
+		plan.graphQLUsage.CompareAndSwap(nil, item)
 	}
-
-	m.gqlMetricsExporter.RecordUsage(item, exportSynchronous)
+	return &item.SchemaUsageInfo
 }
 
 func (m *routerMetrics) ExportSchemaUsageInfoPrometheus(operationContext *operationContext, statusCode int, hasError bool, exportSynchronous bool) {
@@ -142,29 +163,55 @@ func (m *routerMetrics) ExportSchemaUsageInfoPrometheus(operationContext *operat
 		return
 	}
 
-	var opType graphqlmetricsv1.OperationType
-	switch operationContext.opType {
-	case OperationTypeQuery:
-		opType = graphqlmetricsv1.OperationType_QUERY
+	m.prometheusMetricsExporter.RecordUsage(m.prometheusRecord(operationContext), exportSynchronous)
+}
+
+func (m *routerMetrics) prometheusRecord(ctx *operationContext) *graphqlmetricsv1.SchemaUsageInfo {
+	// Plans can survive a graph reload or serve documents with different
+	// names and hashes. Reuse only the same field slice and exported labels.
+	plan := ctx.preparedPlan
+	fields := ctx.GetTypeFieldUsageInfoMetrics()
+	kind := usageOperationType(ctx.opType)
+	includeHash := m.prometheusMetricsExporter == nil || m.prometheusMetricsExporter.IncludesOperationSHA()
+	keep := plan.keepsUsageRecords()
+	var cached *graphqlmetricsv1.SchemaUsageInfo
+	if keep {
+		cached = plan.prometheusUsage.Load()
+		if cached != nil && cached.OperationInfo.Type == kind &&
+			cached.OperationInfo.Name == ctx.name && (!includeHash || cached.OperationInfo.Hash == ctx.sha256Hash) &&
+			cached.SchemaInfo.Version == m.routerConfigVersion && sameUsageSlice(fields, cached.TypeFieldMetrics) {
+			return cached
+		}
+	}
+	item := new(struct {
+		graphqlmetricsv1.SchemaUsageInfo
+		op     graphqlmetricsv1.OperationInfo
+		schema graphqlmetricsv1.SchemaInfo
+	})
+	item.TypeFieldMetrics = fields
+	item.OperationInfo = &item.op
+	item.SchemaInfo = &item.schema
+	item.schema.Version = m.routerConfigVersion
+	item.op.Type = kind
+	item.op.Name = strings.Clone(ctx.name)
+	if includeHash {
+		item.op.Hash = ctx.sha256Hash
+	}
+	if keep && cached == nil {
+		// Copy the hash before publishing it for the lifetime of the plan.
+		item.op.Hash = strings.Clone(item.op.Hash)
+		plan.prometheusUsage.CompareAndSwap(nil, &item.SchemaUsageInfo)
+	}
+	return &item.SchemaUsageInfo
+}
+
+func usageOperationType(kind string) graphqlmetricsv1.OperationType {
+	switch kind {
 	case OperationTypeMutation:
-		opType = graphqlmetricsv1.OperationType_MUTATION
+		return graphqlmetricsv1.OperationType_MUTATION
 	case OperationTypeSubscription:
-		opType = graphqlmetricsv1.OperationType_SUBSCRIPTION
+		return graphqlmetricsv1.OperationType_SUBSCRIPTION
+	default:
+		return graphqlmetricsv1.OperationType_QUERY
 	}
-
-	item := &graphqlmetricsv1.SchemaUsageInfo{
-		TypeFieldMetrics: operationContext.GetTypeFieldUsageInfoMetrics(),
-		OperationInfo: &graphqlmetricsv1.OperationInfo{
-			Type: opType,
-			Hash: operationContext.sha256Hash,
-			// parsed operation names are re-used across requests
-			// for that reason, we need to copy the name, or it might get corrupted
-			Name: strings.Clone(operationContext.name),
-		},
-		SchemaInfo: &graphqlmetricsv1.SchemaInfo{
-			Version: m.routerConfigVersion,
-		},
-	}
-
-	m.prometheusMetricsExporter.RecordUsage(item, exportSynchronous)
 }

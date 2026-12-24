@@ -61,6 +61,12 @@ func wrapQuotesIfString(b []byte) []byte {
 		return b
 	}
 
+	// Valid JSON stays as it is, with or without placeholders. Rendered values can hold
+	// a lot of data and text that looks like a template, so they are not decoded.
+	if (bytes.HasPrefix(b, []byte("{")) || bytes.HasPrefix(b, []byte("["))) && json.Valid(b) {
+		return b
+	}
+
 	inType := gjson.ParseBytes(b).Type
 	switch inType {
 	case gjson.Number, gjson.String:

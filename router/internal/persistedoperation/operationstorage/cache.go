@@ -2,10 +2,11 @@ package operationstorage
 
 import (
 	"fmt"
-	"github.com/dgraph-io/ristretto/v2"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/dgraph-io/ristretto/v2"
 )
 
 var (
@@ -19,6 +20,20 @@ type OperationsCache struct {
 	cacheLock *sync.RWMutex
 }
 
+func numCounters(cacheSize int64) int64 {
+	return (cacheSize * 10) / persistentAverageCacheEntrySize
+}
+
+// ValidateCacheSize preserves the constructor error for small or overflowing
+// sizes without allocating a cache for valid configurations.
+func ValidateCacheSize(cacheSize int64) error {
+	if cacheSize > 0 && numCounters(cacheSize) <= 0 {
+		_, err := NewOperationsCache(cacheSize)
+		return err
+	}
+	return nil
+}
+
 func NewOperationsCache(cacheSize int64) (*OperationsCache, error) {
 	oc := &OperationsCache{
 		cacheLock: &sync.RWMutex{},
@@ -30,7 +45,7 @@ func NewOperationsCache(cacheSize int64) (*OperationsCache, error) {
 
 	var err error
 	oc.Cache, err = ristretto.NewCache(&ristretto.Config[string, []byte]{
-		NumCounters:        (cacheSize * 10) / persistentAverageCacheEntrySize,
+		NumCounters:        numCounters(cacheSize),
 		MaxCost:            cacheSize,
 		IgnoreInternalCost: true,
 		BufferItems:        64,
@@ -40,6 +55,12 @@ func NewOperationsCache(cacheSize int64) (*OperationsCache, error) {
 	}
 
 	return oc, nil
+}
+
+func (c *OperationsCache) Close() {
+	c.cacheLock.Lock()
+	defer c.cacheLock.Unlock()
+	c.Cache.Close()
 }
 
 func (c *OperationsCache) key(clientName string, operationHash string) string {

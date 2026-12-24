@@ -51,7 +51,7 @@ func createServerMTLSConfig(t *testing.T, certFile, keyFile, caFile string) *tls
 // startNATSServer starts and returns an embedded, in-process NATS server with the given options.
 // It is automatically shut down when the test completes.
 // https://docs.nats.io/running-a-nats-service/clients#embedding-nats
-func startNATSServer(t *testing.T, opts *natssrv.Options) *natssrv.Server {
+func startNATSServer(t testing.TB, opts *natssrv.Options) *natssrv.Server {
 	t.Helper()
 
 	s, err := natssrv.NewServer(opts)

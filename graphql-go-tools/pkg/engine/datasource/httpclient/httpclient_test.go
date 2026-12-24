@@ -347,6 +347,22 @@ func TestAssembleGraphQLRequestInputEscapesOperationText(t *testing.T) {
 	)
 }
 
+func TestAssembleGraphQLRequestInputKeepsRenderedVariables(t *testing.T) {
+	t.Parallel()
+
+	for name, variables := range map[string]string{
+		"template delimiters in different objects": `{"representations":[{"key":{"id":"{{"},"name":"}}"}]}`,
+		"number outside the range of a float":      `{"first":1e999}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			input := AssembleGraphQLRequestInput([]byte(variables), []byte(`{a}`), nil, "", "")
+			assert.Equal(t, `{"body":{"query":"{a}","variables":`+variables+`}}`, string(input))
+		})
+	}
+}
+
 func TestInputQueryRoundTrip(t *testing.T) {
 	t.Parallel()
 
