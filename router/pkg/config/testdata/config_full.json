@@ -1118,6 +1118,7 @@
     "SSEServerWriteTimeout": 10000000000,
     "EnableDefer": false,
     "EnableConditionalPlanning": false,
+    "EnableDirectHTTP1Subgraphs": true,
     "EnableMultiFetch": true,
     "EnableScheduleFetches": true,
     "EnableGRPCWireEncoding": true,

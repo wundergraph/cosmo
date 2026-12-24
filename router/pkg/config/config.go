@@ -549,6 +549,9 @@ type EngineExecutionConfiguration struct {
 	// Enabled by default, set to false to plan each combination separately.
 	EnableConditionalPlanning *bool `env:"ENGINE_ENABLE_CONDITIONAL_PLANNING" yaml:"enable_conditional_planning,omitempty"`
 
+	// EnableDirectHTTP1Subgraphs permits the engine to send eligible plain HTTP requests directly.
+	EnableDirectHTTP1Subgraphs bool `envDefault:"false" env:"ENGINE_ENABLE_DIRECT_HTTP1_SUBGRAPHS" yaml:"enable_direct_http1_subgraphs"`
+
 	// EnableMultiFetch merges entity fetches to the same subgraph that execute
 	// in the same wave into a single batched request with aliased _entities fields.
 	// Enabled by default, set to false to send one request per entity fetch.
