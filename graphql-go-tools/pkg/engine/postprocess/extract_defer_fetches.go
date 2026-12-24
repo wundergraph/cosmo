@@ -24,6 +24,16 @@ func (d *extractDeferFetches) Process(deferPlan *plan.DeferResponsePlan) {
 		ChildNodes: root,
 	}
 
+	// A defer around another one can have no fetch, because @skip and @include never select its own fields.
+	// It still needs a group: the defer tree reaches the inner defer only through it.
+	for _, deferID := range slices.Collect(maps.Keys(fetchGroups)) {
+		for parentID := deferPlan.Response.DeferDescriptors[deferID].ParentID; parentID != 0; parentID = deferPlan.Response.DeferDescriptors[parentID].ParentID {
+			if _, ok := fetchGroups[parentID]; !ok {
+				fetchGroups[parentID] = nil
+			}
+		}
+	}
+
 	// sort defer ids in direct natural order
 	deferIds := slices.Sorted(maps.Keys(fetchGroups))
 

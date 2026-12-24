@@ -72,6 +72,12 @@ func TestConditionalOperationsHaveAllSelectedFields(t *testing.T) {
 			variables: `{"x":true,"z":true}`,
 			expected:  `{"data":{"employee":{"details":{"forename":"Jens","middlename":""}}}}`,
 		},
+		{
+			name:      "a defer around another one has no field of its own for any value",
+			query:     `query Employee($x: Boolean!, $z: Boolean!) { employee(id: 1) { hobbies { ... on Gaming { employees { ... @defer @skip(if: $x) { tag @include(if: $x) ... @defer(if: $z) { isAvailable } } } } } } }`,
+			variables: `{"x":false,"z":true}`,
+			expected:  `{"data":{"employee":{"hobbies":[{},{"employees":[{"isAvailable":false},{"isAvailable":false},{"isAvailable":false},{"isAvailable":false},{"isAvailable":false}]},{},{},{}]}}}`,
+		},
 	} {
 		for _, conditional := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, conditional planning %t", tc.name, conditional), func(t *testing.T) {
