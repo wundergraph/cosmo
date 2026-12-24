@@ -77,6 +77,16 @@ func main() {
 }
 ```
 
+### Appending to slices
+
+`SliceAppend` behaves like Go's `append`.
+When the capacity is too small, the elements are copied, and the old and the new slice are independent.
+Otherwise both share their memory.
+
+Memory in an arena should have a single owner, which uses only the returned slice after an append.
+Such a caller can use `SliceAppendInPlace`.
+When the slice is the last allocation of a monotonic arena and its buffer has room, it grows without a copy.
+
 ### HTTP Request Handler Example
 
 ```go

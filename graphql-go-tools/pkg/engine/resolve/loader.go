@@ -874,10 +874,10 @@ func selectItems(a arena.Arena, items []*astjson.Value, element FetchItemPathEle
 			continue
 		}
 		if field.Type() == astjson.TypeArray {
-			selected = arena.SliceAppend(a, selected, field.GetArray()...)
+			selected = arena.SliceAppendInPlace(a, selected, field.GetArray()...)
 			continue
 		}
-		selected = arena.SliceAppend(a, selected, field)
+		selected = arena.SliceAppendInPlace(a, selected, field)
 	}
 	return selected
 }
