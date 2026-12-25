@@ -128,6 +128,7 @@ func TestDirectMetricsFullHooks(t *testing.T) {
 			}
 			starts := 0
 			var finished []*ResponseInfo
+			var body string
 			hooks := &metricsHooks{full: mode == "opt out" || mode == "nil context"}
 			hooks.onLoad = func(ctx context.Context, ds DataSourceInfo) context.Context {
 				starts++
@@ -146,6 +147,7 @@ func TestDirectMetricsFullHooks(t *testing.T) {
 					require.Equal(t, mode, ctx.Value(key{}))
 				}
 				finished = append(finished, info)
+				body = info.GetResponseBody()
 			}
 			l.ctx.LoaderHooks = hooks
 			source := &recordingDataSource{responseHeaders: http.Header{"X-Original": {"yes"}}, response: []byte(`{"data":{"me":"Ada"}}`)}
@@ -161,7 +163,8 @@ func TestDirectMetricsFullHooks(t *testing.T) {
 			}
 			require.Equal(t, 200, finished[0].StatusCode)
 			require.Equal(t, "yes", finished[0].ResponseHeaders.Get("X-Original"))
-			require.Equal(t, `{"data":{"me":"Ada"}}`, finished[0].GetResponseBody())
+			require.Equal(t, `{"data":{"me":"Ada"}}`, body)
+			require.Empty(t, finished[0].GetResponseBody()) // The buffer can be in use again.
 			require.NoError(t, finished[0].Err)
 		})
 	}

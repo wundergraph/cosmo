@@ -50,7 +50,7 @@ func (s *poolingSource) LoadWithFiles(context.Context, http.Header, []byte, []*h
 	return nil, errors.New("unexpected files")
 }
 
-func TestBodiesThatHooksCanKeepAreNotPooled(t *testing.T) {
+func TestBodiesArePooledExceptForTraces(t *testing.T) {
 	r := New(t.Context(), ResolverOptions{MaxConcurrency: 1})
 	for _, tc := range []struct {
 		name  string
@@ -61,10 +61,10 @@ func TestBodiesThatHooksCanKeepAreNotPooled(t *testing.T) {
 		{"no hooks", nil, false, true},
 		{"trace", nil, true, false},
 		{"metrics only", &metricsHooks{}, false, true},
-		{"metrics with the response", &metricsHooks{full: true}, false, false},
+		{"metrics with the response", &metricsHooks{full: true}, false, true},
 		{"status only", &statusHooks{onStatus: func(context.Context, DataSourceInfo, int, error) {}}, false, true},
-		{"status with the response", &statusHooks{full: true}, false, false},
-		{"response", &spyLoaderHooks{}, false, false},
+		{"status with the response", &statusHooks{full: true}, false, true},
+		{"response", &spyLoaderHooks{}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := NewContext(t.Context())

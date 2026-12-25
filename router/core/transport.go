@@ -210,9 +210,15 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 		}
 		opts.Logger.Debug("Using standard HTTP transport for subgraph requests", fields...)
 	}
-	if setting := s.directHTTP1Blocker(opts, subgraphLogging); setting != "" {
-		logFallback(routerWide, setting)
+	if opts.EnableTraceClient {
+		logFallback(routerWide, s.traceClientSetting())
 		return nil
+	}
+	if setting := s.directHTTP1Blocker(opts, subgraphLogging); setting != "" {
+		opts.directNeedsMiddleware = true
+		if _, logged := s.directFallbackLogged.LoadOrStore(routerWide, true); !logged {
+			opts.Logger.Debug("Subgraph requests pass the HTTP middleware", zap.String("setting", setting))
+		}
 	}
 
 	all := opts.SubgraphTransportOptions
@@ -273,18 +279,6 @@ func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging
 		return "custom metric store"
 	case subgraphLogging:
 		return "access_logs.subgraphs.enabled"
-	case opts.EnableTraceClient:
-		switch {
-		case s.metricConfig.OpenTelemetry.ConnectionStats:
-			return "telemetry.metrics.otlp.connection_stats"
-		case s.metricConfig.Prometheus.ConnectionStats:
-			return "telemetry.metrics.prometheus.connection_stats"
-		case s.metricConfig.OpenTelemetry.NetworkStats:
-			return "telemetry.metrics.otlp.network.enabled"
-		case s.metricConfig.Prometheus.NetworkStats:
-			return "telemetry.metrics.prometheus.network.enabled"
-		}
-		return "subgraph trace expressions"
 	case opts.CircuitBreaker.HasCircuits():
 		if cb := s.subgraphCircuitBreakerOptions; cb != nil && !cb.CircuitBreaker.Enabled {
 			for _, name := range slices.Sorted(maps.Keys(cb.SubgraphMap)) {
@@ -298,6 +292,21 @@ func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging
 		return "module origin handlers"
 	}
 	return ""
+}
+
+// traceClientSetting returns the setting that needs the connection events of net/http.
+func (s *graphServer) traceClientSetting() string {
+	switch {
+	case s.metricConfig.OpenTelemetry.ConnectionStats:
+		return "telemetry.metrics.otlp.connection_stats"
+	case s.metricConfig.Prometheus.ConnectionStats:
+		return "telemetry.metrics.prometheus.connection_stats"
+	case s.metricConfig.OpenTelemetry.NetworkStats:
+		return "telemetry.metrics.otlp.network.enabled"
+	case s.metricConfig.Prometheus.NetworkStats:
+		return "telemetry.metrics.prometheus.network.enabled"
+	}
+	return "subgraph trace expressions"
 }
 
 func (s *graphServer) directTransportBlocker(name string, base *http.Transport) string {
@@ -322,6 +331,7 @@ func (s *graphServer) directTransportBlocker(name string, base *http.Transport) 
 
 type TransportFactory struct {
 	directTransports              directTransports
+	directNeedsMiddleware         bool
 	preHandlers                   []TransportPreHandler
 	postHandlers                  []TransportPostHandler
 	retryOptions                  retrytransport.RetryOptions
@@ -340,6 +350,7 @@ var _ ApiTransportFactory = TransportFactory{}
 
 type TransportOptions struct {
 	directTransports              directTransports
+	directNeedsMiddleware         bool
 	PreHandlers                   []TransportPreHandler
 	PostHandlers                  []TransportPostHandler
 	SubgraphTransportOptions      *SubgraphTransportOptions
@@ -371,6 +382,7 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 	}
 	return &TransportFactory{
 		directTransports:              opts.directTransports,
+		directNeedsMiddleware:         opts.directNeedsMiddleware,
 		preHandlers:                   opts.PreHandlers,
 		postHandlers:                  opts.PostHandlers,
 		retryOptions:                  opts.RetryOptions,
@@ -388,6 +400,10 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 
 func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.RoundTripper {
 	base, _ := baseTransport.(*http.Transport)
+	direct := t.directTransports[base]
+	if direct != nil {
+		baseTransport = direct.RoundTripper(base)
+	}
 	if t.localhostFallbackInsideDocker {
 		baseTransport = docker.NewLocalhostFallbackRoundTripper(baseTransport)
 	}
@@ -437,7 +453,7 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 	tp.postHandlers = t.postHandlers
 	tp.logger = t.logger
 
-	if direct := t.directTransports[base]; direct != nil {
+	if direct != nil && !t.directNeedsMiddleware {
 		// Keep the full RoundTripper chain for requests the engine declines before sending.
 		return direct.WithFallback(tp)
 	}

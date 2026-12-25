@@ -48,6 +48,7 @@ type LoaderHooks interface {
 	OnLoad(ctx context.Context, ds DataSourceInfo) context.Context
 	// OnFinished is called after a fetch has been executed and the response has been processed and merged.
 	// It is only called when OnLoad was called, i.e. when the fetch was not skipped.
+	// The body of info is available until OnFinished returns, because its buffer is reused.
 	OnFinished(ctx context.Context, ds DataSourceInfo, info *ResponseInfo)
 }
 
@@ -213,7 +214,6 @@ type result struct {
 	// opted in at load time until this fetch's errors have been merged.
 	loaderHookContext context.Context
 	directHooks       DirectLoaderHooks
-	statusOnly        bool // Decided before the load, because only then the body can be reused.
 	directStart       time.Time
 
 	httpResponseContext *httpclient.ResponseContext
@@ -1123,11 +1123,13 @@ func (l *Loader) callOnFinished(res *result) {
 	if res.directHooks != nil {
 		res.directHooks.OnDirectFinished(res.loaderHookContext, res.ds, res.statusCode, time.Since(res.directStart), res.subgraphError)
 	} else if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
-		if h, ok := l.ctx.LoaderHooks.(StatusLoaderHooks); ok && (res.statusOnly || !h.RequiresResponseInfo() && l.canSkipResponseInfo()) {
+		if h, ok := l.ctx.LoaderHooks.(StatusLoaderHooks); ok && !h.RequiresResponseInfo() && l.canSkipResponseInfo() {
 			h.OnFinishedStatus(res.loaderHookContext, res.ds, res.statusCode, res.subgraphError)
 			return
 		}
-		l.ctx.LoaderHooks.OnFinished(res.loaderHookContext, res.ds, newResponseInfo(res))
+		info := newResponseInfo(res)
+		l.ctx.LoaderHooks.OnFinished(res.loaderHookContext, res.ds, info)
+		info.responseBody = nil
 	}
 }
 
@@ -3639,24 +3641,18 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 		}
 	}
 	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
-	// Hooks that get the response can keep its body after the request.
-	reuseBody := l.retainBody && l.canSkipResponseInfo()
-
+	responseContext.PoolBody = l.retainBody && l.canSkipResponseInfo()
 	if hooks := l.ctx.LoaderHooks; hooks != nil {
 		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() && l.canSkipResponseInfo() {
 			res.directHooks = direct
 			res.directStart = time.Now()
 		} else {
-			status, ok := hooks.(StatusLoaderHooks)
-			res.statusOnly = ok && !status.RequiresResponseInfo() && l.canSkipResponseInfo()
-			reuseBody = reuseBody && res.statusOnly
 			if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {
 				requestCtx = hookCtx
 			}
 		}
 		res.loaderHookContext = requestCtx
 	}
-	responseContext.PoolBody = reuseBody
 	res.err = l.loadByContext(requestCtx, source, fetchItem, input, res)
 	res.statusCode = responseContext.StatusCode
 	res.httpResponseContext = responseContext
