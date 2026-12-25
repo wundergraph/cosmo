@@ -11,7 +11,7 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-// DirectHTTP1Doer lets a transport wrapper participate in Do's plain HTTP/1
+// DirectHTTP1Doer lets a transport wrapper participate in Do's direct
 // dispatch. Return handled=false only before sending a request. Only
 // handled=false with a nil error requests the ordinary http.Client path.
 // Any error ends dispatch. Do skips DoDirect when a base header value slice
@@ -106,7 +106,7 @@ type DirectAttemptFinishHook interface {
 
 // Reject common fallbacks before cloning headers or parsing a request.
 func directTarget(url, method []byte) bool {
-	if !bytes.HasPrefix(url, []byte("http://")) {
+	if !bytes.HasPrefix(url, []byte("http://")) && !bytes.HasPrefix(url, []byte("https://")) {
 		return false
 	}
 	switch string(method) {
@@ -117,7 +117,7 @@ func directTarget(url, method []byte) bool {
 	}
 }
 
-// prepareDirectHTTPRequest validates a plain HTTP/1 request. Only Do owns
+// prepareDirectHTTPRequest validates a request. Only Do owns
 // the caller's headers. A standalone DoDirect must take a private copy.
 func prepareDirectHTTPRequest(ctx context.Context, baseHeaders http.Header, url, method, headers, body []byte, publish bool) (*http.Request, bool) {
 	if !directTarget(url, method) {

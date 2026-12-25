@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"maps"
@@ -41,25 +42,40 @@ type DirectHTTP1Config struct {
 	// connection, so that the fallback transport can try another host.
 	LocalhostFallback bool
 
+	// TLS is the client configuration for https. It negotiates HTTP/2 or HTTP/1.
+	TLS *tls.Config
+	// TLSHandshakeTimeout is 10 seconds if it is zero.
+	TLSHandshakeTimeout time.Duration
+
 	// AttemptTracer gets a cloned request and a separate response context
 	// for every admitted attempt, including unsampled requests. A finish
 	// hook requires a second header copy so it can safely reuse its headers.
 	AttemptTracer DirectAttemptTracer
 }
 
-// DirectHTTP1Transport pools plain HTTP/1 sockets and delegates redirects and other requests to its base.
+// DirectHTTP1Transport pools HTTP/1 and HTTP/2 connections and delegates redirects and other requests to its base.
 type DirectHTTP1Transport struct {
 	base     *http.Transport
 	ownBase  bool
 	fallback atomic.Pointer[http.Client]
 	cfg      DirectHTTP1Config
 	mu       sync.Mutex
-	hosts    map[string]*hostPool
+	hosts    map[hostKey]*hostPool
 	idle     int // of all hosts
+
+	tls   *tls.Config
+	http2 sync.Map // addresses that negotiated HTTP/2
+
+	h2Hosts map[hostKey]*h2Pool
+}
+
+type hostKey struct {
+	addr  string
+	https bool
 }
 
 type hostPool struct {
-	addr  string
+	key   hostKey
 	users int // includes callers waiting for a slot
 	slots chan struct{}
 	idle  []*directConn
@@ -86,21 +102,34 @@ var directDialer = net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Se
 func NewDirectHTTP1Transport(supplied *http.Transport, cfg DirectHTTP1Config) *DirectHTTP1Transport {
 	base := cmp.Or(supplied, &http.Transport{})
 	cfg.Dialer = cmp.Or(cfg.Dialer, &directDialer)
+	cfg.TLSHandshakeTimeout = cmp.Or(cfg.TLSHandshakeTimeout, base.TLSHandshakeTimeout, 10*time.Second)
 	cfg.IdleConnTimeout = cmp.Or(cfg.IdleConnTimeout, base.IdleConnTimeout, 90*time.Second)
 	cfg.ResponseHeaderTimeout = cmp.Or(cfg.ResponseHeaderTimeout, base.ResponseHeaderTimeout)
 	cfg.MaxIdleConns = cmp.Or(cfg.MaxIdleConns, base.MaxIdleConns)
 	cfg.MaxConnsPerHost = cmp.Or(cfg.MaxConnsPerHost, base.MaxConnsPerHost)
 	cfg.MaxIdleConnsPerHost = min(128, cmp.Or(cfg.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost, http.DefaultMaxIdleConnsPerHost))
 	cfg.MaxResponseHeaderBytes = cmp.Or(max(0, cfg.MaxResponseHeaderBytes), max(0, base.MaxResponseHeaderBytes), 10<<20)
+	config := &tls.Config{}
+	if c := cmp.Or(cfg.TLS, base.TLSClientConfig); c != nil {
+		config = c.Clone()
+	}
+	if len(config.NextProtos) == 0 {
+		config.NextProtos = []string{"h2", "http/1.1"}
+		// An empty map is the older way to turn HTTP/2 off.
+		if (base.Protocols != nil && !base.Protocols.HTTP2()) || (base.TLSNextProto != nil && len(base.TLSNextProto) == 0) {
+			config.NextProtos = []string{"http/1.1"}
+		}
+	}
 	if supplied == nil {
+		base.TLSClientConfig = cfg.TLS.Clone()
 		base.IdleConnTimeout, base.ResponseHeaderTimeout = cfg.IdleConnTimeout, cfg.ResponseHeaderTimeout
 		base.MaxConnsPerHost, base.MaxIdleConnsPerHost = cfg.MaxConnsPerHost, cfg.MaxIdleConnsPerHost
 		base.MaxIdleConns = cfg.MaxIdleConns
 		base.MaxResponseHeaderBytes = cfg.MaxResponseHeaderBytes
-		base.TLSHandshakeTimeout, base.ExpectContinueTimeout = 10*time.Second, time.Second
+		base.TLSHandshakeTimeout, base.ExpectContinueTimeout = cfg.TLSHandshakeTimeout, time.Second
 		base.DialContext, base.ForceAttemptHTTP2 = cfg.Dialer.DialContext, true
 	}
-	return &DirectHTTP1Transport{base: base, ownBase: supplied == nil, cfg: cfg, hosts: make(map[string]*hostPool)}
+	return &DirectHTTP1Transport{base: base, ownBase: supplied == nil, cfg: cfg, tls: config, hosts: make(map[hostKey]*hostPool), h2Hosts: make(map[hostKey]*h2Pool)}
 }
 
 func (t *DirectHTTP1Transport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -117,20 +146,27 @@ func (t *DirectHTTP1Transport) CloseIdleConnections() {
 		p.idle = nil
 		t.prune(p)
 	}
+	var conns []*h2Conn
+	for _, p := range t.h2Hosts {
+		conns = append(conns, p.conns...)
+	}
 	t.mu.Unlock()
+	for _, c := range conns {
+		c.closeIfUnused()
+	}
 	t.base.CloseIdleConnections()
 }
 
-func (t *DirectHTTP1Transport) acquire(addr string) (*hostPool, func()) {
+func (t *DirectHTTP1Transport) acquire(key hostKey) (*hostPool, func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	p := t.hosts[addr]
+	p := t.hosts[key]
 	if p == nil {
-		p = &hostPool{addr: addr}
+		p = &hostPool{key: key}
 		if t.cfg.MaxConnsPerHost > 0 {
 			p.slots = make(chan struct{}, t.cfg.MaxConnsPerHost)
 		}
-		t.hosts[addr] = p
+		t.hosts[key] = p
 	}
 	p.users++
 	return p, func() {
@@ -143,7 +179,7 @@ func (t *DirectHTTP1Transport) acquire(addr string) (*hostPool, func()) {
 
 func (t *DirectHTTP1Transport) prune(p *hostPool) {
 	if p.users == 0 && len(p.idle) == 0 {
-		delete(t.hosts, p.addr)
+		delete(t.hosts, p.key)
 	}
 }
 
@@ -217,8 +253,9 @@ func (t *DirectHTTP1Transport) DoDirect(ctx context.Context, baseHeaders http.He
 }
 
 func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, hops http.RoundTripper, publish bool) ([]byte, bool, error) {
-	if t == nil || len(body) > maxDirectBody || t.base.Proxy != nil || (!t.ownBase && t.base.DialContext != nil) || t.base.DisableKeepAlives ||
+	if t == nil || len(body) > maxDirectBody || t.base.Proxy != nil || (!t.ownBase && t.base.DialContext != nil) || t.base.DisableKeepAlives || t.base.DialTLSContext != nil ||
 		httptrace.ContextClientTrace(ctx) != nil ||
+		t.base.DialTLS != nil || //nolint:staticcheck // As below.
 		t.base.Dial != nil || //nolint:staticcheck // Legacy dial hooks must also run on the fallback path.
 		(t.base.Protocols != nil && (!t.base.Protocols.HTTP1() || t.base.Protocols.UnencryptedHTTP2())) {
 		return nil, false, nil
@@ -365,6 +402,24 @@ func (a *directAttempt) withDeadline() (context.Context, context.CancelFunc) {
 	return context.WithDeadline(a.ctx, a.deadline)
 }
 
+// admit starts the trace of the attempt. It returns false if the attempt must not be sent.
+func (a *directAttempt) admit(t *DirectHTTP1Transport) (bool, error) {
+	if t.cfg.AttemptTracer == nil || a.response != nil {
+		return true, nil
+	}
+	if err := a.err(); err != nil {
+		return false, err
+	}
+	if !a.start(t.cfg.AttemptTracer) {
+		return false, a.err()
+	}
+	if !directRequest(a.req) {
+		return false, errors.New("httpclient: invalid direct attempt headers")
+	}
+	err := a.err()
+	return err == nil, err
+}
+
 func (a *directAttempt) start(tracer DirectAttemptTracer) bool {
 	// A trace can keep the request after a retry replaces the caller's response.
 	ctx, rc := InjectResponseContext(a.ctx)
@@ -407,12 +462,37 @@ func (a *directAttempt) finish(parent context.Context, err error) {
 
 // do releases the host slot before following a redirect or finishing the attempt.
 func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, redirect *http.Response, handled bool, err error) {
-	ctx, req := a.ctx, a.req
+	req := a.req
 	if err := a.err(); err != nil {
 		return nil, nil, true, err
 	}
-	addr := net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), "80"))
-	p, release := t.acquire(addr)
+	key := hostKey{https: req.URL.Scheme == "https"}
+	if key.https {
+		key.addr = net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), "443"))
+		if _, ok := t.http2.Load(key.addr); ok {
+			if admitted, err := a.admit(t); !admitted {
+				return nil, nil, err != nil, err
+			}
+			data, redirect, handled, err = t.doHTTP2(a, key, body)
+			if !errors.Is(err, errNotHTTP2) {
+				return data, redirect, handled, err
+			}
+		}
+	} else {
+		key.addr = net.JoinHostPort(req.URL.Hostname(), cmp.Or(req.URL.Port(), "80"))
+	}
+	data, redirect, handled, err = t.doHTTP1(a, key, body)
+	if errors.Is(err, errHTTP2) {
+		sent := handled
+		data, redirect, handled, err = t.doHTTP2(a, key, body)
+		return data, redirect, handled || sent, err
+	}
+	return data, redirect, handled, err
+}
+
+// doHTTP1 returns errHTTP2 if the server offers HTTP/2. handled is then true if the server can have seen the request.
+func (t *DirectHTTP1Transport) doHTTP1(a *directAttempt, key hostKey, body []byte) (data []byte, redirect *http.Response, handled bool, err error) {
+	p, release := t.acquire(key)
 	defer release()
 	if p.slots != nil {
 		select {
@@ -427,28 +507,22 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 			}
 		}
 		defer func() { <-p.slots }()
-	}
-	if tracer := t.cfg.AttemptTracer; tracer != nil {
-		if err := a.err(); err != nil {
-			return nil, nil, true, err
-		}
-		if !a.start(tracer) {
-			err := a.err()
-			return nil, nil, err != nil, err
-		}
-		ctx, req = a.ctx, a.req
-		if !directRequest(req) {
-			return nil, nil, true, errors.New("httpclient: invalid direct attempt headers")
+		if _, ok := t.http2.Load(key.addr); ok && key.https {
+			return nil, nil, false, errHTTP2 // Learned while this request waited.
 		}
 	}
+	if admitted, err := a.admit(t); !admitted {
+		return nil, nil, err != nil, err
+	}
+	ctx, req := a.ctx, a.req
 	if err := a.err(); err != nil {
 		return nil, nil, true, err
 	}
 	c := t.take(p, a.deadline)
 	reused := c != nil
 	if !reused {
-		if c, err = a.dial(t.cfg.Dialer, addr); err != nil {
-			return nil, nil, !t.localhostRefused(req, err), err
+		if c, err = a.dial(t, key); err != nil {
+			return nil, nil, !errors.Is(err, errHTTP2) && !t.localhostRefused(req, err), err
 		}
 	}
 	// Taking an idle socket waits for its reader to stop. Cancellation may
@@ -464,13 +538,14 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 		// The server closed the idle connection while the request was on its way.
 		// Like net/http, send a request that may run twice again, but never a third time through the fallback.
 		_ = c.Close()
-		if c, err = a.dial(t.cfg.Dialer, addr); err != nil {
+		if c, err = a.dial(t, key); err != nil {
 			return nil, nil, true, err
 		}
 		stop = context.AfterFunc(ctx, func() { _ = c.Close() })
 		resp, err = c.roundTrip(req, body, &t.cfg, a.deadline)
 	}
 	if err == nil {
+		resp.TLS = tlsState(c.Conn)
 		a.received = resp
 	}
 	if err == nil && shouldRedirect(resp) {
@@ -516,12 +591,24 @@ func isLocalhost(host string) bool {
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
-func (a *directAttempt) dial(dialer *net.Dialer, addr string) (*directConn, error) {
+var errHTTP2 = errors.New("httpclient: the server negotiated HTTP/2")
+
+func (a *directAttempt) dial(t *DirectHTTP1Transport, key hostKey) (*directConn, error) {
 	ctx, cancel := a.withDeadline()
 	defer cancel()
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	conn, err := t.cfg.Dialer.DialContext(ctx, "tcp", key.addr)
 	if err != nil {
 		return nil, err
+	}
+	if key.https {
+		if conn, err = t.handshake(ctx, conn, a.req.URL.Hostname()); err != nil {
+			return nil, err
+		}
+		if negotiatedHTTP2(conn) {
+			t.addHTTP2(key, conn)
+			t.http2.Store(key.addr, true)
+			return nil, errHTTP2
+		}
 	}
 	if err := conn.SetDeadline(a.deadline); err != nil {
 		_ = conn.Close()
@@ -530,6 +617,39 @@ func (a *directAttempt) dial(dialer *net.Dialer, addr string) (*directConn, erro
 	c := &directConn{Conn: conn, writer: bufio.NewWriter(conn), ready: make(chan bool, 1)}
 	c.reader = bufio.NewReader(c)
 	return c, nil
+}
+
+func (t *DirectHTTP1Transport) handshake(ctx context.Context, conn net.Conn, host string) (net.Conn, error) {
+	config := t.tls.Clone()
+	if config.ServerName == "" {
+		config.ServerName = host
+	}
+	ctx, cancel := context.WithTimeout(ctx, t.cfg.TLSHandshakeTimeout)
+	defer cancel()
+	secure := tls.Client(conn, config)
+	if err := secure.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		var record tls.RecordHeaderError
+		if errors.As(err, &record) && string(record.RecordHeader[:]) == "HTTP/" {
+			err = http.ErrSchemeMismatch
+		}
+		return nil, err
+	}
+	return secure, nil
+}
+
+func tlsState(conn net.Conn) *tls.ConnectionState {
+	secure, ok := conn.(*tls.Conn)
+	if !ok {
+		return nil
+	}
+	state := secure.ConnectionState()
+	return &state
+}
+
+func negotiatedHTTP2(conn net.Conn) bool {
+	secure, ok := conn.(*tls.Conn)
+	return ok && secure.ConnectionState().NegotiatedProtocol == "h2"
 }
 
 func replayable(req *http.Request) bool {

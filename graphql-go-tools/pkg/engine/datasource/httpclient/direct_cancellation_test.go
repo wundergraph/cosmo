@@ -114,7 +114,7 @@ func TestDirectCancelWaitingForSlot(t *testing.T) {
 		synctest.Wait()
 		next := start(t.Context(), "/next")
 		synctest.Wait()
-		p := tr.hosts["host:80"]
+		p := tr.hosts[hostKey{addr: "host:80"}]
 		require.Equal(t, 3, p.users)
 		require.Len(t, p.slots, 1)
 		require.Empty(t, next)

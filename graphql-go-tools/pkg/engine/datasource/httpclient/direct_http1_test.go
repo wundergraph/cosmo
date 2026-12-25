@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"math"
@@ -85,7 +87,7 @@ func TestDirectHTTP1KeepAlive(t *testing.T) {
 
 	require.Equal(t, int32(1), conns.Load())
 	require.Equal(t, http.Header{"X-Name": {"first"}}, headers)
-	p := tr.hosts[s.Listener.Addr().String()]
+	p := tr.hosts[hostKey{addr: s.Listener.Addr().String()}]
 	require.Len(t, p.idle, 1)
 	require.Empty(t, p.slots)
 	tr.CloseIdleConnections()
@@ -115,7 +117,7 @@ func TestDirectHTTP1Fallbacks(t *testing.T) {
 		})
 	}
 	for _, tr := range []*DirectHTTP1Transport{nil, testTransport(t, DirectHTTP1Config{})} {
-		got, handled, err := tr.DoDirect(t.Context(), nil, []byte("https://example.test"), nil, nil, nil, 0)
+		got, handled, err := tr.DoDirect(t.Context(), nil, []byte("ftp://example.test"), nil, nil, nil, 0)
 		require.NoError(t, err)
 		require.False(t, handled)
 		require.Nil(t, got)
@@ -190,15 +192,15 @@ func TestDirectHTTP1Idle(t *testing.T) {
 func TestDirectHTTP1Settings(t *testing.T) {
 	tr := NewDirectHTTP1Transport(nil, DirectHTTP1Config{})
 	require.NotNil(t, tr.base)
-	defaults := DirectHTTP1Config{Dialer: &directDialer, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost, MaxResponseHeaderBytes: 10 << 20}
+	defaults := DirectHTTP1Config{Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost, MaxResponseHeaderBytes: 10 << 20}
 	require.Equal(t, defaults, tr.cfg)
 	base := &http.Transport{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
 	tr = NewDirectHTTP1Transport(base, DirectHTTP1Config{})
-	want := DirectHTTP1Config{Dialer: &directDialer, MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
+	want := DirectHTTP1Config{Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second, MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
 	require.Equal(t, want, tr.cfg)
 	base.MaxIdleConnsPerHost = 512
 	require.Equal(t, 128, NewDirectHTTP1Transport(base, DirectHTTP1Config{}).cfg.MaxIdleConnsPerHost)
-	cfg := DirectHTTP1Config{Dialer: &directDialer, MaxConnsPerHost: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: time.Second, MaxResponseHeaderBytes: 4096}
+	cfg := DirectHTTP1Config{Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second, MaxConnsPerHost: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: time.Second, MaxResponseHeaderBytes: 4096}
 	tr = NewDirectHTTP1Transport(base, cfg)
 	t.Cleanup(tr.CloseIdleConnections)
 	require.Equal(t, cfg, tr.cfg)
@@ -207,7 +209,7 @@ func TestDirectHTTP1Settings(t *testing.T) {
 		MaxConnsPerHost: 6, MaxIdleConnsPerHost: 512, IdleConnTimeout: 4 * time.Second,
 		ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234,
 	}, base)
-	p, release := tr.acquire("host:80")
+	p, release := tr.acquire(hostKey{addr: "host:80"})
 	require.Equal(t, 2, cap(p.slots))
 	a, b := &scriptedConn{}, &scriptedConn{}
 	c := queuedConn(tr, "host:80", a)
@@ -221,7 +223,7 @@ func TestDirectHTTP1Settings(t *testing.T) {
 	tr.CloseIdleConnections()
 	require.Nil(t, p.idle)
 	require.True(t, a.closed.Load())
-	require.Same(t, p, tr.hosts["host:80"])
+	require.Same(t, p, tr.hosts[hostKey{addr: "host:80"}])
 	release()
 	require.Empty(t, tr.hosts)
 }
@@ -237,7 +239,7 @@ func TestDirectHTTP1FallbackSettings(t *testing.T) {
 		{
 			name: "defaults",
 			want: DirectHTTP1Config{
-				Dialer:          &directDialer,
+				Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second,
 				IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost,
 				MaxResponseHeaderBytes: 10 << 20,
 			},
@@ -249,7 +251,7 @@ func TestDirectHTTP1FallbackSettings(t *testing.T) {
 				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 512, MaxResponseHeaderBytes: 4096,
 			},
 			want: DirectHTTP1Config{
-				Dialer:          &directDialer,
+				Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second,
 				IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 2 * time.Second,
 				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 128, MaxResponseHeaderBytes: 4096,
 			},
@@ -468,7 +470,8 @@ func TestDirectHTTP1FallbackRoundTrip(t *testing.T) {
 			client.CloseIdleConnections()
 			client.Timeout = 3 * time.Second
 		}
-		got, err := Do(client, ctx, nil, []byte(fmt.Sprintf(`{"url":"%s","method":"POST"}`, s.URL)))
+		// A query_params field forces the ordinary path.
+		got, err := Do(client, ctx, nil, SetInputQueryParams([]byte(fmt.Sprintf(`{"url":"%s","method":"POST"}`, s.URL)), []byte("[]")))
 		require.NoError(t, err)
 		require.Equal(t, "fallback", string(got))
 		require.Equal(t, 200, rc.StatusCode)
@@ -552,7 +555,7 @@ func queuedConn(tr *DirectHTTP1Transport, addr string, nc net.Conn) *directConn 
 	}
 	c := &directConn{Conn: nc, remaining: math.MaxInt64, ready: make(chan bool, 1), writer: bufio.NewWriter(nc)}
 	c.reader = bufio.NewReader(c)
-	p, release := tr.acquire(addr)
+	p, release := tr.acquire(hostKey{addr: addr})
 	tr.put(p, c)
 	release()
 	return c
@@ -609,7 +612,7 @@ func TestDirectHTTP1Framing(t *testing.T) {
 				require.Empty(t, tr.hosts)
 				return
 			}
-			p := tr.hosts["example.test:80"]
+			p := tr.hosts[hostKey{addr: "example.test:80"}]
 			require.Len(t, p.idle, 1)
 			require.Same(t, c, p.idle[0])
 			next, err := Do(&http.Client{Transport: tr}, ctx, nil, []byte(`{"url":"http://example.test","method":"POST"}`))
@@ -740,12 +743,12 @@ func TestDirectHTTP1Deadlines(t *testing.T) {
 		require.True(t, handled)
 		require.ErrorIs(t, err, context.Canceled)
 		require.Zero(t, conn.dst.Len())
-		require.Len(t, tr.hosts["[::1]:80"].idle, 1)
+		require.Len(t, tr.hosts[hostKey{addr: "[::1]:80"}].idle, 1)
 		require.Len(t, tr.hosts, 1)
 	})
 	t.Run("budget includes waiting for admission", func(t *testing.T) {
 		tr := testTransport(t, DirectHTTP1Config{MaxConnsPerHost: 1})
-		p, release := tr.acquire("host:80")
+		p, release := tr.acquire(hostKey{addr: "host:80"})
 		defer release()
 		p.slots <- struct{}{}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -830,7 +833,7 @@ func TestDirectHTTP1Concurrent(t *testing.T) {
 	require.Equal(t, http.Header{"X-Base": {"shared"}}, headers)
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	p := tr.hosts[s.Listener.Addr().String()]
+	p := tr.hosts[hostKey{addr: s.Listener.Addr().String()}]
 	require.NotNil(t, p)
 	require.Zero(t, p.users)
 	require.Len(t, p.slots, 0)
@@ -914,7 +917,7 @@ func TestDirectHTTP1StaleAfterWrite(t *testing.T) {
 func TestDirectHTTP1StaleBeforeWrite(t *testing.T) {
 	for _, failure := range []int{1, 2, 3} {
 		tr := testTransport(t, DirectHTTP1Config{})
-		p, release := tr.acquire("host:80")
+		p, release := tr.acquire(hostKey{addr: "host:80"})
 		mock := &scriptedConn{failDeadline: failure}
 		queuedConn(tr, "host:80", mock)
 		require.Nil(t, tr.take(p, time.Time{}))
@@ -1015,7 +1018,7 @@ func TestDirectHTTP1FastDecline(t *testing.T) {
 	ctx := t.Context()
 	headers := http.Header{"X-Base": {"value"}}
 	for _, tc := range []struct{ url, method string }{
-		{"https://example.test/graphql", "POST"},
+		{"ftp://example.test/graphql", "POST"},
 		{"http://example.test/graphql", "PATCH"},
 	} {
 		rawURL, method := []byte(tc.url), []byte(tc.method)
@@ -1192,10 +1195,10 @@ func TestDirectHTTP1WithFallback(t *testing.T) {
 	require.Equal(t, "value", string(data))
 	require.Equal(t, http.Header{"X-Name": {"value"}, "Accept": {"application/json"}, "Content-Type": {"application/json"}, "Accept-Encoding": {"gzip", "deflate"}}, headers)
 
-	data, err = Do(client, t.Context(), make(http.Header), input("https://example.test"))
+	data, err = Do(client, t.Context(), make(http.Header), input("ftp://example.test"))
 	require.NoError(t, err)
 	require.Equal(t, "fallback", string(data))
-	require.Equal(t, []string{"https"}, fallback)
+	require.Equal(t, []string{"ftp"}, fallback)
 	require.Equal(t, int32(1), direct.Load())
 }
 
@@ -1346,7 +1349,7 @@ func TestDirectHTTP1MaxIdleConnsOfAllHosts(t *testing.T) {
 		defer tr.mu.Unlock()
 		for addr, p := range tr.hosts {
 			for range p.idle {
-				hosts = append(hosts, addr)
+				hosts = append(hosts, addr.addr)
 			}
 		}
 		return hosts
@@ -1420,4 +1423,55 @@ func TestDirectHTTP1FallbackFollowsRedirects(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "other", string(data))
 	require.Equal(t, []string{"http://other.test/"}, hops)
+}
+
+func tlsTestTransport(t *testing.T, s *httptest.Server, cfg DirectHTTP1Config) *DirectHTTP1Transport {
+	t.Helper()
+	pool := x509.NewCertPool()
+	pool.AddCert(s.Certificate())
+	cfg.TLS = &tls.Config{RootCAs: pool}
+	return testTransport(t, cfg)
+}
+
+func TestDirectHTTP1TLS(t *testing.T) {
+	var conns, requests atomic.Int32
+	payload := strings.Repeat("a", 50000)
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		assert.Equal(t, "HTTP/1.1", r.Proto)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		_, _ = w.Write(body)
+	}))
+	s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	s.StartTLS()
+	defer s.Close()
+	tr := tlsTestTransport(t, s, DirectHTTP1Config{})
+	for range 3 {
+		data, handled, err := tr.DoDirect(t.Context(), nil, []byte(s.URL), []byte("POST"), nil, []byte(payload), 5*time.Second)
+		require.NoError(t, err)
+		require.True(t, handled)
+		require.Equal(t, payload, string(data))
+	}
+	require.Equal(t, int32(3), requests.Load())
+	require.Equal(t, int32(1), conns.Load())
+}
+
+func TestDirectHTTP1TLSErrors(t *testing.T) {
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer secure.Close()
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer plain.Close()
+	send := func(url string) error {
+		_, handled, err := testTransport(t, DirectHTTP1Config{}).DoDirect(t.Context(), nil, []byte(url), []byte("POST"), nil, nil, 0)
+		require.True(t, handled)
+		return err
+	}
+	var untrusted *tls.CertificateVerificationError
+	require.ErrorAs(t, send(secure.URL), &untrusted)
+	require.ErrorIs(t, send(strings.Replace(plain.URL, "http", "https", 1)), http.ErrSchemeMismatch)
 }
