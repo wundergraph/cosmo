@@ -1,0 +1,37 @@
+---
+name: router-test-plugins
+description: Provides the router plugins for the integration tests. They are only built if one of their sources changed.
+
+runs:
+  using: composite
+  steps:
+    - name: Cache the built plugins
+      id: plugins
+      uses: actions/cache@v4
+      with:
+        path: router/plugins
+        key: router-test-plugins-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('demo/Makefile', 'demo/pkg/subgraphs/projects/**', 'demo/pkg/subgraphs/courses/**', 'router-plugin/**', 'cli/src/**', 'protographic/src/**', 'pnpm-lock.yaml') }}
+
+    - uses: ./.github/actions/node
+      if: steps.plugins.outputs.cache-hit != 'true'
+
+    - name: Cache the tools that build the plugins
+      if: steps.plugins.outputs.cache-hit != 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/share/cosmo/proto-tools
+        key: router-plugin-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cli/src/commands/router/commands/plugin/toolchain.ts') }}
+
+    - name: Build the plugins
+      if: steps.plugins.outputs.cache-hit != 'true'
+      run: |
+        pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
+        pnpm buf generate --template buf.ts.gen.yaml
+        pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic run build
+        # The first build downloads the tools, which can fail for a moment.
+        for wait in 15 45 90 0; do
+          make -C router-tests test-deps && exit 0
+          sleep $wait
+        done
+        exit 1
+      shell: bash
