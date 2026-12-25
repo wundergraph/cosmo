@@ -31,7 +31,7 @@ func splitInput(input []byte) (fields [6]inputField, ok bool) {
 			return fields, false
 		}
 		start := end + 1
-		field := inputField{}
+		var field inputField
 		switch input[start] {
 		case '"':
 			if i = jsonStringEnd(input, start); i < 0 {
