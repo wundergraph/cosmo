@@ -1,91 +1,210 @@
 package trace
 
 import (
-	gocontext "context"
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/wundergraph/cosmo/router/internal/context"
-	semconv "go.opentelemetry.io/otel/semconv/v1.21.0"
-	otrace "go.opentelemetry.io/otel/trace"
-
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	oldsemconv "go.opentelemetry.io/otel/semconv/v1.21.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	otrace "go.opentelemetry.io/otel/trace"
+
+	rcontext "github.com/wundergraph/cosmo/router/internal/context"
 )
 
-type TransportOption func(svr *transport)
+// TransportConfig configures the spans of NewTransport.
+type TransportConfig struct {
+	TracerProvider otrace.TracerProvider
+	// Propagators defaults to the global one.
+	Propagators propagation.TextMapPropagator
+	// SpanName defaults to "HTTP " and the method.
+	SpanName func(r *http.Request) string
+	// Attributes appends to the attributes of the request.
+	Attributes func(r *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue
+}
 
-// NewTransport wraps the provided http.RoundTripper. Internally it uses otelhttp.NewTransport to instrument the request.
-func NewTransport(base http.RoundTripper, otelHttpOptions []otelhttp.Option, options ...TransportOption) http.RoundTripper {
-	transport := &transport{
-		rt: base,
+// NewTransport creates a span for each request that CommonRequestFilter accepts. It ends when the response body is read or
+// closed. The spans are the same as those of otelhttp.NewTransport. That one sets their attributes
+// in several steps, which each can copy all of them, and also records metrics that we drop.
+func NewTransport(base http.RoundTripper, config TransportConfig) http.RoundTripper {
+	if config.Propagators == nil {
+		config.Propagators = otel.GetTextMapPropagator()
 	}
-
-	for _, opt := range options {
-		opt(transport)
+	if config.SpanName == nil {
+		config.SpanName = func(r *http.Request) string { return "HTTP " + r.Method }
 	}
-
-	otelHttpOptions = append(otelHttpOptions, otelhttp.WithFilter(CommonRequestFilter))
-
-	return otelhttp.NewTransport(
-		transport, otelHttpOptions...,
-	)
+	return &transport{
+		rt:     base,
+		config: config,
+		tracer: config.TracerProvider.Tracer(otelhttp.ScopeName, otrace.WithInstrumentationVersion(otelhttp.Version)),
+	}
 }
 
 type transport struct {
-	rt      http.RoundTripper
-	handler func(r *http.Request)
+	rt     http.RoundTripper
+	config TransportConfig
+	tracer otrace.Tracer
 }
 
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
-
-	if t.handler != nil {
-		t.handler(r)
+	if !CommonRequestFilter(r) {
+		return t.roundTrip(r)
 	}
 
-	startTime := time.Now()
+	attributes := requestAttributes(r, make([]attribute.KeyValue, 0, 16))
+	if t.config.Attributes != nil {
+		attributes = t.config.Attributes(r, attributes)
+	}
+	if r.ContentLength > 0 {
+		attributes = append(attributes, oldsemconv.HTTPRequestContentLength(int(r.ContentLength)))
+	}
+	ctx, span := t.tracer.Start(r.Context(), t.config.SpanName(r), otrace.WithSpanKind(otrace.SpanKindClient), otrace.WithAttributes(attributes...))
 
-	// The transport below may change the request.
-	requestLength := r.ContentLength
+	// A transport must not change the request of its caller.
+	requestProto := r.Proto
+	r = r.WithContext(ctx)
+	u := *r.URL
+	r.URL = &u
+	r.Header = r.Header.Clone()
+	if r.Header == nil {
+		r.Header = make(http.Header)
+	}
+	t.config.Propagators.Inject(ctx, propagation.HeaderCarrier(r.Header))
 
-	res, err := t.rt.RoundTrip(r)
-
-	if value := r.Context().Value(context.FetchTimingKey); value != nil {
-		if fetchTiming, ok := value.(*atomic.Int64); ok {
-			fetchTiming.Add(int64(time.Since(startTime)))
+	res, err := t.roundTrip(r)
+	if err == nil {
+		if err = checkResponse(t.rt, res); err != nil {
+			res = nil
 		}
 	}
-
-	// otelhttp v0.67.0 no longer emits http.request_content_length and http.response_content_length
-	// on client spans. Set them here for backward compatibility with downstream systems, and in one
-	// call, because each call can copy all attributes of the span.
-	lengths := make([]attribute.KeyValue, 0, 2)
-	if requestLength > 0 {
-		lengths = append(lengths, semconv.HTTPRequestContentLength(int(requestLength)))
-	}
-	if res != nil && res.ContentLength > 0 {
-		lengths = append(lengths, semconv.HTTPResponseContentLength(int(res.ContentLength)))
-	}
-	otrace.SpanFromContext(r.Context()).SetAttributes(lengths...)
-
-	// In case of a roundtrip error the span status is set to error by the otelhttp.RoundTrip function.
-	// Also, status code >= 500 is considered an error.
-	// Client disconnections (context.Canceled) are not server-side errors. Pre-set the span
-	// status to Ok so that otelhttp cannot override it with Error (per OTel spec, Ok is final).
-	if err != nil && errors.Is(err, gocontext.Canceled) {
-		span := otrace.SpanFromContext(r.Context())
-		span.SetStatus(codes.Ok, "client disconnected")
+	if err != nil {
+		// This keeps the status Ok of a client that disconnected.
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(semconv.ErrorType(err))
+		span.End()
+		return res, err
 	}
 
+	span.SetAttributes(responseAttributes(res, requestProto)...)
+	switch code := res.StatusCode; {
+	case code < 100 || code >= 600:
+		span.SetStatus(codes.Error, fmt.Sprintf("Invalid HTTP status code %d", code))
+	case code >= 400:
+		span.SetStatus(codes.Error, "")
+	}
+	res.Body = &spanBody{ReadCloser: res.Body, span: span}
+	return res, nil
+}
+
+// roundTrip sends the request and adds its duration to the timing of the fetch.
+func (t *transport) roundTrip(r *http.Request) (*http.Response, error) {
+	start := time.Now()
+	res, err := t.rt.RoundTrip(r)
+	if fetchTiming, ok := r.Context().Value(rcontext.FetchTimingKey).(*atomic.Int64); ok {
+		fetchTiming.Add(int64(time.Since(start)))
+	}
+	if errors.Is(err, context.Canceled) {
+		// A client that disconnects is no error of the server. Nothing can replace the status Ok.
+		otrace.SpanFromContext(r.Context()).SetStatus(codes.Ok, "client disconnected")
+	}
 	return res, err
 }
 
-// WithPreHandler allows to set a pre handler function that is called before the request is sent.
-func WithPreHandler(handler func(r *http.Request)) TransportOption {
-	return func(svr *transport) {
-		svr.handler = handler
+// checkResponse handles transports that break the contract of http.RoundTripper.
+func checkResponse(rt http.RoundTripper, res *http.Response) error {
+	if res == nil {
+		return fmt.Errorf("http: RoundTripper implementation (%T) returned a nil *Response with a nil error", rt)
 	}
+	if res.Body == nil {
+		if res.ContentLength > 0 {
+			return fmt.Errorf("http: RoundTripper implementation (%T) returned a *Response with content length %d but a nil Body", rt, res.ContentLength)
+		}
+		res.Body = http.NoBody
+	}
+	return nil
+}
+
+func requestAttributes(r *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue {
+	u := *r.URL
+	u.User = nil
+	attributes = append(attributes,
+		semconv.HTTPRequestMethodKey.String(r.Method),
+		semconv.URLFull(u.String()),
+		semconv.ServerAddress(u.Hostname()),
+	)
+	defaultPort := uint64(80)
+	if u.Scheme == "https" {
+		defaultPort = 443
+	}
+	if _, port, err := net.SplitHostPort(u.Host); err == nil {
+		if n, err := strconv.ParseUint(port, 10, 16); err == nil && n > 0 && n != defaultPort {
+			attributes = append(attributes, semconv.ServerPort(int(n)))
+		}
+	}
+	return protocolAttributes(r.Proto, attributes)
+}
+
+func responseAttributes(res *http.Response, requestProto string) []attribute.KeyValue {
+	attributes := make([]attribute.KeyValue, 0, 5)
+	if res.ContentLength > 0 {
+		attributes = append(attributes, oldsemconv.HTTPResponseContentLength(int(res.ContentLength)))
+	}
+	if res.StatusCode > 0 {
+		attributes = append(attributes, semconv.HTTPResponseStatusCode(res.StatusCode))
+	}
+	if res.StatusCode < 100 || res.StatusCode >= 400 {
+		attributes = append(attributes, semconv.ErrorTypeKey.String(strconv.Itoa(res.StatusCode)))
+	}
+	if res.Proto != requestProto {
+		// The connection can use another version than the request asked for.
+		attributes = protocolAttributes(res.Proto, attributes)
+	}
+	return attributes
+}
+
+func protocolAttributes(proto string, attributes []attribute.KeyValue) []attribute.KeyValue {
+	name, version, _ := strings.Cut(proto, "/")
+	if name = strings.ToLower(name); name != "" && name != "http" {
+		attributes = append(attributes, semconv.NetworkProtocolName(name))
+	}
+	if version != "" {
+		attributes = append(attributes, semconv.NetworkProtocolVersion(version))
+	}
+	return attributes
+}
+
+// spanBody ends the span at the end of the response.
+type spanBody struct {
+	io.ReadCloser
+	span otrace.Span
+}
+
+func (b *spanBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	switch err {
+	case nil:
+	case io.EOF:
+		b.span.End()
+	default:
+		b.span.SetAttributes(semconv.ErrorType(err))
+		b.span.SetStatus(codes.Error, err.Error())
+	}
+	return n, err
+}
+
+func (b *spanBody) Close() error {
+	b.span.End()
+	return b.ReadCloser.Close()
 }

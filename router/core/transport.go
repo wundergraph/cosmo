@@ -28,7 +28,6 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/otel"
 	"github.com/wundergraph/cosmo/router/pkg/trace"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	otrace "go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
@@ -408,38 +407,19 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 		baseTransport = docker.NewLocalhostFallbackRoundTripper(baseTransport)
 	}
 
-	otelHttpOptions := []otelhttp.Option{
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			return t.spanNameFormatter(r)
-		}),
-		otelhttp.WithSpanOptions(otrace.WithAttributes(otel.EngineTransportAttribute)),
-		otelhttp.WithTracerProvider(&trace.FilteringTracerProvider{TracerProvider: t.tracerProvider}),
-	}
-
-	if t.tracePropagators != nil {
-		otelHttpOptions = append(otelHttpOptions, otelhttp.WithPropagators(t.tracePropagators))
-	}
-
-	traceTransport := trace.NewTransport(
-		baseTransport,
-		otelHttpOptions,
-		trace.WithPreHandler(func(r *http.Request) {
-			span := otrace.SpanFromContext(r.Context())
+	traceTransport := trace.NewTransport(baseTransport, trace.TransportConfig{
+		TracerProvider: t.tracerProvider,
+		Propagators:    t.tracePropagators,
+		SpanName:       t.spanNameFormatter,
+		Attributes: func(r *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue {
 			reqContext := getRequestContext(r.Context())
-
-			attributes := make([]attribute.KeyValue, 0, 2+len(reqContext.telemetry.traceAttrs))
-
-			subgraph := reqContext.ActiveSubgraph(r)
-			if subgraph != nil {
-				attributes = append(attributes, otel.WgSubgraphID.String(subgraph.Id))
-				attributes = append(attributes, otel.WgSubgraphName.String(subgraph.Name))
+			attributes = append(attributes, otel.EngineTransportAttribute)
+			if subgraph := reqContext.ActiveSubgraph(r); subgraph != nil {
+				attributes = append(attributes, otel.WgSubgraphID.String(subgraph.Id), otel.WgSubgraphName.String(subgraph.Name))
 			}
-
-			attributes = append(attributes, reqContext.telemetry.traceAttrs...)
-
-			span.SetAttributes(attributes...)
-		}),
-	)
+			return append(attributes, reqContext.telemetry.traceAttrs...)
+		},
+	})
 	tp := NewCustomTransport(
 		traceTransport,
 		t.retryOptions,

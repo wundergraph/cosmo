@@ -3,9 +3,13 @@ package trace
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.17.0"
 	"go.opentelemetry.io/otel/trace"
@@ -46,9 +51,11 @@ func TestTransport(t *testing.T) {
 			sdktrace.WithSpanProcessor(&semconvProcessor{}),
 		)
 
-		tr := NewTransport(http.DefaultTransport, []otelhttp.Option{
-			otelhttp.WithSpanOptions(trace.WithAttributes(otel.WgComponentName.String("test"))),
-			otelhttp.WithTracerProvider(&FilteringTracerProvider{TracerProvider: tp}),
+		tr := NewTransport(http.DefaultTransport, TransportConfig{
+			TracerProvider: tp,
+			Attributes: func(_ *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue {
+				return append(attributes, otel.WgComponentName.String("test"))
+			},
 		})
 
 		c := http.Client{Transport: tr}
@@ -85,7 +92,7 @@ func TestTransport(t *testing.T) {
 		assert.True(t, sa.HasValue(semconv.NetPeerNameKey), "server.address should be remapped to net.peer.name")
 		assert.True(t, sa.HasValue(semconv.NetPeerPortKey), "server.port should be remapped to net.peer.port")
 
-		// Verify FilteringTracerProvider dropped new-semconv keys with no old equivalent
+		// Verify that there are no new-semconv keys with no old equivalent
 		for _, key := range []attribute.Key{"url.path", "client.address", "network.local.address", "network.local.port"} {
 			assert.False(t, sa.HasValue(key), "dropped key %q should not be present", key)
 		}
@@ -115,9 +122,11 @@ func TestTransport(t *testing.T) {
 			sdktrace.WithSpanProcessor(&semconvProcessor{}),
 		)
 
-		tr := NewTransport(http.DefaultTransport, []otelhttp.Option{
-			otelhttp.WithSpanOptions(trace.WithAttributes(otel.WgComponentName.String("test"))),
-			otelhttp.WithTracerProvider(&FilteringTracerProvider{TracerProvider: tp}),
+		tr := NewTransport(http.DefaultTransport, TransportConfig{
+			TracerProvider: tp,
+			Attributes: func(_ *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue {
+				return append(attributes, otel.WgComponentName.String("test"))
+			},
 		})
 
 		c := http.Client{Transport: tr}
@@ -157,7 +166,7 @@ func TestTransport(t *testing.T) {
 		assert.True(t, sa.HasValue(semconv.NetPeerNameKey), "server.address should be remapped to net.peer.name")
 		assert.True(t, sa.HasValue(semconv.NetPeerPortKey), "server.port should be remapped to net.peer.port")
 
-		// Verify FilteringTracerProvider dropped new-semconv keys with no old equivalent
+		// Verify that there are no new-semconv keys with no old equivalent
 		for _, key := range []attribute.Key{"url.path", "client.address", "network.local.address", "network.local.port"} {
 			assert.False(t, sa.HasValue(key), "dropped key %q should not be present", key)
 		}
@@ -179,9 +188,11 @@ func TestTransport(t *testing.T) {
 		r, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/test", nil)
 		require.NoError(t, err)
 
-		tr := NewTransport(http.DefaultTransport, []otelhttp.Option{
-			otelhttp.WithSpanOptions(trace.WithAttributes(otel.WgComponentName.String("test"))),
-			otelhttp.WithTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))),
+		tr := NewTransport(http.DefaultTransport, TransportConfig{
+			TracerProvider: sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)),
+			Attributes: func(_ *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue {
+				return append(attributes, otel.WgComponentName.String("test"))
+			},
 		})
 
 		// Cancel the context after a short delay to simulate client disconnect
@@ -199,10 +210,132 @@ func TestTransport(t *testing.T) {
 		require.Equal(t, "HTTP GET", span.Name())
 
 		// The span should NOT be marked as Error for client disconnections.
-		// Our transport pre-sets Ok to prevent otelhttp from overriding with Error.
 		require.NotEqual(t, codes.Error, span.Status().Code,
 			"context.Canceled should not produce an Error span status")
 		require.Equal(t, codes.Ok, span.Status().Code,
-			"context.Canceled should produce an Ok span status (prevents otelhttp override)")
+			"context.Canceled should produce an Ok span status")
 	})
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// brokenBody fails after the first read.
+type brokenBody struct{ reads int }
+
+func (b *brokenBody) Close() error { return nil }
+func (b *brokenBody) Read(p []byte) (int, error) {
+	if b.reads++; b.reads > 1 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return copy(p, "a"), nil
+}
+
+func TestTransportCreatesTheSameSpansAsOtelhttp(t *testing.T) {
+	t.Parallel()
+
+	respond := func(status int, proto string) roundTripperFunc {
+		return func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Proto: proto, ContentLength: -1, Body: io.NopCloser(strings.NewReader("body"))}, nil
+		}
+	}
+	fail := func(err error) roundTripperFunc {
+		return func(*http.Request) (*http.Response, error) { return nil, err }
+	}
+	const url = "http://subgraph.example.com:4001/graphql"
+
+	for name, tc := range map[string]struct {
+		url  string
+		base roundTripperFunc
+	}{
+		"success":                      {url, respond(200, "HTTP/1.1")},
+		"default port":                 {"http://subgraph.example.com:80/graphql", respond(200, "HTTP/1.1")},
+		"default port of HTTPS":        {"https://subgraph.example.com:443/graphql", respond(200, "HTTP/1.1")},
+		"port 80 with HTTPS":           {"https://subgraph.example.com:80/graphql", respond(200, "HTTP/1.1")},
+		"default port with a zero":     {"http://subgraph.example.com:080/graphql", respond(200, "HTTP/1.1")},
+		"IPv6 address":                 {"http://[::1]:4001/graphql", respond(200, "HTTP/1.1")},
+		"IPv6 address without port":    {"http://[::1]/graphql", respond(200, "HTTP/1.1")},
+		"password in the URL":          {"http://user:secret@subgraph.example.com/graphql?a=b", respond(200, "HTTP/1.1")},
+		"HTTP/2":                       {url, respond(200, "HTTP/2.0")},
+		"redirect":                     {url, respond(302, "HTTP/1.1")},
+		"client error":                 {url, respond(404, "HTTP/1.1")},
+		"server error":                 {url, respond(503, "HTTP/1.1")},
+		"invalid status":               {url, respond(42, "HTTP/1.1")},
+		"status above the valid range": {url, respond(700, "HTTP/1.1")},
+		"connection error":             {url, fail(&net.OpError{Op: "dial", Err: errors.New("refused")})},
+		"wrapped error":                {url, fail(fmt.Errorf("wrapped: %w", io.ErrUnexpectedEOF))},
+		"no response":                  {url, fail(nil)},
+		"no body": {url, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 204, Proto: "HTTP/1.1"}, nil
+		}},
+		"missing body": {url, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Proto: "HTTP/1.1", ContentLength: 5}, nil
+		}},
+		"broken body": {url, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Proto: "HTTP/1.1", ContentLength: -1, Body: &brokenBody{}}, nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			type result struct {
+				Name, Scope, Version string
+				Kind                 trace.SpanKind
+				Status               sdktrace.Status
+				Attributes           map[attribute.Key]any
+				Err, ReadErr         string
+				ParentSent           bool
+				Body                 string
+			}
+			run := func(transport func(base http.RoundTripper, provider trace.TracerProvider) http.RoundTripper) result {
+				exporter := tracetest.NewInMemoryExporter(t)
+				provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(&semconvProcessor{}), sdktrace.WithSyncer(exporter))
+				r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tc.url, strings.NewReader("{}"))
+				require.NoError(t, err)
+
+				var out result
+				var sentParent string
+				res, err := transport(roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					sentParent = r.Header.Get("traceparent")
+					return tc.base(r)
+				}), provider).RoundTrip(r)
+				assert.Equal(t, http.Header{}, r.Header)
+				if err != nil {
+					out.Err = err.Error()
+					assert.Nil(t, res)
+				} else {
+					body, readErr := io.ReadAll(res.Body)
+					out.Body = string(body)
+					if readErr != nil {
+						out.ReadErr = readErr.Error()
+					}
+					require.NoError(t, res.Body.Close())
+				}
+				spans := exporter.GetSpans()
+				require.Len(t, spans, 1)
+				span := spans[0]
+				out.Name, out.Kind, out.Status = span.Name, span.SpanKind, span.Status
+				out.Scope, out.Version = span.InstrumentationScope.Name, span.InstrumentationScope.Version
+				out.ParentSent = strings.Contains(sentParent, span.SpanContext.SpanID().String())
+				out.Attributes = map[attribute.Key]any{}
+				for _, a := range span.Attributes {
+					out.Attributes[a.Key] = a.Value.AsInterface()
+				}
+				return out
+			}
+
+			want := run(func(base http.RoundTripper, provider trace.TracerProvider) http.RoundTripper {
+				return otelhttp.NewTransport(base,
+					otelhttp.WithTracerProvider(&FilteringTracerProvider{TracerProvider: provider}), otelhttp.WithPropagators(propagation.TraceContext{}))
+			})
+			// The router adds the lengths itself.
+			want.Attributes["http.request_content_length"] = int64(2)
+			assert.True(t, want.ParentSent)
+			got := run(func(base http.RoundTripper, provider trace.TracerProvider) http.RoundTripper {
+				return NewTransport(base, TransportConfig{TracerProvider: provider, Propagators: propagation.TraceContext{}})
+			})
+			assert.Equal(t, want, got)
+		})
+	}
 }
