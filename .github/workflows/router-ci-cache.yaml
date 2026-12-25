@@ -55,4 +55,4 @@ jobs:
 
       - name: Build the router
         working-directory: ./router
-        run: make build
+        run: make build build-race
