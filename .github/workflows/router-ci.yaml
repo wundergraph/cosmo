@@ -20,6 +20,7 @@ on:
       - '.github/actions/mise/**'
       - '.github/actions/go-linter/**'
       - '.github/workflows/router-ci.yaml'
+      - '.github/actions/router-test-plugins/**'
       - '.github/actions/node/**'
       - '.mise/locks/**'
       - 'package.json'
@@ -143,6 +144,8 @@ jobs:
             router/go.sum
             router-tests/go.sum
             demo/go.sum
+          shared-cache: read
+
       - uses: ./.github/actions/go-mod-tidy
         with:
           working-directory: ./router
@@ -170,16 +173,6 @@ jobs:
         working-directory: ./router
         run: go mod download
 
-      - name: Run linters on router-tests
-        uses: ./.github/actions/go-linter
-        with:
-          working-directory: ./router-tests
-
-      - name: Run linters on router
-        uses: ./.github/actions/go-linter
-        with:
-          working-directory: ./router
-
       - name: Test
         working-directory: ./router
         run: make test-coverage
@@ -195,6 +188,25 @@ jobs:
           coverage-path: router/coverage.out
           retention-days: 14
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+  lint:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [router, router-tests]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/go
+        with:
+          shared-cache: read
+
+      - uses: ./.github/actions/go-linter
+        with:
+          working-directory: ./${{ matrix.module }}
 
   integration_test:
     runs-on: ubuntu-latest
@@ -351,16 +363,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/go
         with:
-          cache-dependency-path: |
-            router-tests/go.sum
+          shared-cache: read
 
-      - uses: ./.github/actions/node
-
-      - name: Install Cli Node Dependencies
-        run: |
-          pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic install --frozen-lockfile
-          pnpm buf generate --template buf.ts.gen.yaml
-          pnpm --filter ./cli --filter ./connect --filter ./shared --filter ./composition --filter ./protographic run build
+      - uses: ./.github/actions/router-test-plugins
 
       - name: Install dependencies
         working-directory: ./router-tests
@@ -382,7 +387,7 @@ jobs:
 
       - name: Run Integration tests ${{ matrix.label }}
         working-directory: ./router-tests
-        run: make test-coverage test_retry_count=0 test_params="-run '^Test' -skip '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
+        run: make -o test-deps test-coverage test_retry_count=0 test_params="-run '^Test' -skip '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
 
       - name: Upload integration results to Codecov
         uses: ./.github/actions/codecov-upload-pr
@@ -394,7 +399,7 @@ jobs:
 
       - name: Run Flaky Integration tests ${{ matrix.label }}
         working-directory: ./router-tests
-        run: make test-coverage test_retry_count=3 test_params="-run '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
+        run: make -o test-deps test-coverage test_retry_count=3 test_params="-run '^TestFlaky' --timeout=8m -p 1 --parallel 2" test_target="${{ matrix.test_target }}"
 
       - name: Upload flaky integration results to Codecov
         uses: ./.github/actions/codecov-upload-pr

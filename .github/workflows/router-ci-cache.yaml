@@ -1,0 +1,57 @@
+name: Router CI Cache
+# Pull requests can only read the caches of their base branch.
+on:
+  push:
+    branches:
+      - main
+      - dev-jens
+    paths:
+      - 'router/**/*'
+      - 'router-tests/**/*'
+      - 'graphql-go-tools/**/*'
+      - 'astjson/**/*'
+      - 'go-arena/**/*'
+      - 'router-plugin/**/*'
+      - 'demo/**/*'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.github/actions/go/**'
+      - '.github/actions/router-test-plugins/**'
+      - '.github/workflows/router-ci-cache.yaml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  DO_NOT_TRACK: '1'
+
+jobs:
+  fill_cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/go
+        with:
+          shared-cache: write
+
+      - uses: ./.github/actions/router-test-plugins
+
+      # The flags must be the same as in Router CI, or the compiled packages can't be reused.
+      - name: Compile the integration tests
+        working-directory: ./router-tests
+        run: make -o test-deps test-coverage test_params="-run ^NoTest"
+
+      - name: Compile the tests of the router
+        working-directory: ./router
+        run: go test -race -run ^NoTest -coverprofile=/dev/null -coverpkg=github.com/wundergraph/cosmo/router/... ./...
+
+      - name: Build the router
+        working-directory: ./router
+        run: make build build-race

@@ -9,6 +9,12 @@ inputs:
     description: 'The path to the dependency to cache'
     default: '**/go.sum'
     required: false
+  shared-cache:
+    description: >-
+      "write" saves a cache for each commit, and "read" uses the newest one of the base branch without
+      saving another. The default is one cache for each go.sum and pull request.
+    default: ''
+    required: false
 
 runs:
   using: 'composite'
@@ -26,8 +32,27 @@ runs:
       shell: bash
 
     - uses: actions/cache@v4
+      if: inputs.shared-cache == ''
       with:
         path: |
           ${{ steps.go-env.outputs.modcache }}
           ${{ steps.go-env.outputs.cache }}
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.version }}-${{ hashFiles(inputs.cache-dependency-path) }}
+
+    - uses: actions/cache@v4
+      if: inputs.shared-cache == 'write'
+      with:
+        path: |
+          ${{ steps.go-env.outputs.modcache }}
+          ${{ steps.go-env.outputs.cache }}
+        key: go-shared-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.version }}-${{ github.sha }}
+
+    - uses: actions/cache/restore@v4
+      if: inputs.shared-cache == 'read'
+      with:
+        path: |
+          ${{ steps.go-env.outputs.modcache }}
+          ${{ steps.go-env.outputs.cache }}
+        key: go-shared-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.version }}-${{ github.sha }}
+        restore-keys: |
+          go-shared-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-env.outputs.version }}-
