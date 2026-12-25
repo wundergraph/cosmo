@@ -4438,8 +4438,8 @@
         },
         "enable_direct_http1_subgraphs": {
           "type": "boolean",
-          "default": false,
-          "description": "Use direct HTTP/1.1 for plain HTTP subgraph requests without retries, tracing, metrics, subgraph logging, proxy, TLS settings, circuit breakers, Docker localhost fallback or origin hooks. Requires a 30s dial timeout, 30s keep-alive probe interval, 10s TLS handshake timeout, positive idle timeout, zero max_conns_per_host and max_idle_conns, and max_idle_conns_per_host between 0 and 128 per pool. Other requests use the standard transport."
+          "default": true,
+          "description": "Use direct HTTP/1.1 for plain HTTP subgraph requests without tracing, metrics, subgraph logging, proxy, TLS settings, circuit breakers or origin hooks. Requires a positive idle timeout, and max_idle_conns_per_host between 0 and 128 per pool. Other requests use the standard transport."
         },
         "enable_multi_fetch": {
           "type": "boolean",
@@ -4448,8 +4448,8 @@
         },
         "enable_entity_reuse": {
           "type": "boolean",
-          "description": "Reuses matching _entities results from the same subgraph within one query, including across parallel fetches. Enable only if identical representations, arguments and headers yield the same values regardless of alias or batch position. Rules on subgraph responses (headers.all.response, headers.subgraphs.*.response or cache_control_policy) disable reuse for all subgraphs. Router response expressions (headers.router.response) allow reuse. See https://cosmo-docs.wundergraph.com/router/request-deduplication#entity-reuse-within-a-query for other exclusions.",
-          "default": false
+          "description": "Reuses matching _entities results from the same subgraph within one query, including across parallel fetches. Disable if a subgraph returns different values for identical representations, arguments and headers depending on alias or batch position. Rules on subgraph responses (headers.all.response, headers.subgraphs.*.response or cache_control_policy) disable reuse for all subgraphs. Router response expressions (headers.router.response) allow reuse. See https://cosmo-docs.wundergraph.com/router/request-deduplication#entity-reuse-within-a-query for other exclusions.",
+          "default": true
         },
         "enable_schedule_fetches": {
           "type": "boolean",
@@ -5277,7 +5277,7 @@
         },
         "max_idle_conns_per_host": {
           "type": "integer",
-          "default": 20,
+          "default": 100,
           "description": "MaxIdleConnsPerHost, if non-zero, controls the maximum idle (keep-alive) connections to keep per-host. Zero will default to 2"
         },
         "circuit_breaker": {

@@ -208,7 +208,7 @@ func TestEntityReuseWithResponseHeaders(t *testing.T) {
 					entries := env.Observer().FilterMessage(warning).All()
 					require.Len(t, entries, wantWarnings)
 					if enabled {
-						require.Equal(t, zapcore.WarnLevel, entries[0].Level)
+						require.Equal(t, zapcore.InfoLevel, entries[0].Level)
 					}
 					res := env.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: employeeExpertiseQuery})
 					body = entityResponseBody(t, res)

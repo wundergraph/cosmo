@@ -37,6 +37,7 @@ import (
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/common"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/internal/circuit"
+	"github.com/wundergraph/cosmo/router/internal/docker"
 	"github.com/wundergraph/cosmo/router/internal/exporter"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/internal/graphqlmetrics"
@@ -1375,7 +1376,7 @@ func (s *graphServer) buildGraphMux(
 			TracerProvider:                s.tracerProvider,
 			TracePropagators:              s.compositePropagator,
 			SpanNameFormatter:             s.spanNameFormatter,
-			LocalhostFallbackInsideDocker: s.localhostFallbackInsideDocker,
+			LocalhostFallbackInsideDocker: s.localhostFallbackInsideDocker && docker.Inside(),
 			Logger:                        s.logger,
 			EnableTraceClient:             enableTraceClient,
 			CircuitBreaker:                s.circuitBreakerManager,

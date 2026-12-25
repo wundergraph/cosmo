@@ -190,15 +190,15 @@ func TestDirectHTTP1Idle(t *testing.T) {
 func TestDirectHTTP1Settings(t *testing.T) {
 	tr := NewDirectHTTP1Transport(nil, DirectHTTP1Config{})
 	require.NotNil(t, tr.base)
-	defaults := DirectHTTP1Config{IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost, MaxResponseHeaderBytes: 10 << 20}
+	defaults := DirectHTTP1Config{Dialer: &directDialer, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost, MaxResponseHeaderBytes: 10 << 20}
 	require.Equal(t, defaults, tr.cfg)
 	base := &http.Transport{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
 	tr = NewDirectHTTP1Transport(base, DirectHTTP1Config{})
-	want := DirectHTTP1Config{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
+	want := DirectHTTP1Config{Dialer: &directDialer, MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
 	require.Equal(t, want, tr.cfg)
 	base.MaxIdleConnsPerHost = 512
 	require.Equal(t, 128, NewDirectHTTP1Transport(base, DirectHTTP1Config{}).cfg.MaxIdleConnsPerHost)
-	cfg := DirectHTTP1Config{MaxConnsPerHost: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: time.Second, MaxResponseHeaderBytes: 4096}
+	cfg := DirectHTTP1Config{Dialer: &directDialer, MaxConnsPerHost: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: time.Second, MaxResponseHeaderBytes: 4096}
 	tr = NewDirectHTTP1Transport(base, cfg)
 	t.Cleanup(tr.CloseIdleConnections)
 	require.Equal(t, cfg, tr.cfg)
@@ -237,6 +237,7 @@ func TestDirectHTTP1FallbackSettings(t *testing.T) {
 		{
 			name: "defaults",
 			want: DirectHTTP1Config{
+				Dialer:          &directDialer,
 				IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: http.DefaultMaxIdleConnsPerHost,
 				MaxResponseHeaderBytes: 10 << 20,
 			},
@@ -248,6 +249,7 @@ func TestDirectHTTP1FallbackSettings(t *testing.T) {
 				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 512, MaxResponseHeaderBytes: 4096,
 			},
 			want: DirectHTTP1Config{
+				Dialer:          &directDialer,
 				IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 2 * time.Second,
 				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 128, MaxResponseHeaderBytes: 4096,
 			},
@@ -1050,7 +1052,7 @@ func TestDirectHTTP1RequestBytes(t *testing.T) {
 		{"suppressed", "HEAD", "", []string{""}, ""},
 		{"zero length", "POST", "", []string{"agent", "ignored"}, "agent"},
 		{"small", "POST", "small", []string{"agent"}, "agent"},
-		{"large", "POST", strings.Repeat("x", 70000), nil, "Go-http-client/1.1"},
+		{"large", "POST", strings.Repeat("x", maxDirectBody), nil, "Go-http-client/1.1"},
 		{"get with body", "GET", "payload", nil, "Go-http-client/1.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1244,4 +1246,161 @@ func TestDirectHTTP1WithFallbackClosesIdleConnectionsOfBoth(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	client.CloseIdleConnections()
 	<-closed
+}
+
+func TestDirectHTTP1Retry(t *testing.T) {
+	type attempt struct {
+		status int
+		failed bool
+	}
+	for _, tc := range []struct {
+		name     string
+		answers  []string // raw responses, one for each connection
+		timeout  time.Duration
+		delay    time.Duration
+		maxRetry int
+		want     string
+		err      error
+		status   int
+		attempts []attempt // what the retry function saw
+	}{
+		{
+			name:    "a status and a closed connection are sent again until one succeeds",
+			answers: []string{"HTTP/1.1 503 Busy\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbusy", "", okFrame}, maxRetry: 5,
+			want: "ok", status: 200, attempts: []attempt{{503, false}, {0, true}},
+		},
+		{
+			name:    "the last failed response is returned",
+			answers: []string{"HTTP/1.1 503 Busy\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbusy", "HTTP/1.1 502 Bad\r\nConnection: close\r\nContent-Length: 3\r\n\r\nbad"}, maxRetry: 1,
+			want: "bad", status: 502, attempts: []attempt{{503, false}, {502, false}},
+		},
+		{
+			name:    "an incomplete body of a successful response is not sent again",
+			answers: []string{"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nok"}, maxRetry: 5,
+			err: io.ErrUnexpectedEOF, status: 200,
+		},
+		{
+			name:    "the timeout ends the wait for the next attempt",
+			answers: []string{"HTTP/1.1 503 Busy\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbusy"}, maxRetry: 5, timeout: 200 * time.Millisecond, delay: time.Minute,
+			err: context.DeadlineExceeded, attempts: []attempt{{503, false}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer listener.Close()
+			go func() {
+				for _, answer := range tc.answers {
+					conn, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					_, _ = http.ReadRequest(bufio.NewReader(conn))
+					_, _ = io.WriteString(conn, answer)
+					_ = conn.Close()
+				}
+			}()
+			var seen []attempt
+			tr := testTransport(t, DirectHTTP1Config{Retry: func(*http.Request) func(*http.Response, error) (time.Duration, bool) {
+				return func(resp *http.Response, err error) (time.Duration, bool) {
+					a := attempt{failed: err != nil}
+					if resp != nil {
+						a.status = resp.StatusCode
+					}
+					seen = append(seen, a)
+					return tc.delay, len(seen) <= tc.maxRetry
+				}
+			}})
+			ctx, rc := InjectResponseContext(t.Context())
+			data, handled, err := tr.DoDirect(ctx, nil, []byte("http://"+listener.Addr().String()), []byte("POST"), nil, []byte("{}"), tc.timeout)
+			require.True(t, handled)
+			require.ErrorIs(t, err, tc.err)
+			require.Equal(t, tc.want, string(data))
+			require.Equal(t, tc.status, rc.StatusCode)
+			require.Equal(t, tc.attempts, seen)
+		})
+	}
+}
+
+func TestDirectHTTP1RetryEndsWithTheRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer s.Close()
+	tr := testTransport(t, DirectHTTP1Config{Retry: func(*http.Request) func(*http.Response, error) (time.Duration, bool) {
+		return func(*http.Response, error) (time.Duration, bool) {
+			cancel()
+			return time.Hour, true
+		}
+	}})
+	ctx, rc := InjectResponseContext(ctx)
+	_, handled, err := tr.DoDirect(ctx, nil, []byte(s.URL), []byte("POST"), nil, nil, 0)
+	require.True(t, handled)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 0, rc.StatusCode) // The caller gets nothing of the failed attempt.
+}
+
+func TestDirectHTTP1MaxIdleConnsOfAllHosts(t *testing.T) {
+	tr := testTransport(t, DirectHTTP1Config{MaxIdleConns: 1})
+	idle := func() (hosts []string) {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		for addr, p := range tr.hosts {
+			for range p.idle {
+				hosts = append(hosts, addr)
+			}
+		}
+		return hosts
+	}
+	for range 3 {
+		s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		defer s.Close()
+		_, handled, err := tr.DoDirect(t.Context(), nil, []byte(s.URL), []byte("POST"), nil, nil, 0)
+		require.NoError(t, err)
+		require.True(t, handled)
+		// The connection that was used last stays.
+		require.Equal(t, []string{s.Listener.Addr().String()}, idle())
+	}
+	tr.CloseIdleConnections()
+	require.Empty(t, idle())
+}
+
+func TestDirectHTTP1Declines(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	refused := "http://" + listener.Addr().String()
+	require.NoError(t, listener.Close())
+	for _, tc := range []struct {
+		name     string
+		fallback bool
+		body     []byte
+		handled  bool
+	}{
+		{"a refused connection to a local host is an error", false, nil, true},
+		{"the fallback gets a refused connection to a local host", true, nil, false},
+		{"the fallback gets a large body", false, make([]byte, maxDirectBody+1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := testTransport(t, DirectHTTP1Config{LocalhostFallback: tc.fallback})
+			_, handled, err := tr.DoDirect(t.Context(), nil, []byte(refused), []byte("POST"), nil, tc.body, 0)
+			require.Equal(t, tc.handled, handled)
+			require.Equal(t, tc.handled, err != nil)
+		})
+	}
+}
+
+// A hop needs the retries and the hooks of the fallback, like the first request.
+func TestDirectHTTP1FallbackFollowsRedirects(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://other.test/", http.StatusTemporaryRedirect)
+	}))
+	defer s.Close()
+	var hops []string
+	client := &http.Client{Transport: testTransport(t, DirectHTTP1Config{}).WithFallback(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		hops = append(hops, req.URL.String())
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("other")), Request: req}, nil
+	}))}
+	data, err := Do(client, t.Context(), nil, []byte(`{"method":"POST","url":"`+s.URL+`","body":{}}`))
+	require.NoError(t, err)
+	require.Equal(t, "other", string(data))
+	require.Equal(t, []string{"http://other.test/"}, hops)
 }

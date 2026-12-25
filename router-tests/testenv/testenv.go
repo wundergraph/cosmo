@@ -1402,6 +1402,8 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 		EnableDefer:                       true,
 		EnableMultiFetch:                  true,
 		EnableScheduleFetches:             true,
+		EnableEntityReuse:                 true,
+		EnableDirectHTTP1Subgraphs:        true,
 		EnableGRPCWireEncoding:            true,
 		NormalizationCacheSize:            1024,
 		Debug: config.EngineDebugConfiguration{

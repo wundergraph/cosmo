@@ -44,12 +44,11 @@ func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.
 			return nil, false, nil
 		}
 	}
-	tr, ok := doer.(*DirectHTTP1Transport)
-	if with, wrapped := doer.(*directWithFallback); wrapped {
-		tr, ok = with.DirectHTTP1Transport, true
-	}
-	if ok {
-		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, true)
+	switch tr := doer.(type) {
+	case *DirectHTTP1Transport:
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, nil, true)
+	case *directWithFallback:
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, tr.fallback, true)
 	}
 
 	data, handled, err := doer.DoDirect(ctx, baseHeaders.Clone(), url, method, headers, body, timeout)
@@ -62,8 +61,7 @@ func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.
 }
 
 // WithFallback returns a transport that sends direct requests with t, and
-// requests that t declines with rt. Redirects of direct requests use the base
-// transport of t. A wrapper of another package that implements DirectHTTP1Doer
+// requests that t declines and further hops of a redirect with rt. A wrapper of another package that implements DirectHTTP1Doer
 // costs copies of the headers for each request.
 func (t *DirectHTTP1Transport) WithFallback(rt http.RoundTripper) http.RoundTripper {
 	return &directWithFallback{DirectHTTP1Transport: t, fallback: rt}
@@ -73,6 +71,10 @@ type directWithFallback struct {
 	*DirectHTTP1Transport
 
 	fallback http.RoundTripper
+}
+
+func (t *directWithFallback) DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration) ([]byte, bool, error) {
+	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, t.fallback, false)
 }
 
 func (t *directWithFallback) RoundTrip(req *http.Request) (*http.Response, error) {

@@ -84,13 +84,13 @@ The [response cache](/router/response-cache) and both layers of deduplication wo
 
 ## Entity reuse within a query
 
-Set `engine.enable_entity_reuse` to `true` to let matching `_entities` fetches from the same subgraph share field values within one query. For example, a query that reaches the same employee through two paths can fetch their expertise once, even if the second path uses a different alias. Parallel fetches can also share results. Each new request starts fresh.
+Matching `_entities` fetches from the same subgraph share field values within one query. Set `engine.enable_entity_reuse` to `false` to turn this off. For example, a query that reaches the same employee through two paths can fetch their expertise once, even if the second path uses a different alias. Parallel fetches can also share results. Each new request starts fresh.
 
 Entities below a root field count too. If `topProducts` returns the `name` of a product, a later `_entities` fetch from the same subgraph for the `name` of that product is not sent. This works for scalar fields of object types. It leaves out `@external` fields and fields with `@requires`.
 
-Enable this only if identical entity representations, arguments and headers yield the same field values regardless of alias or batch position. A root field must also return the same values for an entity as its reference resolver. Origin hooks run only for requests the router sends, so a module that copies headers of each subgraph response in `OnOriginResponse` can miss some.
+Reuse needs subgraphs that return the same field values for identical entity representations, arguments and headers, regardless of alias or batch position. Turn it off if one of your subgraphs does not. A root field must also return the same values for an entity as its reference resolver. Origin hooks run only for requests the router sends, so a module that copies headers of each subgraph response in `OnOriginResponse` can miss some.
 
-Rules on **subgraph responses** disable reuse for all subgraphs. These include `headers.all.response`, `headers.subgraphs.*.response` and global or per-subgraph `cache_control_policy` rules. Skipping a fetch could drop a `Set-Cookie` header or miss a more restrictive `Cache-Control` value. If you enable reuse with any of these rules, the router logs one warning at startup.
+Rules on **subgraph responses** disable reuse for all subgraphs. These include `headers.all.response`, `headers.subgraphs.*.response` and global or per-subgraph `cache_control_policy` rules. Skipping a fetch could drop a `Set-Cookie` header or miss a more restrictive `Cache-Control` value. If one of these rules turns reuse off, the router logs it once at startup.
 
 Request header rules and router-level response expressions (`headers.router.response`) do not disable reuse.
 
@@ -113,8 +113,8 @@ engine:
   # Deduplicates identical fetches to the same subgraph across concurrent operations
   enable_single_flight: true
 
-  # Share matching entity fields within one query (default: false)
-  enable_entity_reuse: false
+  # Share matching entity fields within one query (default: true)
+  enable_entity_reuse: true
 
   # Force-enable subgraph dedup even when EnginePreOriginHandler is registered (default: false)
   # Only use this if your OnOriginRequest hook does NOT set identity-affecting headers

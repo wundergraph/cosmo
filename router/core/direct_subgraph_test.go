@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -22,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
 	"github.com/wundergraph/cosmo/router/internal/circuit"
-	"github.com/wundergraph/cosmo/router/internal/docker"
+	"github.com/wundergraph/cosmo/router/internal/retrytransport"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/metric"
 	"github.com/wundergraph/cosmo/router/pkg/trace"
@@ -66,12 +67,6 @@ func TestDirectHTTP1FromYAML(t *testing.T) {
 	const yaml = `version: "1"
 engine:
   enable_direct_http1_subgraphs: true
-localhost_fallback_inside_docker: false
-traffic_shaping:
-  all:
-    retry: { enabled: false }
-    max_conns_per_host: 0
-    max_idle_conns: 0
 telemetry:
   tracing: { enabled: false }
   metrics:
@@ -145,38 +140,11 @@ telemetry:
 	require.Equal(t, other, fetch("preview"))
 }
 
-func TestDirectHTTP1DockerFallback(t *testing.T) {
-	s, opts := directTestServer(t)
-	for _, tc := range []struct {
-		enabled, inside bool
-		want            string
-	}{
-		{false, false, ""},
-		{false, true, ""},
-		{true, false, ""},
-		{true, true, "localhost_fallback_inside_docker"},
-	} {
-		opts.LocalhostFallbackInsideDocker = tc.enabled
-		require.Equal(t, tc.want, s.directHTTP1Blocker(opts, false, tc.inside))
-	}
-	core, logs := observer.New(zap.InfoLevel)
-	opts.Logger = zap.New(core)
-	opts.LocalhostFallbackInsideDocker = true
-	pools := s.directSubgraphTransports(opts, false)
-	if docker.Inside() {
-		require.Nil(t, pools)
-		requireDirectFallbackLog(t, logs, "*", "localhost_fallback_inside_docker")
-	} else {
-		require.NotNil(t, pools[s.baseTransport])
-		require.Zero(t, logs.Len())
-	}
-}
-
 func requireDirectFallbackLog(t *testing.T, logs *observer.ObservedLogs, name, setting string) {
 	t.Helper()
 	require.Equal(t, 1, logs.Len())
 	entry := logs.All()[0]
-	require.Equal(t, zap.InfoLevel, entry.Level)
+	require.Equal(t, zap.DebugLevel, entry.Level)
 	require.Equal(t, "Using standard HTTP transport for subgraph requests", entry.Message)
 	want := map[string]any{"setting": setting}
 	if name != "*" {
@@ -225,7 +193,6 @@ func TestDirectHTTP1Selection(t *testing.T) {
 			s.metricConfig.Prometheus.NetworkStats = true
 		}},
 		{"trace expression", "*", "subgraph trace expressions", func(_ *graphServer, o *TransportOptions) { o.EnableTraceClient = true }},
-		{"retries", "*", "traffic_shaping.all.retry.enabled", func(_ *graphServer, o *TransportOptions) { o.RetryOptions.Enabled = true }},
 		{"circuit breaker", "*", "traffic_shaping.all.circuit_breaker.enabled", func(s *graphServer, o *TransportOptions) {
 			o.CircuitBreaker = manager
 			s.subgraphCircuitBreakerOptions = &SubgraphCircuitBreakerOptions{CircuitBreaker: circuit.CircuitBreakerConfig{Enabled: true}}
@@ -240,20 +207,13 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		{"post handler", "*", "module origin handlers", func(_ *graphServer, o *TransportOptions) { o.PostHandlers = []TransportPostHandler{nil} }},
 		{"proxy", "", "proxy", func(s *graphServer, _ *TransportOptions) { s.baseTransport.Proxy = http.ProxyFromEnvironment }},
 		{"TLS", "", "tls.client.all", func(s *graphServer, _ *TransportOptions) { s.baseTransport.TLSClientConfig = &tls.Config{} }},
-		{"dial timeout", "", "traffic_shaping.all.dial_timeout", func(_ *graphServer, o *TransportOptions) { o.SubgraphTransportOptions.DialTimeout = time.Second }},
-		{"probe interval", "", "traffic_shaping.all.keep_alive_probe_interval", func(_ *graphServer, o *TransportOptions) {
-			o.SubgraphTransportOptions.KeepAliveProbeInterval = time.Minute
-		}},
-		{"TLS handshake timeout for redirects", "", "traffic_shaping.all.tls_handshake_timeout", func(s *graphServer, _ *TransportOptions) { s.baseTransport.TLSHandshakeTimeout = time.Second }},
-		{"shared connection limit", "", "traffic_shaping.all.max_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxConnsPerHost = 1 }},
-		{"global idle limit", "", "traffic_shaping.all.max_idle_conns", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConns = 1 }},
 		{"unlimited idle timeout", "", "traffic_shaping.all.keep_alive_idle_timeout", func(s *graphServer, _ *TransportOptions) { s.baseTransport.IdleConnTimeout = 0 }},
 		{"keep-alives disabled", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = -1 }},
 		{"idle limit exceeds engine capacity", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = 129 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, opts := directTestServer(t)
-			core, logs := observer.New(zap.InfoLevel)
+			core, logs := observer.New(zap.DebugLevel)
 			opts.Logger = zap.New(core)
 			tc.change(s, opts)
 			// A second mux on the same router must not duplicate the startup message.
@@ -271,10 +231,9 @@ func TestDirectHTTP1Selection(t *testing.T) {
 	}
 	t.Run("subgraph access logging", func(t *testing.T) {
 		s, opts := directTestServer(t)
-		core, logs := observer.New(zap.InfoLevel)
+		core, logs := observer.New(zap.DebugLevel)
 		opts.Logger = zap.New(core)
-		opts.RetryOptions.Enabled = true
-		s.baseTransport.MaxConnsPerHost = 1
+		s.baseTransport.IdleConnTimeout = 0
 		require.Nil(t, s.directSubgraphTransports(opts, true))
 		requireDirectFallbackLog(t, logs, "*", "access_logs.subgraphs.enabled")
 	})
@@ -287,7 +246,7 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		t.Cleanup(func() { otel.SetTextMapPropagator(before) })
 		otel.SetTextMapPropagator(propagation.Baggage{})
 		s, opts := directTestServer(t)
-		core, logs := observer.New(zap.InfoLevel)
+		core, logs := observer.New(zap.DebugLevel)
 		opts.Logger = zap.New(core)
 		require.Nil(t, s.directSubgraphTransports(opts, false))
 		requireDirectFallbackLog(t, logs, "*", "global trace propagator")
@@ -296,9 +255,9 @@ func TestDirectHTTP1Selection(t *testing.T) {
 
 func TestDirectHTTP1RouterWideFallbackAfterTransportFallback(t *testing.T) {
 	s, opts := directTestServer(t)
-	core, logs := observer.New(zap.InfoLevel)
+	core, logs := observer.New(zap.DebugLevel)
 	opts.Logger = zap.New(core)
-	s.baseTransport.MaxConnsPerHost = 1
+	s.baseTransport.IdleConnTimeout = 0
 
 	for range 2 {
 		s.directSubgraphTransports(opts, false)
@@ -307,62 +266,25 @@ func TestDirectHTTP1RouterWideFallbackAfterTransportFallback(t *testing.T) {
 
 	entries := logs.All()
 	require.Len(t, entries, 2)
-	require.Equal(t, map[string]any{"setting": "traffic_shaping.all.max_conns_per_host", "subgraph": ""}, entries[0].ContextMap())
+	require.Equal(t, map[string]any{"setting": "traffic_shaping.all.keep_alive_idle_timeout", "subgraph": ""}, entries[0].ContextMap())
 	require.Equal(t, map[string]any{"setting": "access_logs.subgraphs.enabled"}, entries[1].ContextMap())
-}
-
-func TestDirectHTTP1SubgraphConnectionLimit(t *testing.T) {
-	for _, tc := range []struct {
-		name, rule, setting string
-	}{
-		{"inherited", "{}", "traffic_shaping.all.max_conns_per_host"},
-		{"overridden", "{max_conns_per_host: 10}", "traffic_shaping.subgraphs.products.max_conns_per_host"},
-		{"explicitly set to the default", "{max_conns_per_host: 100}", "traffic_shaping.subgraphs.products.max_conns_per_host"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "config.yaml")
-			yaml := `version: "1"
-traffic_shaping:
-  all: {max_conns_per_host: 100}
-  subgraphs:
-    products: ` + tc.rule
-			require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
-			loaded, err := config.LoadConfig([]string{path})
-			require.NoError(t, err)
-			r, err := NewRouter(t.Context(), optionsFromResources(zap.NewNop(), &loaded.Config, nil)...)
-			require.NoError(t, err)
-
-			s, opts := directTestServer(t)
-			core, logs := observer.New(zap.InfoLevel)
-			opts.Logger = zap.New(core)
-			opts.SubgraphTransportOptions = r.subgraphTransportOptions
-			s.subgraphTransportRules = r.subgraphTransportRules
-			s.baseTransport = newHTTPTransport(r.subgraphTransportOptions.TransportRequestOptions, nil, nil, "", nil)
-			s.subgraphTransports["products"] = newHTTPTransport(r.subgraphTransportOptions.SubgraphMap["products"], nil, nil, "products", nil)
-			for range 2 {
-				require.Empty(t, s.directSubgraphTransports(opts, false))
-			}
-			require.Equal(t, 2, logs.Len())
-			requireDirectFallbackLog(t, logs.FilterField(zap.String("subgraph", "products")), "products", tc.setting)
-		})
-	}
 }
 
 func TestDirectHTTP1PerSubgraph(t *testing.T) {
 	s, opts := directTestServer(t)
-	core, logs := observer.New(zap.InfoLevel)
+	core, logs := observer.New(zap.DebugLevel)
 	opts.Logger = zap.New(core)
 	for _, name := range []string{"employees", "products"} {
 		settings := *opts.SubgraphTransportOptions.TransportRequestOptions
 		if name == "products" {
-			settings.DialTimeout = time.Second
+			settings.MaxIdleConnsPerHost = 129
 		}
 		opts.SubgraphTransportOptions.SubgraphMap[name] = &settings
 		s.subgraphTransports[name] = newHTTPTransport(&settings, nil, nil, name, nil)
 	}
 	opts.directTransports = s.directSubgraphTransports(opts, false)
 	require.Len(t, opts.directTransports, 2)
-	requireDirectFallbackLog(t, logs, "products", "traffic_shaping.subgraphs.products.dial_timeout")
+	requireDirectFallbackLog(t, logs, "products", "traffic_shaping.subgraphs.products.max_idle_conns_per_host")
 	factory := NewTransport(opts)
 	for _, base := range []*http.Transport{s.baseTransport, s.subgraphTransports["employees"]} {
 		require.Implements(t, (*httpclient.DirectHTTP1Doer)(nil), factory.RoundTripper(base))
@@ -375,7 +297,7 @@ func TestDirectHTTP1PerSubgraph(t *testing.T) {
 
 func TestDirectHTTP1TLSOverride(t *testing.T) {
 	s, opts := directTestServer(t)
-	core, logs := observer.New(zap.InfoLevel)
+	core, logs := observer.New(zap.DebugLevel)
 	opts.Logger = zap.New(core)
 	tlsBase := newHTTPTransport(opts.SubgraphTransportOptions.TransportRequestOptions, nil, nil, "users", &tls.Config{})
 	s.tls.settings.Client.Subgraphs = map[string]config.HTTPTLSClientCertConfiguration{"users": {}}
@@ -439,6 +361,42 @@ func TestDirectHTTP1Fallback(t *testing.T) {
 	require.Equal(t, int32(1), traced.Load())
 }
 
+func TestDirectHTTP1RetriesQueriesButNotMutations(t *testing.T) {
+	for _, tc := range []struct {
+		operation string
+		attempts  int32
+		want      string
+	}{
+		{"query", 3, `{"data":{"a":1}}`},
+		{"mutation", 1, "busy"},
+	} {
+		t.Run(tc.operation, func(t *testing.T) {
+			s, opts := directTestServer(t)
+			retries, err := ProcessRetryOptions(retrytransport.RetryOptions{Enabled: true, MaxRetryCount: 5, Interval: time.Millisecond, MaxDuration: time.Millisecond})
+			require.NoError(t, err)
+			opts.RetryOptions = *retries
+			client, _ := newDirectTestClient(t, s, opts)
+			var attempts atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if attempts.Add(1) < 3 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = io.WriteString(w, "busy")
+					return
+				}
+				_, _ = io.WriteString(w, `{"data":{"a":1}}`)
+			}))
+			defer upstream.Close()
+			rc := newTestRequestContext(t)
+			rc.logger = zap.NewNop()
+			rc.operation = &operationContext{opType: tc.operation}
+			data, err := httpclient.Do(client, withRequestContext(t.Context(), rc), nil, fmt.Appendf(nil, `{"url":%q,"method":"POST","body":{}}`, upstream.URL))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(data))
+			require.Equal(t, tc.attempts, attempts.Load())
+		})
+	}
+}
+
 func TestDirectHTTP1Timeouts(t *testing.T) {
 	for _, headers := range []bool{false, true} {
 		name := "response header timeout"
@@ -474,7 +432,8 @@ func TestDirectHTTP1Timeouts(t *testing.T) {
 				var timeout net.Error
 				require.ErrorAs(t, err, &timeout)
 				require.True(t, timeout.Timeout())
-				require.NotErrorIs(t, err, context.DeadlineExceeded)
+				require.EqualError(t, errors.Unwrap(err), "net/http: timeout awaiting response headers")
+				require.ErrorIs(t, err, context.DeadlineExceeded)
 				require.Zero(t, resp.StatusCode)
 			}
 		})
@@ -575,12 +534,7 @@ func TestDirectHTTP1InterruptedResponse(t *testing.T) {
 				ctx, rc := httpclient.InjectResponseContext(t.Context())
 				input := fmt.Appendf(nil, `{"url":%q,"method":"POST","body":{"query":"{a}"}}`, server.URL)
 				data, err := httpclient.Do(client, ctx, nil, input)
-				if i == 1 && tc.status == 0 {
-					// http.ReadResponse reports unexpected EOF for an empty status line.
-					require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-				} else {
-					require.ErrorIs(t, err, tc.want)
-				}
+				require.ErrorIs(t, err, tc.want)
 				require.Nil(t, data)
 				require.Equal(t, int32(i+1), calls.Load())
 				require.Equal(t, tc.status, rc.StatusCode)

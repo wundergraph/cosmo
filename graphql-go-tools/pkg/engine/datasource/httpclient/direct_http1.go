@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"maps"
 	"math"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -25,6 +27,19 @@ type DirectHTTP1Config struct {
 	IdleConnTimeout, ResponseHeaderTimeout time.Duration
 	MaxConnsPerHost, MaxIdleConnsPerHost   int
 	MaxResponseHeaderBytes                 int64
+	// Dialer opens the connections. Nil means a timeout and a keep-alive of 30 seconds.
+	Dialer *net.Dialer
+	// MaxIdleConns limits the idle connections to all hosts. Zero means the limit of the base transport.
+	MaxIdleConns int
+
+	// Retry starts to decide about the attempts of one request after its first
+	// one failed. The returned function says how long to wait before the next
+	// attempt, or false to keep the result. The body of the response must not be read.
+	Retry func(req *http.Request) func(resp *http.Response, err error) (time.Duration, bool)
+
+	// LocalhostFallback declines a request when a local host refuses the
+	// connection, so that the fallback transport can try another host.
+	LocalhostFallback bool
 
 	// AttemptTracer gets a cloned request and a separate response context
 	// for every admitted attempt, including unsampled requests. A finish
@@ -40,6 +55,7 @@ type DirectHTTP1Transport struct {
 	cfg      DirectHTTP1Config
 	mu       sync.Mutex
 	hosts    map[string]*hostPool
+	idle     int // of all hosts
 }
 
 type hostPool struct {
@@ -52,11 +68,16 @@ type hostPool struct {
 type directConn struct {
 	net.Conn
 
+	idleSince time.Time
 	remaining int64
 	reader    *bufio.Reader
 	writer    *bufio.Writer
 	ready     chan bool
 }
+
+// A direct request is written completely before the response is read. The socket
+// buffers usually take a body of this size, also when the server answers early.
+const maxDirectBody = 64 << 10
 
 var directDialer = net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 
@@ -64,17 +85,20 @@ var directDialer = net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Se
 // A clone of http.DefaultTransport always falls back due to its proxy and dial hooks.
 func NewDirectHTTP1Transport(supplied *http.Transport, cfg DirectHTTP1Config) *DirectHTTP1Transport {
 	base := cmp.Or(supplied, &http.Transport{})
+	cfg.Dialer = cmp.Or(cfg.Dialer, &directDialer)
 	cfg.IdleConnTimeout = cmp.Or(cfg.IdleConnTimeout, base.IdleConnTimeout, 90*time.Second)
 	cfg.ResponseHeaderTimeout = cmp.Or(cfg.ResponseHeaderTimeout, base.ResponseHeaderTimeout)
+	cfg.MaxIdleConns = cmp.Or(cfg.MaxIdleConns, base.MaxIdleConns)
 	cfg.MaxConnsPerHost = cmp.Or(cfg.MaxConnsPerHost, base.MaxConnsPerHost)
 	cfg.MaxIdleConnsPerHost = min(128, cmp.Or(cfg.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost, http.DefaultMaxIdleConnsPerHost))
 	cfg.MaxResponseHeaderBytes = cmp.Or(max(0, cfg.MaxResponseHeaderBytes), max(0, base.MaxResponseHeaderBytes), 10<<20)
 	if supplied == nil {
 		base.IdleConnTimeout, base.ResponseHeaderTimeout = cfg.IdleConnTimeout, cfg.ResponseHeaderTimeout
 		base.MaxConnsPerHost, base.MaxIdleConnsPerHost = cfg.MaxConnsPerHost, cfg.MaxIdleConnsPerHost
+		base.MaxIdleConns = cfg.MaxIdleConns
 		base.MaxResponseHeaderBytes = cfg.MaxResponseHeaderBytes
 		base.TLSHandshakeTimeout, base.ExpectContinueTimeout = 10*time.Second, time.Second
-		base.DialContext, base.ForceAttemptHTTP2 = directDialer.DialContext, true
+		base.DialContext, base.ForceAttemptHTTP2 = cfg.Dialer.DialContext, true
 	}
 	return &DirectHTTP1Transport{base: base, ownBase: supplied == nil, cfg: cfg, hosts: make(map[string]*hostPool)}
 }
@@ -89,6 +113,7 @@ func (t *DirectHTTP1Transport) CloseIdleConnections() {
 		for _, c := range p.idle {
 			_ = c.Close()
 		}
+		t.idle -= len(p.idle)
 		p.idle = nil
 		t.prune(p)
 	}
@@ -132,6 +157,7 @@ func (t *DirectHTTP1Transport) take(p *hostPool, deadline time.Time) *directConn
 	}
 	c := p.idle[i]
 	p.idle = slices.Delete(p.idle, i, i+1)
+	t.idle--
 	t.mu.Unlock()
 	// Interrupt the watcher and wait for it to leave the buffered reader.
 	if c.SetReadDeadline(time.Now()) == nil && <-c.ready && c.SetDeadline(deadline) == nil {
@@ -144,12 +170,31 @@ func (t *DirectHTTP1Transport) take(p *hostPool, deadline time.Time) *directConn
 func (t *DirectHTTP1Transport) put(p *hostPool, c *directConn) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(p.idle) >= t.cfg.MaxIdleConnsPerHost || c.SetDeadline(time.Now().Add(t.cfg.IdleConnTimeout)) != nil {
+	c.idleSince = time.Now()
+	if len(p.idle) >= t.cfg.MaxIdleConnsPerHost || c.SetDeadline(c.idleSince.Add(t.cfg.IdleConnTimeout)) != nil {
 		_ = c.Close()
 		return
 	}
+	if t.cfg.MaxIdleConns > 0 && t.idle >= t.cfg.MaxIdleConns {
+		t.closeOldestIdle()
+	}
 	p.idle = append(p.idle, c)
+	t.idle++
 	go t.watch(p, c)
+}
+
+// closeOldestIdle must be called with t.mu.
+func (t *DirectHTTP1Transport) closeOldestIdle() {
+	var oldest *hostPool
+	for _, p := range t.hosts {
+		if len(p.idle) > 0 && (oldest == nil || p.idle[0].idleSince.Before(oldest.idle[0].idleSince)) {
+			oldest = p
+		}
+	}
+	_ = oldest.idle[0].Close()
+	oldest.idle = slices.Delete(oldest.idle, 0, 1)
+	t.idle--
+	t.prune(oldest)
 }
 
 func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
@@ -158,6 +203,7 @@ func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
 	defer t.mu.Unlock()
 	if i := slices.Index(p.idle, c); i >= 0 {
 		p.idle = slices.Delete(p.idle, i, i+1)
+		t.idle--
 		t.prune(p)
 		_ = c.Close()
 	} else {
@@ -167,11 +213,11 @@ func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
 
 // DoDirect applies one timeout to admission, dialing and the whole response.
 func (t *DirectHTTP1Transport) DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration) ([]byte, bool, error) {
-	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, false)
+	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, nil, false)
 }
 
-func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, publish bool) ([]byte, bool, error) {
-	if t == nil || t.base.Proxy != nil || (!t.ownBase && t.base.DialContext != nil) || t.base.DisableKeepAlives ||
+func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, hops http.RoundTripper, publish bool) ([]byte, bool, error) {
+	if t == nil || len(body) > maxDirectBody || t.base.Proxy != nil || (!t.ownBase && t.base.DialContext != nil) || t.base.DisableKeepAlives ||
 		httptrace.ContextClientTrace(ctx) != nil ||
 		t.base.Dial != nil || //nolint:staticcheck // Legacy dial hooks must also run on the fallback path.
 		(t.base.Protocols != nil && (!t.base.Protocols.HTTP1() || t.base.Protocols.UnencryptedHTTP2())) {
@@ -192,7 +238,34 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		attempt.ctx, cancel = attempt.withDeadline()
 		defer cancel()
 	}
+	first := attempt
 	data, redirect, handled, err := t.do(&attempt, body)
+	if t.cfg.Retry != nil && handled && attempt.failed(err) {
+		retry := t.cfg.Retry(req) //nolint:bodyclose // do closes the body.
+		for attempt.failed(err) {
+			again, canceled := attempt.wait(retry, err)
+			if !again && canceled == nil {
+				break
+			}
+			if redirect != nil {
+				_ = redirect.Body.Close()
+			}
+			if attempt.response != nil {
+				attempt.finish(ctx, err)
+			}
+			SetResponseStatus(ctx, req, nil)
+			attempt = first
+			if canceled != nil {
+				data, redirect, err = nil, nil, canceled
+				break
+			}
+			data, redirect, handled, err = t.do(&attempt, body)
+			if !handled {
+				// The fallback would start again with all its retries.
+				handled, err = true, cmp.Or(err, errRetryDeclined)
+			}
+		}
+	}
 	if !handled {
 		SetResponseStatus(ctx, nil, nil)
 		return nil, false, nil
@@ -201,7 +274,10 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		// The client handles subsequent hops. Leave its URL and body errors intact.
 		hopCtx, cancel := attempt.withDeadline()
 		defer cancel()
-		data, err = followRedirect(hopCtx, t.base, redirect, body)
+		if hops == nil {
+			hops = t.base
+		}
+		data, err = followRedirect(hopCtx, hops, redirect, body)
 	} else if err != nil {
 		// The caller can cancel after the timeout already ended the request.
 		timedOut := attempt.expired() && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded))
@@ -227,8 +303,42 @@ type directAttempt struct {
 	// context with a timer for each request costs more.
 	deadline time.Time
 	req      *http.Request
+	received *http.Response // nil until the response headers are complete
 	response *ResponseContext
 	hook     DirectAttemptFinishHook
+}
+
+// failed is false for an error in the body of a successful response, because
+// a RoundTripper that retries has returned the response at that point.
+func (a *directAttempt) failed(err error) bool {
+	if a.received != nil {
+		return a.received.StatusCode < 200 || a.received.StatusCode > 299
+	}
+	return err != nil
+}
+
+// wait returns false when there is no further attempt, with an error if the request ended before it.
+func (a *directAttempt) wait(retry func(*http.Response, error) (time.Duration, bool), err error) (bool, error) {
+	if a.received != nil {
+		err = nil
+	}
+	delay, ok := retry(a.received, err)
+	if !ok {
+		return false, nil
+	}
+	if canceled := a.err(); canceled != nil {
+		return false, canceled
+	}
+	ctx, cancel := a.withDeadline()
+	defer cancel()
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
 }
 
 func (a *directAttempt) expired() bool {
@@ -334,8 +444,8 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 	c := t.take(p, a.deadline)
 	reused := c != nil
 	if !reused {
-		if c, err = a.dial(addr); err != nil {
-			return nil, nil, true, err
+		if c, err = a.dial(t.cfg.Dialer, addr); err != nil {
+			return nil, nil, !t.localhostRefused(req, err), err
 		}
 	}
 	// Taking an idle socket waits for its reader to stop. Cancellation may
@@ -349,13 +459,16 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 	if err != nil && reused && c.remaining == t.cfg.MaxResponseHeaderBytes && replayable(req) &&
 		!errors.Is(err, os.ErrDeadlineExceeded) && stop() {
 		// The server closed the idle connection while the request was on its way.
-		// Like net/http, send a request that may run twice again.
+		// Like net/http, send a request that may run twice again, but never a third time through the fallback.
 		_ = c.Close()
-		if c, err = a.dial(addr); err != nil {
+		if c, err = a.dial(t.cfg.Dialer, addr); err != nil {
 			return nil, nil, true, err
 		}
 		stop = context.AfterFunc(ctx, func() { _ = c.Close() })
 		resp, err = c.roundTrip(req, body, &t.cfg, a.deadline)
+	}
+	if err == nil {
+		a.received = resp
 	}
 	if err == nil && shouldRedirect(resp) {
 		redirect = resp
@@ -390,10 +503,20 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 	return data, redirect, true, err
 }
 
-func (a *directAttempt) dial(addr string) (*directConn, error) {
+// localhostRefused returns true if the fallback transport should try another host.
+func (t *DirectHTTP1Transport) localhostRefused(req *http.Request, err error) bool {
+	return t.cfg.LocalhostFallback && errors.Is(err, syscall.ECONNREFUSED) && isLocalhost(req.URL.Hostname())
+}
+
+func isLocalhost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+func (a *directAttempt) dial(dialer *net.Dialer, addr string) (*directConn, error) {
 	ctx, cancel := a.withDeadline()
 	defer cancel()
-	conn, err := directDialer.DialContext(ctx, "tcp", addr)
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +533,18 @@ func replayable(req *http.Request) bool {
 	return req.Method != http.MethodPost || req.Header["Idempotency-Key"] != nil || req.Header["X-Idempotency-Key"] != nil
 }
 
+var errRetryDeclined = errors.New("httpclient: the attempt tracer declined a retry")
+
 var errHeaderLimit = errors.New("httpclient: response headers exceed MaxResponseHeaderBytes")
+
+type headerTimeoutError struct{}
+
+func (headerTimeoutError) Error() string   { return "net/http: timeout awaiting response headers" }
+func (headerTimeoutError) Timeout() bool   { return true }
+func (headerTimeoutError) Temporary() bool { return true }
+func (headerTimeoutError) Is(err error) bool {
+	return err == os.ErrDeadlineExceeded || err == context.DeadlineExceeded
+}
 
 // Read enforces a shared header budget without latching EOF into the body.
 func (c *directConn) Read(p []byte) (int, error) {
@@ -445,9 +579,10 @@ func (c *directConn) roundTrip(req *http.Request, body []byte, cfg *DirectHTTP1C
 	if err := c.writeRequest(req, body); err != nil {
 		return nil, err
 	}
+	headerTimeout := false
 	if cfg.ResponseHeaderTimeout > 0 {
 		header := time.Now().Add(cfg.ResponseHeaderTimeout)
-		if !deadline.IsZero() && deadline.Before(header) {
+		if headerTimeout = deadline.IsZero() || header.Before(deadline); !headerTimeout {
 			header = deadline
 		}
 		if err := c.SetReadDeadline(header); err != nil {
@@ -457,8 +592,14 @@ func (c *directConn) roundTrip(req *http.Request, body []byte, cfg *DirectHTTP1C
 	for {
 		resp, err := http.ReadResponse(c.reader, req)
 		if err != nil {
-			if c.remaining == 0 {
+			// Return the errors of net/http, because retry rules distinguish them.
+			switch {
+			case c.remaining == 0:
 				err = errHeaderLimit
+			case headerTimeout && errors.Is(err, os.ErrDeadlineExceeded):
+				err = headerTimeoutError{}
+			case c.remaining == cfg.MaxResponseHeaderBytes && errors.Is(err, io.ErrUnexpectedEOF):
+				err = io.EOF // The server closed the connection without a response.
 			}
 			return nil, err
 		}

@@ -366,7 +366,7 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 	// A reused entity skips the fetch that would have supplied response headers.
 	if r.engineExecutionConfiguration.EnableEntityReuse && r.headerPropagation.HasResponseRules() {
 		r.engineExecutionConfiguration.EnableEntityReuse = false
-		r.logger.Warn("Entity reuse is disabled because response header rules are configured")
+		r.logger.Info("Entity reuse is disabled because response header rules are configured")
 	}
 
 	// Covers headers and cache_control_policy rules alike.
