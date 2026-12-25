@@ -429,6 +429,11 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 	* A group where we can selectively apply middlewares to the graphql endpoint
 	 */
 	httpRouter.Group(func(cr chi.Router) {
+		if s.limiter != nil {
+			// A waiting request should hold as little memory as possible, so this comes first.
+			cr.Use(s.limiter.Handler)
+		}
+
 		// We are applying it conditionally because compressing 3MB playground is still slow even with stdlib gzip
 		cr.Use(func(h http.Handler) http.Handler {
 			return wrapper(h)

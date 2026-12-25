@@ -18,6 +18,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/wundergraph/cosmo/router/internal/admission"
 	rErrors "github.com/wundergraph/cosmo/router/internal/errors"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
@@ -379,6 +380,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case *plan.SubscriptionResponsePlan:
 		h.setDebugCacheHeaders(w, reqCtx.operation)
+		admission.Release(r.Context())
 
 		defer propagateSubgraphErrors(resolveCtx)
 		resolveCtx, writer, writerErr := GetSubscriptionResponseWriter(resolveCtx, r, w, h.apolloSubscriptionMultipartPrintBoundary, h.sseServerWriteTimeout)
@@ -543,6 +545,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer h.engineStats.ConnectionsDec()
 		}
 
+		admission.Release(r.Context())
 		_, err := h.executor.Resolver.ResolveGraphQLDeferResponse(resolveCtx, p.Response, writer)
 		reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
 

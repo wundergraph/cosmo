@@ -251,6 +251,8 @@ type RouterTrafficConfiguration struct {
 	// WriteTimeout is the maximum duration before timing out writes of the response to the client.
 	// It is disabled by default because it also caps long-lived responses such as SSE and multipart subscriptions.
 	WriteTimeout time.Duration `yaml:"write_timeout" envDefault:"0s" env:"ROUTER_WRITE_TIMEOUT"`
+	// AdaptiveConcurrency lets new requests wait while the running ones already use all processors.
+	AdaptiveConcurrency bool `yaml:"adaptive_concurrency" envDefault:"true" env:"ROUTER_ADAPTIVE_CONCURRENCY"`
 }
 
 type GlobalSubgraphRequestRule struct {
