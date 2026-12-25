@@ -127,6 +127,20 @@ func TestWSConnection_Subscribe(t *testing.T) {
 		}
 	})
 
+	t.Run("a client that leaves while its subscription is sent does not close the connection for others", func(t *testing.T) {
+		t.Parallel()
+
+		conn, _ := newTestConn(t)
+		ctx, leave := context.WithCancel(t.Context())
+		wsc := newTestWSConnection(t, conn, &leavingClient{mockProtocol: newMockProtocol(), leave: leave}, wsConnectionOptions{})
+
+		cancel, err := wsc.subscribe(ctx, "sub-1", &common.Request{}, func(_ *common.Message) {})
+		require.NoError(t, err)
+		defer cancel()
+
+		require.NoError(t, conn.Ping(conn.CloseRead(t.Context())))
+	})
+
 	t.Run("returns error when protocol subscribe fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -637,6 +651,26 @@ type mockProtocol struct {
 type subscribeCall struct {
 	ID  string
 	Req *common.Request
+}
+
+// leavingClient cancels the context of the client in the middle of the write.
+type leavingClient struct {
+	*mockProtocol
+
+	leave func()
+}
+
+func (p *leavingClient) Subscribe(ctx context.Context, conn *websocket.Conn, _ string, _ *common.Request) error {
+	w, err := conn.Writer(ctx, websocket.MessageText)
+	if err != nil {
+		return err
+	}
+	p.leave()
+	time.Sleep(20 * time.Millisecond)
+	if _, err := w.Write([]byte("subscribe")); err != nil {
+		return err
+	}
+	return w.Close()
 }
 
 func newMockProtocol() *mockProtocol {
