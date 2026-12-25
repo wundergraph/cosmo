@@ -136,12 +136,8 @@ func (f *engineLoaderHooks) OnLoad(ctx context.Context, ds resolve.DataSourceInf
 		return ctx
 	}
 
-	ctx, _ = f.tracer.Start(ctx, "Engine - Fetch",
-		trace.WithAttributes([]attribute.KeyValue{
-			rotel.WgSubgraphName.String(ds.Name),
-			rotel.WgSubgraphID.String(ds.ID),
-		}...),
-	)
+	// OnFinished sets the attributes.
+	ctx, _ = f.tracer.Start(ctx, "Engine - Fetch")
 
 	return context.WithValue(ctx, rcontext.EngineLoaderHooksContextKey, &engineLoaderHooksRequestContext{
 		startTime: start,

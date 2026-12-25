@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -58,19 +59,28 @@ type transport struct {
 	tracer otrace.Tracer
 }
 
+var attributesPool = sync.Pool{New: func() any { return new([]attribute.KeyValue) }}
+
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if !CommonRequestFilter(r) {
 		return t.roundTrip(r)
 	}
 
-	attributes := requestAttributes(r, make([]attribute.KeyValue, 0, 16))
+	// The span copies the attributes each time it gets some, so set all of them at the end.
+	pooled := attributesPool.Get().(*[]attribute.KeyValue)
+	attributes := requestAttributes(r, *pooled)
+	defer func() {
+		clear(attributes)
+		*pooled = attributes[:0]
+		attributesPool.Put(pooled)
+	}()
 	if t.config.Attributes != nil {
 		attributes = t.config.Attributes(r, attributes)
 	}
 	if r.ContentLength > 0 {
 		attributes = append(attributes, oldsemconv.HTTPRequestContentLength(int(r.ContentLength)))
 	}
-	ctx, span := t.tracer.Start(r.Context(), t.config.SpanName(r), otrace.WithSpanKind(otrace.SpanKindClient), otrace.WithAttributes(attributes...))
+	ctx, span := t.tracer.Start(r.Context(), t.config.SpanName(r), otrace.WithSpanKind(otrace.SpanKindClient))
 
 	// A transport must not change the request of its caller.
 	requestProto := r.Proto
@@ -92,12 +102,14 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		// This keeps the status Ok of a client that disconnected.
 		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(semconv.ErrorType(err))
+		attributes = append(attributes, semconv.ErrorType(err))
+		span.SetAttributes(attributes...)
 		span.End()
 		return res, err
 	}
 
-	span.SetAttributes(responseAttributes(res, requestProto)...)
+	attributes = responseAttributes(res, requestProto, attributes)
+	span.SetAttributes(attributes...)
 	switch code := res.StatusCode; {
 	case code < 100 || code >= 600:
 		span.SetStatus(codes.Error, fmt.Sprintf("Invalid HTTP status code %d", code))
@@ -156,8 +168,7 @@ func requestAttributes(r *http.Request, attributes []attribute.KeyValue) []attri
 	return protocolAttributes(r.Proto, attributes)
 }
 
-func responseAttributes(res *http.Response, requestProto string) []attribute.KeyValue {
-	attributes := make([]attribute.KeyValue, 0, 5)
+func responseAttributes(res *http.Response, requestProto string, attributes []attribute.KeyValue) []attribute.KeyValue {
 	if res.ContentLength > 0 {
 		attributes = append(attributes, oldsemconv.HTTPResponseContentLength(int(res.ContentLength)))
 	}
