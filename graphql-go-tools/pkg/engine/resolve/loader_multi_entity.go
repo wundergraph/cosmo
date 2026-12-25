@@ -84,7 +84,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 
 	// One item-render buffer serves every entry: it is reset per item and the
 	// arena behind it (res.tools.a) survives until assembly.
-	itemInput := arena.NewArenaBuffer(res.tools.a)
+	itemInput := l.newBuffer(res.tools.a)
 
 	// One subgraph answers the whole merged fetch, so one check covers every entry.
 	cacheItems := l.responseCacheEnabledFor(res.ds.Name)
@@ -151,7 +151,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 
 	var prunedParts []RenderedMultiEntityPart
 	if fetch.Input.ConditionalMode {
-		prunedParts = make([]RenderedMultiEntityPart, len(entries))
+		prunedParts = l.prunedParts.take(len(entries))[:len(entries)]
 		for k := range entries {
 			prunedParts[k] = entries[k].prunedPart
 		}
@@ -257,7 +257,7 @@ func (l *Loader) renderEntryRepresentations(
 	tools *batchEntityTools,
 	cacheItems bool,
 ) (*renderEntryRepresentationsResult, error) {
-	repsBuf := arena.NewArenaBuffer(tools.a)
+	repsBuf := l.newBuffer(tools.a)
 	index := acquireBatchIndex(len(items))
 	defer index.release()
 
@@ -423,82 +423,70 @@ func (l *Loader) assembleMultiEntity(opts *assembleMultiEntityOptions) (*assembl
 func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions) (*assembleMultiEntityResult, error) {
 	fetch := opts.fetch
 
-	var queryBuf bytes.Buffer
-	var varDeclsBuf bytes.Buffer
-	var selectionsBuf bytes.Buffer
-	var varsJSONBuf bytes.Buffer
-	firstDecl := true
-	firstSel := true
-	firstVarPair := true
-
 	selectionsSize, varsSize := 0, 2
 	for k := range fetch.Input.Entries {
 		if opts.included[k] {
 			selectionsSize += len(opts.prunedParts[k].Selection) + 1
 			varsSize += len(opts.representationBytes[k]) + len(fetch.Input.Entries[k].RepresentationsVarName) + len(opts.prunedParts[k].ExtraVarsJSON) + len(`,"":[]`)
-		}
-	}
-	selectionsBuf.Grow(selectionsSize)
-	varsJSONBuf.Grow(varsSize)
-	varsJSONBuf.WriteByte('{')
-	for k := range fetch.Input.Entries {
-		if !opts.included[k] {
-			continue
-		}
-		entry := &fetch.Input.Entries[k]
-		part := opts.prunedParts[k]
-		if len(part.Selection) == 0 {
-			continue
-		}
-		for _, decl := range part.VarDecls {
-			if !firstDecl {
-				varDeclsBuf.WriteString(", ")
+			for _, decl := range opts.prunedParts[k].VarDecls {
+				selectionsSize += len(decl) + len(", ")
 			}
-			firstDecl = false
-			varDeclsBuf.Write(decl)
-		}
-		if !firstSel {
-			selectionsBuf.WriteByte(' ')
-		}
-		firstSel = false
-		selectionsBuf.Write(part.Selection)
-
-		if !firstVarPair {
-			varsJSONBuf.WriteByte(',')
-		}
-		firstVarPair = false
-		varsJSONBuf.WriteByte('"')
-		varsJSONBuf.WriteString(entry.RepresentationsVarName)
-		varsJSONBuf.WriteString(`":[`)
-		varsJSONBuf.Write(opts.representationBytes[k])
-		varsJSONBuf.WriteByte(']')
-		if len(part.ExtraVarsJSON) > 0 {
-			varsJSONBuf.Write(part.ExtraVarsJSON)
 		}
 	}
-	varsJSONBuf.WriteByte('}')
-
-	if firstSel {
+	// The request copies both.
+	a := opts.result.tools.a
+	vars := append(arena.AllocateSlice[byte](a, 0, varsSize), '{')
+	query := arena.AllocateSlice[byte](a, 0, selectionsSize+len(fetch.Input.OperationName)+len(fetch.Input.OperationHeader)+len("query (){}"))
+	query = append(query, "query"...)
+	if fetch.Input.OperationName != "" {
+		query = append(query, ' ')
+		query = append(query, fetch.Input.OperationName...)
+	}
+	declared, selected := false, false
+	for k := range fetch.Input.Entries {
+		if !opts.included[k] || len(opts.prunedParts[k].Selection) == 0 {
+			continue
+		}
+		selected = true
+		for _, decl := range opts.prunedParts[k].VarDecls {
+			if declared {
+				query = append(query, ", "...)
+			} else {
+				query = append(query, '(')
+			}
+			declared = true
+			query = append(query, decl...)
+		}
+	}
+	if !selected {
 		return &assembleMultiEntityResult{}, nil
 	}
+	if declared {
+		query = append(query, ')')
+	}
+	query = append(query, fetch.Input.OperationHeader...)
+	separator := byte('{')
+	for k := range fetch.Input.Entries {
+		part := &opts.prunedParts[k]
+		if !opts.included[k] || len(part.Selection) == 0 {
+			continue
+		}
+		query = append(query, separator)
+		query = append(query, part.Selection...)
+		separator = ' '
 
-	queryBuf.Grow(selectionsBuf.Len() + varDeclsBuf.Len() + len(fetch.Input.OperationName) + len(fetch.Input.OperationHeader) + len("query (){}"))
-	queryBuf.WriteString("query")
-	if fetch.Input.OperationName != "" {
-		queryBuf.WriteByte(' ')
-		queryBuf.WriteString(fetch.Input.OperationName)
+		if len(vars) > 1 {
+			vars = append(vars, ',')
+		}
+		vars = append(vars, '"')
+		vars = append(vars, fetch.Input.Entries[k].RepresentationsVarName...)
+		vars = append(vars, `":[`...)
+		vars = append(vars, opts.representationBytes[k]...)
+		vars = append(vars, ']')
+		vars = append(vars, part.ExtraVarsJSON...)
 	}
-	if varDeclsBuf.Len() > 0 {
-		queryBuf.WriteByte('(')
-		queryBuf.Write(varDeclsBuf.Bytes())
-		queryBuf.WriteByte(')')
-	}
-	if len(fetch.Input.OperationHeader) > 0 {
-		queryBuf.Write(fetch.Input.OperationHeader)
-	}
-	queryBuf.WriteByte('{')
-	queryBuf.Write(selectionsBuf.Bytes())
-	queryBuf.WriteByte('}')
+	query = append(query, '}')
+	vars = append(vars, '}')
 
 	hdrBytes, urlStr, methodStr, err := renderEnvelope(
 		l.ctx,
@@ -512,7 +500,7 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		return nil, errors.WithStack(err)
 	}
 
-	input := httpclient.AssembleGraphQLRequestInput(varsJSONBuf.Bytes(), queryBuf.Bytes(), hdrBytes, urlStr, methodStr)
+	input := httpclient.AssembleGraphQLRequestInput(vars, query, hdrBytes, urlStr, methodStr)
 	return &assembleMultiEntityResult{
 		inputBuffer: input,
 		envelopeKey: buildEnvelopeKeyBytes(methodStr, urlStr, hdrBytes),

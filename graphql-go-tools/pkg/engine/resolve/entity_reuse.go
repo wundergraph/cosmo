@@ -66,6 +66,7 @@ type entityIndex struct {
 	scope   entityScope
 	entries map[string]entityFields
 	others  map[entityScope]map[string]entityFields
+	free    []map[string]entityFields // Empty maps of earlier requests.
 
 	// One drained single-consumer signal for a later group in this request.
 	signal chan struct{}
@@ -84,17 +85,54 @@ func (idx *entityIndex) lookup(key entityKey) entityFields {
 
 func (idx *entityIndex) addGroup(scope entityScope, size int) map[string]entityFields {
 	if idx.entries == nil {
-		idx.scope = scope
-		idx.entries = make(map[string]entityFields, size)
+		idx.scope, idx.entries = scope, idx.newGroup(size)
 		return idx.entries
 	}
 	if idx.others == nil {
 		idx.others = make(map[entityScope]map[string]entityFields)
 	}
 	// A batch can include many types. Only reserve its full size once.
-	group := make(map[string]entityFields)
+	group := idx.newGroup(0)
 	idx.others[scope] = group
 	return group
+}
+
+func (idx *entityIndex) newGroup(size int) map[string]entityFields {
+	if n := len(idx.free); n > 0 {
+		group := idx.free[n-1]
+		idx.free[n-1] = nil
+		idx.free = idx.free[:n-1]
+		return group
+	}
+	// A larger map grows, so that its length tells its capacity.
+	return make(map[string]entityFields, min(size, maxKeptEntities))
+}
+
+const (
+	maxKeptEntities = 256
+	maxKeptGroups   = 16
+)
+
+// reset keeps the maps for the next request, but none that had many entries.
+func (idx *entityIndex) reset() {
+	if idx.entries != nil {
+		idx.keep(idx.entries)
+	}
+	for _, group := range idx.others {
+		idx.keep(group)
+	}
+	if len(idx.others) > maxKeptGroups {
+		idx.others = nil
+	}
+	clear(idx.others)
+	idx.scope, idx.entries, idx.signal = entityScope{}, nil, nil
+}
+
+func (idx *entityIndex) keep(group map[string]entityFields) {
+	if len(group) <= maxKeptEntities && len(idx.free) < maxKeptGroups {
+		clear(group)
+		idx.free = append(idx.free, group)
+	}
 }
 
 type entityFetchState struct {
@@ -125,21 +163,12 @@ func (l *Loader) prepareEntityReuse(res, request *result, info *FetchInfo) {
 	}
 	// Use the same headers for lookup and load, including merged requests.
 	if request.reuse == nil {
-		if l.entities == nil {
-			// Allocate the request index with its first eligible fetch.
-			// Loaders without reuse metadata never need either allocation.
-			first := new(struct {
-				index entityIndex
-				fetch entityFetchState
-			})
-			l.entities, request.reuse = &first.index, &first.fetch
-		} else {
-			request.reuse = &entityFetchState{}
-		}
+		request.reuse = l.reuse.new()
 		request.sentHeaders, request.reuse.headerHash = l.ctx.HeadersForSubgraphRequest(request.ds.Name)
 	}
 	if request != res {
-		res.reuse = &entityFetchState{headerHash: request.reuse.headerHash}
+		res.reuse = l.reuse.new()
+		res.reuse.headerHash = request.reuse.headerHash
 	}
 	res.reuse.plan = info.EntityReuse
 	for i := range info.EntityReuse.Selections {
@@ -308,7 +337,7 @@ func (l *Loader) recordNested(res *result, data *astjson.Value) {
 	for i := range res.reuse.plan.Nested {
 		nested := &res.reuse.plan.Nested[i]
 		scope := entityScope{source: res.ds, headerHash: res.reuse.headerHash, typeName: nested.TypeName}
-		buf := arena.NewArenaBuffer(l.jsonArena)
+		buf := l.newBuffer(l.jsonArena)
 		group := l.entities.group(scope)
 		clear(l.seen)
 		l.visitObjects(data, nested.Path, func(obj *astjson.Value) {
@@ -377,7 +406,6 @@ func (l *Loader) recordEntities(res *result, response, data *astjson.Value) {
 	}
 	l.recordNested(res, data)
 	var original *entityResponse
-	var storage entityFields // Each new entity gets a capped slice of this batch allocation.
 	for i, miss := range res.reuse.misses {
 		if miss.branch == nil || len(miss.branch.Produces) == 0 {
 			continue
@@ -401,11 +429,8 @@ func (l *Loader) recordEntities(res *result, response, data *astjson.Value) {
 			if group == nil {
 				group = l.entities.addGroup(key.entityScope, len(res.reuse.misses))
 			}
-			if n := len(miss.branch.Produces); fields == nil {
-				if len(storage) < n {
-					storage = make(entityFields, max(n, len(res.reuse.misses)))
-				}
-				fields, storage = storage[:0:n], storage[n:]
+			if fields == nil {
+				fields = l.entityFields.take(len(miss.branch.Produces))
 			}
 			entry := storedEntityField{plan: field, variables: res.reuse.variables[field.Selection], value: v}
 			if v.Type() == astjson.TypeObject || v.Type() == astjson.TypeArray {

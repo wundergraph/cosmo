@@ -469,17 +469,20 @@ type Loader struct {
 	singleFlight *SubgraphRequestSingleFlight
 
 	enableEntityReuse bool
-	entities          *entityIndex            // Protected by dataBuffer.Lock.
+	entities          entityIndex             // Protected by dataBuffer.Lock.
 	producers         []entityProducer        // Protected by dataBuffer.Lock.
 	hits              slab[entityHit]         // Protected by dataBuffer.Lock.
 	entityFields      slab[storedEntityField] // Protected by dataBuffer.Lock.
+	reuse             slab[entityFetchState]  // Protected by dataBuffer.Lock.
+	buffers           slab[arena.Buffer]      // Protected by dataBuffer.Lock.
+	prunedParts       slab[RenderedMultiEntityPart]
 	results           slab[result]
 	prepared          slab[preparedFetch]
 	entries           slab[preparedMultiEntry]
 }
 
 func (l *Loader) Free() {
-	l.entities = nil
+	l.entities.reset()
 	l.producers = nil
 	clear(l.seen)
 	l.info = nil
@@ -503,6 +506,9 @@ func (l *Loader) Free() {
 	l.results.reset()
 	l.prepared.reset()
 	l.entries.reset()
+	l.reuse.reset()
+	l.buffers.reset()
+	l.prunedParts.reset()
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -513,13 +519,16 @@ func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse
 }
 
 func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
-	l.entities = nil
+	l.entities.reset()
 	l.producers = nil
 	l.hits.reset()
 	l.entityFields.reset()
 	l.results.reset()
 	l.prepared.reset()
 	l.entries.reset()
+	l.reuse.reset()
+	l.buffers.reset()
+	l.prunedParts.reset()
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
@@ -2534,6 +2543,13 @@ func (s *slab[T]) reset() {
 	s.items = s.items[:0]
 }
 
+// newBuffer returns a buffer that is valid until the end of the request, or of the arena.
+func (l *Loader) newBuffer(a arena.Arena) *arena.Buffer {
+	b := l.buffers.new()
+	*b = *arena.NewArenaBuffer(a)
+	return b
+}
+
 type batchItemRef struct {
 	index      int
 	start, end int
@@ -2734,13 +2750,13 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 	}
 
 	res.tools = batchEntityToolPool.Get()
-	preparedInput := arena.NewArenaBuffer(res.tools.a)
-	itemInput := arena.NewArenaBuffer(res.tools.a)
+	preparedInput := l.newBuffer(res.tools.a)
+	itemInput := l.newBuffer(res.tools.a)
 	index := acquireBatchIndex(len(items))
 	defer index.release()
 
 	if fetch.QueryTemplate != nil {
-		repsBuf := arena.NewArenaBuffer(res.tools.a)
+		repsBuf := l.newBuffer(res.tools.a)
 		_ = repsBuf.WriteByte('[')
 		var responseCacheItems []caching.Digest
 

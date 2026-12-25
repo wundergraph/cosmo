@@ -7,6 +7,7 @@ import (
 	"github.com/tidwall/sjson"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/escape"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/unsafebytes"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/lexer/literal"
 )
 
@@ -62,7 +63,7 @@ func AssembleGraphQLRequestInput(variables, query, header []byte, url, method st
 		buf.WriteByte('{')
 		if len(query) != 0 {
 			buf.WriteString(`"query":`)
-			buf.Write(queryString(query))
+			buf.Write(appendQueryString(buf.AvailableBuffer(), query))
 		}
 		if len(variables) != 0 {
 			if len(query) != 0 {
@@ -114,7 +115,13 @@ func AssembleGraphQLRequestInputSplitVariables(query, header []byte, url, method
 // template is escaped. The delimiters are escaped after the string is encoded,
 // so that their escape sequences are not encoded again.
 func queryString(query []byte) []byte {
-	return escape.TemplateDelimiters(quoteJSONString(query))
+	return appendQueryString(make([]byte, 0, len(query)+2), query)
+}
+
+func appendQueryString(dst, query []byte) []byte {
+	start := len(dst)
+	dst = append(escape.JSONString(append(dst, '"'), unsafebytes.BytesToString(query)), '"')
+	return append(dst[:start], escape.TemplateDelimiters(dst[start:])...)
 }
 
 // SetInputQuery sets the query of the body, see AssembleGraphQLRequestInput.
