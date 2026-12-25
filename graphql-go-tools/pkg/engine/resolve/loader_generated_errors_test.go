@@ -123,7 +123,7 @@ func TestGeneratedFetchShapeErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := Loader{}
-			item := &FetchItem{Fetch: &SingleFetch{}}
+			item := &FetchItem{Fetch: &SingleFetch{FetchConfiguration: FetchConfiguration{RequiresEntityBatchFetch: true}}}
 			res := &result{out: []byte(tc.body), batchStats: tc.batchStats}
 			res.postProcessing.SelectResponseDataPath = []string{"data"}
 			require.NoError(t, l.mergeResult(item, res, make([]*astjson.Value, tc.targets)))
