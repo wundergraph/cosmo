@@ -63,6 +63,7 @@ import (
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
 const (
@@ -1638,18 +1639,24 @@ func (s *graphServer) buildGraphMux(
 		authorizerOptions.EnablePreFetchFieldAuthorization = s.authorization.EnablePreFetchFieldAuthorization
 	}
 
-	loaderHooks := NewEngineRequestHooks(
-		gm.metricStore,
-		subgraphAccessLogger,
-		s.tracerProvider,
-		tracingAttExpressions,
-		telemetryAttExpressions,
-		metricAttExpressions,
-		exprManager.VisitorManager.IsSubgraphResponseBodyUsedInExpressions(),
-		s.headerPropagation,
-		s.responseCache != nil,
-		s.responseCacheMetrics,
-	)
+	// Without a reader of their results, the hooks would only cost time for each fetch.
+	var loaderHooks resolve.LoaderHooks
+	_, noMetrics := gm.metricStore.(*rmetric.NoopMetrics)
+	if s.traceConfig.Enabled || !noMetrics || subgraphAccessLogger != nil || s.headerPropagation.HasResponseRules() ||
+		s.responseCache != nil || s.circuitBreakerManager.HasCircuits() {
+		loaderHooks = NewEngineRequestHooks(
+			gm.metricStore,
+			subgraphAccessLogger,
+			s.tracerProvider,
+			tracingAttExpressions,
+			telemetryAttExpressions,
+			metricAttExpressions,
+			exprManager.VisitorManager.IsSubgraphResponseBodyUsedInExpressions(),
+			s.headerPropagation,
+			s.responseCache != nil,
+			s.responseCacheMetrics,
+		)
+	}
 
 	handlerOpts := HandlerOptions{
 		Executor:                        executor,

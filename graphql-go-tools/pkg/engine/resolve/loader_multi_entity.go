@@ -74,7 +74,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 	}
 	res.tools = batchEntityToolPool.Get()
 
-	entries := make([]preparedMultiEntry, len(fetch.Input.Entries))
+	entries := l.entries.take(len(fetch.Input.Entries))[:len(fetch.Input.Entries)]
 	// included entries send representations and render includeFN:true
 	included := make([]bool, len(fetch.Input.Entries))
 	// rendered representation bytes.
@@ -93,7 +93,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 
 	for k := range fetch.Input.Entries {
 		entry := &fetch.Input.Entries[k]
-		entryRes := &result{}
+		entryRes := l.results.new()
 		entryRes.init(entry.PostProcessing, entry.Info)
 
 		// Skip condition-inactive entries cleanly before selecting targets or authorizing.
@@ -354,7 +354,15 @@ func (l *Loader) assembleMultiEntity(opts *assembleMultiEntityOptions) (*assembl
 		return l.assembleConditionalMultiEntity(opts)
 	}
 
-	buf := &bytes.Buffer{}
+	size := fetch.Input.Header.staticSize() + fetch.Input.Footer.staticSize()
+	for k := range fetch.Input.Entries {
+		entry := &fetch.Input.Entries[k]
+		size += len(entry.RepresentationsPrefix) + len(entry.IncludePrefix) + len("false")
+		if opts.included[k] {
+			size += len(opts.representationBytes[k])
+		}
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, size))
 	var undefined []string
 	if err := fetch.Input.Header.RenderAndCollectUndefinedVariables(l.ctx, nil, buf, &undefined); err != nil {
 		return nil, errors.WithStack(err)
@@ -423,6 +431,15 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 	firstSel := true
 	firstVarPair := true
 
+	selectionsSize, varsSize := 0, 2
+	for k := range fetch.Input.Entries {
+		if opts.included[k] {
+			selectionsSize += len(opts.prunedParts[k].Selection) + 1
+			varsSize += len(opts.representationBytes[k]) + len(fetch.Input.Entries[k].RepresentationsVarName) + len(opts.prunedParts[k].ExtraVarsJSON) + len(`,"":[]`)
+		}
+	}
+	selectionsBuf.Grow(selectionsSize)
+	varsJSONBuf.Grow(varsSize)
 	varsJSONBuf.WriteByte('{')
 	for k := range fetch.Input.Entries {
 		if !opts.included[k] {
@@ -465,6 +482,7 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		return &assembleMultiEntityResult{}, nil
 	}
 
+	queryBuf.Grow(selectionsBuf.Len() + varDeclsBuf.Len() + len(fetch.Input.OperationName) + len(fetch.Input.OperationHeader) + len("query (){}"))
 	queryBuf.WriteString("query")
 	if fetch.Input.OperationName != "" {
 		queryBuf.WriteByte(' ')

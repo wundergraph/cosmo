@@ -35,6 +35,7 @@ func AssembleGraphQLRequestInput(variables, query, header []byte, url, method st
 	}
 
 	var buf bytes.Buffer
+	buf.Grow(len(variables) + len(query) + len(header) + len(url) + 128)
 	buf.WriteByte('{')
 	writeKey := func(key string) {
 		if buf.Len() > 1 {

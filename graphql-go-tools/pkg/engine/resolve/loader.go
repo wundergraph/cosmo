@@ -462,6 +462,9 @@ type Loader struct {
 	producers         []entityProducer        // Protected by dataBuffer.Lock.
 	hits              slab[entityHit]         // Protected by dataBuffer.Lock.
 	entityFields      slab[storedEntityField] // Protected by dataBuffer.Lock.
+	results           slab[result]
+	prepared          slab[preparedFetch]
+	entries           slab[preparedMultiEntry]
 }
 
 func (l *Loader) Free() {
@@ -485,6 +488,9 @@ func (l *Loader) Free() {
 	l.rowsBody = 0
 	l.hits.reset()
 	l.entityFields.reset()
+	l.results.reset()
+	l.prepared.reset()
+	l.entries.reset()
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -499,6 +505,9 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.producers = nil
 	l.hits.reset()
 	l.entityFields.reset()
+	l.results.reset()
+	l.prepared.reset()
+	l.entries.reset()
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
@@ -852,7 +861,8 @@ func (l *Loader) preparePhaseLocked(item *FetchItem, prepared *preparedFetch) (*
 		items = l.selectItemsForPath(item.FetchPath)
 	}
 	if prepared == nil {
-		prepared = &preparedFetch{res: &result{}}
+		prepared = l.prepared.new()
+		prepared.res = l.results.new()
 	}
 	prepared.item, prepared.items = item, items
 	res := prepared.res
@@ -2441,6 +2451,10 @@ func (s *slab[T]) take(n int) []T {
 	return s.items[start : start : start+n]
 }
 
+func (s *slab[T]) new() *T {
+	return &s.take(1)[:1][0]
+}
+
 // reset keeps at most 256 KiB for the next request.
 func (s *slab[T]) reset() {
 	var item T
@@ -3088,13 +3102,7 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 	// Capture the leader's HTTP response metadata so followers can reuse it.
 	// The ResponseContext was populated by the HTTP client during loadByContextDirect.
 	if rc := httpclient.GetResponseContext(ctx); rc != nil {
-		item.statusCode = rc.StatusCode
-		if rc.Response != nil && rc.Response.Header != nil {
-			item.responseHeaders = rc.Response.Header.Clone()
-		}
-		if rc.Response != nil && rc.Response.Request != nil {
-			item.requestHeaders = rc.Response.Request.Header.Clone()
-		}
+		item.statusCode, item.leader = rc.StatusCode, rc.Response
 	}
 	item.response, item.leaderAborted = res.out, aborted
 	return nil

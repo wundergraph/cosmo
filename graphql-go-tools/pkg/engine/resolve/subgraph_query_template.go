@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -530,6 +531,13 @@ func CompileSubgraphQueryTemplateForMultiEntry(
 		}
 	}
 
+	if rootAlias != "" && tpl.isStatic() {
+		part, err := tpl.RenderMultiEntityPart(NewContext(context.Background()), nil)
+		if err != nil {
+			return nil, err
+		}
+		tpl.static = &part
+	}
 	return tpl, nil
 }
 
@@ -867,12 +875,24 @@ type RenderedMultiEntityPart struct {
 	Skipped             bool
 }
 
+// isStatic says that neither conditions, @defer nor variables change the selection.
+func (tpl *SubgraphQueryTemplate) isStatic() bool {
+	return len(tpl.Variables) == 1 && tpl.RepresentationsVarIndex == 0 &&
+		!slices.ContainsFunc(tpl.Selections, func(sel TemplateSelection) bool {
+			return sel.ConditionID != ConditionAlwaysTrue || sel.HasDeferScope
+		})
+}
+
 // RenderMultiEntityPart executes Pass 1 + Pass 2 for a single MultiEntityFetch
 // entry so the entry's L2 entity cache key hashes its pruned selection and the
 // combined transport query omits inactive/warm entries with zero @include.
+// Requests can share the bytes of the result, so the caller must not change them.
 func (tpl *SubgraphQueryTemplate) RenderMultiEntityPart(ctx *Context, data *astjson.Value) (RenderedMultiEntityPart, error) {
 	if tpl == nil || tpl.RootSelectionSet < 0 || tpl.RootSelectionSet >= len(tpl.SelectionSets) {
 		return RenderedMultiEntityPart{Skipped: true}, nil
+	}
+	if tpl.static != nil {
+		return *tpl.static, nil
 	}
 
 	mask := ctx.Conditions
