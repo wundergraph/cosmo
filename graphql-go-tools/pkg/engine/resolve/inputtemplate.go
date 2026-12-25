@@ -112,7 +112,9 @@ func (i *InputTemplate) renderSegments(ctx *Context, dataArena arena.Arena, data
 				}
 			case ResolvableObjectVariableKind:
 				reqCtx := ctx.Context()
-				if ctx.ConditionsEvaluated {
+				// A representation with a key plan has no conditions, so it needs no context for them.
+				renderer, ok := segment.Renderer.(*GraphQLVariableResolveRenderer)
+				if ctx.ConditionsEvaluated && !(ok && renderer.key != nil) {
 					reqCtx = WithConditionsContext(reqCtx, ctx.Conditions)
 				}
 				err = renderResponseVariable(reqCtx, dataArena, data, segment.Renderer, preparedInput)
