@@ -99,7 +99,9 @@ func NewCustomTransport(
 	return ct
 }
 
-func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(err error, resp *http.Response) {
+// measureSubgraphMetrics returns a function that finishes the measurement. Without sent, another
+// transport sends and measures the request instead.
+func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(resp *http.Response, sent bool) {
 	reqContext := getRequestContext(req.Context())
 	activeSubgraph := reqContext.ActiveSubgraph(req)
 
@@ -123,12 +125,15 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(err er
 	o := otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
 
 	inFlightDone := ct.metricStore.MeasureInFlight(req.Context(), reqContext.telemetry.metricSliceAttrs, o)
-	ct.metricStore.MeasureRequestSize(req.Context(), req.ContentLength, reqContext.telemetry.metricSliceAttrs, o)
 
-	return func(err error, resp *http.Response) {
+	return func(resp *http.Response, sent bool) {
 		defer reqContext.telemetry.ReleaseAttributes(&attributes)
 
 		inFlightDone()
+		if !sent {
+			return
+		}
+		ct.metricStore.MeasureRequestSize(req.Context(), req.ContentLength, reqContext.telemetry.metricSliceAttrs, o)
 
 		if resp != nil {
 			attributes = append(attributes, semconv.HTTPStatusCode(resp.StatusCode))
@@ -149,7 +154,7 @@ func (ct *CustomTransport) RoundTrip(req *http.Request) (resp *http.Response, er
 
 	done := ct.measureSubgraphMetrics(req)
 	defer func() {
-		done(err, resp)
+		done(resp, true)
 	}()
 
 	if ct.preHandlers != nil {
@@ -213,7 +218,8 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 		logFallback(routerWide, s.traceClientSetting())
 		return nil
 	}
-	if setting := s.directHTTP1Blocker(opts, subgraphLogging); setting != "" {
+	opts.directNeedsObserver = s.observesSubgraphRequests(opts, subgraphLogging)
+	if setting := s.directHTTP1Blocker(opts); setting != "" {
 		opts.directNeedsMiddleware = true
 		if _, logged := s.directFallbackLogged.LoadOrStore(routerWide, true); !logged {
 			opts.Logger.Debug("Subgraph requests pass the HTTP middleware", zap.String("setting", setting))
@@ -259,25 +265,15 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 	return pools
 }
 
-func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging bool) string {
+// observesSubgraphRequests returns true for spans, trace headers, metrics and the times of the access log.
+func (s *graphServer) observesSubgraphRequests(opts *TransportOptions, subgraphLogging bool) bool {
 	_, noop := opts.MetricStore.(*metric.NoopMetrics)
+	return s.traceConfig.Enabled || opts.TracePropagators != nil || len(globalotel.GetTextMapPropagator().Fields()) != 0 ||
+		!noop || subgraphLogging
+}
+
+func (s *graphServer) directHTTP1Blocker(opts *TransportOptions) string {
 	switch {
-	case s.traceConfig.Enabled:
-		return "telemetry.tracing.enabled"
-	case opts.TracePropagators != nil:
-		return "telemetry.tracing.propagation"
-	case len(globalotel.GetTextMapPropagator().Fields()) != 0:
-		return "global trace propagator"
-	case !noop:
-		if s.metricConfig.OpenTelemetry.Enabled {
-			return "telemetry.metrics.otlp.enabled"
-		}
-		if s.metricConfig.Prometheus.Enabled {
-			return "telemetry.metrics.prometheus.enabled"
-		}
-		return "custom metric store"
-	case subgraphLogging:
-		return "access_logs.subgraphs.enabled"
 	case opts.CircuitBreaker.HasCircuits():
 		if cb := s.subgraphCircuitBreakerOptions; cb != nil && !cb.CircuitBreaker.Enabled {
 			for _, name := range slices.Sorted(maps.Keys(cb.SubgraphMap)) {
@@ -331,6 +327,7 @@ func (s *graphServer) directTransportBlocker(name string, base *http.Transport) 
 type TransportFactory struct {
 	directTransports              directTransports
 	directNeedsMiddleware         bool
+	directNeedsObserver           bool
 	preHandlers                   []TransportPreHandler
 	postHandlers                  []TransportPostHandler
 	retryOptions                  retrytransport.RetryOptions
@@ -350,6 +347,7 @@ var _ ApiTransportFactory = TransportFactory{}
 type TransportOptions struct {
 	directTransports              directTransports
 	directNeedsMiddleware         bool
+	directNeedsObserver           bool
 	PreHandlers                   []TransportPreHandler
 	PostHandlers                  []TransportPostHandler
 	SubgraphTransportOptions      *SubgraphTransportOptions
@@ -382,6 +380,7 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 	return &TransportFactory{
 		directTransports:              opts.directTransports,
 		directNeedsMiddleware:         opts.directNeedsMiddleware,
+		directNeedsObserver:           opts.directNeedsObserver,
 		preHandlers:                   opts.PreHandlers,
 		postHandlers:                  opts.PostHandlers,
 		retryOptions:                  opts.RetryOptions,
@@ -407,7 +406,7 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 		baseTransport = docker.NewLocalhostFallbackRoundTripper(baseTransport)
 	}
 
-	traceTransport := trace.NewTransport(baseTransport, trace.TransportConfig{
+	traceConfig := trace.TransportConfig{
 		TracerProvider: t.tracerProvider,
 		Propagators:    t.tracePropagators,
 		SpanName:       t.spanNameFormatter,
@@ -419,9 +418,9 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 			}
 			return append(attributes, reqContext.telemetry.traceAttrs...)
 		},
-	})
+	}
 	tp := NewCustomTransport(
-		traceTransport,
+		trace.NewTransport(baseTransport, traceConfig),
 		t.retryOptions,
 		t.metricStore,
 		t.connectionMetricStore,
@@ -435,9 +434,22 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 
 	if direct != nil && !t.directNeedsMiddleware {
 		// Keep the full RoundTripper chain for requests the engine declines before sending.
+		if t.directNeedsObserver {
+			return direct.WithObservedFallback(tp, &subgraphObserver{AttemptObserver: trace.NewAttemptObserver(traceConfig), transport: tp})
+		}
 		return direct.WithFallback(tp)
 	}
 	return tp
+}
+
+// subgraphObserver measures the direct requests like the RoundTripper chain does it.
+type subgraphObserver struct {
+	trace.AttemptObserver
+	transport *CustomTransport
+}
+
+func (o *subgraphObserver) StartFetch(req *http.Request) func(resp *http.Response, sent bool) {
+	return o.transport.measureSubgraphMetrics(req)
 }
 
 func (t TransportFactory) DefaultHTTPProxyURL() *url.URL {
