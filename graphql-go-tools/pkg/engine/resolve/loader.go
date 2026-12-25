@@ -557,6 +557,8 @@ func (l *Loader) ResolveFetchNode(node *FetchTreeNode) error {
 type parallelScope struct {
 	ctx    context.Context
 	cancel context.CancelFunc
+	// labels is set when ctx has profiler labels. Without any, the search goes through the whole chain of contexts.
+	labels bool
 }
 
 // Groups share cancellation but join their own workers. When the caller
@@ -596,7 +598,12 @@ func acquireParallelTask() *parallelTask {
 		task.run = func() {
 			// Report completion even if a source exits the goroutine with runtime.Goexit.
 			defer task.complete()
-			pprof.SetGoroutineLabels(task.scope.ctx)
+			if task.scope.labels {
+				pprof.SetGoroutineLabels(task.scope.ctx)
+			} else {
+				// A new goroutine starts with the labels of its creator.
+				pprof.SetGoroutineLabels(context.Background())
+			}
 			switch {
 			case task.prepared.barrier != nil:
 				task.err = task.resolveEarly()
@@ -709,10 +716,15 @@ func (t *parallelTask) release() error {
 
 func (l *Loader) newParallelScope() *parallelScope {
 	ctx, cancel := context.WithCancel(l.ctx.ctx)
-	return &parallelScope{ctx: ctx, cancel: func() {
+	scope := &parallelScope{ctx: ctx, cancel: func() {
 		l.siblingsCanceled.Store(true)
 		cancel()
 	}}
+	pprof.ForLabels(ctx, func(_, _ string) bool {
+		scope.labels = true
+		return false
+	})
+	return scope
 }
 
 func (l *Loader) resolveFetchNode(node *FetchTreeNode, scope *parallelScope) error {
@@ -1323,6 +1335,10 @@ func selectItems(a arena.Arena, items []*astjson.Value, element FetchItemPathEle
 		}
 		if field.Type() == astjson.TypeArray {
 			selected = arena.SliceAppendInPlace(a, selected, field.GetArray()...)
+			continue
+		}
+		if len(selected) < cap(selected) {
+			selected = append(selected, field)
 			continue
 		}
 		selected = arena.SliceAppendInPlace(a, selected, field)

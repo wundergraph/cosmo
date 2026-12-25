@@ -1087,7 +1087,8 @@ func (s *graphServer) buildGraphMux(
 	subgraphResolver := NewSubgraphResolver(subgraphs)
 	httpRouter.Use(func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			requestLogger := s.logger.With(logging.WithRequestID(middleware.GetReqID(r.Context())))
+			// Few requests log anything with it, so the field is encoded for the first entry.
+			requestLogger := s.logger.WithLazy(logging.WithRequestID(middleware.GetReqID(r.Context())))
 			// If this is a batched request attach id to the logger
 			if batchedOperationId, ok := r.Context().Value(BatchedOperationId{}).(string); ok {
 				requestLogger = requestLogger.With(logging.WithBatchedRequestOperationID(batchedOperationId))
