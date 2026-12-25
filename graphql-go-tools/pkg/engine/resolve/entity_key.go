@@ -10,7 +10,7 @@ import (
 // entityKeyPlan describes a representation with a dynamic __typename and
 // scalar fields. Output names are independent of the lookup paths.
 type entityKeyPlan struct {
-	prefix   string // `{"__typename":`
+	prefix   string // `{"name of __typename":`
 	typeName string
 	fields   []entityKeyPlanField
 }
@@ -82,7 +82,7 @@ func compileEntityKey(f *FrozenResponse) *entityKeyPlan {
 		if path == "" || path == "__typename" {
 			return nil
 		}
-		// The walk writes a name only once.
+		// Leave two fields with one name to the walk.
 		if slices.ContainsFunc(fields[:i], func(other FrozenField) bool { return f.Str(other.Name) == name }) {
 			return nil
 		}
@@ -91,7 +91,8 @@ func compileEntityKey(f *FrozenResponse) *entityKeyPlan {
 	return plan
 }
 
-// appendTo returns nil if the ordinary walk must render data, for example a null or a value of another type.
+// appendTo returns nil if the ordinary walk must render data, for example a null or a value of another
+// type. It can then have written to the spare capacity of dst.
 func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
 	obj := data.GetObject()
 	if obj == nil {
