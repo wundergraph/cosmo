@@ -355,6 +355,7 @@ func (l *Loader) recordNested(res *result, data *astjson.Value) {
 			if !stored {
 				fields = l.entityFields.take(len(nested.Produces))
 			}
+			known := len(fields)
 			for j := range nested.Produces {
 				field := &nested.Produces[j]
 				if stored && fields.find(field.Selection, res.reuse.variables[field.Selection]) != nil {
@@ -365,6 +366,9 @@ func (l *Loader) recordNested(res *result, data *astjson.Value) {
 					continue
 				}
 				fields = append(fields, storedEntityField{plan: field, variables: res.reuse.variables[field.Selection], value: v})
+			}
+			if stored && len(fields) == known {
+				return // Most entities of a large response are there many times.
 			}
 			// The index is dropped before the arena.
 			key := arena.SliceAppend(l.jsonArena, []byte(nil), buf.Bytes()...)

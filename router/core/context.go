@@ -337,6 +337,11 @@ func (c *requestContext) responseCacheStatus() (resolve.ResponseCacheStatus, boo
 type headerBuilder struct {
 	headers map[string]HeaderWithHash
 	allHash uint64
+
+	// uniform are the headers of all sources and the trigger, instead of an entry for each in headers.
+	uniform HeaderWithHash
+	sources []resolve.DataSourceInfo
+	trigger *string
 }
 
 func (c *headerBuilder) HashAll() (out uint64) {
@@ -344,6 +349,13 @@ func (c *headerBuilder) HashAll() (out uint64) {
 }
 
 func (c *headerBuilder) HeadersForSubgraph(subgraphName string) (http.Header, uint64) {
+	if c.uniform.Header != nil {
+		if (c.trigger != nil && *c.trigger == subgraphName) ||
+			slices.ContainsFunc(c.sources, func(source resolve.DataSourceInfo) bool { return source.Name == subgraphName }) {
+			return c.uniform.Header.Clone(), c.uniform.Hash
+		}
+		return nil, 0
+	}
 	if header, ok := c.headers[subgraphName]; ok {
 		return header.Header.Clone(), header.Hash
 	}
@@ -378,14 +390,8 @@ func SubgraphHeadersBuilder(ctx *requestContext, headerPropagation *HeaderPropag
 		builder.allHash = uniformHeadersHash(hash, count)
 		if h != nil {
 			// HeadersForSubgraph clones before giving a caller a writable map.
-			entry := HeaderWithHash{Header: h, Hash: hash}
-			builder.headers = make(map[string]HeaderWithHash, count)
-			for i := range sources {
-				builder.headers[sources[i].Name] = entry
-			}
-			if trigger != nil {
-				builder.headers[*trigger] = entry
-			}
+			builder.uniform = HeaderWithHash{Header: h, Hash: hash}
+			builder.sources, builder.trigger = sources, trigger
 		}
 		return builder
 	}

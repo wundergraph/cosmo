@@ -248,7 +248,8 @@ func (h *PreHandler) getBodyReadBuffer(preferredSize int64) *bytes.Buffer {
 	} else if preferredSize > h.operationProcessor.maxOperationSizeInBytes {
 		preferredSize = h.operationProcessor.maxOperationSizeInBytes
 	}
-	return bytes.NewBuffer(make([]byte, 0, preferredSize))
+	// Without the spare capacity, the buffer grows once more only to find the end of the body.
+	return bytes.NewBuffer(make([]byte, 0, preferredSize+bytes.MinRead))
 }
 
 // Error and Status Code handling

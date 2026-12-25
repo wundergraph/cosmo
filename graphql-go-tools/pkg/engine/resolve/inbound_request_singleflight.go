@@ -86,7 +86,7 @@ type inboundFlight struct {
 	key   inboundRequestKey
 	shard *requestShard
 
-	// done closed when flight is over
+	// done closed when flight is over. The first follower creates it under shard.mu.
 	done chan struct{}
 
 	// result should be read when flight is over
@@ -132,12 +132,14 @@ func (r *InboundRequestSingleFlight) join(ctx *Context, response *GraphQLRespons
 		flight, found := shard.flights[key]
 		if !found {
 			// Leader is formed:
-			flight = &inboundFlight{key: key, shard: shard, done: make(chan struct{})}
+			flight = &inboundFlight{key: key, shard: shard}
 			shard.flights[key] = flight
 			shard.mu.Unlock()
 			return flight, nil, nil
 		}
-		flight.followers++
+		if flight.followers++; flight.done == nil {
+			flight.done = make(chan struct{})
+		}
 		shard.mu.Unlock()
 
 		select {
@@ -170,14 +172,13 @@ func (f *inboundFlight) publish(result inboundResult) {
 
 	f.shard.mu.Lock()
 	delete(f.shard.flights, f.key)
-	followers := f.followers
 	f.shard.mu.Unlock()
 
-	if followers > 0 {
+	if f.done != nil {
 		result.body = bytes.Clone(result.body)
 		f.result = result
+		close(f.done)
 	}
-	close(f.done)
 }
 
 // abort releases the followers with err, unless the flight was already published.

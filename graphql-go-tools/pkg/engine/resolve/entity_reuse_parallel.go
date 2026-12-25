@@ -35,6 +35,31 @@ func (p *entityProducer) produces(key entityFieldKey) bool {
 	return ok
 }
 
+// mayProduce rules out loads without an entity of the scope and selection. It is cheaper than
+// produces, because it does not need the representations.
+func (p *entityProducer) mayProduce(scope entityScope, selection string) bool {
+	if p.keys != nil {
+		return true // The lookup costs less.
+	}
+	for res := range p.fetch.entityResults {
+		if res.reuse == nil {
+			continue
+		}
+		var seen *EntitySelection
+		for _, miss := range res.reuse.misses {
+			if miss.branch == seen || miss.branch == nil || !miss.branch.Concurrent {
+				continue
+			}
+			seen = miss.branch
+			if res.entityKey(miss).entityScope == scope &&
+				slices.ContainsFunc(seen.Produces, func(field EntityField) bool { return field.Selection == selection }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 type entityFieldKey struct {
 	entityKey
 
@@ -68,6 +93,12 @@ func (l *Loader) matchEntityProducer(p *preparedFetch) *entityDependency {
 				return nil
 			}
 			for _, field := range miss.branch.Fields {
+				// A producer needs every key, so the first one rules out most loads of other subgraphs.
+				if keys == nil && !slices.ContainsFunc(l.producers, func(candidate entityProducer) bool {
+					return candidate.mayProduce(res.entityKey(miss).entityScope, field.Selection)
+				}) {
+					return nil
+				}
 				keys = append(keys, res.parallelKey(miss, field))
 			}
 		}
