@@ -25,7 +25,7 @@ func (l *Limiter) handler(next http.Handler) http.Handler {
 func (l *Limiter) state() state {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return state{l.running, l.waiting.Len(), int(l.limit)}
+	return state{l.running.Len(), l.waiting.Len(), int(l.limit)}
 }
 
 // serve starts n requests that run until the returned function is called.
@@ -71,12 +71,12 @@ func TestRequestsWaitOnlyWhileTheProcessorsAreBusy(t *testing.T) {
 
 		// The limit also falls if no request waits.
 		wait.set(2 * targetWait)
-		time.Sleep(50 * interval)
+		time.Sleep(20 * interval)
 		synctest.Wait()
-		require.Equal(t, state{Running: 20, Waiting: 0, Limit: 2}, l.state())
+		require.Equal(t, state{Running: 20, Waiting: 0, Limit: 3}, l.state())
 
 		finish()
-		require.Equal(t, state{Limit: 2}, l.state())
+		require.Equal(t, state{Limit: 3}, l.state())
 		time.Sleep(quietIntervals * interval)
 		synctest.Wait()
 		require.Equal(t, state{Limit: 4}, l.state())
@@ -173,20 +173,37 @@ func TestAverageWaitCountsOnlyNewWaits(t *testing.T) {
 	require.Equal(t, []uint64{0, 30, 11, 10}, seen)
 }
 
-func TestNoRequestWaitsLongerThanTheMaximum(t *testing.T) {
+func TestARequestLosesItsPlaceAfterTheMaximum(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var wait fakeWait
 		wait.set(2 * targetWait)
 		l := newLimiter(1, 1, wait.average)
-		finish := serve(t.Context(), l.handler, 3, nil)
-		time.Sleep(maxQueueTime - interval)
+		var pending atomic.Int64
+		onServer := func(next http.Handler) http.Handler { return l.Handler(&pending, next) }
+		finish := serve(t.Context(), onServer, 3, nil)
+		time.Sleep(maxHoldTime - interval)
 		synctest.Wait()
 		require.Equal(t, state{Running: 1, Waiting: 2, Limit: 1}, l.state())
 		time.Sleep(interval)
 		synctest.Wait()
-		require.Equal(t, state{Running: 3, Limit: 1}, l.state())
+		require.Equal(t, state{Running: 1, Waiting: 1, Limit: 1}, l.state())
+		time.Sleep(maxHoldTime)
+		synctest.Wait()
+		require.Equal(t, state{Running: 1, Limit: 1}, l.state())
+
+		// A new request gets the place at once, also if nothing watches.
+		time.Sleep(2 * quietIntervals * interval)
+		last := serve(t.Context(), onServer, 1, nil)
+		require.Equal(t, state{Running: 1, Limit: 1}, l.state())
+		require.Equal(t, int64(4), pending.Load())
+
+		// The end of a request without a place doesn't take the one of another.
 		finish()
+		require.Equal(t, state{Running: 1, Limit: 1}, l.state())
+		require.Equal(t, int64(1), pending.Load())
+		last()
 		require.Equal(t, state{Limit: 1}, l.state())
+		require.Equal(t, int64(0), pending.Load())
 		time.Sleep(2 * quietIntervals * interval)
 	})
 }
@@ -196,9 +213,13 @@ func TestTheLimitStaysWhileMoreRequestsThanAtTheStartRun(t *testing.T) {
 		var wait fakeWait
 		l := newLimiter(2, 4, wait.average)
 		finish := serve(t.Context(), l.handler, 20, nil)
-		time.Sleep(10 * quietIntervals * interval)
-		synctest.Wait()
-		require.Equal(t, state{Running: 20, Limit: 32}, l.state())
+		time.Sleep(20 * interval)
+		for range quietIntervals / 10 {
+			finish()
+			finish = serve(t.Context(), l.handler, 20, nil)
+			require.Equal(t, state{Running: 20, Limit: 32}, l.state())
+			time.Sleep(20 * interval)
+		}
 		finish()
 		time.Sleep(2 * quietIntervals * interval)
 		synctest.Wait()

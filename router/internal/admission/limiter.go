@@ -26,9 +26,10 @@ const (
 	// minSamples is the number of waits that an average has at least. Missing ones count as zero,
 	// so a few short waits don't lower the limit, but a few long ones do.
 	minSamples = 10
-	// maxQueueTime is how long a request waits at most. The running requests may wait for this one,
-	// for example if a subgraph calls the router.
-	maxQueueTime = time.Second
+	// maxHoldTime is how long a request has a place at most. One that runs longer mostly waits for a
+	// subgraph or for its body. It must not keep out others while something else uses the processors,
+	// and it can even wait for one of them, if a subgraph calls the router.
+	maxHoldTime = 250 * time.Millisecond
 )
 
 // Limiter lets requests wait before they start while the running ones already use all processors.
@@ -37,15 +38,15 @@ const (
 // The limit follows the time that runnable goroutines wait for a processor. Requests that wait for
 // subgraphs leave the processors idle, so then the limit grows until all requests run.
 type Limiter struct {
-	// lowest and start are limits. A request never waits while fewer than lowest run.
-	lowest, start float64
+	// lowest and initial are limits. A request never waits while fewer than lowest run.
+	lowest, initial float64
 	// wait returns how long goroutines waited for a processor on average since the last call.
 	wait func() time.Duration
 
 	mu       sync.Mutex
 	limit    float64
-	running  int
-	waiting  list.List // of waiter, in the order of arrival
+	running  list.List // of *place, in the order of admission
+	waiting  list.List // of *place, in the order of arrival
 	watching bool
 }
 
@@ -54,29 +55,37 @@ func NewLimiter() *Limiter {
 	return newLimiter(16*procs, 32*procs, processorWait())
 }
 
-func newLimiter(lowest, start float64, wait func() time.Duration) *Limiter {
-	return &Limiter{lowest: lowest, start: start, limit: start, wait: wait}
-}
-
-type waiter struct {
-	arrival  time.Time
-	admitted chan struct{}
+func newLimiter(lowest, initial float64, wait func() time.Duration) *Limiter {
+	return &Limiter{lowest: lowest, initial: initial, limit: initial, wait: wait}
 }
 
 type placeKey struct{}
 
-// place of a running request.
+// place of a request. The mutex of the limiter guards it.
 type place struct {
-	limiter *Limiter
-	pending *atomic.Int64
-	once    sync.Once
+	limiter  *Limiter
+	pending  *atomic.Int64
+	admitted chan struct{} // Closed at the admission, nil if the request did not wait.
+	start    time.Time     // When it was admitted.
+	element  *list.Element // In running or waiting, nil after the place was given back.
+	released bool
 }
 
+// release gives the place back, if the request still has it, and ends the request for pending.
 func (p *place) release() {
-	p.once.Do(func() {
-		p.limiter.leave()
-		p.pending.Add(-1)
-	})
+	l := p.limiter
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if p.released {
+		return
+	}
+	p.released = true
+	p.pending.Add(-1)
+	if p.element != nil {
+		l.running.Remove(p.element)
+		p.element = nil
+		l.admit()
+	}
 }
 
 // Handler lets the requests to next wait for a place. It counts those that wait or have one in
@@ -88,19 +97,17 @@ func (l *Limiter) Handler(pending *atomic.Int64, next http.Handler) http.Handler
 			next.ServeHTTP(w, r)
 			return
 		}
-		pending.Add(1)
 		arrival := time.Now()
-		waited, ok := l.enter(r.Context())
-		if !ok {
-			pending.Add(-1)
+		p := &place{limiter: l, pending: pending}
+		pending.Add(1)
+		if !l.enter(r.Context(), p) {
 			// Mostly the client is gone and doesn't see it, but it can also be a timeout of a module.
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		p := &place{limiter: l, pending: pending}
 		defer p.release()
 		ctx := context.WithValue(r.Context(), placeKey{}, p)
-		if waited {
+		if p.admitted != nil {
 			// For StartTime. The root span already started before the wait.
 			ctx = otelhttp.ContextWithStartTime(ctx, arrival)
 		}
@@ -125,15 +132,16 @@ func Release(ctx context.Context) {
 }
 
 // enter returns false if the context ended before the request could start.
-func (l *Limiter) enter(ctx context.Context) (waited, ok bool) {
+func (l *Limiter) enter(ctx context.Context, p *place) bool {
 	l.mu.Lock()
-	if l.waiting.Len() == 0 && l.running < int(l.limit) {
-		l.running++
+	l.expire()
+	if l.waiting.Len() == 0 && l.running.Len() < int(l.limit) {
+		l.start(p)
 		l.mu.Unlock()
-		return false, true
+		return true
 	}
-	admitted := make(chan struct{})
-	e := l.waiting.PushBack(waiter{time.Now(), admitted})
+	p.admitted = make(chan struct{})
+	p.element = l.waiting.PushBack(p)
 	if !l.watching {
 		l.watching = true
 		go l.watch()
@@ -141,39 +149,46 @@ func (l *Limiter) enter(ctx context.Context) (waited, ok bool) {
 	l.mu.Unlock()
 
 	select {
-	case <-admitted:
-		return true, true
+	case <-p.admitted:
+		return true
 	case <-ctx.Done():
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	select {
-	case <-admitted:
-		l.running--
-		l.admit()
+	case <-p.admitted:
 	default:
-		l.waiting.Remove(e)
+		l.waiting.Remove(p.element)
+		p.element = nil
 	}
-	return true, false
+	l.mu.Unlock()
+	p.release()
+	return false
 }
 
-func (l *Limiter) leave() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.running--
-	l.admit()
+// start, admit, expire and adjust must be called with the lock.
+func (l *Limiter) start(p *place) {
+	p.start = time.Now()
+	p.element = l.running.PushBack(p)
 }
 
-// admit must be called with the lock.
 func (l *Limiter) admit() {
-	for l.waiting.Len() > 0 {
-		next := l.waiting.Front().Value.(waiter)
-		if l.running >= int(l.limit) && time.Since(next.arrival) < maxQueueTime {
+	l.expire()
+	for l.waiting.Len() > 0 && l.running.Len() < int(l.limit) {
+		p := l.waiting.Remove(l.waiting.Front()).(*place)
+		l.start(p)
+		close(p.admitted)
+	}
+}
+
+// expire takes the place from requests that have it for too long.
+func (l *Limiter) expire() {
+	for e := l.running.Front(); e != nil; e = l.running.Front() {
+		p := e.Value.(*place)
+		if time.Since(p.start) < maxHoldTime {
 			return
 		}
-		l.running++
-		l.waiting.Remove(l.waiting.Front())
-		close(next.admitted)
+		l.running.Remove(e)
+		p.element = nil
 	}
 }
 
@@ -184,7 +199,7 @@ func (l *Limiter) watch() {
 		time.Sleep(interval)
 		wait := l.wait()
 		l.mu.Lock()
-		if l.waiting.Len() > 0 || l.running > int(l.start) {
+		if l.waiting.Len() > 0 || l.running.Len() > int(l.initial) {
 			quiet = 0
 		}
 		l.adjust(wait)
@@ -197,10 +212,9 @@ func (l *Limiter) watch() {
 		go l.watch()
 		return
 	}
-	l.limit, l.watching = l.start, false
+	l.limit, l.watching = l.initial, false
 }
 
-// adjust must be called with the lock.
 func (l *Limiter) adjust(wait time.Duration) {
 	switch {
 	case wait > targetWait:
