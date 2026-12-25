@@ -8,7 +8,6 @@ package grpcdatasource
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/http"
@@ -283,7 +282,7 @@ func (d *DataSource) execute(ctx context.Context, input []byte, buildRequest req
 		d.pool.ReleaseMany(poolItems)
 	}()
 
-	item := d.acquirePoolItem(input, 0)
+	item := d.pool.Acquire(0)
 	poolItems = append(poolItems, item)
 
 	value, err := astjson.ParseBytesWithArena(item.Arena, input)
@@ -342,7 +341,7 @@ func (d *DataSource) execute(ctx context.Context, input []byte, buildRequest req
 
 			// Each fetch gets its own arena so the request builder and
 			// marshalResponseJSON never share allocator state across goroutines.
-			fetchItem := d.acquirePoolItem(input, fetch.id+1)
+			fetchItem := d.pool.Acquire(0)
 			poolItems = append(poolItems, fetchItem)
 			fetchBuilder := newJSONBuilder(fetchItem.Arena, d.mapping)
 
@@ -464,17 +463,6 @@ func (d *DataSource) runFetch(
 	}
 
 	return result, nil
-}
-
-func (d *DataSource) acquirePoolItem(input []byte, index int) *arena.PoolItem {
-	keyGen := xxhash.New()
-	_, _ = keyGen.Write(input)
-	var b [8]byte
-	binary.LittleEndian.PutUint64(b[:], uint64(index))
-	_, _ = keyGen.Write(b[:])
-	key := keyGen.Sum64()
-	item := d.pool.Acquire(key)
-	return item
 }
 
 // requestBuilder produces the per-fetch request value passed to RPCTransport.Invoke.

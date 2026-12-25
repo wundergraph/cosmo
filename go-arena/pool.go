@@ -16,17 +16,8 @@ import (
 // allowing GC to automatically manage an appropriate pool size depending on available memory and GC pressure
 type Pool struct {
 	// pool is a slice of weak pointers to the struct holding the arena.Arena
-	pool     []weak.Pointer[PoolItem]
-	sizes    map[uint64]*arenaPoolItemSize
-	releases uint64
-	mu       sync.Mutex
-}
-
-// arenaPoolItemSize is used to track the required memory across the last 50 arenas in the pool
-type arenaPoolItemSize struct {
-	count       int
-	totalBytes  int
-	lastRelease uint64
+	pool []weak.Pointer[PoolItem]
+	mu   sync.Mutex
 }
 
 // PoolItem wraps an arena.Arena for use in the pool
@@ -35,15 +26,18 @@ type PoolItem struct {
 	Key   uint64
 }
 
+// firstBlockSize is what the arenas of a Pool start with. It is the largest allocation that Go still serves from its
+// size classes. More blocks cost next to nothing, but arenas that start too large stay so under a constant load,
+// because they are reused before the garbage collector runs.
+const firstBlockSize = 32<<10 - 8
+
 // NewArenaPool creates a new Pool instance
 func NewArenaPool() *Pool {
-	return &Pool{
-		sizes: make(map[uint64]*arenaPoolItemSize),
-	}
+	return &Pool{}
 }
 
 // Acquire gets an arena from the pool or creates a new one if none are available.
-// The id parameter is used to track arena sizes per use case for optimization.
+// The key does not matter: a new arena starts small and grows with what its user needs.
 func (p *Pool) Acquire(key uint64) *PoolItem {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -63,83 +57,39 @@ func (p *Pool) Acquire(key uint64) *PoolItem {
 		// If weak pointer was nil (GC collected), continue to next item
 	}
 
-	// No arena available, create a new one
-	size := WithMinBufferSize(p.getArenaSize(key))
-	return &PoolItem{
-		Arena: NewMonotonicArena(size),
-		Key:   key,
-	}
+	a := NewMonotonicArena(WithMinBufferSize(firstBlockSize)).(*monotonicArena)
+	a.sharedBlocks = true
+	return &PoolItem{Arena: a, Key: key}
 }
 
 // Release returns an arena to the pool for reuse.
-// The peak memory usage is recorded to optimize future arena sizes for this use case.
 func (p *Pool) Release(item *PoolItem) {
-	peak := item.Arena.Peak()
-	item.Arena.Reset()
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.recordSize(item.Key, peak)
-
-	item.Key = 0
-
-	// Add the arena back to the pool using a weak pointer
-	w := weak.Make(item)
-	p.pool = append(p.pool, w)
+	p.ReleaseMany([]*PoolItem{item})
 }
 
+// ReleaseMany returns arenas to the pool for reuse. The slice of items must not lie in one of them.
 func (p *Pool) ReleaseMany(items []*PoolItem) {
+	// What an arena holds may still use the memory of any other one,
+	// so nothing is cleared before all of it is released, and nothing is shared before all is cleared.
+	for _, item := range items {
+		if a, ok := item.Arena.(*monotonicArena); ok && a.sharedBlocks {
+			a.held.release()
+		}
+	}
+	for _, item := range items {
+		item.Arena.Reset()
+		item.Key = 0
+	}
+	for _, item := range items {
+		if a, ok := item.Arena.(*monotonicArena); ok && a.sharedBlocks {
+			a.shareBlocks()
+		}
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
 	for _, item := range items {
-
-		peak := item.Arena.Peak()
-		item.Arena.Reset()
-
-		p.recordSize(item.Key, peak)
-
-		item.Key = 0
-
 		// Add the arena back to the pool using a weak pointer
-		w := weak.Make(item)
-		p.pool = append(p.pool, w)
+		p.pool = append(p.pool, weak.Make(item))
 	}
-}
-
-const maxSizeEstimates = 1024
-
-// recordSize records the peak usage of a use case. Clients can send any number of different operations,
-// so a new use case removes those from a full table that no recent release used. Called with the lock.
-func (p *Pool) recordSize(key uint64, peak int) {
-	p.releases++
-	size := p.sizes[key]
-	if size == nil {
-		if len(p.sizes) == maxSizeEstimates {
-			for k, estimate := range p.sizes {
-				if p.releases-estimate.lastRelease > maxSizeEstimates/2 {
-					delete(p.sizes, k)
-				}
-			}
-		}
-		size = new(arenaPoolItemSize)
-		p.sizes[key] = size
-	}
-	if size.count == 50 {
-		size.count = 1
-		size.totalBytes /= 50
-	}
-	size.count++
-	size.totalBytes += peak
-	size.lastRelease = p.releases
-}
-
-// getArenaSize returns the optimal arena size for a given use case ID.
-// If no size is recorded, it defaults to 1MB.
-func (p *Pool) getArenaSize(id uint64) int {
-	if size, ok := p.sizes[id]; ok {
-		return size.totalBytes / size.count
-	}
-	return 1024 * 1024 // Default 1MB
 }

@@ -25,6 +25,7 @@ type monotonicArena struct {
 	// reduces per-Alloc cost from O(len(buffers)) to O(1).
 	cursor        int
 	borrowedSpill bool // the first spill came from the pool's strong cache
+	sharedBlocks  bool // further buffers come from largeBlocks
 }
 
 type monotonicBuffer struct {
@@ -189,6 +190,9 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 	if a.pool != nil && newBufferSize <= a.pool.maxRetainedBytes {
 		newBuffer = a.acquireSpill(newBufferSize)
 	}
+	if a.sharedBlocks {
+		newBuffer = largeBlocks.get(newBufferSize, a.nextBlockSize())
+	}
 	if newBuffer == nil {
 		newBuffer = newMonotonicBuffer(int(newBufferSize))
 	}
@@ -204,6 +208,27 @@ func (a *monotonicArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 	}
 
 	return ptr
+}
+
+// nextBlockSize is half of the capacity. The sum ends where a larger one makes no difference.
+func (a *monotonicArena) nextBlockSize() uintptr {
+	var total uintptr
+	for _, b := range a.buffers {
+		if total += b.size; total >= 2*largestBlock {
+			return largestBlock
+		}
+	}
+	return total / 2
+}
+
+// shareBlocks detaches all blocks after the first one, so a small request never holds a large block.
+// Other arenas can use them, except those that are too large to keep.
+func (a *monotonicArena) shareBlocks() {
+	for _, b := range a.buffers[1:] {
+		largeBlocks.put(b)
+	}
+	clear(a.buffers[1:])
+	a.buffers = a.buffers[:1]
 }
 
 // tryExtendLast reserves the extra bytes only if the entire old capacity

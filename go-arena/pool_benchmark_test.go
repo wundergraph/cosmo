@@ -14,7 +14,7 @@ type benchmarkPool interface {
 	retainedBytes() int
 }
 
-// Count still-live slab capacity immediately after the final release.
+// Count the capacity of the still-live arenas immediately after the final release, without the blocks that they share.
 func (p *Pool) retainedBytes() int {
 	total := 0
 	for _, ref := range p.pool {
