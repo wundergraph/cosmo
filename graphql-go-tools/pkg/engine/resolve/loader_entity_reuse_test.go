@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -127,7 +128,7 @@ func TestEntityReuseSnapshot(t *testing.T) {
 			require.Equal(t, `{"tags":[{"size":2,"text":"vert"}]}`, reuseData(l, "employees", "0", "profile"))
 			require.Equal(t, `{"tags":[{"text":"vert","changed":true}]}`, reuseData(l, "seed", "1", "info"))
 			l.Free()
-			require.Nil(t, l.entities)
+			require.Nil(t, l.entities.entries)
 		})
 	}
 }
@@ -215,7 +216,7 @@ func TestEntityReuseNoProjection(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, prepared.res.reuse)
 	require.NoError(t, l.resolvePrepared(l.ctx.ctx, prepared))
-	require.Nil(t, l.entities)
+	require.Nil(t, l.entities.entries)
 	// Returned keys can differ from the input. Only the rendered representation identifies a producer.
 	source := &recordingDataSource{response: []byte(`{"data":{"_entities":[{"__typename":"Employee","id":3,"title":"global title","secret":"unused"}]}}`)}
 	l.ctx.Variables = astjson.MustParse(`{"lang":"en","limit":null}`)
@@ -302,7 +303,7 @@ func TestEntityReuseEligibility(t *testing.T) {
 			res.init(f.PostProcessing, f.Info)
 			l.prepareEntityReuse(res, res, f.Info)
 			require.Nil(t, res.reuse)
-			require.Nil(t, l.entities)
+			require.Nil(t, l.entities.entries)
 		})
 	}
 }
@@ -835,11 +836,34 @@ func TestEntityReuseScopes(t *testing.T) {
 					want.others[key] = nameEntries(input, s.value)
 				}
 			}
-			require.Equal(t, &want, l.entities)
+			require.Equal(t, want, l.entities)
 		}
 		l.Init(l.ctx, l.info)
-		require.Nil(t, l.entities)
+		require.Nil(t, l.entities.entries)
 		return results
 	}
 	require.Equal(t, run(false), run(true))
+}
+
+func TestEntityIndexKeepsOnlyEmptyMaps(t *testing.T) {
+	var idx entityIndex
+	small, other, large := entityScope{typeName: "Small"}, entityScope{typeName: "Other"}, entityScope{typeName: "Large"}
+	idx.addGroup(small, 1)["a"] = entityFields{{variables: "x"}}
+	idx.addGroup(other, 1)["b"] = nil
+	group := idx.addGroup(large, 0)
+	for i := range 257 {
+		group[strconv.Itoa(i)] = nil
+	}
+	idx.reset()
+	require.Equal(t, entityIndex{others: map[entityScope]map[string]entityFields{}, free: []map[string]entityFields{{}, {}}}, idx)
+	require.Empty(t, idx.addGroup(large, 1))
+	require.Equal(t, []map[string]entityFields{{}, nil}, idx.free[:2])
+	require.Nil(t, idx.group(small))
+
+	for i := range 17 {
+		idx.addGroup(entityScope{typeName: strconv.Itoa(i)}, 0)
+	}
+	idx.reset()
+	require.Nil(t, idx.others)
+	require.Len(t, idx.free, 16)
 }
