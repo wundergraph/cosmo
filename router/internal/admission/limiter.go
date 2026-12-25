@@ -20,7 +20,7 @@ const (
 	interval = 10 * time.Millisecond
 	// targetWait is the average time that goroutines may wait for a processor.
 	targetWait = 500 * time.Microsecond
-	// quietIntervals is how long the limit is watched after the last request had to wait.
+	// quietIntervals is how long the limit is watched while not more requests than at the start run.
 	quietIntervals = 100
 	// minSamples is the number of waits that an average has at least. Missing ones count as zero,
 	// so a few short waits don't lower the limit, but a few long ones do.
@@ -169,7 +169,7 @@ func (l *Limiter) admit() {
 	}
 }
 
-// watch changes the limit until fewer requests than the start limit run for some time.
+// watch changes the limit until none waited, and not more than the start limit ran, for some time.
 func (l *Limiter) watch() {
 	l.wait() // The waits until now don't count.
 	for quiet := 0; quiet < quietIntervals; quiet++ {
