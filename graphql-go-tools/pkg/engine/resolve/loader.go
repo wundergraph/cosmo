@@ -1519,6 +1519,9 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		res.batchMerged = true
 		return nil
 	}
+	if single, ok := fetchItem.Fetch.(*SingleFetch); ok && !single.RequiresEntityFetch && !single.RequiresEntityBatchFetch && responseData.Type() == astjson.TypeObject {
+		return l.mergeRootFields(fetchItem, res, items, responseData)
+	}
 	batch := responseData.GetArray()
 	if batch == nil {
 		l.renderErrorsFailedToFetch(fetchItem, res, invalidGraphQLResponseShape)
@@ -1571,6 +1574,32 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		}
 	}
 	return nil
+}
+
+// mergeRootFields merges root fields into all items of a list. An entity can have
+// a field that returns Query, and the root fields below it don't depend on the entity.
+func (l *Loader) mergeRootFields(fetchItem *FetchItem, res *result, items []*astjson.Value, data *astjson.Value) error {
+	for _, item := range items {
+		if astjson.ValueIsNull(item) {
+			continue
+		}
+		// Later merges and null propagation change the values of one item only.
+		if _, _, err := astjson.MergeValuesWithPath(l.jsonArena, item, l.copyValue(data), res.postProcessing.MergePath...); err != nil {
+			return errors.WithStack(ErrMergeResult{
+				Subgraph: res.ds.Name,
+				Reason:   err,
+				Path:     fetchItem.ResponsePath,
+			})
+		}
+	}
+	return nil
+}
+
+func (l *Loader) copyValue(v *astjson.Value) *astjson.Value {
+	if l.jsonArena == nil {
+		return astjson.MustParseBytes(v.MarshalTo(nil))
+	}
+	return astjson.DeepCopy(l.jsonArena, v)
 }
 
 // isEmptyEntityFetch returns true if fetchItem resembles an sucessful entity fetch
@@ -2234,7 +2263,12 @@ func (l *Loader) prepareSingleFetch(fetchItem *FetchItem, fetch *SingleFetch, it
 	// Right now, it is the case only for the introspection - because introspection uses
 	// only single fetches.
 	// Having null means that the previous fetch returned null as data
-	if len(items) == 1 && items[0].Type() == astjson.TypeNull {
+	// Root fields below a list without items, or with only null, are not needed either.
+	belowList := slices.ContainsFunc(fetchItem.FetchPath, func(e FetchItemPathElement) bool { return e.Kind == FetchItemPathElementKindArray }) &&
+		!slices.ContainsFunc(fetch.InputTemplate.Segments, func(s TemplateSegment) bool {
+			return s.VariableKind == ObjectVariableKind || s.VariableKind == ResolvableObjectVariableKind
+		})
+	if (len(items) == 1 || belowList) && !slices.ContainsFunc(items, astjson.ValueIsNonNull) {
 		res.fetchSkipped = true
 		prepared.skipLoad = true
 		if l.ctx.TracingOptions.Enable {

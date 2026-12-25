@@ -299,10 +299,7 @@ func (l *Loader) entityValue(field *storedEntityField) *astjson.Value {
 		v = v.GetArray()[field.index]
 	}
 	v = v.Get(field.plan.ResponseKey)
-	if l.jsonArena == nil {
-		return astjson.MustParseBytes(v.MarshalTo(nil))
-	}
-	return astjson.DeepCopy(l.jsonArena, v)
+	return l.copyValue(v)
 }
 
 // recordNested stores the entities below the root fields. A container can be
