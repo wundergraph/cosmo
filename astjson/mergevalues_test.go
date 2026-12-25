@@ -1,6 +1,8 @@
 package astjson
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -321,5 +323,52 @@ func TestMergeValues(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, `{"foo":1,"bar":2}`, merged.String())
 		require.Equal(t, `{"bar":2}`, right.String())
+	})
+}
+
+func TestWideObjectMergeUpdatesTheFirstDuplicateAndKeepsFieldOrder(t *testing.T) {
+	const count = 128
+	fields := make([]string, count)
+	for i := range fields {
+		fields[i] = fmt.Sprintf(`"pad%d":%d`, i, i)
+	}
+	padding := strings.Join(fields, ",")
+	a := MustParse(`{"x":0,"x":1,` + padding + `}`)
+	b := MustParse(`{"x":2,"new":1,"new":3,` + padding + `}`)
+	v, _, err := MergeValues(nil, a, b)
+	require.NoError(t, err)
+	require.Equal(t, `{"x":2,"x":1,`+padding+`,"new":3}`, v.String())
+	broken := MustParse(`{"x":"text",` + padding + `}`)
+	_, _, err = MergeValues(nil, a, broken)
+	require.ErrorIs(t, err, ErrMergeDifferentTypes)
+}
+
+func TestWideObjectMergeSeesChangesOfObjectsThatContainEachOther(t *testing.T) {
+	numbers := func(from, to int) string {
+		fields := make([]string, 0, to-from)
+		for i := from; i < to; i++ {
+			fields = append(fields, fmt.Sprintf(`"pad%d":%d`, i, i))
+		}
+		return strings.Join(fields, ",")
+	}
+
+	t.Run("a merge that changes the source is seen by its later fields", func(t *testing.T) {
+		src := MustParse(`{"patch":{"added":0,"x":2},"x":1,` + numbers(0, 30) + `}`)
+		src.c.o.kvs = src.c.o.kvs[:len(src.c.o.kvs):len(src.c.o.kvs)]
+		dst := MustParse(`{"x":0,` + numbers(0, 95) + `}`)
+		dst.Set(nil, "patch", src)
+
+		_, _, err := MergeValues(nil, dst, src)
+		require.NoError(t, err)
+		require.Equal(t, "2", dst.Get("x").String())
+	})
+
+	t.Run("a merge that adds a field to the destination is seen by later fields", func(t *testing.T) {
+		dst := MustParse(`{` + numbers(0, 96) + `}`)
+		src := MustParse(`{"pad95":95,"pad95":95,"link":null,"link":{"fresh":1},"fresh":"text",` + numbers(0, 27) + `}`)
+		src.c.o.kvs[2].v = dst
+
+		_, _, err := MergeValues(nil, dst, src)
+		require.ErrorIs(t, err, ErrMergeDifferentTypes)
 	})
 }
