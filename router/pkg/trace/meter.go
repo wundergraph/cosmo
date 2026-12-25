@@ -44,10 +44,10 @@ func createExporter(log *zap.Logger, exp *ExporterConfig) (sdktrace.SpanExporter
 	// Just support OTLP and gRPC for now. Jaeger has native OTLP support.
 	switch exp.Exporter {
 	case otelconfig.ExporterOTLPHTTP:
-		opts := append(otlpCompression(),
+		opts := []otlptracehttp.Option{
 			// Includes host and port
 			otlptracehttp.WithEndpoint(u.Host),
-		)
+		}
 
 		if u.Scheme != "https" {
 			opts = append(opts, otlptracehttp.WithInsecure())
@@ -59,7 +59,7 @@ func createExporter(log *zap.Logger, exp *ExporterConfig) (sdktrace.SpanExporter
 		if len(exp.HTTPPath) > 0 {
 			opts = append(opts, otlptracehttp.WithURLPath(exp.HTTPPath))
 		}
-		exporter, err = newOTLPExporter(context.Background(), otlptracehttp.NewClient(opts...))
+		exporter, err = newOTLPExporter(context.Background(), newOTLPHTTPClient(opts...))
 	case otelconfig.ExporterOTLPGRPC:
 		opts := []otlptracegrpc.Option{
 			// Includes host and port
