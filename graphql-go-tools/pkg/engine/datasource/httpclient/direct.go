@@ -20,7 +20,7 @@ import (
 //
 // Do gives wrappers a private copy of non-nil baseHeaders. They may modify
 // it or pass it to Do, but should start each retry with the original values.
-// Do applies fetch headers and defaults to the caller's map independently.
+// Do applies fetch headers and defaults to the caller's map independently, unless the map is borrowed.
 // The byte slices are borrowed and read-only until DoDirect returns.
 //
 // Each attempt must honor the client timeout, follow the default redirect
@@ -37,23 +37,25 @@ type DirectHTTP1Doer interface {
 		timeout time.Duration) (data []byte, handled bool, err error)
 }
 
-func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.Header, url, method, headers, body []byte, timeout time.Duration) ([]byte, bool, error) {
-	// Appending to one header can overwrite another backed by the same
-	// array. Only the plain builder preserves that overlap.
-	for _, values := range baseHeaders {
-		if len(values) < cap(values) {
-			return nil, false, nil
+func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.Header, borrowed bool, url, method, headers, body []byte, timeout time.Duration) ([]byte, bool, error) {
+	if !borrowed {
+		// Appending to one header can overwrite another backed by the same
+		// array. Only the plain builder preserves that overlap.
+		for _, values := range baseHeaders {
+			if len(values) < cap(values) {
+				return nil, false, nil
+			}
 		}
 	}
 	switch tr := doer.(type) {
 	case *DirectHTTP1Transport:
-		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, nil, nil, true)
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, nil, nil, !borrowed)
 	case *directWithFallback:
-		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, tr.fallback, tr.observer, true)
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, tr.fallback, tr.observer, !borrowed)
 	}
 
 	data, handled, err := doer.DoDirect(ctx, baseHeaders.Clone(), url, method, headers, body, timeout)
-	if (handled || err != nil) && baseHeaders != nil {
+	if (handled || err != nil) && baseHeaders != nil && !borrowed {
 		// Plain dispatch builds the request even when RoundTrip fails.
 		// Replay only the builder's writes and keep the wrapper's result.
 		_, _ = buildRequest(ctx, baseHeaders, string(url), string(method), headers, nil, http.NoBody, ContentTypeJSON, len(body))

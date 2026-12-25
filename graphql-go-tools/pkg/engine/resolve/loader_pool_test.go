@@ -146,11 +146,13 @@ func TestLoaderPoolState(t *testing.T) {
 	db := loader.dataBuffer
 	want := NewLoader(r.options, r.allowedErrorExtensionFields, r.allowedErrorFields, r.subgraphRequestSingleFlight, nil, &DataBuffer{}, nil)
 	// The loader keeps empty memory for the next request.
-	want.results, want.prepared = loader.results, loader.prepared
+	want.results, want.prepared, want.buffers = loader.results, loader.prepared, loader.buffers
 	require.Empty(t, loader.results.items)
 	require.Empty(t, loader.prepared.items)
 	require.Zero(t, loader.results.items[:1][0])
 	require.Zero(t, loader.prepared.items[:1][0])
+	require.Empty(t, loader.buffers.items)
+	require.Zero(t, loader.buffers.items[:1][0])
 	require.Equal(t, want, loader)
 	r.loaderPool <- loader
 

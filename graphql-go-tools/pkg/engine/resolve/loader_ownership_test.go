@@ -187,7 +187,7 @@ func TestPreparingAnEntityFetchBorrowsHeadersAndSendingItIsolatesSourceWrites(t 
 	l.prepareEntityReuse(&r, &r, info)
 	require.Zero(t, builder.clones)
 	require.Equal(t, uint64(53), r.reuse.headerHash)
-	require.True(t, r.reuse.immutableHeaders)
+	require.True(t, r.immutableHeaders)
 	source := NewMockDataSource(gomock.NewController(t))
 	source.EXPECT().Load(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, h http.Header, _ []byte) ([]byte, error) {
@@ -199,4 +199,38 @@ func TestPreparingAnEntityFetchBorrowsHeadersAndSendingItIsolatesSourceWrites(t 
 	require.Equal(t, "first", builder.header.Get("Authorization"))
 	require.Equal(t, "default", builder.header.Get("X-Mode"))
 	require.Equal(t, "second", r.sentHeaders.Get("Authorization"))
+}
+
+type headerBorrowingSource struct{ *borrowingSource }
+
+func (s headerBorrowingSource) CanBorrowHeaders(source DataSource) bool {
+	return source == DataSource(s)
+}
+
+func TestOnlyASourceThatDeclaresItBorrowsHeaders(t *testing.T) {
+	info := &FetchInfo{OperationType: ast.OperationTypeQuery, DataSourceID: "staff", DataSourceName: "staff"}
+	load := func(source DataSource, builder *immutableTestHeaders) (*result, *httpclient.ResponseContext) {
+		l := parallelLoader(t.Context())
+		l.ctx.SubgraphHeadersBuilder = builder
+		ctx, rc := httpclient.InjectResponseContext(t.Context())
+		res := &result{}
+		require.NoError(t, l.loadByContext(ctx, source, newFetchItem(info), nil, res))
+		return res, rc
+	}
+	builder := &immutableTestHeaders{header: http.Header{"X-Mode": {"default"}}}
+	input := &borrowingSource{parallelLoad: func(_ context.Context, h http.Header, _ []byte) ([]byte, error) {
+		h.Set("X-Attempt", "1")
+		return []byte("{}"), nil
+	}}
+	res, rc := load(input, builder)
+	require.Equal(t, http.Header{"X-Mode": {"default"}}, builder.header)
+	require.Equal(t, http.Header{"X-Mode": {"default"}, "X-Attempt": {"1"}}, res.sentHeaders)
+	require.Equal(t, []bool{false, false}, []bool{rc.BorrowedHeaders, res.immutableHeaders})
+
+	reading := headerBorrowingSource{&borrowingSource{parallelLoad: func(context.Context, http.Header, []byte) ([]byte, error) {
+		return []byte("{}"), nil
+	}}}
+	res, rc = load(reading, builder)
+	require.Equal(t, http.Header{"X-Mode": {"default"}}, res.sentHeaders)
+	require.Equal(t, []bool{true, true}, []bool{rc.BorrowedHeaders, res.immutableHeaders})
 }

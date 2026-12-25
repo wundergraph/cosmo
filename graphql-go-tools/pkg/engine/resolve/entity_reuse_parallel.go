@@ -6,6 +6,9 @@ import (
 	"github.com/wundergraph/astjson"
 )
 
+// maxSpareKeys keeps a pooled loader from holding the map of a large load.
+const maxSpareKeys = 64
+
 // entityProducer is a running load that others can wait for. Only a load that waits for
 // nothing is registered, so a consumer never waits on itself or a cycle.
 type entityProducer struct {
@@ -14,9 +17,12 @@ type entityProducer struct {
 	keys  map[entityFieldKey]struct{} // Collected for the first consumer.
 }
 
-func (p *entityProducer) produces(key entityFieldKey) bool {
+func (p *entityProducer) produces(l *Loader, key entityFieldKey) bool {
 	if p.keys == nil {
-		p.keys = make(map[entityFieldKey]struct{})
+		if p.keys = l.spareKeys; p.keys == nil {
+			p.keys = make(map[entityFieldKey]struct{})
+		}
+		l.spareKeys = nil
 		for res := range p.fetch.entityResults {
 			if res.reuse == nil {
 				continue
@@ -108,7 +114,7 @@ func (l *Loader) matchEntityProducer(p *preparedFetch) *entityDependency {
 	}
 	for i := range l.producers {
 		candidate := &l.producers[i]
-		if slices.ContainsFunc(keys, func(key entityFieldKey) bool { return !candidate.produces(key) }) {
+		if slices.ContainsFunc(keys, func(key entityFieldKey) bool { return !candidate.produces(l, key) }) {
 			continue
 		}
 		// Allocate only after matching the actual representations.
@@ -161,7 +167,13 @@ func (p *preparedFetch) entityResults(yield func(*result, []*astjson.Value) bool
 func (l *Loader) finishEntityProducer(link *entityDependency) {
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
-	l.producers = slices.DeleteFunc(l.producers, func(p entityProducer) bool { return p.link == link })
+	l.producers = slices.DeleteFunc(l.producers, func(p entityProducer) bool {
+		if p.link == link && len(p.keys) <= maxSpareKeys {
+			clear(p.keys)
+			l.spareKeys = p.keys
+		}
+		return p.link == link
+	})
 	if link.shared {
 		close(link.done)
 	} else if link.done != nil {

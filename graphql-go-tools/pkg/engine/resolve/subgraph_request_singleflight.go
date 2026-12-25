@@ -77,6 +77,16 @@ type fetchSize struct {
 	totalBytes int
 }
 
+var singleFlightItemPool = sync.Pool{New: func() any { return new(SingleFlightItem) }}
+
+// release takes an item that Finish removed. Without followers, only the leader knows it.
+func (i *SingleFlightItem) release() {
+	if i.loaded == nil {
+		*i = SingleFlightItem{}
+		singleFlightItemPool.Put(i)
+	}
+}
+
 func NewSingleFlight(shardCount int) *SubgraphRequestSingleFlight {
 	if shardCount <= 0 {
 		shardCount = defaultSingleFlightShardCount
@@ -112,7 +122,8 @@ func (s *SubgraphRequestSingleFlight) getOrCreateItemByKey(sfKey, fetchKey uint6
 	if bucket.items == nil {
 		bucket.items = make(map[uint64]*SingleFlightItem)
 	}
-	item = &SingleFlightItem{SFKey: sfKey, FetchKey: fetchKey}
+	item = singleFlightItemPool.Get().(*SingleFlightItem)
+	item.SFKey, item.FetchKey = sfKey, fetchKey
 	bucket.items[sfKey] = item
 	bucket.mu.Unlock()
 
