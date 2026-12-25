@@ -239,6 +239,7 @@ type result struct {
 	responseCache ResponseCacheInfo
 	rootFields    []GraphCoordinate
 	reuse         *entityFetchState
+	repeated      *astjson.RepeatedPath
 	// out is the subgraph response body
 	out               []byte
 	singleFlightStats *singleFlightStats
@@ -263,6 +264,7 @@ func (r *result) init(postProcessing PostProcessingConfiguration, info *FetchInf
 			Name: info.DataSourceName,
 		}
 		r.rootFields = info.RootFields
+		r.repeated = info.repeated
 	}
 }
 
@@ -288,12 +290,16 @@ func (l *Loader) parseBody(r *result) (parsed *astjson.Value, err error) {
 	holder, ok := l.jsonArena.(arena.Holder)
 	if l.retainBody && r.privateBody && ok {
 		holder.Hold(r.heldBody())
-		if l.rows.plan != nil && l.rowsBody == 0 && len(r.out) >= 64<<10 {
+		switch {
+		case l.rows.plan != nil && l.rowsBody == 0 && len(r.out) >= 64<<10:
 			parsed, err = l.rows.parse(l.jsonArena, r.out)
 			if err == nil {
 				l.rowsBody = len(r.out)
 			}
-		} else {
+		case r.repeated != nil && l.shareObjects:
+			parsed, err = astjson.ParseBytesWithArenaRepeated(l.jsonArena, r.out, r.repeated)
+			l.sharedObjects = true
+		default:
 			parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
 		}
 	} else {
@@ -405,6 +411,11 @@ type Loader struct {
 	// has been serialized. Other users need self-contained arena values.
 	retainBody bool
 	rowsBody   int // Size of the body that rows decodes.
+	// shareObjects lets the parser use one value for equal objects at one path.
+	shareObjects bool
+	// sharedObjects says that objects of the data can have more than one parent.
+	sharedObjects bool
+	seen          map[*astjson.Value]struct{}
 
 	// Apollo compatibility flags — copied from ResolvableOptions in NewLoader.
 	// Replaces reading l.resolvable.options at fetch time.
@@ -470,12 +481,13 @@ type Loader struct {
 func (l *Loader) Free() {
 	l.entities = nil
 	l.producers = nil
+	clear(l.seen)
 	l.info = nil
 	l.ctx = nil
 	l.taintedObjs = nil
 	l.erroredFetchIDs = nil
 	l.subgraphErrors = nil
-	l.retainBody = false
+	l.retainBody, l.shareObjects = false, false
 	if l.rows.plan != nil {
 		l.rows.release()
 	}
@@ -485,7 +497,7 @@ func (l *Loader) Free() {
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
 	l.responseBytes = 0
-	l.rowsBody = 0
+	l.rowsBody, l.sharedObjects = 0, false
 	l.hits.reset()
 	l.entityFields.reset()
 	l.results.reset()
@@ -512,7 +524,7 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
 	l.responseBytes = 0
-	l.rowsBody = 0
+	l.rowsBody, l.sharedObjects = 0, false
 	l.subgraphErrors = nil
 	l.ctx = ctx
 	l.info = responseInfo
@@ -1151,9 +1163,32 @@ func (l *Loader) selectItemsForPath(path []FetchItemPathElement) []*astjson.Valu
 		if len(items) == 0 {
 			break
 		}
-		items = selectItems(l.jsonArena, items, path[i])
+		items = l.uniqueItems(selectItems(l.jsonArena, items, path[i]))
 	}
 	return l.taintedObjs.filterOutTainted(items)
+}
+
+// uniqueItems drops the later positions of a shared object. A merge into one changes all.
+func (l *Loader) uniqueItems(items []*astjson.Value) []*astjson.Value {
+	if !l.sharedObjects || len(items) < 2 {
+		return items
+	}
+	if l.seen == nil {
+		l.seen = make(map[*astjson.Value]struct{})
+	}
+	clear(l.seen)
+	unique := arena.AllocateSlice[*astjson.Value](l.jsonArena, 0, len(items))
+	for _, item := range items {
+		if item != nil && item.Repeated() {
+			if _, ok := l.seen[item]; ok {
+				continue
+			}
+			l.seen[item] = struct{}{}
+		}
+		unique = append(unique, item)
+	}
+	clear(l.seen)
+	return unique
 }
 
 // selectItemsForPathWithGuards walks path while recording each candidate's full

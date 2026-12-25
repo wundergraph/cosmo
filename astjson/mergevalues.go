@@ -22,8 +22,8 @@ var (
 // when the values differ.
 //
 // The arena ar is used for any new allocations during the merge (new object
-// entries, key copies). Both a and b should have been allocated using the same
-// arena (or both on the heap) to avoid mixing memory lifetimes.
+// entries). Both a and b must have been allocated using the same arena (or both
+// on the heap), because a keeps the values and the keys of b without a copy.
 //
 // Returns the merged value, whether a was changed, and any error.
 // If a is nil, returns (b, true, nil). If b is nil, returns (a, false, nil).
@@ -62,9 +62,6 @@ func MergeValues(ar arena.Arena, a, b *Value) (v *Value, changed bool, err error
 				}
 				if r == nil {
 					r = valueNull
-				}
-				if ar != nil {
-					k = arenaString(ar, k)
 				}
 				ao.appendField(ar, kv{k: k, v: r})
 				continue

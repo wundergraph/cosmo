@@ -29,6 +29,7 @@ func (r *Resolvable) appendFastResponse(dst []byte, frozen *FrozenResponse) []by
 		return nil
 	}
 
+	clear(r.rendered)
 	root := &frozen.Nodes[frozen.Root-1]
 	value := r.getByFrozenPath(r.data, root.Path)
 	if astjson.ValueIsNull(value) {
@@ -112,7 +113,43 @@ func (h *fieldHints) lookup(row *astjson.Object) bool {
 	return true
 }
 
+type renderedKey struct {
+	node  *FrozenNode
+	value *astjson.Value
+}
+
+type renderedObject struct{ start, end int }
+
+// separateObjects gives each position its own object, because the regular walk
+// changes the data for null propagation and reports each position.
+func (r *Resolvable) separateObjects() {
+	if r.sharedObjects {
+		r.data = astjson.DeepCopy(r.astjsonArena, r.data)
+		r.sharedObjects = false
+	}
+}
+
+// appendFastObject copies an object that another position already rendered.
 func (r *Resolvable) appendFastObject(dst []byte, obj *FrozenNode, value *astjson.Value, hints *fieldHints) []byte {
+	if !value.Repeated() {
+		return r.renderFastObject(dst, obj, value, hints)
+	}
+	key := renderedKey{node: obj, value: value}
+	if done, ok := r.rendered[key]; ok {
+		return append(dst, dst[done.start:done.end]...)
+	}
+	start := len(dst)
+	dst = r.renderFastObject(dst, obj, value, hints)
+	if dst != nil {
+		if r.rendered == nil {
+			r.rendered = make(map[renderedKey]renderedObject)
+		}
+		r.rendered[key] = renderedObject{start: start, end: len(dst)}
+	}
+	return dst
+}
+
+func (r *Resolvable) renderFastObject(dst []byte, obj *FrozenNode, value *astjson.Value, hints *fieldHints) []byte {
 	row := value.GetObject()
 	if row == nil {
 		return nil

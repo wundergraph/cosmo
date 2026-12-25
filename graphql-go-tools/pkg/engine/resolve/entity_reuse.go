@@ -313,7 +313,8 @@ func (l *Loader) recordNested(res *result, data *astjson.Value) {
 		scope := entityScope{source: res.ds, headerHash: res.reuse.headerHash, typeName: nested.TypeName}
 		buf := arena.NewArenaBuffer(l.jsonArena)
 		group := l.entities.group(scope)
-		visitObjects(data, nested.Path, func(obj *astjson.Value) {
+		clear(l.seen)
+		l.visitObjects(data, nested.Path, func(obj *astjson.Value) {
 			if string(obj.GetStringBytes("__typename")) != nested.TypeName || !hasEntityKey(obj, nested.Key) {
 				return
 			}
@@ -346,21 +347,30 @@ func (l *Loader) recordNested(res *result, data *astjson.Value) {
 	}
 }
 
-func visitObjects(v *astjson.Value, path []string, visit func(*astjson.Value)) {
+func (l *Loader) visitObjects(v *astjson.Value, path []string, visit func(*astjson.Value)) {
 	if v == nil {
 		return
 	}
 	switch v.Type() {
 	case astjson.TypeArray:
 		for _, item := range v.GetArray() {
-			visitObjects(item, path, visit)
+			l.visitObjects(item, path, visit)
 		}
 	case astjson.TypeObject:
+		if v.Repeated() {
+			if _, ok := l.seen[v]; ok {
+				return
+			}
+			if l.seen == nil {
+				l.seen = make(map[*astjson.Value]struct{})
+			}
+			l.seen[v] = struct{}{}
+		}
 		if len(path) == 0 {
 			visit(v)
 			return
 		}
-		visitObjects(v.Get(path[0]), path[1:], visit)
+		l.visitObjects(v.Get(path[0]), path[1:], visit)
 	}
 }
 

@@ -236,7 +236,7 @@ func TestRowDecoderScratch(t *testing.T) {
 	sc := scratchPool.New().(*parseScratch)
 	pool := &sync.Pool{New: func() any { return sc }}
 	const raw = `[{"n":1}]`
-	v, tail, err := parseNextWithRows(nil, raw+" next", pool, &d)
+	v, tail, err := parseNextWithRows(nil, raw+" next", pool, &d, nil)
 	require.NoError(t, err)
 	require.Equal(t, " next", tail)
 	out, ok := v.AppendRows(nil, layout)
@@ -244,7 +244,7 @@ func TestRowDecoderScratch(t *testing.T) {
 	require.Equal(t, raw, string(out))
 	require.Nil(t, sc.rows)
 	require.Empty(t, sc.input)
-	_, _, err = parseNextWithRows(nil, `{"done":`+raw+`,"broken":[`, pool, &d)
+	_, _, err = parseNextWithRows(nil, `{"done":`+raw+`,"broken":[`, pool, &d, nil)
 	require.EqualError(t, err, "cannot parse object: cannot parse object value: cannot parse array: missing ']'")
 	require.Nil(t, sc.rows)
 	require.Empty(t, sc.input)
