@@ -21,8 +21,8 @@ var (
 // merged pairwise (arrays must have equal length). For scalars, b replaces a
 // when the values differ.
 //
-// The arena ar is used for any new allocations during the merge (new object
-// entries). Both a and b must have been allocated using the same arena (or both
+// The arena ar is used for new object entries. The merge of wide objects also
+// needs a temporary map on the heap. Both a and b must have been allocated using the same arena (or both
 // on the heap), because a keeps the values and the keys of b without a copy.
 //
 // Returns the merged value, whether a was changed, and any error.
@@ -48,22 +48,18 @@ func MergeValues(ar arena.Arena, a, b *Value) (v *Value, changed bool, err error
 	switch a.Type() {
 	case TypeObject:
 		ao, bo := &a.c.o, &b.c.o
+		if len(bo.kvs) >= 32 && len(ao.kvs)+len(bo.kvs) >= 128 {
+			if err := mergeWideObject(ar, ao, bo); err != nil {
+				return nil, false, err
+			}
+			return a, false, nil
+		}
 		for i := range bo.kvs {
 			k := bo.kvs[i].k
 			r := bo.kvs[i].v
 			idx := fieldIndex(ao.kvs, k)
 			if idx < 0 {
-				// A batch twice the size of a small object can outgrow a
-				// doubling. Cap the reservation at two doublings since keys
-				// may overlap or repeat.
-				size, remaining := len(ao.kvs), len(bo.kvs)-i
-				if size == cap(ao.kvs) && size < fieldGrowthThreshold && remaining >= 2*size {
-					ao.Grow(ar, min(remaining, 3*size))
-				}
-				if r == nil {
-					r = valueNull
-				}
-				ao.appendField(ar, kv{k: k, v: r})
+				appendMergeField(ar, ao, kv{k: k, v: r}, len(bo.kvs)-i)
 				continue
 			}
 			n, changed, err := MergeValues(ar, ao.kvs[idx].v, r)
@@ -146,4 +142,83 @@ func MergeValuesWithPath(ar arena.Arena, a, b *Value, path ...string) (v *Value,
 	}
 	current.Set(ar, path[len(path)-1], b)
 	return MergeValues(ar, a, root)
+}
+
+// Reserve room for a disjoint batch when it can outgrow a small object's doubling.
+// Limit the reservation because later keys can overlap or repeat.
+func appendMergeField(ar arena.Arena, dst *Object, field kv, remaining int) {
+	size := len(dst.kvs)
+	if size == cap(dst.kvs) && size < fieldGrowthThreshold && remaining >= 2*size {
+		dst.Grow(ar, min(remaining, 3*size))
+	}
+	if field.v == nil {
+		field.v = valueNull
+	}
+	dst.appendField(ar, field)
+}
+
+// mergeWideObject indexes candidate fields once. Keep the small-object loop
+// independent, since most federation records contain only a few fields.
+func mergeWideObject(ar arena.Arena, dst, src *Object) error {
+	// Cheap matches at the front of the destination need no index. Start one
+	// when the linear searches have cost as much as visiting both objects.
+	budget := len(dst.kvs) + len(src.kvs)
+	var positions map[string]int
+	for i := range src.kvs {
+		// Not a copy of the slice: a value can point back to src, so that merging it changes src.
+		field := src.kvs[i]
+		if positions == nil && budget <= 0 {
+			positions = mergeFieldPositions(dst.kvs, src.kvs[i:])
+		}
+		var index int
+		if positions == nil {
+			index = fieldIndex(dst.kvs, field.k)
+			if index < 0 {
+				budget -= len(dst.kvs)
+			} else {
+				budget -= index + 1
+			}
+		} else {
+			index = positions[field.k]
+		}
+		if index < 0 {
+			if positions != nil {
+				positions[field.k] = len(dst.kvs)
+			}
+			appendMergeField(ar, dst, field, len(src.kvs)-i)
+			continue
+		}
+		size := len(dst.kvs)
+		v, changed, err := MergeValues(ar, dst.kvs[index].v, field.v)
+		if err != nil {
+			return err
+		}
+		if len(dst.kvs) != size {
+			positions = nil // the value pointed back to dst and added fields to it
+		}
+		if changed {
+			dst.kvs[index].v = v
+		}
+	}
+	return nil
+}
+
+// mergeFieldPositions indexes only keys that the incoming object will look up.
+// Duplicate members of the destination resolve to their first position.
+func mergeFieldPositions(destination, incoming []kv) map[string]int {
+	positions := make(map[string]int, min(len(incoming), 256))
+	for _, field := range incoming {
+		positions[field.k] = -1
+	}
+	remaining := len(positions)
+	for i, field := range destination {
+		if pos, needed := positions[field.k]; needed && pos < 0 {
+			positions[field.k] = i
+			remaining--
+			if remaining == 0 {
+				break
+			}
+		}
+	}
+	return positions
 }
