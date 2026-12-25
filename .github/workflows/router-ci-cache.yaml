@@ -47,11 +47,11 @@ jobs:
       # The flags must be the same as in Router CI, or the compiled packages can't be reused.
       - name: Compile the integration tests
         working-directory: ./router-tests
-        run: make -o test-deps test-coverage test_params="-run '^$'"
+        run: make -o test-deps test-coverage test_params="-run ^NoTest"
 
       - name: Compile the tests of the router
         working-directory: ./router
-        run: go test -race -run '^$' -coverprofile=/dev/null -coverpkg=github.com/wundergraph/cosmo/router/... ./...
+        run: go test -race -run ^NoTest -coverprofile=/dev/null -coverpkg=github.com/wundergraph/cosmo/router/... ./...
 
       - name: Build the router
         working-directory: ./router
