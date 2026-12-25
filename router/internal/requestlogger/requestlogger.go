@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/wundergraph/cosmo/router/internal/admission"
 	"github.com/wundergraph/cosmo/router/internal/errors"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/pkg/config"
@@ -146,7 +147,7 @@ func New(logger *zap.Logger, opts ...Option) func(h http.Handler) http.Handler {
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
-	start := time.Now()
+	start := admission.StartTime(r.Context())
 	path := r.URL.Path
 	fields := h.accessLogger.getRequestFields(r, h.logger)
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"go.uber.org/zap"
@@ -45,6 +46,12 @@ func TestCompletedRequestFields(t *testing.T) {
 		var want [][]zap.Field
 		for _, name := range []string{"first", "second"} {
 			req := httptest.NewRequest(http.MethodPost, "/graphql?secret=hidden&keep=ok", nil)
+			latency := 3 * time.Millisecond
+			if name == "second" {
+				// It waited until it could start.
+				req = req.WithContext(otelhttp.ContextWithStartTime(req.Context(), time.Now().Add(-2*time.Millisecond)))
+				latency = 5 * time.Millisecond
+			}
 			req.RemoteAddr = "127.0.0.1:8080"
 			req.Header.Set("User-Agent", "test-client")
 			req.Header.Set("Operation", name)
@@ -56,7 +63,7 @@ func TestCompletedRequestFields(t *testing.T) {
 				zap.String("user_agent", "test-client"),
 				zap.String("config_version", "test"),
 				zap.String("time", time.Now().UTC().Format(time.RFC3339)),
-				zap.Duration("latency", 3*time.Millisecond),
+				zap.Duration("latency", latency),
 				zap.Int("status", 202),
 				zap.String("operation", name),
 			})

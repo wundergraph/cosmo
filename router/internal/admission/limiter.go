@@ -10,6 +10,8 @@ import (
 	"runtime/metrics"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 const (
@@ -71,13 +73,29 @@ func (l *Limiter) Handler(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !l.enter(r.Context()) {
+		arrival := time.Now()
+		waited, ok := l.enter(r.Context())
+		if !ok {
 			return // The client is gone.
 		}
 		p := &place{limiter: l}
 		defer p.release()
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), placeKey{}, p)))
+		ctx := context.WithValue(r.Context(), placeKey{}, p)
+		if waited {
+			// The root span starts at this time.
+			ctx = otelhttp.ContextWithStartTime(ctx, arrival)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// StartTime returns when the request arrived, or now if it did not wait. The duration of a request
+// contains its wait, otherwise an overloaded router would look fast.
+func StartTime(ctx context.Context) time.Time {
+	if t := otelhttp.StartTimeFromContext(ctx); !t.IsZero() {
+		return t
+	}
+	return time.Now()
 }
 
 // Release gives the place of the request back before its end. Requests with a long response call it.
@@ -87,12 +105,13 @@ func Release(ctx context.Context) {
 	}
 }
 
-func (l *Limiter) enter(ctx context.Context) bool {
+// enter returns false if the client is gone.
+func (l *Limiter) enter(ctx context.Context) (waited, ok bool) {
 	l.mu.Lock()
 	if l.waiting.Len() == 0 && l.running < int(l.limit) {
 		l.running++
 		l.mu.Unlock()
-		return true
+		return false, true
 	}
 	admitted := make(chan struct{})
 	e := l.waiting.PushBack(admitted)
@@ -104,7 +123,7 @@ func (l *Limiter) enter(ctx context.Context) bool {
 
 	select {
 	case <-admitted:
-		return true
+		return true, true
 	case <-ctx.Done():
 	}
 	l.mu.Lock()
@@ -116,7 +135,7 @@ func (l *Limiter) enter(ctx context.Context) bool {
 	default:
 		l.waiting.Remove(e)
 	}
-	return false
+	return true, false
 }
 
 func (l *Limiter) leave() {

@@ -155,3 +155,23 @@ func TestProcessorWaitIsZeroWithoutWaits(t *testing.T) {
 	wait()
 	require.Zero(t, wait())
 }
+
+func TestTheDurationOfARequestContainsItsWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var wait fakeWait
+		wait.set(2 * targetWait)
+		l := newLimiter(1, 1, wait.average)
+		arrival := time.Now()
+		var started []time.Duration
+		record := func(ctx context.Context) { started = append(started, StartTime(ctx).Sub(arrival)) }
+		time.Sleep(time.Second)
+		first := serve(t.Context(), l.Handler, 1, record)
+		second := serve(t.Context(), l.Handler, 1, record)
+		time.Sleep(time.Second)
+		first()
+		time.Sleep(time.Second)
+		second()
+		require.Equal(t, []time.Duration{time.Second, time.Second}, started)
+		time.Sleep(2 * quietIntervals * interval)
+	})
+}
