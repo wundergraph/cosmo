@@ -25,8 +25,8 @@ import (
 type otlpExporter struct {
 	*otlptrace.Exporter
 	client otlptrace.Client
-	// size is the length of the last batch. The SDK never calls ExportSpans concurrently.
-	size int
+	// buf is reused. The SDK never calls ExportSpans concurrently, and the client copies the message.
+	buf []byte
 }
 
 func newOTLPExporter(ctx context.Context, client otlptrace.Client) (sdktrace.SpanExporter, error) {
@@ -47,11 +47,11 @@ func newOTLPExporter(ctx context.Context, client otlptrace.Client) (sdktrace.Spa
 }
 
 func (e *otlpExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
-	b, ok := encodeResourceSpans(make([]byte, 0, e.size+e.size/8), spans)
+	b, ok := encodeResourceSpans(e.buf[:0], spans)
 	if !ok {
 		return e.Exporter.ExportSpans(ctx, spans)
 	}
-	e.size = len(b)
+	e.buf = b
 	// Protobuf writes unknown fields as they are, so the client sends the encoded message.
 	encoded := &tracepb.ResourceSpans{}
 	encoded.ProtoReflect().SetUnknown(b)

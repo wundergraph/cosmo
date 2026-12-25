@@ -420,10 +420,8 @@ func (s *handlerScope) readRequestBody() error {
 		return nil
 	}
 
-	_, readOperationBodySpan := s.h.tracer.Start(s.r.Context(), "HTTP - Read Body",
-		trace.WithSpanKind(trace.SpanKindInternal),
-		trace.WithAttributes(s.requestContext.telemetry.traceAttrs...),
-	)
+	_, readOperationBodySpan := s.h.tracer.Start(s.r.Context(), "HTTP - Read Body", trace.WithSpanKind(trace.SpanKindInternal))
+	readOperationBodySpan.SetAttributes(s.requestContext.telemetry.traceAttrs...)
 	defer readOperationBodySpan.End()
 
 	body, err := s.h.operationProcessor.ReadBody(s.r.Body, s.h.getBodyReadBuffer(s.r.ContentLength))
@@ -772,11 +770,10 @@ type operationStage struct {
 // duration. The returned stage must be ended with end, or with recordDuration followed by
 // ending its span. spanOptions are added to the default options of the span.
 func (s *handlerScope) startStage(kind stageKind, spanOptions ...trace.SpanStartOption) operationStage {
-	spanOptions = append(spanOptions,
-		trace.WithSpanKind(trace.SpanKindInternal),
-		trace.WithAttributes(s.requestContext.telemetry.traceAttrs...),
-	)
+	spanOptions = append(spanOptions, trace.WithSpanKind(trace.SpanKindInternal))
 	ctx, span := s.h.tracer.Start(s.r.Context(), stageSpanNames[kind], spanOptions...)
+	// As a start option, the attributes would be copied once more.
+	span.SetAttributes(s.requestContext.telemetry.traceAttrs...)
 
 	// The trace timings are always recorded. Excluded stats are left out
 	// when they are reported, see art.SetRequestTracingStats.
