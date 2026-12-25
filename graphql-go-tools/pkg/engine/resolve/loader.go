@@ -3218,6 +3218,13 @@ type borrowingDataSource interface {
 }
 
 func (l *Loader) loadByContextDirect(ctx context.Context, source DataSource, headers http.Header, input []byte, res *result) error {
+	// Reuse hits and singleflight followers never send a request. Only the
+	// actual source needs a writable copy of an immutable header snapshot.
+	if res.reuse != nil && res.reuse.immutableHeaders {
+		headers = headers.Clone()
+		res.sentHeaders = headers
+		res.reuse.immutableHeaders = false
+	}
 	if l.ctx != nil && l.ctx.ConditionsEvaluated {
 		ctx = WithConditionsContext(ctx, l.ctx.Conditions)
 	}

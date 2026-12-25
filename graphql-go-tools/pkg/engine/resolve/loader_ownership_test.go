@@ -161,3 +161,42 @@ func TestBorrowingSourceCopiesOnlyForWrappers(t *testing.T) {
 	require.Equal(t, "first", string(received))
 	require.Equal(t, "response", string(wrapped.out))
 }
+
+type immutableTestHeaders struct {
+	header http.Header
+	clones int
+}
+
+func (h *immutableTestHeaders) HashAll() uint64 { return 53 }
+func (h *immutableTestHeaders) ImmutableHeadersForSubgraph(string) (http.Header, uint64) {
+	return h.header, 53
+}
+func (h *immutableTestHeaders) HeadersForSubgraph(string) (http.Header, uint64) {
+	h.clones++
+	return h.header.Clone(), 53
+}
+
+func TestPreparingAnEntityFetchBorrowsHeadersAndSendingItIsolatesSourceWrites(t *testing.T) {
+	l := parallelLoader(t.Context())
+	l.enableEntityReuse = true
+	builder := &immutableTestHeaders{header: http.Header{"Authorization": {"first"}, "X-Mode": {"default"}}}
+	l.ctx.SubgraphHeadersBuilder = builder
+	info := &FetchInfo{OperationType: ast.OperationTypeQuery, DataSourceID: "staff", DataSourceName: "staff", EntityReuse: &EntityReusePlan{}}
+	r := result{}
+	r.init(PostProcessingConfiguration{}, info)
+	l.prepareEntityReuse(&r, &r, info)
+	require.Zero(t, builder.clones)
+	require.Equal(t, uint64(53), r.reuse.headerHash)
+	require.True(t, r.reuse.immutableHeaders)
+	source := NewMockDataSource(gomock.NewController(t))
+	source.EXPECT().Load(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, h http.Header, _ []byte) ([]byte, error) {
+			h["Authorization"][0] = "second"
+			delete(h, "X-Mode")
+			return []byte("{}"), nil
+		})
+	require.NoError(t, l.loadByContextDirect(t.Context(), source, r.sentHeaders, nil, &r))
+	require.Equal(t, "first", builder.header.Get("Authorization"))
+	require.Equal(t, "default", builder.header.Get("X-Mode"))
+	require.Equal(t, "second", r.sentHeaders.Get("Authorization"))
+}
