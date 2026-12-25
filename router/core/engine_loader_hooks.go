@@ -403,7 +403,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		},
 	})
 
-	metricAddOpt := otelmetric.WithAttributeSet(attribute.NewSet(metricAttrs...))
+	metricAddOpt := metric.AttributesOption(f.metricStore, metricAttrs)
 
 	if f.accessLogger != nil {
 		fields := []zap.Field{
@@ -460,7 +460,7 @@ func (f *engineLoaderHooks) recordFetchError(
 	fetchErr error,
 	reqContext *requestContext,
 	metricAttrs []attribute.KeyValue,
-	metricAddOpt otelmetric.AddOption,
+	metricAddOpt otelmetric.MeasurementOption,
 	metricSliceAttrs []attribute.KeyValue,
 ) ([]attribute.KeyValue, otelmetric.MeasurementOption) {
 	rtrace.SetSanitizedSpanStatus(span, codes.Error, fetchErr.Error())
@@ -510,7 +510,7 @@ func (f *engineLoaderHooks) recordFetchError(
 	f.metricStore.MeasureRequestError(ctx, metricSliceAttrs, metricAddOpt)
 
 	metricAttrs = append(metricAttrs, rotel.WgRequestError.Bool(true))
-	attrOpt := otelmetric.WithAttributeSet(attribute.NewSet(metricAttrs...))
+	attrOpt := metric.AttributesOption(f.metricStore, metricAttrs)
 
 	return metricSliceAttrs, attrOpt
 }

@@ -17,8 +17,6 @@ import (
 	globalotel "go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 
-	otelmetric "go.opentelemetry.io/otel/metric"
-
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
@@ -122,7 +120,7 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(resp *
 		}
 		attributes = append(attributes, additionalAttrs...)
 	}
-	o := otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
+	o := metric.AttributesOption(ct.metricStore, attributes)
 
 	inFlightDone := ct.metricStore.MeasureInFlight(req.Context(), reqContext.telemetry.metricSliceAttrs, o)
 	requestSize := req.ContentLength // A handler can replace the body.
@@ -138,7 +136,7 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(resp *
 
 		if resp != nil {
 			attributes = append(attributes, semconv.HTTPStatusCode(resp.StatusCode))
-			o = otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
+			o = metric.AttributesOption(ct.metricStore, attributes)
 
 			ct.metricStore.MeasureResponseSize(req.Context(), resp.ContentLength, reqContext.telemetry.metricSliceAttrs, o)
 		}

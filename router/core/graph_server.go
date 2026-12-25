@@ -963,11 +963,7 @@ func (s *graphServer) buildGraphMux(
 			ResolverStats:        s.metricConfig.OpenTelemetry.ResolverStats,
 			CostStats:            s.metricConfig.OpenTelemetry.CostStats,
 		}
-		promOpts := rmetric.MetricOpts{
-			EnableCircuitBreaker: s.metricConfig.Prometheus.Enabled,
-			ResolverStats:        s.metricConfig.Prometheus.ResolverStats,
-			CostStats:            s.metricConfig.Prometheus.CostStats,
-		}
+		promOpts := rmetric.PromMetricOpts(s.metricConfig.Prometheus)
 
 		m, err := rmetric.NewStore(otlpOpts, promOpts,
 			rmetric.WithPromMeterProvider(s.promMeterProvider),

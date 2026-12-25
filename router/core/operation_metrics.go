@@ -11,6 +11,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.21.0"
 	"go.uber.org/zap"
 
+	"github.com/wundergraph/cosmo/router/pkg/metric"
 	rotel "github.com/wundergraph/cosmo/router/pkg/otel"
 )
 
@@ -59,7 +60,7 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 
 	latency := time.Since(m.operationStartTime)
 
-	o := otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
+	o := metric.AttributesOption(rm, attrs)
 
 	// Client disconnections are not server-side errors and should not inflate error metrics.
 	isError := reqContext.error != nil && !errors.Is(reqContext.error, context.Canceled)
@@ -68,7 +69,7 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 		rm.MeasureRequestError(ctx, sliceAttrs, o)
 
 		attrs = append(attrs, rotel.WgRequestError.Bool(true))
-		attrOpt := otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
+		attrOpt := metric.AttributesOption(rm, attrs)
 
 		rm.MeasureRequestCount(ctx, sliceAttrs, attrOpt)
 		rm.MeasureLatency(ctx, latency, sliceAttrs, attrOpt)

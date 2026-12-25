@@ -2,55 +2,165 @@ package metric
 
 import (
 	"hash/maphash"
+	"math"
+	"slices"
+	"strings"
 	"sync/atomic"
 
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
 )
 
-// Each graph store has fixed base attributes. Only the merged labels are
-// cached here. The shared meter provider still filters labels and enforces
-// cardinality independently for each instrument across reloads.
+// requestOptionCache has the prepared options of recent label lists. The shared
+// meter provider still enforces cardinality independently for each instrument
+// across reloads.
 type requestOptionCache struct {
 	seed  maphash.Seed
-	slots [64]atomic.Pointer[requestOption]
+	slots [1024]atomic.Pointer[requestOption]
 }
 
+// requestOption has the options for one list of labels. It is also the option with these labels alone,
+// for a store that does not know it.
 type requestOption struct {
-	attrs  attribute.Set
-	merged otelmetric.MeasurementOption
+	otelmetric.MeasurementOption
+	store *Metrics
+	hash  uint64
+	attrs []attribute.KeyValue
+	// add and record have one mergedOption.
+	add    []otelmetric.AddOption
+	record []otelmetric.RecordOption
 }
 
-func (h *Metrics) requestAttributes(attrs attribute.Set) otelmetric.MeasurementOption {
-	cache := &h.requestCache
-	index := maphash.Comparable(cache.seed, attrs.Equivalent()) % uint64(len(cache.slots))
-	slot := &cache.slots[index]
-	if entry := slot.Load(); entry != nil && entry.attrs.Equals(&attrs) {
-		return entry.merged
+// mergedOption also has the base attributes.
+type mergedOption struct {
+	otelmetric.MeasurementOption
+	promAdd    []otelmetric.AddOption
+	promRecord []otelmetric.RecordOption
+}
+
+// AttributesOption returns the option for the labels of a measurement. It does not keep attrs, but can
+// sort them. It is faster than a new attribute.Set if the store has measured the same labels before.
+func AttributesOption(store Store, attrs []attribute.KeyValue) otelmetric.MeasurementOption {
+	h, ok := store.(*Metrics)
+	if !ok {
+		return otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
 	}
-
-	// Let the SDK resolve duplicate keys in the usual order. Publish a new
-	// entry because an in-flight decrement can still hold the previous one.
-	config := otelmetric.NewAddConfig([]otelmetric.AddOption{h.baseAttributesOpt, otelmetric.WithAttributeSet(attrs)})
-	merged := otelmetric.WithAttributeSet(config.Attributes())
-	slot.Store(&requestOption{attrs: attrs, merged: merged})
-	return merged
+	hash, ok := hashAttributes(h.requestCache.seed, attrs)
+	if !ok {
+		return otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
+	}
+	// Labels with the same slot must not replace each other for every request.
+	var free *atomic.Pointer[requestOption]
+	for i := range uint64(4) {
+		slot := &h.requestCache.slots[(hash+i)%uint64(len(h.requestCache.slots))]
+		o := slot.Load()
+		if o == nil {
+			free = slot
+			break
+		}
+		if o.hash == hash && equalAttributes(o.attrs, attrs) {
+			return o
+		}
+		if i == hash>>62 {
+			free = slot
+		}
+	}
+	// Publish a new entry because an in-flight decrement can still hold the previous one.
+	o := h.newRequestOption(hash, attrs)
+	free.Store(o)
+	return o
 }
 
-// NewAddConfig and NewRecordConfig ignore experimental options. Pass them
-// through so the instrument can interpret them directly.
+func (h *Metrics) newRequestOption(hash uint64, attrs []attribute.KeyValue) *requestOption {
+	attrs = slices.Clone(attrs)
+	for i, attr := range attrs {
+		if attr.Value.Type() == attribute.STRING {
+			// A label can be a small part of a large request, which must not stay in memory.
+			attrs[i].Value = attribute.StringValue(strings.Clone(attr.Value.AsString()))
+		}
+	}
+	labels := otelmetric.WithAttributeSet(attribute.NewSet(slices.Clone(attrs)...)) // NewSet sorts its input.
+	// Let the SDK resolve duplicate keys in the usual order.
+	config := otelmetric.NewAddConfig([]otelmetric.AddOption{h.baseAttributesOpt, labels})
+	prom := otelmetric.WithAttributeSet(withoutExcludedLabels(config.Attributes()))
+	merged := &mergedOption{
+		MeasurementOption: otelmetric.WithAttributeSet(config.Attributes()),
+		promAdd:           []otelmetric.AddOption{prom},
+		promRecord:        []otelmetric.RecordOption{prom},
+	}
+	return &requestOption{
+		MeasurementOption: labels, store: h, hash: hash, attrs: attrs,
+		add: []otelmetric.AddOption{merged}, record: []otelmetric.RecordOption{merged},
+	}
+}
+
 func (h *Metrics) requestAddOptions(opt otelmetric.AddOption) []otelmetric.AddOption {
-	if _, experimental := opt.(interface{ Experimental() }); experimental {
-		return []otelmetric.AddOption{h.baseAttributesOpt, opt}
+	if o, ok := opt.(*requestOption); ok && o.store == h {
+		// The callers append to it.
+		return slices.Clip(o.add)
 	}
-	attrs := otelmetric.NewAddConfig([]otelmetric.AddOption{opt}).Attributes()
-	return []otelmetric.AddOption{h.requestAttributes(attrs)}
+	return []otelmetric.AddOption{h.baseAttributesOpt, opt}
 }
 
 func (h *Metrics) requestRecordOptions(opt otelmetric.RecordOption) []otelmetric.RecordOption {
-	if _, experimental := opt.(interface{ Experimental() }); experimental {
-		return []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+	if o, ok := opt.(*requestOption); ok && o.store == h {
+		return slices.Clip(o.record)
 	}
-	attrs := otelmetric.NewRecordConfig([]otelmetric.RecordOption{opt}).Attributes()
-	return []otelmetric.RecordOption{h.requestAttributes(attrs)}
+	return []otelmetric.RecordOption{h.baseAttributesOpt, opt}
+}
+
+// hashAttributes returns false for labels with lists.
+func hashAttributes(seed maphash.Seed, attrs []attribute.KeyValue) (uint64, bool) {
+	const prime = 0x9E3779B97F4A7C15
+	h := uint64(len(attrs))
+	for i := range attrs {
+		v := &attrs[i].Value
+		switch v.Type() {
+		case attribute.STRING:
+			h ^= maphash.String(seed, v.AsString())
+		case attribute.INT64:
+			h ^= uint64(v.AsInt64())
+		case attribute.BOOL:
+			if v.AsBool() {
+				h ^= 1
+			}
+		case attribute.FLOAT64:
+			h ^= math.Float64bits(v.AsFloat64())
+		default:
+			return 0, false
+		}
+		h = (h ^ h>>29) * prime
+	}
+	return h ^ h>>32, true
+}
+
+func equalAttributes(a, b []attribute.KeyValue) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := &a[i], &b[i]
+		if x.Key != y.Key || x.Value.Type() != y.Value.Type() {
+			return false
+		}
+		switch x.Value.Type() {
+		case attribute.STRING:
+			if x.Value.AsString() != y.Value.AsString() {
+				return false
+			}
+		case attribute.FLOAT64:
+			if math.Float64bits(x.Value.AsFloat64()) != math.Float64bits(y.Value.AsFloat64()) {
+				return false
+			}
+		case attribute.BOOL:
+			if x.Value.AsBool() != y.Value.AsBool() {
+				return false
+			}
+		default:
+			if x.Value.AsInt64() != y.Value.AsInt64() {
+				return false
+			}
+		}
+	}
+	return true
 }
