@@ -248,7 +248,9 @@ jobs:
           repo: cosmo-celestial
           ref: master
           github_token: ${{ steps.app-token.outputs.token }}
-          propagate_failure: true
+          # The expected plans belong to main. The plans of dev-jens differ from them,
+          # so there a difference says nothing about the pull request.
+          propagate_failure: ${{ github.base_ref != 'dev-jens' }}
           workflow_file_name: 'query-planner-tester.yaml'
           client_payload: >-
             {
@@ -259,7 +261,8 @@ jobs:
   get_pr_url:
     needs: [build_test, check-labels-and-engine-changes]
     runs-on: ubuntu-latest
-    if: ${{ always() && needs.check-labels-and-engine-changes.outputs.run_query_planner == 'true' }}
+    # Without a pull request URL no comment says that the plans have passed.
+    if: ${{ always() && github.base_ref != 'dev-jens' && needs.check-labels-and-engine-changes.outputs.run_query_planner == 'true' }}
     outputs:
       pullrequest_url: ${{ steps.get_url.outputs.pr_url }}
     steps:
