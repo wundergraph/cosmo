@@ -1,6 +1,7 @@
 name: Router CI Cache
 # Pull requests can only read the caches of their base branch.
 on:
+  pull_request:
   push:
     branches:
       - main
