@@ -324,7 +324,7 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 	first := attempt
 	var finishFetch func(*http.Response, bool)
 	if observer != nil {
-		finishFetch = observer.StartFetch(req)
+		finishFetch = observer.StartFetch(req) //nolint:bodyclose // It returns no response, but takes one.
 	}
 	data, redirect, handled, err := t.observe(&attempt, body, true)
 	if t.cfg.Retry != nil && handled && attempt.failed(err) {
@@ -517,7 +517,11 @@ func (t *DirectHTTP1Transport) observe(a *directAttempt, body []byte, first bool
 	req := a.req
 	sent, finish := a.observer.StartAttempt(req)
 	a.req = sent
-	data, redirect, handled, err = t.do(a, body)
+	if directRequest(sent) {
+		data, redirect, handled, err = t.do(a, body)
+	} else {
+		handled, err = true, errInvalidHeader // The observer can add headers.
+	}
 	a.req = req
 	if rc := GetResponseContext(a.ctx); rc != nil && rc.Request == sent {
 		rc.Request = req
@@ -529,6 +533,9 @@ func (t *DirectHTTP1Transport) observe(a *directAttempt, body []byte, first bool
 		return data, redirect, handled, err
 	}
 	observed := err
+	if !handled {
+		observed = cmp.Or(err, errRetryDeclined)
+	}
 	if a.encoded != nil && a.err() == nil {
 		observed = a.encoded.err // The response was complete if only the decoder failed.
 	} else if err != nil {
@@ -541,6 +548,7 @@ func (t *DirectHTTP1Transport) observe(a *directAttempt, body []byte, first bool
 // encodedBody keeps the error of the connection apart from the one of the decoder.
 type encodedBody struct {
 	io.ReadCloser
+
 	err error
 }
 
@@ -757,6 +765,8 @@ func (a *directAttempt) replayable() bool {
 	}
 	return req.Method != http.MethodPost || req.Header["Idempotency-Key"] != nil || req.Header["X-Idempotency-Key"] != nil
 }
+
+var errInvalidHeader = errors.New("httpclient: the observer added an invalid header")
 
 var errRetryDeclined = errors.New("httpclient: the attempt tracer declined a retry")
 

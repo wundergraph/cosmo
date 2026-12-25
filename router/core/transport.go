@@ -125,6 +125,7 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(resp *
 	o := otelmetric.WithAttributeSet(attribute.NewSet(attributes...))
 
 	inFlightDone := ct.metricStore.MeasureInFlight(req.Context(), reqContext.telemetry.metricSliceAttrs, o)
+	requestSize := req.ContentLength // A handler can replace the body.
 
 	return func(resp *http.Response, sent bool) {
 		defer reqContext.telemetry.ReleaseAttributes(&attributes)
@@ -133,7 +134,7 @@ func (ct *CustomTransport) measureSubgraphMetrics(req *http.Request) func(resp *
 		if !sent {
 			return
 		}
-		ct.metricStore.MeasureRequestSize(req.Context(), req.ContentLength, reqContext.telemetry.metricSliceAttrs, o)
+		ct.metricStore.MeasureRequestSize(req.Context(), requestSize, reqContext.telemetry.metricSliceAttrs, o)
 
 		if resp != nil {
 			attributes = append(attributes, semconv.HTTPStatusCode(resp.StatusCode))

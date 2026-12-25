@@ -158,8 +158,8 @@ func NewAttemptObserver(config TransportConfig) AttemptObserver {
 // StartAttempt returns the request to send, which has the propagation headers. The returned function
 // ends the span. An error with a response is an error of its body.
 func (o AttemptObserver) StartAttempt(r *http.Request) (*http.Request, func(res *http.Response, err error)) {
-	start := time.Now()
 	if !CommonRequestFilter(r) {
+		start := time.Now()
 		return r, func(res *http.Response, err error) {
 			finishRoundTrip(r.Context(), start, res, err)
 		}
@@ -172,6 +172,7 @@ func (o AttemptObserver) StartAttempt(r *http.Request) (*http.Request, func(res 
 		sent.Header = make(http.Header)
 	}
 	o.t.config.Propagators.Inject(ctx, propagation.HeaderCarrier(sent.Header))
+	start := time.Now()
 	return sent, func(res *http.Response, err error) {
 		finishRoundTrip(ctx, start, res, err)
 		if res == nil {
