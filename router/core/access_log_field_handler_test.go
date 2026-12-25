@@ -37,6 +37,7 @@ func TestAccessLogsFieldHandler(t *testing.T) {
 		)
 
 		require.Len(t, response, 1)
+		require.Nil(t, rcc.accessLogExprContext)
 	})
 
 	t.Run("run expression without error", func(t *testing.T) {

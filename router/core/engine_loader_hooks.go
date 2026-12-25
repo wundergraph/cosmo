@@ -56,6 +56,7 @@ type engineLoaderHooks struct {
 	metricAttributeExpressions    *attributeExpressions
 
 	storeSubgraphResponseBody bool
+	needsExpressionContext    bool
 	headerPropagation         *HeaderPropagation
 	// responseCacheEnabled gates the cache status attribute: without a cache
 	// every fetch would read as a miss, which is noise rather than a signal.
@@ -112,9 +113,11 @@ func NewEngineRequestHooks(
 		metricAttributeExpressions:    metricAttributes,
 		accessLogger:                  logger,
 		storeSubgraphResponseBody:     storeSubgraphResponseBody,
-		headerPropagation:             headerPropagation,
-		responseCacheEnabled:          responseCacheEnabled,
-		responseCacheMetrics:          responseCacheMetrics,
+		needsExpressionContext: logger != nil || tracingAttributes.hasExpressionsFor(expr.BucketSubgraph) ||
+			telemetryAttributes.hasExpressionsFor(expr.BucketSubgraph) || metricAttributes.hasExpressionsFor(expr.BucketSubgraph),
+		headerPropagation:    headerPropagation,
+		responseCacheEnabled: responseCacheEnabled,
+		responseCacheMetrics: responseCacheMetrics,
 	}
 }
 
@@ -330,35 +333,38 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 		}
 	}
 
-	exprCtx := reqContext.expressionContext.Clone()
-	exprCtx.Subgraph.Id = ds.ID
-	exprCtx.Subgraph.Name = ds.Name
-	exprCtx.Subgraph.Request.Error = WrapExprError(responseInfo.Err)
-	// Expose the start of the subgraph latency measurement (OnLoad) as a Unix epoch in
-	// milliseconds
-	exprCtx.Subgraph.Request.StartTime = hookCtx.startTime.UnixMilli()
-	// Expose the subgraph response headers (after response header rules have been applied above)
-	// so expressions can read them, e.g. subgraph.response.header.Get('X-Custom-Header'). A nil
-	// header map is safe; http.Header.Get returns an empty string.
-	exprCtx.Subgraph.Response.Header = expr.Headers{Header: responseInfo.ResponseHeaders}
-	exprCtx.Subgraph.Response.Cache.Status = cacheStatusName
-	exprCtx.Subgraph.Response.Cache.StoreDecision = storeDecisionName
-	exprCtx.Subgraph.Response.Cache.LookupDuration = responseInfo.ResponseCache.LookupDuration
-	exprCtx.Subgraph.Response.Cache.EntityType = typeNames
+	var exprCtx *expr.Context
+	if f.needsExpressionContext {
+		exprCtx = reqContext.expressionContext.Clone()
+		exprCtx.Subgraph.Id = ds.ID
+		exprCtx.Subgraph.Name = ds.Name
+		exprCtx.Subgraph.Request.Error = WrapExprError(responseInfo.Err)
+		// Expose the start of the subgraph latency measurement (OnLoad) as a Unix epoch in
+		// milliseconds
+		exprCtx.Subgraph.Request.StartTime = hookCtx.startTime.UnixMilli()
+		// Expose the subgraph response headers (after response header rules have been applied above)
+		// so expressions can read them, e.g. subgraph.response.header.Get('X-Custom-Header'). A nil
+		// header map is safe; http.Header.Get returns an empty string.
+		exprCtx.Subgraph.Response.Header = expr.Headers{Header: responseInfo.ResponseHeaders}
+		exprCtx.Subgraph.Response.Cache.Status = cacheStatusName
+		exprCtx.Subgraph.Response.Cache.StoreDecision = storeDecisionName
+		exprCtx.Subgraph.Response.Cache.LookupDuration = responseInfo.ResponseCache.LookupDuration
+		exprCtx.Subgraph.Response.Cache.EntityType = typeNames
 
-	// Get trace results from the context, that were introduced in OnLoad
-	if results := traceclient.ClientTraceResultsFromContext(ctx); results != nil {
-		exprCtx.Subgraph.Request.ClientTrace = *results
-	}
-
-	if value := ctx.Value(rcontext.FetchTimingKey); value != nil {
-		if fetchTiming, ok := value.(*atomic.Int64); ok {
-			exprCtx.Subgraph.Request.ClientTrace.FetchDuration = time.Duration(fetchTiming.Load())
+		// Get trace results from the context, that were introduced in OnLoad
+		if results := traceclient.ClientTraceResultsFromContext(ctx); results != nil {
+			exprCtx.Subgraph.Request.ClientTrace = *results
 		}
-	}
 
-	if f.storeSubgraphResponseBody {
-		exprCtx.Subgraph.Response.Body.Raw = responseInfo.GetResponseBody()
+		if value := ctx.Value(rcontext.FetchTimingKey); value != nil {
+			if fetchTiming, ok := value.(*atomic.Int64); ok {
+				exprCtx.Subgraph.Request.ClientTrace.FetchDuration = time.Duration(fetchTiming.Load())
+			}
+		}
+
+		if f.storeSubgraphResponseBody {
+			exprCtx.Subgraph.Response.Body.Raw = responseInfo.GetResponseBody()
+		}
 	}
 
 	metricAttrs := *reqContext.telemetry.AcquireAttributes()

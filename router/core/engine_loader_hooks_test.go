@@ -50,6 +50,27 @@ func setupTestContext(t *testing.T, tp *sdktrace.TracerProvider) (context.Contex
 	return ctx, rc
 }
 
+func TestFetchTraceExpressionsReadResponseHeadersWithoutSubgraphAccessLogs(t *testing.T) {
+	expressions, err := newAttributeExpressions([]config.CustomAttribute{{
+		Key: "region", ValueFrom: &config.CustomDynamicAttribute{Expression: "subgraph.response.header.Get('X-Region')"},
+	}}, expr.CreateNewExprManager())
+	require.NoError(t, err)
+	exporter := tracetest.NewInMemoryExporter(t)
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	t.Cleanup(func() { require.NoError(t, tp.Shutdown(context.Background())) })
+	hooks := NewEngineRequestHooks(&spyMetricStore{}, nil, tp, expressions, nil, nil, false, nil, false, nil)
+	ctx, _ := setupTestContext(t, tp)
+	hooks.OnFinished(ctx, resolve.DataSourceInfo{ID: "products"}, &resolve.ResponseInfo{
+		StatusCode: http.StatusOK, ResponseHeaders: http.Header{"X-Region": {"east"}},
+	})
+	spans := exporter.GetSpans().Snapshots()
+	require.Len(t, spans, 1)
+	attributes := attribute.NewSet(spans[0].Attributes()...)
+	region, ok := attributes.Value("region")
+	require.True(t, ok)
+	require.Equal(t, "east", region.AsString())
+}
+
 func TestOnFinished_ClientDisconnect(t *testing.T) {
 	t.Parallel()
 

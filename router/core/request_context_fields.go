@@ -108,7 +108,7 @@ func RouterAccessLogsFieldHandler(
 	reqContext, resFields := processRequestIDField(request, resFields)
 	resFields = processCustomAttributes(attributes, responseHeader, resFields, request, reqContext, passedErr)
 
-	if reqContext != nil {
+	if reqContext != nil && len(exprAttributes) != 0 {
 		resFields = processExpressionAttributes(logger, exprAttributes, resFields, accessLogExpressionContext(reqContext))
 	}
 
