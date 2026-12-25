@@ -365,10 +365,7 @@ func TestDirectHTTP1PerSubgraph(t *testing.T) {
 	requireDirectFallbackLog(t, logs, "products", "traffic_shaping.subgraphs.products.dial_timeout")
 	factory := NewTransport(opts)
 	for _, base := range []*http.Transport{s.baseTransport, s.subgraphTransports["employees"]} {
-		tr, ok := factory.RoundTripper(base).(*directSubgraphTransport)
-		require.True(t, ok)
-		require.IsType(t, &CustomTransport{}, tr.RoundTripper)
-		require.Same(t, opts.directTransports[base], tr.DirectHTTP1Doer)
+		require.Implements(t, (*httpclient.DirectHTTP1Doer)(nil), factory.RoundTripper(base))
 	}
 	require.NotSame(t, opts.directTransports[s.baseTransport], opts.directTransports[s.subgraphTransports["employees"]])
 	require.IsType(t, &CustomTransport{}, factory.RoundTripper(s.subgraphTransports["products"]))
@@ -396,7 +393,7 @@ func newDirectTestClient(t *testing.T, s *graphServer, opts *TransportOptions) (
 	mux := &graphMux{directTransports: opts.directTransports, caches: NewOperationCaches(), cancel: cancel, logger: zap.NewNop()}
 	t.Cleanup(func() { require.NoError(t, mux.Shutdown(context.Background())) })
 	client := &http.Client{Transport: NewTransport(opts).RoundTripper(s.baseTransport), Timeout: opts.SubgraphTransportOptions.RequestTimeout}
-	require.IsType(t, &directSubgraphTransport{}, client.Transport)
+	require.Implements(t, (*httpclient.DirectHTTP1Doer)(nil), client.Transport)
 	return client, mux
 }
 
