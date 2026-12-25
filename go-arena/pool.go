@@ -110,8 +110,8 @@ func (p *Pool) ReleaseMany(items []*PoolItem) {
 
 const maxSizeEstimates = 1024
 
-// recordSize records the peak usage of a use case. A full table keeps only the use cases of the last
-// releases, because clients can send any number of different operations. Called with the lock.
+// recordSize records the peak usage of a use case. Clients can send any number of different operations,
+// so a new use case removes those from a full table that no recent release used. Called with the lock.
 func (p *Pool) recordSize(key uint64, peak int) {
 	p.releases++
 	size := p.sizes[key]
