@@ -75,7 +75,7 @@ func (t *DirectHTTP1Transport) WithObservedFallback(rt http.RoundTripper, observ
 }
 
 // DirectObserver measures direct requests without a chain of round trippers and their copies of
-// the request. The returned functions run once, before the caller gets the result.
+// the request. The returned functions run at most once, before the caller gets the result.
 type DirectObserver interface {
 	// StartFetch runs once for all attempts. The response is nil if the last attempt has none.
 	// Without sent, the fallback sends and observes the request instead.

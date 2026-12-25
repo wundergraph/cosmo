@@ -658,7 +658,7 @@ func (t *DirectHTTP1Transport) doHTTP1(a *directAttempt, key hostKey, body []byt
 		if err == nil && a.raw {
 			data, err = readIdentityBody(ctx, resp)
 		} else if err == nil {
-			if a.observer != nil && resp.Header.Get(ContentEncodingHeader) != "" {
+			if a.observer != nil && resp.Body != http.NoBody && resp.Header.Get(ContentEncodingHeader) != "" {
 				a.encoded = &encodedBody{ReadCloser: resp.Body}
 				resp.Body = a.encoded
 			}

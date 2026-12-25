@@ -93,3 +93,18 @@ func TestDirectObserverCannotSendAnInvalidHeader(t *testing.T) {
 	require.ErrorIs(t, err, errInvalidHeader)
 	require.Equal(t, 0, requests)
 }
+
+func TestDirectObserverAcceptsAnEncodedResponseWithoutABody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(ContentEncodingHeader, EncodingDeflate)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	observer := &loggedObserver{}
+	tr := testTransport(t, DirectHTTP1Config{})
+	data, handled, err := tr.WithObservedFallback(http.DefaultTransport, observer).(DirectHTTP1Doer).DoDirect(t.Context(), nil, []byte(srv.URL), []byte("POST"), nil, []byte("{}"), 0)
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.Empty(t, data)
+	require.Equal(t, []string{"attempt starts", "attempt response=true error=<nil>", "fetch response=true sent=true"}, observer.log)
+}
