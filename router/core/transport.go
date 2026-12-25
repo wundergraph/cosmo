@@ -187,12 +187,6 @@ func (ct *CustomTransport) RoundTrip(req *http.Request) (resp *http.Response, er
 	return resp, err
 }
 
-// Keep the full RoundTripper chain for requests the engine declines before sending.
-type directSubgraphTransport struct {
-	http.RoundTripper
-	httpclient.DirectHTTP1Doer
-}
-
 // Only transports built by the graph server can opt in. Each mux retains its pools
 // across reloads until the last server using that mux shuts it down.
 type directTransports map[*http.Transport]*httpclient.DirectHTTP1Transport
@@ -450,7 +444,8 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 
 	if base, ok := baseTransport.(*http.Transport); ok {
 		if direct := t.directTransports[base]; direct != nil {
-			return &directSubgraphTransport{RoundTripper: tp, DirectHTTP1Doer: direct}
+			// Keep the full RoundTripper chain for requests the engine declines before sending.
+			return direct.WithFallback(tp)
 		}
 	}
 	return tp

@@ -422,6 +422,7 @@ type cancelOnTakeConn struct {
 	writes int
 }
 
+func (c *cancelOnTakeConn) SetDeadline(deadline time.Time) error { return c.SetReadDeadline(deadline) }
 func (c *cancelOnTakeConn) SetReadDeadline(deadline time.Time) error {
 	if deadline.IsZero() {
 		c.cancel()

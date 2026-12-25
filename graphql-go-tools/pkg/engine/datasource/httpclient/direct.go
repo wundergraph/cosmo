@@ -44,7 +44,11 @@ func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.
 			return nil, false, nil
 		}
 	}
-	if tr, ok := doer.(*DirectHTTP1Transport); ok {
+	tr, ok := doer.(*DirectHTTP1Transport)
+	if with, wrapped := doer.(*directWithFallback); wrapped {
+		tr, ok = with.DirectHTTP1Transport, true
+	}
+	if ok {
 		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, true)
 	}
 
@@ -55,6 +59,31 @@ func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.
 		_, _ = buildRequest(ctx, baseHeaders, string(url), string(method), headers, nil, http.NoBody, ContentTypeJSON, len(body))
 	}
 	return data, handled, err
+}
+
+// WithFallback returns a transport that sends direct requests with t, and
+// requests that t declines with rt. Redirects of direct requests use the base
+// transport of t. A wrapper of another package that implements DirectHTTP1Doer
+// costs copies of the headers for each request.
+func (t *DirectHTTP1Transport) WithFallback(rt http.RoundTripper) http.RoundTripper {
+	return &directWithFallback{DirectHTTP1Transport: t, fallback: rt}
+}
+
+type directWithFallback struct {
+	*DirectHTTP1Transport
+
+	fallback http.RoundTripper
+}
+
+func (t *directWithFallback) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.fallback.RoundTrip(req)
+}
+
+func (t *directWithFallback) CloseIdleConnections() {
+	t.DirectHTTP1Transport.CloseIdleConnections()
+	if fallback, ok := t.fallback.(interface{ CloseIdleConnections() }); ok {
+		fallback.CloseIdleConnections()
+	}
 }
 
 // DirectAttemptTracer starts after validation and host admission. It may add

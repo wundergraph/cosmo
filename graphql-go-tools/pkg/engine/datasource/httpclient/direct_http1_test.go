@@ -213,8 +213,8 @@ func TestDirectHTTP1Settings(t *testing.T) {
 	c := queuedConn(tr, "host:80", a)
 	queuedConn(tr, "host:80", b)
 	require.True(t, b.closed.Load())
-	require.Same(t, c, tr.take(p))
-	require.Nil(t, tr.take(p))
+	require.Same(t, c, tr.take(p, time.Time{}))
+	require.Nil(t, tr.take(p, time.Time{}))
 	require.False(t, a.closed.Load())
 	require.Nil(t, p.idle[:1][0])
 	tr.put(p, c)
@@ -531,6 +531,7 @@ func (c *scriptedConn) Close() error {
 	_ = c.peer.Close()
 	return c.Conn.Close()
 }
+func (c *scriptedConn) SetDeadline(deadline time.Time) error { return c.SetReadDeadline(deadline) }
 func (c *scriptedConn) SetReadDeadline(deadline time.Time) error {
 	c.deadlines = append(c.deadlines, deadline)
 	if len(c.deadlines) == c.failDeadline {
@@ -914,7 +915,7 @@ func TestDirectHTTP1StaleBeforeWrite(t *testing.T) {
 		p, release := tr.acquire("host:80")
 		mock := &scriptedConn{failDeadline: failure}
 		queuedConn(tr, "host:80", mock)
-		require.Nil(t, tr.take(p))
+		require.Nil(t, tr.take(p, time.Time{}))
 		require.True(t, mock.closed.Load())
 		require.Zero(t, mock.dst.Len())
 		release()
@@ -1167,4 +1168,80 @@ func TestDirectHTTP1WriteBoundary(t *testing.T) {
 			require.Equal(t, []int{size, 1}, nc.writes)
 		}
 	}
+}
+
+func TestDirectHTTP1WithFallback(t *testing.T) {
+	var direct atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		direct.Add(1)
+		_, _ = io.WriteString(w, r.Header.Get("X-Name"))
+	}))
+	t.Cleanup(s.Close)
+	var fallback []string
+	client := &http.Client{Transport: testTransport(t, DirectHTTP1Config{}).WithFallback(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		fallback = append(fallback, req.URL.Scheme)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("fallback")), Request: req}, nil
+	}))}
+	input := func(url string) []byte { return []byte(`{"method":"POST","url":"` + url + `","body":{}}`) }
+
+	headers := http.Header{"X-Name": {"value"}}
+	data, err := Do(client, t.Context(), headers, input(s.URL))
+	require.NoError(t, err)
+	require.Equal(t, "value", string(data))
+	require.Equal(t, http.Header{"X-Name": {"value"}, "Accept": {"application/json"}, "Content-Type": {"application/json"}, "Accept-Encoding": {"gzip", "deflate"}}, headers)
+
+	data, err = Do(client, t.Context(), make(http.Header), input("https://example.test"))
+	require.NoError(t, err)
+	require.Equal(t, "fallback", string(data))
+	require.Equal(t, []string{"https"}, fallback)
+	require.Equal(t, int32(1), direct.Load())
+}
+
+// The deadline of a request must not end a later one on the same connection.
+func TestDirectHTTP1DeadlineEndsWithTheRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := NewDirectHTTP1Transport(&http.Transport{IdleConnTimeout: time.Hour}, DirectHTTP1Config{})
+		defer tr.CloseIdleConnections()
+		client, server := net.Pipe()
+		defer server.Close()
+		queuedConn(tr, "host:80", client)
+		go func() {
+			reader := bufio.NewReader(server)
+			for {
+				if _, err := http.ReadRequest(reader); err != nil {
+					return
+				}
+				time.Sleep(2 * time.Second)
+				_, _ = io.WriteString(server, okFrame)
+			}
+		}()
+		for _, timeout := range []time.Duration{3 * time.Second, 0} {
+			data, handled, err := tr.DoDirect(t.Context(), nil, []byte("http://host"), nil, nil, nil, timeout)
+			require.NoError(t, err)
+			require.True(t, handled)
+			require.Equal(t, "ok", string(data))
+			time.Sleep(5 * time.Second)
+		}
+		_, _, err := tr.DoDirect(t.Context(), nil, []byte("http://host"), nil, nil, nil, time.Second)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		time.Sleep(5 * time.Second) // The server still waits.
+	})
+}
+
+func TestDirectHTTP1WithFallbackClosesIdleConnectionsOfBoth(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	s.Start()
+	t.Cleanup(s.Close)
+	client := &http.Client{Transport: testTransport(t, DirectHTTP1Config{}).WithFallback(&http.Transport{})}
+	resp, err := client.Get(s.URL)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	client.CloseIdleConnections()
+	<-closed
 }
