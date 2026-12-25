@@ -161,6 +161,9 @@ func TestDirectHTTP2CancelAndTimeout(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := tlsTestTransport(t, s, DirectHTTP1Config{ResponseHeaderTimeout: tc.header})
+			// Without an open connection, a slow handshake can use up the time before the server gets the request.
+			_, _, err := tr.DoDirect(t.Context(), nil, []byte(s.URL+"/ok"), []byte("POST"), nil, []byte("{}"), time.Minute)
+			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if tc.cancel {
