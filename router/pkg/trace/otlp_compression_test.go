@@ -109,10 +109,11 @@ func TestACompressedRequestIsOnlyReusedAfterAllReadersAreDone(t *testing.T) {
 
 func TestExportsAreRightWhenRequestsAreCancelledAndRepeated(t *testing.T) {
 	want := exportTo(t)[0].Body
-	var exports atomic.Int32
+	var exports, compared atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if n := exports.Add(1); n%3 == 1 {
 			// Answers before it has read the body.
+			w.Header().Set("Retry-After", "0")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -122,6 +123,7 @@ func TestExportsAreRightWhenRequestsAreCancelledAndRepeated(t *testing.T) {
 		}
 		if got, err := io.ReadAll(body); err == nil {
 			assert.Equal(t, want, got)
+			compared.Add(1)
 		}
 	}))
 	defer server.Close()
@@ -138,8 +140,9 @@ func TestExportsAreRightWhenRequestsAreCancelledAndRepeated(t *testing.T) {
 				_ = exporter.ExportSpans(ctx, exporterSpans().Snapshots())
 				cancel()
 			}
+			assert.NoError(t, exporter.ExportSpans(t.Context(), exporterSpans().Snapshots()))
 		})
 	}
 	wg.Wait()
-	require.Greater(t, exports.Load(), int32(0))
+	require.GreaterOrEqual(t, compared.Load(), int32(4), "the last export of each exporter arrives")
 }

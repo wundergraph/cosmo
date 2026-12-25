@@ -3,7 +3,6 @@ package trace
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -80,7 +79,7 @@ type encodedClient struct {
 }
 
 func (c encodedClient) UploadTraces(ctx context.Context, spans []*tracepb.ResourceSpans) error {
-	if len(spans) == 1 {
+	if len(spans) == 1 && spans[0].Resource == nil && len(spans[0].ScopeSpans) == 0 {
 		// The client has a limit for large requests.
 		if b := spans[0].ProtoReflect().GetUnknown(); len(b) > 0 && len(b) <= maxReusedExport {
 			ctx = context.WithValue(ctx, encodedExport{}, []byte(b))
@@ -175,6 +174,8 @@ func (t gzipTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return b.body(), nil
 	}
 	compressed.Body = b.body()
+	// The response refers to the request, but the buffer can have another export by then.
+	defer func() { compressed.GetBody = nil }()
 	return t.next.RoundTrip(compressed)
 }
 
@@ -211,7 +212,10 @@ func gzipBody(r *http.Request) (*gzipBuffer, error) {
 	} else {
 		_, err = io.Copy(w, r.Body)
 	}
-	if err = errors.Join(err, w.Close()); err != nil {
+	if err == nil {
+		err = w.Close()
+	}
+	if err != nil {
 		b.release()
 		return nil, err
 	}
