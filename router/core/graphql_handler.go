@@ -221,10 +221,8 @@ type GraphQLHandler struct {
 func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqCtx := getRequestContext(r.Context())
 
-	executionContext, graphqlExecutionSpan := h.tracer.Start(r.Context(), "Operation - Execute",
-		trace.WithSpanKind(trace.SpanKindInternal),
-		trace.WithAttributes(reqCtx.telemetry.traceAttrs...),
-	)
+	executionContext, graphqlExecutionSpan := h.tracer.Start(r.Context(), "Operation - Execute", trace.WithSpanKind(trace.SpanKindInternal))
+	graphqlExecutionSpan.SetAttributes(reqCtx.telemetry.traceAttrs...)
 	defer graphqlExecutionSpan.End()
 	defer func() {
 		if cacheStatus, ok := reqCtx.responseCacheStatus(); ok {

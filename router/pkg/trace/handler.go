@@ -3,8 +3,8 @@ package trace
 import (
 	"github.com/wundergraph/cosmo/router/pkg/otel"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"net/http"
@@ -43,7 +43,7 @@ func NewTracingHandler(s TracingHandlerOpts) func(next http.Handler) http.Handle
 			[]string{s.HealthCheckPath, s.ReadinessCheckPath, s.LivenessCheckPath}),
 		),
 		// Disable built-in metricStore through NoopMeterProvider
-		otelhttp.WithMeterProvider(sdkmetric.NewMeterProvider()),
+		otelhttp.WithMeterProvider(noop.NewMeterProvider()),
 		otelhttp.WithSpanNameFormatter(s.SpanNameFormatter),
 		otelhttp.WithTracerProvider(&FilteringTracerProvider{TracerProvider: s.TracerProvider}),
 	}
