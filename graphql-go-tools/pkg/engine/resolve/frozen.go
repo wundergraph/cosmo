@@ -1096,6 +1096,7 @@ func compactInputTemplate(tmpl *InputTemplate, opts FreezeOptions, packBytes fun
 				if frozen, err := FreezeNode(gr.Node, opts); err == nil && frozen != nil {
 					gr.frozen = frozen
 					gr.key = compileEntityKey(frozen)
+					gr.flatPaths = compileFlatPaths(frozen)
 					gr.Node = nil
 				}
 			}
@@ -1215,9 +1216,21 @@ func estimateEntityReuseBytes(p *EntityReusePlan) int64 {
 		return 0
 	}
 	size := int64(unsafe.Sizeof(*p)) + int64(cap(p.Selections))*int64(unsafe.Sizeof(EntitySelection{}))
+	size += int64(cap(p.Nested)) * int64(unsafe.Sizeof(NestedEntity{}))
+	selections := make([]*EntitySelection, 0, len(p.Selections)+len(p.Nested))
 	for i := range p.Selections {
-		selection := &p.Selections[i]
+		selections = append(selections, &p.Selections[i])
+	}
+	for i := range p.Nested {
+		selections = append(selections, &p.Nested[i].EntitySelection)
+		// The representation belongs to the later fetch, which counts it.
+		size += int64(cap(p.Nested[i].Path)) * int64(unsafe.Sizeof(""))
+	}
+	for _, selection := range selections {
 		size += int64(len(selection.TypeName)) + estimateEntityKeyBytes(selection.Key)
+		for _, requires := range selection.Requires {
+			size += int64(unsafe.Sizeof(requires)) + int64(len(requires))
+		}
 		for _, fields := range [...][]EntityField{selection.Fields, selection.Produces} {
 			size += int64(cap(fields)) * int64(unsafe.Sizeof(EntityField{}))
 			for _, field := range fields {
@@ -1247,6 +1260,7 @@ func estimateTemplateSegmentsBytes(segs []TemplateSegment) int64 {
 			if gr.key != nil {
 				ts += int64(unsafe.Sizeof(entityKeyPlan{})) + int64(len(gr.key.prefix)+len(gr.key.separator))
 			}
+			ts += int64(cap(gr.flatPaths)) * int64(unsafe.Sizeof(""))
 			if gr.Node != nil {
 				ts += estimateNodeBytes(gr.Node)
 			}

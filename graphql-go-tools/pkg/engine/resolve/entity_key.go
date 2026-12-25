@@ -92,3 +92,67 @@ func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
 	dst = value.MarshalTo(dst)
 	return append(dst, '}')
 }
+
+// compileFlatPaths returns the paths of everything that a representation of scalars
+// reads, and nil when it reads more than that. Items with the same scalars
+// at these paths render to the same bytes.
+func compileFlatPaths(f *FrozenResponse) []string {
+	obj := f.Node(f.Root)
+	if obj == nil || NodeKind(obj.Kind) != NodeKindObject || obj.Path.Len != 0 || f.needsFieldWalk {
+		return nil
+	}
+	paths := []string{"__typename"}
+	for i := range f.Fields[obj.A : obj.A+obj.B] {
+		field := &f.Fields[int(obj.A)+i]
+		node := f.Node(field.Value)
+		if node == nil || field.ParentOnTypeNames.Len != 0 {
+			return nil
+		}
+		switch NodeKind(node.Kind) {
+		case NodeKindStaticString:
+			continue
+		case NodeKindString, NodeKindBoolean, NodeKindInteger, NodeKindFloat, NodeKindBigInt, NodeKindScalar, NodeKindEnum:
+		default:
+			return nil
+		}
+		if node.Path.Len != 1 {
+			return nil
+		}
+		if path := f.Str(f.PathSegs[node.Path.Off]); path != "__typename" {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+// appendFlatKey appends what a representation reads from data, or returns false
+// when one of the values isn't a scalar.
+func appendFlatKey(dst []byte, paths []string, data *astjson.Value) ([]byte, bool) {
+	obj := data.GetObject()
+	if obj == nil {
+		return dst, false
+	}
+	for _, path := range paths {
+		value := obj.Get(path)
+		if value == nil {
+			dst = append(dst, ',')
+			continue
+		}
+		if t := value.Type(); t == astjson.TypeObject || t == astjson.TypeArray {
+			return dst, false
+		}
+		dst = append(value.MarshalTo(dst), ',')
+	}
+	return dst, true
+}
+
+// flatPaths returns nil when the template renders more than a representation of scalars.
+func (i *InputTemplate) flatPaths() []string {
+	if len(i.Segments) != 1 || i.Segments[0].VariableKind != ResolvableObjectVariableKind {
+		return nil
+	}
+	if renderer, ok := i.Segments[0].Renderer.(*GraphQLVariableResolveRenderer); ok {
+		return renderer.flatPaths
+	}
+	return nil
+}

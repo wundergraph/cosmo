@@ -224,7 +224,8 @@ type ResolverOptions struct {
 	// using runtime.GOMAXPROCS(0) allows the deduplication to scale with the CPU resources available to the process
 	SetDeduplicationShardCountToGOMAXPROCS bool
 
-	// EnableEntityReuse uses planned _entities results from this query only.
+	// EnableEntityReuse uses planned entities from other results of this query only,
+	// also those below root fields.
 	// Enable it with the planner option when matching representations, arguments
 	// and headers yield the same fields regardless of alias or batch position.
 	// Both operation and fetch must be queries with metadata, a planned selection,

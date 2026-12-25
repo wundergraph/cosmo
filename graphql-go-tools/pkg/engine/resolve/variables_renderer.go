@@ -334,6 +334,8 @@ type GraphQLVariableResolveRenderer struct {
 	frozen *FrozenResponse
 	// key renders the most common representation without a walk. It is nil when frozen needs one.
 	key *entityKeyPlan
+	// flatPaths are all paths that frozen reads. It is nil when frozen reads more than scalars.
+	flatPaths []string
 }
 
 func NewGraphQLVariableResolveRenderer(node Node) *GraphQLVariableResolveRenderer {

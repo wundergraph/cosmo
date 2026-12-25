@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/buger/jsonparser"
 	"github.com/cespare/xxhash/v2"
@@ -457,11 +458,15 @@ type Loader struct {
 	singleFlight *SubgraphRequestSingleFlight
 
 	enableEntityReuse bool
-	entities          *entityIndex // Protected by dataBuffer.Lock.
+	entities          *entityIndex            // Protected by dataBuffer.Lock.
+	producers         []entityProducer        // Protected by dataBuffer.Lock.
+	hits              slab[entityHit]         // Protected by dataBuffer.Lock.
+	entityFields      slab[storedEntityField] // Protected by dataBuffer.Lock.
 }
 
 func (l *Loader) Free() {
 	l.entities = nil
+	l.producers = nil
 	l.info = nil
 	l.ctx = nil
 	l.taintedObjs = nil
@@ -478,6 +483,8 @@ func (l *Loader) Free() {
 	l.skipValueCompletion = false
 	l.responseBytes = 0
 	l.rowsBody = 0
+	l.hits.reset()
+	l.entityFields.reset()
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -489,6 +496,9 @@ func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse
 
 func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.entities = nil
+	l.producers = nil
+	l.hits.reset()
+	l.entityFields.reset()
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
@@ -739,7 +749,6 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 		}
 	}()
 
-	var producers parallelEntityProducers
 	// Each completed iteration has either queued a result or started a worker.
 	for ; started < len(nodes); started++ {
 		node := nodes[started]
@@ -752,9 +761,6 @@ func (l *Loader) startParallel(nodes []*FetchTreeNode, scope *parallelScope, don
 				task.err = err
 				task.complete()
 				continue
-			}
-			if prepared.res.reuse != nil {
-				producers.connect(prepared, nodes[started+1:], l.entities)
 			}
 		}
 		// Limit the cost of waking parked workers in wide groups. Start
@@ -867,6 +873,9 @@ func (l *Loader) preparePhaseLocked(item *FetchItem, prepared *preparedFetch) (*
 	if err != nil {
 		batchEntityToolPool.Put(res.tools)
 		return nil, errors.WithStack(err)
+	}
+	if res.reuse != nil {
+		l.connectEntityProducers(prepared)
 	}
 	return prepared, nil
 }
@@ -1441,6 +1450,7 @@ func (l *Loader) mergeResult(fetchItem *FetchItem, res *result, items []*astjson
 		}
 		// TODO: unclear why we doing this
 		l.dataBuffer.Set(responseData)
+		l.recordEntities(res, response, responseData)
 		return nil
 	}
 	if len(items) == 1 && res.batchStats == nil {
@@ -2162,6 +2172,9 @@ func (l *Loader) validatePreFetch(input []byte, info *FetchInfo, res *result) (a
 
 func (l *Loader) prepareSingleFetch(fetchItem *FetchItem, fetch *SingleFetch, items []*astjson.Value, res *result, prepared *preparedFetch) error {
 	res.init(fetch.PostProcessing, fetch.Info)
+	if fetch.Info != nil && fetch.Info.EntityReuse != nil && len(fetch.Info.EntityReuse.Nested) != 0 {
+		l.prepareEntityReuse(res, res, fetch.Info)
+	}
 	buf := bytes.NewBuffer(nil)
 
 	inputData := l.itemsData(items)
@@ -2414,6 +2427,30 @@ func (l *Loader) prepareEntityFetch(fetchItem *FetchItem, fetch *EntityFetch, it
 	return nil
 }
 
+// slab hands out parts of one reusable allocation.
+type slab[T any] struct{ items []T }
+
+func (s *slab[T]) take(n int) []T {
+	if cap(s.items)-len(s.items) < n {
+		// Earlier parts keep the previous allocation.
+		var item T
+		s.items = make([]T, 0, max(n, 2*cap(s.items), 4<<10/int(unsafe.Sizeof(item)), 1))
+	}
+	start := len(s.items)
+	s.items = s.items[:start+n]
+	return s.items[start : start : start+n]
+}
+
+// reset keeps at most 256 KiB for the next request.
+func (s *slab[T]) reset() {
+	var item T
+	if cap(s.items)*int(unsafe.Sizeof(item)) > 256<<10 {
+		s.items = nil
+	}
+	clear(s.items)
+	s.items = s.items[:0]
+}
+
 type batchItemRef struct {
 	index      int
 	start, end int
@@ -2425,6 +2462,63 @@ type batchIndex struct {
 	byHash  map[uint64]batchItemRef
 	targets []batchTarget
 	counts  []int
+
+	// sources finds an earlier item by what its representation reads, before it is rendered.
+	sources map[uint64]batchSource
+	keys    []byte // All keys of sources, and the one that known looked for last.
+	key     int    // Where the last key starts, or -1.
+	keyHash uint64
+}
+
+// batchSource is where an earlier item went: into a group of the request,
+// or to the data that another fetch already loaded.
+type batchSource struct {
+	start, end int
+	group      int
+	hit        *astjson.Value
+}
+
+// known handles an item with the same key as an earlier one.
+func (b *batchIndex) known(l *Loader, paths []string, res *result, items []*astjson.Value, i int) bool {
+	if b.key >= 0 {
+		b.keys = b.keys[:b.key]
+		b.key = -1
+	}
+	if len(items) == 1 || paths == nil {
+		return false
+	}
+	start := len(b.keys)
+	keys, ok := appendFlatKey(b.keys, paths, items[i])
+	b.keys, b.key = keys, start
+	if !ok {
+		b.keys, b.key = keys[:start], -1
+		return false
+	}
+	b.keyHash = xxhash.Sum64(keys[start:])
+	source, ok := b.sources[b.keyHash]
+	if !ok || !bytes.Equal(keys[source.start:source.end], keys[start:]) {
+		return false
+	}
+	if source.hit != nil {
+		l.addEntityHit(res, items[i], source.hit)
+		return true
+	}
+	b.counts[source.group]++
+	b.targets = append(b.targets, batchTarget{group: source.group, item: i})
+	return true
+}
+
+// remember keeps where the item went that known saw last.
+func (b *batchIndex) remember(source batchSource) {
+	if b.key < 0 {
+		return
+	}
+	if b.sources == nil {
+		b.sources = make(map[uint64]batchSource)
+	}
+	source.start, source.end = b.key, len(b.keys)
+	b.sources[b.keyHash] = source
+	b.key = -1
 }
 
 type batchTarget struct {
@@ -2437,11 +2531,13 @@ func acquireBatchIndex(items int) *batchIndex {
 	if cached := batchIndexPool.Get(); cached != nil {
 		return cached.(*batchIndex)
 	}
-	return &batchIndex{byHash: make(map[uint64]batchItemRef, items)}
+	return &batchIndex{byHash: make(map[uint64]batchItemRef, items), key: -1}
 }
 
 func (b *batchIndex) reset() {
 	clear(b.byHash)
+	clear(b.sources)
+	b.keys, b.key = b.keys[:0], -1
 	b.targets = b.targets[:0]
 	b.counts = b.counts[:0]
 }
@@ -2660,8 +2756,16 @@ func (l *Loader) prepareBatchEntityFetch(fetchItem *FetchItem, fetch *BatchEntit
 	responseCacheHeaderEnd := preparedInput.Len()
 	var responseCacheItems []caching.Digest
 
+	var flatPaths []string
+	if len(fetch.Input.Items) == 1 {
+		flatPaths = fetch.Input.Items[0].flatPaths()
+	}
+
 WithNextItem:
 	for i, item := range items {
+		if index.known(l, flatPaths, res, items, i) {
+			continue
+		}
 		for j := range fetch.Input.Items {
 			itemInput.Reset()
 			err = fetch.Input.Items[j].RenderWithArena(l.ctx, l.jsonArena, item, itemInput)
@@ -2686,6 +2790,7 @@ WithNextItem:
 				continue WithNextItem
 			}
 			if res.reuse != nil && l.reuseEntity(res, item, itemInput.Bytes()) {
+				index.rememberHit(res)
 				continue WithNextItem
 			}
 			if len(index.counts) > 0 {
@@ -2701,6 +2806,7 @@ WithNextItem:
 			start := preparedInput.Len()
 			_, _ = itemInput.WriteTo(preparedInput)
 			index.add(itemHash, start, preparedInput.Len(), i)
+			index.remember(batchSource{group: len(index.counts) - 1})
 		}
 	}
 
