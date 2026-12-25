@@ -338,7 +338,7 @@ func TestDirectRequestValidation(t *testing.T) {
 		require.Nil(t, req)
 	}
 	const url = "http://127.0.0.1:1/graphql"
-	for _, u := range []string{"https://example.test", "http://user:pass@example.test", "http:///missing", "http://[", "http://bad host", "http://é.com"} {
+	for _, u := range []string{"ftp://example.test", "http://user:pass@example.test", "http:///missing", "http://[", "http://bad host", "http://é.com"} {
 		check(u, "POST", nil, "")
 	}
 	for _, h := range []string{"Bad Key", "Connection", "Expect", "Upgrade", "Trailer", "tRaNSFER-Encoding", "Content-Length", "Host"} {
@@ -381,9 +381,9 @@ func TestDoDirectFastFallback(t *testing.T) {
 		name, input string
 		err         error
 	}{
-		{"HTTPS", `{"url":"https://example.test/"}`, nil},
+		{"another scheme", `{"url":"ftp://example.test/"}`, nil},
 		{"unsupported method", `{"url":"http://example.test/","method":"PUT"}`, nil},
-		{"failed round trip", `{"url":"https://example.test/"}`, io.ErrUnexpectedEOF},
+		{"failed round trip", `{"url":"ftp://example.test/"}`, io.ErrUnexpectedEOF},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, rc := InjectResponseContext(t.Context())
@@ -404,7 +404,7 @@ func TestDoDirectFastFallback(t *testing.T) {
 				require.Nil(t, data)
 				require.Zero(t, rc.StatusCode)
 				require.Nil(t, rc.Response)
-				require.Equal(t, "https://example.test/", rc.Request.URL.String())
+				require.Equal(t, "ftp://example.test/", rc.Request.URL.String())
 				return
 			}
 			require.Equal(t, []byte{}, data)

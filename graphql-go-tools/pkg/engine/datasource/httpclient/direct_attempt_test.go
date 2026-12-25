@@ -265,14 +265,14 @@ func TestDirectAttemptAdmission(t *testing.T) {
 	}{
 		{httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{}), target},
 		{ctx, []byte("http://[")},
-		{ctx, []byte("https://host")},
+		{ctx, []byte("ftp://host")},
 	} {
 		data, handled, err := tr.DoDirect(tc.ctx, nil, tc.url, nil, nil, nil, 0)
 		require.NoError(t, err)
 		require.False(t, handled)
 		require.Nil(t, data)
 	}
-	p, release := tr.acquire("host:80")
+	p, release := tr.acquire(hostKey{addr: "host:80"})
 	p.slots <- struct{}{}
 	_, handled, err := tr.DoDirect(ctx, nil, target, nil, nil, nil, time.Millisecond)
 	require.True(t, handled)
@@ -389,7 +389,7 @@ func TestDirectAttemptCancel(t *testing.T) {
 						require.Equal(t, 1, starts)
 					}
 					require.Zero(t, finishes)
-					require.Len(t, tr.hosts["host:80"].idle, 1)
+					require.Len(t, tr.hosts[hostKey{addr: "host:80"}].idle, 1)
 					return
 				}
 				require.Equal(t, 1, starts)
@@ -406,7 +406,7 @@ func TestDirectAttemptCancel(t *testing.T) {
 					require.Nil(t, rc.Response)
 				}
 				if stage == "start" {
-					require.Len(t, tr.hosts["host:80"].idle, 1)
+					require.Len(t, tr.hosts[hostKey{addr: "host:80"}].idle, 1)
 				} else {
 					require.Empty(t, tr.hosts)
 				}

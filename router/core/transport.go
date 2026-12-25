@@ -238,6 +238,8 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 			MaxIdleConnsPerHost:   base.MaxIdleConnsPerHost,
 			Retry:                 retry,
 			LocalhostFallback:     localhostFallback,
+			TLS:                   base.TLSClientConfig,
+			TLSHandshakeTimeout:   base.TLSHandshakeTimeout,
 		})
 	}
 	add("", s.baseTransport, all.TransportRequestOptions)
@@ -310,11 +312,6 @@ func (s *graphServer) directTransportBlocker(name string, base *http.Transport) 
 	switch {
 	case base.Proxy != nil:
 		return "proxy"
-	case base.TLSClientConfig != nil:
-		if _, ok := s.tls.settings.Client.Subgraphs[name]; ok {
-			return "tls.client.subgraphs." + name
-		}
-		return "tls.client.all"
 	case base.IdleConnTimeout <= 0:
 		return setting("keep_alive_idle_timeout", rule.KeepAliveIdleTimeout != nil)
 	case base.MaxIdleConnsPerHost < 0 || base.MaxIdleConnsPerHost > 128:

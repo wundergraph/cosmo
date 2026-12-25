@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -206,7 +207,6 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		{"pre handler", "*", "module origin handlers", func(_ *graphServer, o *TransportOptions) { o.PreHandlers = []TransportPreHandler{nil} }},
 		{"post handler", "*", "module origin handlers", func(_ *graphServer, o *TransportOptions) { o.PostHandlers = []TransportPostHandler{nil} }},
 		{"proxy", "", "proxy", func(s *graphServer, _ *TransportOptions) { s.baseTransport.Proxy = http.ProxyFromEnvironment }},
-		{"TLS", "", "tls.client.all", func(s *graphServer, _ *TransportOptions) { s.baseTransport.TLSClientConfig = &tls.Config{} }},
 		{"unlimited idle timeout", "", "traffic_shaping.all.keep_alive_idle_timeout", func(s *graphServer, _ *TransportOptions) { s.baseTransport.IdleConnTimeout = 0 }},
 		{"keep-alives disabled", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = -1 }},
 		{"idle limit exceeds engine capacity", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = 129 }},
@@ -295,17 +295,29 @@ func TestDirectHTTP1PerSubgraph(t *testing.T) {
 	require.IsType(t, &CustomTransport{}, factory.RoundTripper(struct{ http.RoundTripper }{s.baseTransport}))
 }
 
-func TestDirectHTTP1TLSOverride(t *testing.T) {
+// The requests of a subgraph with its own certificates must use them.
+func TestDirectHTTP1UsesTheTLSConfigurationOfTheSubgraph(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"a":1}}`)
+	}))
+	defer upstream.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(upstream.Certificate())
 	s, opts := directTestServer(t)
-	core, logs := observer.New(zap.DebugLevel)
-	opts.Logger = zap.New(core)
-	tlsBase := newHTTPTransport(opts.SubgraphTransportOptions.TransportRequestOptions, nil, nil, "users", &tls.Config{})
-	s.tls.settings.Client.Subgraphs = map[string]config.HTTPTLSClientCertConfiguration{"users": {}}
-	s.subgraphTransports["users"] = tlsBase
-	pools := s.directSubgraphTransports(opts, false)
-	require.NotNil(t, pools[s.baseTransport])
-	require.Nil(t, pools[tlsBase])
-	requireDirectFallbackLog(t, logs, "users", "tls.client.subgraphs.users")
+	s.subgraphTransports["users"] = newHTTPTransport(opts.SubgraphTransportOptions.TransportRequestOptions, nil, nil, "users", &tls.Config{RootCAs: pool})
+	opts.directTransports = s.directSubgraphTransports(opts, false)
+	factory := NewTransport(opts)
+	input := fmt.Appendf(nil, `{"url":%q,"method":"POST","body":{}}`, upstream.URL)
+
+	ctx, resp := httpclient.InjectResponseContext(t.Context())
+	data, err := httpclient.Do(&http.Client{Transport: factory.RoundTripper(s.subgraphTransports["users"])}, ctx, nil, input)
+	require.NoError(t, err)
+	require.Equal(t, `{"data":{"a":1}}`, string(data))
+	require.Equal(t, http.NoBody, resp.Request.Body) // sent by the direct client
+
+	var untrusted *tls.CertificateVerificationError
+	_, err = httpclient.Do(&http.Client{Transport: factory.RoundTripper(s.baseTransport)}, t.Context(), nil, input)
+	require.ErrorAs(t, err, &untrusted)
 }
 
 func newDirectTestClient(t *testing.T, s *graphServer, opts *TransportOptions) (*http.Client, *graphMux) {

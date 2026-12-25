@@ -4439,7 +4439,7 @@
         "enable_direct_http1_subgraphs": {
           "type": "boolean",
           "default": true,
-          "description": "Use direct HTTP/1.1 for plain HTTP subgraph requests without tracing, metrics, subgraph logging, proxy, TLS settings, circuit breakers or origin hooks. Requires a positive idle timeout, and max_idle_conns_per_host between 0 and 128 per pool. Other requests use the standard transport."
+          "description": "Use direct connections for subgraph requests without tracing, metrics, subgraph logging, proxy, circuit breakers or origin hooks. Subgraphs that offer HTTP/2 over TLS get HTTP/2, all others HTTP/1.1. Requires a positive idle timeout, and max_idle_conns_per_host between 0 and 128 per pool. Other requests use the standard transport."
         },
         "enable_multi_fetch": {
           "type": "boolean",
