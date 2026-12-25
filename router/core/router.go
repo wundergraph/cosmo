@@ -32,6 +32,7 @@ import (
 
 	"github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1/graphqlmetricsv1connect"
 	nodev1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/node/v1"
+	"github.com/wundergraph/cosmo/router/internal/admission"
 	"github.com/wundergraph/cosmo/router/internal/circuit"
 	"github.com/wundergraph/cosmo/router/internal/debug"
 	"github.com/wundergraph/cosmo/router/internal/docker"
@@ -326,6 +327,9 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 
 	if r.routerTrafficConfig == nil {
 		r.routerTrafficConfig = DefaultRouterTrafficConfig()
+	}
+	if r.routerTrafficConfig.AdaptiveConcurrency {
+		r.limiter = admission.NewLimiter()
 	}
 
 	if r.fileUploadConfig == nil {
@@ -2708,6 +2712,7 @@ func DefaultRouterTrafficConfig() *config.RouterTrafficConfiguration {
 		MaxRequestBodyBytes:        1000 * 1000 * 5, // 5 MB
 		ResponseCompressionMinSize: 1024 * 4,        // 4 KiB
 		RequestReadTimeout:         defaultServerReadTimeout,
+		AdaptiveConcurrency:        true,
 	}
 }
 

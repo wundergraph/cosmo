@@ -25,6 +25,7 @@ import (
 
 	"github.com/wundergraph/astjson"
 
+	"github.com/wundergraph/cosmo/router/internal/admission"
 	"github.com/wundergraph/cosmo/router/internal/expr"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	"github.com/wundergraph/cosmo/router/pkg/art"
@@ -339,6 +340,7 @@ func (s *handlerScope) startOperation() {
 		requestContext.telemetry.metricSliceAttrs,
 		rmetric.AttributesOption(s.h.metrics.MetricStore(), startAttrs),
 	)
+	s.operationMetrics.operationStartTime = admission.StartTime(s.r.Context())
 
 	requestContext.telemetry.ReleaseAttributes(&startAttrs)
 

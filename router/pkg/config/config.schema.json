@@ -2231,6 +2231,11 @@
               "duration": {
                 "minimum": "0s"
               }
+            },
+            "adaptive_concurrency": {
+              "type": "boolean",
+              "description": "When enabled, new GraphQL requests wait before they start while the running ones already use all processors. The number of running requests adapts to the load. Requests are never rejected. Subscriptions don't count, and neither do requests that run for more than 250 ms.",
+              "default": true
             }
           }
         },

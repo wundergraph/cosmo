@@ -307,7 +307,8 @@
       "RequestReadTimeout": 60000000000,
       "RequestHeaderReadTimeout": 0,
       "IdleTimeout": 0,
-      "WriteTimeout": 0
+      "WriteTimeout": 0,
+      "AdaptiveConcurrency": true
     },
     "Subgraphs": null
   },
