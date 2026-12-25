@@ -13,10 +13,13 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/sdk/instrumentation"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 // otlpExporter encodes spans directly to protobuf. The embedded exporter first copies every
@@ -55,7 +58,11 @@ func (e *otlpExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnl
 	// Protobuf writes unknown fields as they are, so the client sends the encoded message.
 	encoded := &tracepb.ResourceSpans{}
 	encoded.ProtoReflect().SetUnknown(b)
-	if err := e.client.UploadTraces(ctx, []*tracepb.ResourceSpans{encoded}); err != nil {
+	return exportError(e.client.UploadTraces(ctx, []*tracepb.ResourceSpans{encoded}))
+}
+
+func exportError(err error) error {
+	if err != nil {
 		return fmt.Errorf("traces export: %w", err)
 	}
 	return nil
@@ -66,6 +73,8 @@ type otlpEncoder struct {
 	b []byte
 	// unsupported is set for input that only the exporter of OpenTelemetry handles.
 	unsupported bool
+	// attributesFrom and attributesTo are the distances of the attributes of the last span from its end.
+	attributesFrom, attributesTo int
 }
 
 // encodeResourceSpans appends the fields of a ResourceSpans message. It returns false if
@@ -87,24 +96,14 @@ func encodeResourceSpans(b []byte, spans []sdktrace.ReadOnlySpan) ([]byte, bool)
 		}
 	}
 
-	if resource != nil {
-		start := e.begin(1)
-		e.attributes(1, resource.Attributes())
-		e.end(start)
-	}
+	e.resource(resource)
 	for _, scope := range scopes {
 		scopeSpans := e.begin(2)
-		if scope != (instrumentation.Scope{}) {
-			start := e.begin(1)
-			e.string(1, scope.Name)
-			e.string(2, scope.Version)
-			e.attributes(3, scope.Attributes.ToSlice())
-			e.end(start)
-		}
+		e.scope(scope)
 		for _, s := range spans {
 			if s.InstrumentationScope() == scope {
 				start := e.begin(2)
-				e.span(s)
+				e.span(dataOf(s))
 				e.end(start)
 			}
 		}
@@ -115,8 +114,26 @@ func encodeResourceSpans(b []byte, spans []sdktrace.ReadOnlySpan) ([]byte, bool)
 	return e.b, !e.unsupported
 }
 
-func (e *otlpEncoder) span(s sdktrace.ReadOnlySpan) {
-	spanContext, parent := s.SpanContext(), s.Parent()
+func (e *otlpEncoder) resource(r *resource.Resource) {
+	if r != nil {
+		start := e.begin(1)
+		e.attributes(1, r.Attributes())
+		e.end(start)
+	}
+}
+
+func (e *otlpEncoder) scope(scope instrumentation.Scope) {
+	if scope != (instrumentation.Scope{}) {
+		start := e.begin(1)
+		e.string(1, scope.Name)
+		e.string(2, scope.Version)
+		e.attributes(3, scope.Attributes.ToSlice())
+		e.end(start)
+	}
+}
+
+func (e *otlpEncoder) span(s *spanData) {
+	spanContext, parent := s.spanContext, s.parent
 	traceID, spanID := spanContext.TraceID(), spanContext.SpanID()
 	e.bytes(1, traceID[:])
 	e.bytes(2, spanID[:])
@@ -124,13 +141,15 @@ func (e *otlpEncoder) span(s sdktrace.ReadOnlySpan) {
 	if id := parent.SpanID(); id.IsValid() {
 		e.bytes(4, id[:])
 	}
-	e.string(5, s.Name())
-	e.varint(6, uint64(s.SpanKind()))
-	e.fixed64(7, s.StartTime().UnixNano())
-	e.fixed64(8, s.EndTime().UnixNano())
-	e.attributes(9, s.Attributes())
-	e.count(10, s.DroppedAttributes())
-	for _, event := range s.Events() {
+	e.string(5, s.name)
+	e.varint(6, uint64(s.kind))
+	e.fixed64(7, s.start.UnixNano())
+	e.fixed64(8, s.end.UnixNano())
+	from := len(e.b)
+	e.attributes(9, s.attributes)
+	to := len(e.b)
+	e.count(10, s.droppedAttributes)
+	for _, event := range s.events {
 		start := e.begin(11)
 		e.fixed64(1, event.Time.UnixNano())
 		e.string(2, event.Name)
@@ -138,8 +157,8 @@ func (e *otlpEncoder) span(s sdktrace.ReadOnlySpan) {
 		e.count(4, event.DroppedAttributeCount)
 		e.end(start)
 	}
-	e.count(12, s.DroppedEvents())
-	for _, link := range s.Links() {
+	e.count(12, s.droppedEvents)
+	for _, link := range s.links {
 		traceID, spanID := link.SpanContext.TraceID(), link.SpanContext.SpanID()
 		start := e.begin(13)
 		e.bytes(1, traceID[:])
@@ -149,8 +168,8 @@ func (e *otlpEncoder) span(s sdktrace.ReadOnlySpan) {
 		e.flags(6, link.SpanContext.TraceFlags(), link.SpanContext)
 		e.end(start)
 	}
-	e.count(14, s.DroppedLinks())
-	status := s.Status()
+	e.count(14, s.droppedLinks)
+	status := s.status
 	start := e.begin(15)
 	e.string(2, status.Description)
 	switch status.Code {
@@ -161,10 +180,21 @@ func (e *otlpEncoder) span(s sdktrace.ReadOnlySpan) {
 	}
 	e.end(start)
 	e.flags(16, spanContext.TraceFlags(), parent)
+	e.attributesFrom, e.attributesTo = len(e.b)-from, len(e.b)-to
 }
 
 func (e *otlpEncoder) attributes(field protowire.Number, attributes []attribute.KeyValue) {
 	for i := range attributes {
+		key, v := string(attributes[i].Key), attributes[i].Value
+		if s := v.AsString(); v.Type() == attribute.STRING && field < 16 && len(key)+len(s) < 120 && key != "" {
+			// Every length and tag has one byte. Most attributes are like this.
+			e.unsupported = e.unsupported || !utf8.ValidString(key) || !utf8.ValidString(s)
+			e.b = append(e.b, byte(field)<<3|2, byte(len(key)+len(s)+6), 1<<3|2, byte(len(key)))
+			e.b = append(e.b, key...)
+			e.b = append(e.b, 2<<3|2, byte(len(s)+2), 1<<3|2, byte(len(s)))
+			e.b = append(e.b, s...)
+			continue
+		}
 		start := e.begin(field)
 		e.string(1, string(attributes[i].Key))
 		value := e.begin(2)
@@ -263,4 +293,42 @@ func (e *otlpEncoder) end(start int) {
 		copy(e.b[start+more:], e.b[start:start+length])
 	}
 	protowire.AppendVarint(e.b[:start-1], uint64(length))
+}
+
+// decodedAttributes returns the attributes of an encoded span.
+func decodedAttributes(b []byte) []attribute.KeyValue {
+	s := &tracepb.Span{}
+	if err := proto.Unmarshal(b, s); err != nil {
+		return nil // The encoder wrote it.
+	}
+	attributes := make([]attribute.KeyValue, len(s.Attributes))
+	for i, a := range s.Attributes {
+		attributes[i].Key = attribute.Key(a.Key)
+		switch v := a.Value.Value.(type) {
+		case *commonpb.AnyValue_StringValue:
+			attributes[i].Value = attribute.StringValue(v.StringValue)
+		case *commonpb.AnyValue_BoolValue:
+			attributes[i].Value = attribute.BoolValue(v.BoolValue)
+		case *commonpb.AnyValue_IntValue:
+			attributes[i].Value = attribute.Int64Value(v.IntValue)
+		case *commonpb.AnyValue_DoubleValue:
+			attributes[i].Value = attribute.Float64Value(v.DoubleValue)
+		case *commonpb.AnyValue_ArrayValue:
+			// The encoder supports no other lists.
+			values := make([]string, len(v.ArrayValue.Values))
+			for j, value := range v.ArrayValue.Values {
+				values[j] = value.GetStringValue()
+			}
+			attributes[i].Value = attribute.StringSliceValue(values)
+		}
+	}
+	return attributes
+}
+
+func dataOf(s sdktrace.ReadOnlySpan) *spanData {
+	return &spanData{
+		spanContext: s.SpanContext(), parent: s.Parent(), name: s.Name(), kind: s.SpanKind(), start: s.StartTime(), end: s.EndTime(),
+		attributes: s.Attributes(), events: s.Events(), links: s.Links(), status: s.Status(),
+		droppedAttributes: s.DroppedAttributes(), droppedEvents: s.DroppedEvents(), droppedLinks: s.DroppedLinks(),
+	}
 }

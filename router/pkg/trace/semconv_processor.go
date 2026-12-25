@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/trace"
@@ -59,22 +60,29 @@ func (*semconvProcessor) OnEnd(s trace.ReadOnlySpan) {
 
 	// First iteration: rename the attributes to the old equivalents.
 	for i := range attributes {
-		if mappedKey, ok := semconvCommonMapping[attributes[i].Key]; ok {
-			attributes[i].Key = mappedKey
-			continue
-		}
+		attributes[i].Key = oldSemconvKey(attributes[i].Key, kind)
+	}
+}
 
-		switch kind {
-		case oteltrace.SpanKindClient:
-			if mappedKey, ok := semconvClientMapping[attributes[i].Key]; ok {
-				attributes[i].Key = mappedKey
-			}
-		case oteltrace.SpanKindServer:
-			if mappedKey, ok := semconvServerMapping[attributes[i].Key]; ok {
-				attributes[i].Key = mappedKey
-			}
+func oldSemconvKey(key attribute.Key, kind oteltrace.SpanKind) attribute.Key {
+	// Most attributes are those of the router, which start with "wg.".
+	if strings.HasPrefix(string(key), "wg.") {
+		return key
+	}
+	if mappedKey, ok := semconvCommonMapping[key]; ok {
+		return mappedKey
+	}
+	switch kind {
+	case oteltrace.SpanKindClient:
+		if mappedKey, ok := semconvClientMapping[key]; ok {
+			return mappedKey
+		}
+	case oteltrace.SpanKindServer:
+		if mappedKey, ok := semconvServerMapping[key]; ok {
+			return mappedKey
 		}
 	}
+	return key
 }
 
 // ForceFlush does nothing.

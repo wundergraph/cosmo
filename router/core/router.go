@@ -26,7 +26,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 
@@ -282,7 +281,7 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 
 	// Create noop tracer and meter to avoid nil pointer panics and to avoid checking for nil everywhere
 
-	r.tracerProvider = sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()))
+	r.tracerProvider = rtrace.NewUnsampledProvider()
 	r.otlpMeterProvider = sdkmetric.NewMeterProvider()
 	r.promMeterProvider = sdkmetric.NewMeterProvider()
 
@@ -1141,7 +1140,7 @@ func (r *Router) setupTelemetry(ctx context.Context) error {
 	}
 
 	if r.traceConfig.Enabled {
-		tp, err := rtrace.NewTracerProvider(ctx, &rtrace.ProviderConfig{
+		tp, err := rtrace.NewProvider(ctx, &rtrace.ProviderConfig{
 			Logger:            r.logger,
 			Config:            r.traceConfig,
 			ServiceInstanceID: r.instanceID,
@@ -1151,6 +1150,8 @@ func (r *Router) setupTelemetry(ctx context.Context) error {
 			},
 			SanitizeUTF8:   r.traceConfig.SanitizeUTF8,
 			MemoryExporter: r.traceConfig.TestMemoryExporter,
+			// Only modules get the context of a request, and with it the spans.
+			DiscardEndedAttributes: len(modules)+len(r.customModules) == 0,
 		})
 		if err != nil {
 			return fmt.Errorf("failed to start trace agent: %w", err)

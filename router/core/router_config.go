@@ -28,7 +28,6 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/atomic"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -83,7 +82,7 @@ type Config struct {
 	traceConfig                     *rtrace.Config
 	metricConfig                    *rmetric.Config
 	pyroscopeConfig                 *config.Pyroscope
-	tracerProvider                  *sdktrace.TracerProvider
+	tracerProvider                  *rtrace.Provider
 	otlpMeterProvider               *sdkmetric.MeterProvider
 	promMeterProvider               *sdkmetric.MeterProvider
 	gqlMetricsExporter              *graphqlmetrics.GraphQLMetricsExporter

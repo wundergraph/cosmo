@@ -25,6 +25,7 @@ import (
 	rotel "github.com/wundergraph/cosmo/router/pkg/otel"
 	"github.com/wundergraph/cosmo/router/pkg/pubsub/datasource"
 	"github.com/wundergraph/cosmo/router/pkg/statistics"
+	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/caching"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/graphql_datasource/subscriptionclient/transport"
@@ -222,7 +223,7 @@ type GraphQLHandler struct {
 func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqCtx := getRequestContext(r.Context())
 
-	executionContext, graphqlExecutionSpan := h.tracer.Start(r.Context(), "Operation - Execute", trace.WithSpanKind(trace.SpanKindInternal))
+	executionContext, graphqlExecutionSpan := rtrace.StartSpan(r.Context(), h.tracer, "Operation - Execute", trace.SpanKindInternal, nil)
 	graphqlExecutionSpan.SetAttributes(reqCtx.telemetry.traceAttrs...)
 	defer graphqlExecutionSpan.End()
 	defer func() {

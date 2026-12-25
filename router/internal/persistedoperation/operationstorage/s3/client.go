@@ -9,7 +9,6 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	"github.com/wundergraph/cosmo/router/internal/s3client"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -28,7 +27,7 @@ type Options struct {
 	UseSSL           bool
 	BucketName       string
 	ObjectPathPrefix string
-	TraceProvider    *sdktrace.TracerProvider
+	TraceProvider    trace.TracerProvider
 }
 
 var _ persistedoperation.StorageClient = (*Client)(nil)
