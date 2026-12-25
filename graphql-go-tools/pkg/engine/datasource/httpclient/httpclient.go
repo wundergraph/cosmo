@@ -231,7 +231,7 @@ func SetInputPath(input, path []byte) []byte {
 }
 
 func requestInputParams(input []byte) (url, method, body, headers, queryParams []byte, trace bool, err error) {
-	jsonparser.EachKey(input, func(i int, value []byte, valueType jsonparser.ValueType, fieldErr error) {
+	visit := func(i int, value []byte, valueType jsonparser.ValueType, fieldErr error) {
 		if err != nil {
 			return
 		}
@@ -261,7 +261,17 @@ func requestInputParams(input []byte) (url, method, body, headers, queryParams [
 		case 5:
 			trace = len(value) != 0 && value[0] == 't'
 		}
-	}, inputPaths...)
+	}
+	fields, ok := splitInput(input)
+	if !ok {
+		jsonparser.EachKey(input, visit, inputPaths...)
+		return
+	}
+	for i, field := range fields {
+		if field.kind != jsonparser.NotExist {
+			visit(i, field.value, field.kind, nil)
+		}
+	}
 	return
 }
 
@@ -291,6 +301,10 @@ func SetUndefinedVariables(data []byte, undefinedVariables []string) ([]byte, er
 }
 
 func UndefinedVariables(data []byte) []string {
+	// Most requests have none, and SetUndefinedVariables writes the key without escapes.
+	if !bytes.Contains(data, []byte(`"`+UNDEFINED_VARIABLES+`"`)) {
+		return nil
+	}
 	var undefinedVariables []string
 	gjson.GetBytes(data, UNDEFINED_VARIABLES).ForEach(func(key, value gjson.Result) bool {
 		undefinedVariables = append(undefinedVariables, value.Str)

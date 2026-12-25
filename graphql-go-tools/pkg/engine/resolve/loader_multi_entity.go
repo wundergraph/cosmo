@@ -500,7 +500,7 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		return nil, errors.WithStack(err)
 	}
 
-	input := httpclient.AssembleGraphQLRequestInput(vars, query, hdrBytes, urlStr, methodStr)
+	input := httpclient.AssembleGraphQLRequestInputJSON(vars, query, hdrBytes, urlStr, methodStr)
 	return &assembleMultiEntityResult{
 		inputBuffer: input,
 		envelopeKey: buildEnvelopeKeyBytes(methodStr, urlStr, hdrBytes),
