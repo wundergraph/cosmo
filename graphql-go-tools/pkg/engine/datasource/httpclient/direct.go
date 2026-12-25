@@ -47,9 +47,9 @@ func dispatchDirect(doer DirectHTTP1Doer, ctx context.Context, baseHeaders http.
 	}
 	switch tr := doer.(type) {
 	case *DirectHTTP1Transport:
-		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, nil, true)
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, nil, nil, true)
 	case *directWithFallback:
-		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, tr.fallback, true)
+		return tr.doDirect(ctx, baseHeaders, url, method, headers, body, timeout, tr.fallback, tr.observer, true)
 	}
 
 	data, handled, err := doer.DoDirect(ctx, baseHeaders.Clone(), url, method, headers, body, timeout)
@@ -68,14 +68,33 @@ func (t *DirectHTTP1Transport) WithFallback(rt http.RoundTripper) http.RoundTrip
 	return &directWithFallback{DirectHTTP1Transport: t, fallback: rt}
 }
 
+// WithObservedFallback is WithFallback for an rt that observes requests. The observer
+// sees the requests that do not pass rt.
+func (t *DirectHTTP1Transport) WithObservedFallback(rt http.RoundTripper, observer DirectObserver) http.RoundTripper {
+	return &directWithFallback{DirectHTTP1Transport: t, fallback: rt, observer: observer}
+}
+
+// DirectObserver measures direct requests without a chain of round trippers and their copies of
+// the request. The returned functions run at most once, before the caller gets the result.
+type DirectObserver interface {
+	// StartFetch runs once for all attempts. The response is nil if the last attempt has none.
+	// Without sent, the fallback sends and observes the request instead.
+	StartFetch(req *http.Request) func(resp *http.Response, sent bool)
+	// StartAttempt returns the request to send. It must not change req, which the caller sees,
+	// but can return a copy with more headers. An error with a response is an error of its body.
+	// The function does not run if the fallback sends the request instead.
+	StartAttempt(req *http.Request) (*http.Request, func(resp *http.Response, err error))
+}
+
 type directWithFallback struct {
 	*DirectHTTP1Transport
 
 	fallback http.RoundTripper
+	observer DirectObserver
 }
 
 func (t *directWithFallback) DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration) ([]byte, bool, error) {
-	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, t.fallback, false)
+	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, t.fallback, t.observer, false)
 }
 
 func (t *directWithFallback) RoundTrip(req *http.Request) (*http.Response, error) {

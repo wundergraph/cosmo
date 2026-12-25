@@ -299,10 +299,10 @@ func (t *DirectHTTP1Transport) supported() bool {
 
 // DoDirect applies one timeout to admission, dialing and the whole response.
 func (t *DirectHTTP1Transport) DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration) ([]byte, bool, error) {
-	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, nil, false)
+	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, nil, nil, false)
 }
 
-func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, hops http.RoundTripper, publish bool) ([]byte, bool, error) {
+func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, hops http.RoundTripper, observer DirectObserver, publish bool) ([]byte, bool, error) {
 	if t == nil || len(body) > maxDirectBody || !t.supported() || httptrace.ContextClientTrace(ctx) != nil {
 		return nil, false, nil
 	}
@@ -311,7 +311,7 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		return nil, false, nil
 	}
 	SetResponseStatus(ctx, req, nil)
-	attempt := directAttempt{ctx: ctx, req: req}
+	attempt := directAttempt{ctx: ctx, req: req, observer: observer}
 	if timeout > 0 {
 		attempt.deadline = time.Now().Add(timeout)
 	}
@@ -322,7 +322,11 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		defer cancel()
 	}
 	first := attempt
-	data, redirect, handled, err := t.do(&attempt, body)
+	var finishFetch func(*http.Response, bool)
+	if observer != nil {
+		finishFetch = observer.StartFetch(req) //nolint:bodyclose // It returns no response, but takes one.
+	}
+	data, redirect, handled, err := t.observe(&attempt, body, true)
 	if t.cfg.Retry != nil && handled && attempt.failed(err) {
 		retry := t.cfg.Retry(req) //nolint:bodyclose // do closes the body.
 		for attempt.failed(err) {
@@ -342,12 +346,15 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 				data, redirect, err = nil, nil, canceled
 				break
 			}
-			data, redirect, handled, err = t.do(&attempt, body)
+			data, redirect, handled, err = t.observe(&attempt, body, false)
 			if !handled {
 				// The fallback would start again with all its retries.
 				handled, err = true, cmp.Or(err, errRetryDeclined)
 			}
 		}
+	}
+	if finishFetch != nil {
+		finishFetch(attempt.received, handled) // The fallback observes further hops.
 	}
 	if !handled {
 		if attempt.response != nil {
@@ -386,6 +393,8 @@ type directAttempt struct {
 	response *ResponseContext
 	hook     DirectAttemptFinishHook
 	raw      bool // do returns the body of every response as it is
+	observer DirectObserver
+	encoded  *encodedBody // of the response, if there is an observer
 }
 
 // failed is false for an error in the body of a successful response, because
@@ -500,6 +509,57 @@ func (a *directAttempt) finish(parent context.Context, err error) {
 	}
 }
 
+// observe does not finish a first attempt that the fallback sends instead.
+func (t *DirectHTTP1Transport) observe(a *directAttempt, body []byte, first bool) (data []byte, redirect *http.Response, handled bool, err error) {
+	if a.observer == nil {
+		return t.do(a, body)
+	}
+	req := a.req
+	sent, finish := a.observer.StartAttempt(req)
+	a.req = sent
+	if directRequest(sent) {
+		data, redirect, handled, err = t.do(a, body)
+	} else {
+		handled, err = true, errInvalidHeader // The observer can add headers.
+	}
+	a.req = req
+	if rc := GetResponseContext(a.ctx); rc != nil && rc.Request == sent {
+		rc.Request = req
+	}
+	if redirect != nil {
+		redirect.Request = req // The next hop starts with the headers of the caller.
+	}
+	if first && !handled {
+		return data, redirect, handled, err
+	}
+	observed := err
+	if !handled {
+		observed = cmp.Or(err, errRetryDeclined)
+	}
+	if a.encoded != nil && a.err() == nil {
+		observed = a.encoded.err // The response was complete if only the decoder failed.
+	} else if err != nil {
+		observed = a.cause(err)
+	}
+	finish(a.received, observed)
+	return data, redirect, handled, err
+}
+
+// encodedBody keeps the error of the connection apart from the one of the decoder.
+type encodedBody struct {
+	io.ReadCloser
+
+	err error
+}
+
+func (b *encodedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
+}
+
 // do releases the host slot before following a redirect or finishing the attempt.
 func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, redirect *http.Response, handled bool, err error) {
 	req := a.req
@@ -598,6 +658,10 @@ func (t *DirectHTTP1Transport) doHTTP1(a *directAttempt, key hostKey, body []byt
 		if err == nil && a.raw {
 			data, err = readIdentityBody(ctx, resp)
 		} else if err == nil {
+			if a.observer != nil && resp.Body != http.NoBody && resp.Header.Get(ContentEncodingHeader) != "" {
+				a.encoded = &encodedBody{ReadCloser: resp.Body}
+				resp.Body = a.encoded
+			}
 			data, err = readResponseBody(ctx, resp)
 		}
 		if err != nil {
@@ -701,6 +765,8 @@ func (a *directAttempt) replayable() bool {
 	}
 	return req.Method != http.MethodPost || req.Header["Idempotency-Key"] != nil || req.Header["X-Idempotency-Key"] != nil
 }
+
+var errInvalidHeader = errors.New("httpclient: the observer added an invalid header")
 
 var errRetryDeclined = errors.New("httpclient: the attempt tracer declined a retry")
 

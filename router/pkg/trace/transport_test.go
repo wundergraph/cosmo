@@ -2,6 +2,7 @@ package trace
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -336,6 +337,30 @@ func TestTransportCreatesTheSameSpansAsOtelhttp(t *testing.T) {
 				return NewTransport(base, TransportConfig{TracerProvider: provider, Propagators: propagation.TraceContext{}})
 			})
 			assert.Equal(t, want, got)
+
+			if name == "no response" || name == "missing body" || name == "no body" {
+				return // Only a round tripper can break its contract.
+			}
+			got = run(func(base http.RoundTripper, provider trace.TracerProvider) http.RoundTripper {
+				observer := NewAttemptObserver(TransportConfig{TracerProvider: provider, Propagators: propagation.TraceContext{}})
+				return roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					sent, finish := observer.StartAttempt(r)
+					res, err := base.RoundTrip(sent) //nolint:bodyclose // The body is replaced by one in memory.
+					if err != nil {
+						finish(nil, err)
+						return nil, err
+					}
+					body, err := io.ReadAll(res.Body)
+					finish(res, err)
+					res.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), errorReader{err}))
+					return res, nil
+				})
+			})
+			assert.Equal(t, want, got)
 		})
 	}
 }
+
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, cmp.Or(r.err, io.EOF) }

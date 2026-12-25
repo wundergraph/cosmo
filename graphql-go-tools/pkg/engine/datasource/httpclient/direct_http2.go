@@ -248,6 +248,7 @@ func (t *DirectHTTP1Transport) sendHTTP2(a *directAttempt, key hostKey, body []b
 		encoding := resp.Header.Get(ContentEncodingHeader)
 		if !a.raw && len(data) > 0 && (encoding == EncodingGzip || encoding == EncodingDeflate) {
 			resp.Body = io.NopCloser(bytes.NewReader(data))
+			a.encoded = &encodedBody{ReadCloser: resp.Body}
 			decoded, err := readResponseBody(a.ctx, resp)
 			resp.Body = http.NoBody
 			if pooled != nil {

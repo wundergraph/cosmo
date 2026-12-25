@@ -169,18 +169,6 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		{"disabled", "*", "", func(s *graphServer, _ *TransportOptions) {
 			s.engineExecutionConfiguration.EnableDirectHTTP1Subgraphs = false
 		}},
-		{"OTLP metrics", "*", "telemetry.metrics.otlp.enabled", func(s *graphServer, o *TransportOptions) {
-			o.MetricStore = &spyMetricStore{}
-			s.metricConfig.OpenTelemetry.Enabled = true
-			s.metricConfig.Prometheus.Enabled = true
-		}},
-		{"Prometheus metrics", "*", "telemetry.metrics.prometheus.enabled", func(s *graphServer, o *TransportOptions) {
-			o.MetricStore = &spyMetricStore{}
-			s.metricConfig.Prometheus.Enabled = true
-		}},
-		{"custom metrics", "*", "custom metric store", func(_ *graphServer, o *TransportOptions) { o.MetricStore = &spyMetricStore{} }},
-		{"tracing", "*", "telemetry.tracing.enabled", func(s *graphServer, _ *TransportOptions) { s.traceConfig.Enabled = true }},
-		{"propagator", "*", "telemetry.tracing.propagation", func(_ *graphServer, o *TransportOptions) { o.TracePropagators = propagation.TraceContext{} }},
 		{"OTLP connection statistics", "all", "telemetry.metrics.otlp.connection_stats", func(s *graphServer, o *TransportOptions) {
 			o.EnableTraceClient = true
 			s.metricConfig.OpenTelemetry.ConnectionStats = true
@@ -237,29 +225,37 @@ func TestDirectHTTP1Selection(t *testing.T) {
 			}
 		})
 	}
-	t.Run("subgraph access logging", func(t *testing.T) {
-		s, opts := directTestServer(t)
-		core, logs := observer.New(zap.DebugLevel)
-		opts.Logger = zap.New(core)
-		require.Len(t, s.directSubgraphTransports(opts, true), 1)
-		require.True(t, opts.directNeedsMiddleware)
-		requireDirectFallbackLog(t, logs, "*", "access_logs.subgraphs.enabled")
-	})
-	t.Run("global propagation", func(t *testing.T) {
-		// The initial global propagator delegates to the first one installed.
-		before := otel.GetTextMapPropagator()
-		if len(before.Fields()) == 0 {
+}
+
+func TestDirectHTTP1StaysWithTelemetry(t *testing.T) {
+	// The initial global propagator delegates to the first one installed.
+	before := otel.GetTextMapPropagator()
+	if len(before.Fields()) == 0 {
+		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator())
+	}
+	t.Cleanup(func() { otel.SetTextMapPropagator(before) })
+	for _, tc := range []struct {
+		name     string
+		logging  bool
+		observed bool
+		change   func(*graphServer, *TransportOptions)
+	}{
+		{"no telemetry", false, false, func(*graphServer, *TransportOptions) {}},
+		{"metrics", false, true, func(_ *graphServer, o *TransportOptions) { o.MetricStore = &spyMetricStore{} }},
+		{"tracing", false, true, func(s *graphServer, _ *TransportOptions) { s.traceConfig.Enabled = true }},
+		{"propagator", false, true, func(_ *graphServer, o *TransportOptions) { o.TracePropagators = propagation.TraceContext{} }},
+		{"subgraph access logging", true, true, func(*graphServer, *TransportOptions) {}},
+		{"global propagator", false, true, func(*graphServer, *TransportOptions) { otel.SetTextMapPropagator(propagation.Baggage{}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, opts := directTestServer(t)
 			otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator())
-		}
-		t.Cleanup(func() { otel.SetTextMapPropagator(before) })
-		otel.SetTextMapPropagator(propagation.Baggage{})
-		s, opts := directTestServer(t)
-		core, logs := observer.New(zap.DebugLevel)
-		opts.Logger = zap.New(core)
-		require.Len(t, s.directSubgraphTransports(opts, false), 1)
-		require.True(t, opts.directNeedsMiddleware)
-		requireDirectFallbackLog(t, logs, "*", "global trace propagator")
-	})
+			tc.change(s, opts)
+			opts.directTransports = s.directSubgraphTransports(opts, tc.logging)
+			require.Implements(t, (*httpclient.DirectHTTP1Doer)(nil), NewTransport(opts).RoundTripper(s.baseTransport))
+			require.Equal(t, tc.observed, opts.directNeedsObserver)
+		})
+	}
 }
 
 func TestDirectHTTP1RouterWideFallbackAfterTransportFallback(t *testing.T) {
@@ -270,13 +266,15 @@ func TestDirectHTTP1RouterWideFallbackAfterTransportFallback(t *testing.T) {
 
 	for range 2 {
 		s.directSubgraphTransports(opts, false)
-		s.directSubgraphTransports(opts, true)
+		withHandler := *opts
+		withHandler.PreHandlers = []TransportPreHandler{nil}
+		s.directSubgraphTransports(&withHandler, false)
 	}
 
 	entries := logs.All()
 	require.Len(t, entries, 2)
 	require.Equal(t, map[string]any{"setting": "traffic_shaping.all.keep_alive_idle_timeout", "subgraph": ""}, entries[0].ContextMap())
-	require.Equal(t, map[string]any{"setting": "access_logs.subgraphs.enabled"}, entries[1].ContextMap())
+	require.Equal(t, map[string]any{"setting": "module origin handlers"}, entries[1].ContextMap())
 }
 
 func TestDirectHTTP1PerSubgraph(t *testing.T) {
