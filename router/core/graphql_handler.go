@@ -545,7 +545,6 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer h.engineStats.ConnectionsDec()
 		}
 
-		admission.Release(r.Context())
 		_, err := h.executor.Resolver.ResolveGraphQLDeferResponse(resolveCtx, p.Response, writer)
 		reqCtx.dataSourceNames = getSubgraphNames(p.Response.Response.DataSources)
 

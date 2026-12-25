@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/wundergraph/cosmo/router/internal/admission"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
@@ -88,6 +89,9 @@ func (f *HttpDeferWriter) Flush(final bool) (err error) {
 
 	// Flush before closing the writer to ensure all data is sent
 	f.flusher.Flush()
+
+	// The deferred parts mostly wait for subgraphs.
+	admission.Release(f.ctx)
 
 	return nil
 }

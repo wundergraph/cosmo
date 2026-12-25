@@ -2,8 +2,10 @@ package admission
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"runtime/metrics"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -129,6 +131,7 @@ func TestLongResponsesAndWebSocketsHoldNoPlace(t *testing.T) {
 		upgraded := serve(t.Context(), func(next http.Handler) http.Handler {
 			h := l.Handler(next)
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Header.Set("Connection", "Upgrade")
 				r.Header.Set("Upgrade", "websocket")
 				h.ServeHTTP(w, r)
 			})
@@ -150,10 +153,53 @@ func TestAPanicGivesThePlaceBack(t *testing.T) {
 	require.Equal(t, state{Limit: 1}, l.state())
 }
 
-func TestProcessorWaitIsZeroWithoutWaits(t *testing.T) {
-	wait := processorWait()
-	wait()
-	require.Zero(t, wait())
+func TestAverageWaitCountsOnlyNewWaits(t *testing.T) {
+	h := &metrics.Float64Histogram{
+		Counts:  []uint64{0, 30, 10, 0},
+		Buckets: []float64{math.Inf(-1), 0, 0.002, 0.004, math.Inf(1)},
+	}
+	seen := make([]uint64, 4)
+	require.Equal(t, 1500*time.Microsecond, averageWait(h, seen))
+	require.Equal(t, time.Duration(0), averageWait(h, seen))
+	// One wait of 3 ms in a time without others.
+	h.Counts[2]++
+	require.Equal(t, 300*time.Microsecond, averageWait(h, seen))
+	h.Counts[3] += 10
+	require.Equal(t, 4*time.Millisecond, averageWait(h, seen))
+	require.Equal(t, []uint64{0, 30, 11, 10}, seen)
+}
+
+func TestNoRequestWaitsLongerThanTheMaximum(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var wait fakeWait
+		wait.set(2 * targetWait)
+		l := newLimiter(1, 1, wait.average)
+		finish := serve(t.Context(), l.Handler, 3, nil)
+		time.Sleep(maxQueueTime - interval)
+		synctest.Wait()
+		require.Equal(t, state{Running: 1, Waiting: 2, Limit: 1}, l.state())
+		time.Sleep(interval)
+		synctest.Wait()
+		require.Equal(t, state{Running: 3, Limit: 1}, l.state())
+		finish()
+		require.Equal(t, state{Limit: 1}, l.state())
+		time.Sleep(2 * quietIntervals * interval)
+	})
+}
+
+func TestTheLimitStaysWhileMoreRequestsThanAtTheStartRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var wait fakeWait
+		l := newLimiter(2, 4, wait.average)
+		finish := serve(t.Context(), l.Handler, 20, nil)
+		time.Sleep(10 * quietIntervals * interval)
+		synctest.Wait()
+		require.Equal(t, state{Running: 20, Limit: 32}, l.state())
+		finish()
+		time.Sleep(2 * quietIntervals * interval)
+		synctest.Wait()
+		require.Equal(t, state{Limit: 4}, l.state())
+	})
 }
 
 func TestTheDurationOfARequestContainsItsWait(t *testing.T) {

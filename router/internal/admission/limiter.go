@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
@@ -21,9 +22,12 @@ const (
 	targetWait = 500 * time.Microsecond
 	// quietIntervals is how long the limit is watched after the last request had to wait.
 	quietIntervals = 100
-	// minSamples is the number of waits that make an average. The runtime records every eighth wait,
-	// so there are fewer only if the processors are idle.
+	// minSamples is the number of waits that an average has at least. Missing ones count as zero,
+	// so a few short waits don't lower the limit, but a few long ones do.
 	minSamples = 10
+	// maxQueueTime is how long a request waits at most. The running requests may wait for this one,
+	// for example if a subgraph calls the router.
+	maxQueueTime = time.Second
 )
 
 // Limiter lets requests wait before they start while the running ones already use all processors.
@@ -40,7 +44,7 @@ type Limiter struct {
 	mu       sync.Mutex
 	limit    float64
 	running  int
-	waiting  list.List // of chan struct{}, in the order of arrival
+	waiting  list.List // of waiter, in the order of arrival
 	watching bool
 }
 
@@ -51,6 +55,11 @@ func NewLimiter() *Limiter {
 
 func newLimiter(lowest, start float64, wait func() time.Duration) *Limiter {
 	return &Limiter{lowest: lowest, start: start, limit: start, wait: wait}
+}
+
+type waiter struct {
+	arrival  time.Time
+	admitted chan struct{}
 }
 
 type placeKey struct{}
@@ -69,14 +78,16 @@ func (p *place) release() {
 func (l *Limiter) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A WebSocket stays open, and mostly waits.
-		if r.Header.Get("Upgrade") != "" {
+		if websocket.IsWebSocketUpgrade(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		arrival := time.Now()
 		waited, ok := l.enter(r.Context())
 		if !ok {
-			return // The client is gone.
+			// Mostly the client is gone and doesn't see it, but it can also be a timeout of a module.
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
 		}
 		p := &place{limiter: l}
 		defer p.release()
@@ -105,7 +116,7 @@ func Release(ctx context.Context) {
 	}
 }
 
-// enter returns false if the client is gone.
+// enter returns false if the context ended before the request could start.
 func (l *Limiter) enter(ctx context.Context) (waited, ok bool) {
 	l.mu.Lock()
 	if l.waiting.Len() == 0 && l.running < int(l.limit) {
@@ -114,7 +125,7 @@ func (l *Limiter) enter(ctx context.Context) (waited, ok bool) {
 		return false, true
 	}
 	admitted := make(chan struct{})
-	e := l.waiting.PushBack(admitted)
+	e := l.waiting.PushBack(waiter{time.Now(), admitted})
 	if !l.watching {
 		l.watching = true
 		go l.watch()
@@ -147,20 +158,25 @@ func (l *Limiter) leave() {
 
 // admit must be called with the lock.
 func (l *Limiter) admit() {
-	for l.waiting.Len() > 0 && l.running < int(l.limit) {
+	for l.waiting.Len() > 0 {
+		next := l.waiting.Front().Value.(waiter)
+		if l.running >= int(l.limit) && time.Since(next.arrival) < maxQueueTime {
+			return
+		}
 		l.running++
-		close(l.waiting.Remove(l.waiting.Front()).(chan struct{}))
+		l.waiting.Remove(l.waiting.Front())
+		close(next.admitted)
 	}
 }
 
-// watch changes the limit until no request had to wait for some time.
+// watch changes the limit until fewer requests than the start limit run for some time.
 func (l *Limiter) watch() {
 	l.wait() // The waits until now don't count.
 	for quiet := 0; quiet < quietIntervals; quiet++ {
 		time.Sleep(interval)
 		wait := l.wait()
 		l.mu.Lock()
-		if l.waiting.Len() > 0 {
+		if l.waiting.Len() > 0 || l.running > int(l.start) {
 			quiet = 0
 		}
 		l.adjust(wait)
@@ -191,7 +207,7 @@ func (l *Limiter) adjust(wait time.Duration) {
 }
 
 // processorWait returns a function for the average time that goroutines waited for a processor
-// since its last call. It is zero if the processors are idle.
+// since its last call.
 func processorWait() func() time.Duration {
 	samples := []metrics.Sample{{Name: "/sched/latencies:seconds"}}
 	var seen []uint64
@@ -201,27 +217,29 @@ func processorWait() func() time.Duration {
 		if seen == nil {
 			seen = make([]uint64, len(h.Counts))
 		}
-		var sum float64
-		var count uint64
-		for i, total := range h.Counts {
-			n := total - seen[i]
-			seen[i] = total
-			if n == 0 {
-				continue
-			}
-			from, to := h.Buckets[i], h.Buckets[i+1]
-			if math.IsInf(from, -1) {
-				from = 0
-			}
-			if math.IsInf(to, 1) {
-				to = from
-			}
-			sum += float64(n) * (from + to) / 2
-			count += n
-		}
-		if count < minSamples {
-			return 0
-		}
-		return time.Duration(sum / float64(count) * float64(time.Second))
+		return averageWait(h, seen)
 	}
+}
+
+// averageWait returns the average of the waits that are not in seen, and adds them to it.
+func averageWait(h *metrics.Float64Histogram, seen []uint64) time.Duration {
+	var sum float64
+	var count uint64
+	for i, total := range h.Counts {
+		n := total - seen[i]
+		seen[i] = total
+		if n == 0 {
+			continue
+		}
+		from, to := h.Buckets[i], h.Buckets[i+1]
+		if math.IsInf(from, -1) {
+			from = 0
+		}
+		if math.IsInf(to, 1) {
+			to = from
+		}
+		sum += float64(n) * (from + to) / 2
+		count += n
+	}
+	return time.Duration(sum / float64(max(count, minSamples)) * float64(time.Second))
 }

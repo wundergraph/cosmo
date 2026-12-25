@@ -571,7 +571,7 @@
       "RequestHeaderReadTimeout": 5000000000,
       "IdleTimeout": 90000000000,
       "WriteTimeout": 120000000000,
-      "AdaptiveConcurrency": true
+      "AdaptiveConcurrency": false
     },
     "Subgraphs": {
       "products": {
