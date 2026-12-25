@@ -8,8 +8,9 @@ import (
 )
 
 type concurrentArena struct {
-	mtx sync.Mutex
-	a   Arena
+	mtx  sync.Mutex
+	a    Arena
+	held held
 }
 
 // NewConcurrentArena returns an arena that is safe to be accessed concurrently
@@ -32,20 +33,20 @@ func (a *concurrentArena) Alloc(size, alignment uintptr) unsafe.Pointer {
 func (a *concurrentArena) Reset() {
 	a.mtx.Lock()
 	defer a.mtx.Unlock()
-	if a.a == nil {
-		return
+	if a.a != nil {
+		a.a.Reset()
 	}
-	a.a.Reset()
+	a.held.release()
 }
 
 // Release satisfies the Arena interface.
 func (a *concurrentArena) Release() {
 	a.mtx.Lock()
 	defer a.mtx.Unlock()
-	if a.a == nil {
-		return
+	if a.a != nil {
+		a.a.Release()
 	}
-	a.a.Release()
+	a.held.release()
 }
 
 // Len returns the total number of bytes currently allocated in the arena.
@@ -77,4 +78,11 @@ func (a *concurrentArena) Peak() int {
 		return 0
 	}
 	return a.a.Peak()
+}
+
+// Hold satisfies the Holder interface.
+func (a *concurrentArena) Hold(h Held) {
+	a.mtx.Lock()
+	defer a.mtx.Unlock()
+	a.held.add(h)
 }

@@ -370,23 +370,23 @@ func NewLoader(options ResolverOptions, allowedExtensionFields map[string]struct
 // tree belongs to the resolvable. Deferred groups share a DataBuffer across
 // renders and manage their loaders separately.
 func (r *Resolver) loadResponse(resolvable *Resolvable, response *GraphQLResponse) error {
-	_, err := r.loadResponseData(resolvable, response, nil, false)
+	err := r.loadResponseData(resolvable, response, nil, false)
 	return err
 }
 
 // loadDeferResponse also loads the deferred groups that belong to the initial response,
 // a mutation runs them between its root fetches.
 func (r *Resolver) loadDeferResponse(resolvable *Resolvable, response *GraphQLDeferResponse) error {
-	_, err := r.loadResponseData(resolvable, response.Response, response, false)
+	err := r.loadResponseData(resolvable, response.Response, response, false)
 	return err
 }
 
-// When retainBody is set the caller must keep the returned snapshot reachable
-// through Resolve, which also releases any decoder borrowed for the render.
-func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLResponse, deferred *GraphQLDeferResponse, retainBody bool) ([]byte, error) {
+// When retainBody is set, values refer to bodies that the arena holds. The caller must
+// not use them after its release. Resolve releases any decoder borrowed for the render.
+func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLResponse, deferred *GraphQLDeferResponse, retainBody bool) error {
 	if resolvable.rows.plan != nil {
 		// A reload can merge into the old tree. Detach any pending
-		// arrays before dropping their decoder and private snapshot.
+		// arrays before dropping their decoder.
 		resolvable.data = astjson.DeepCopy(resolvable.astjsonArena, resolvable.data)
 		resolvable.errors = astjson.DeepCopy(resolvable.astjsonArena, resolvable.errors)
 		resolvable.rows.release()
@@ -410,13 +410,13 @@ func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLRes
 		err = loader.LoadGraphQLResponseData(resolvable.ctx, response)
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	resolvable.data = loader.dataBuffer.Get()
 	resolvable.subgraphExtensions = loader.subgraphExtensions
 	resolvable.skipValueCompletion = loader.skipValueCompletion
 	resolvable.responseBytes = loader.responseBytes
-	if loader.rows.plan != nil && len(loader.responseBody) >= 64<<10 {
+	if loader.rows.plan != nil && loader.rowsBody != 0 {
 		resolvable.rows = loader.rows
 		loader.rows = rowProjection{}
 	}
@@ -427,7 +427,7 @@ func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLRes
 	} else if loader.errors != nil {
 		resolvable.errors.AppendArrayItems(resolvable.astjsonArena, loader.errors)
 	}
-	return loader.responseBody, nil
+	return nil
 }
 
 // Keep the workers with their loader. sync.Pool lets parallel requests
@@ -676,7 +676,6 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 		return nil, err
 	}
 
-	var body []byte
 	loadedWhileCancelled := false
 	if !ctx.ExecutionOptions.SkipLoader {
 		// Pre-fetch field authorization only matters when fetches actually run. When the loader is
@@ -686,7 +685,7 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 			r.resolveArenaPool.Release(resolveArena)
 			return nil, err
 		}
-		body, err = r.loadResponseData(resolvable, response, nil, true)
+		err = r.loadResponseData(resolvable, response, nil, true)
 		// A data source may report a cancel as an error body and no error (gRPC),
 		// so only the leader's ctx tells whether the loaded data is the followers' too.
 		loadedWhileCancelled = ctx.ctx.Err() != nil
@@ -706,8 +705,6 @@ func (r *Resolver) ArenaResolveGraphQLResponse(ctx *Context, response *GraphQLRe
 
 	responseResolveStart := time.Now()
 	err = resolvable.ResolveResponse(ctx.ctx, response, buf)
-	// The GC cannot see byte references stored inside the JSON arena.
-	runtime.KeepAlive(body)
 	resp.ResponseResolveStartTime = responseResolveStart
 	resp.ResponseResolveDuration = time.Since(responseResolveStart)
 	if err != nil {

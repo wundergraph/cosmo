@@ -212,6 +212,7 @@ type result struct {
 	// opted in at load time until this fetch's errors have been merged.
 	loaderHookContext context.Context
 	directHooks       DirectLoaderHooks
+	statusOnly        bool // Decided before the load, because only then the body can be reused.
 	directStart       time.Time
 
 	httpResponseContext *httpclient.ResponseContext
@@ -272,29 +273,51 @@ func (r *result) parsedResponse(l *Loader) (*astjson.Value, error) {
 		return r.multi.response, nil
 	}
 	if r.parsed == nil {
-		// Skip a second full-size copy for a large private snapshot. The
-		// loader hands the GC root to the renderer before returning to the pool.
-		var parsed *astjson.Value
-		var err error
-		if l.retainBody && r.privateBody && l.responseBody == nil && len(r.out) > 32<<10 {
-			if l.rows.plan != nil && len(r.out) >= 64<<10 {
-				parsed, err = l.rows.parse(l.jsonArena, r.out)
-			} else {
-				parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
-			}
-			if err == nil {
-				l.responseBody = r.out
-			}
-		} else {
-			parsed, err = astjson.ParseBytesWithArena(l.jsonArena, r.out)
-		}
+		parsed, err := l.parseBody(r)
 		if err != nil {
 			return nil, err
 		}
-		l.countResponseBytes(len(r.out))
 		r.parsed = parsed
 	}
 	return r.parsed, nil
+}
+
+// parseBody parses a private body in place. The arena keeps it alive for as long as its values.
+func (l *Loader) parseBody(r *result) (parsed *astjson.Value, err error) {
+	holder, ok := l.jsonArena.(arena.Holder)
+	if l.retainBody && r.privateBody && ok {
+		holder.Hold(r.heldBody())
+		if l.rows.plan != nil && l.rowsBody == 0 && len(r.out) >= 64<<10 {
+			parsed, err = l.rows.parse(l.jsonArena, r.out)
+			if err == nil {
+				l.rowsBody = len(r.out)
+			}
+		} else {
+			parsed, err = astjson.ParseBytesWithArenaNoCopy(l.jsonArena, r.out)
+		}
+	} else {
+		parsed, err = astjson.ParseBytesWithArena(l.jsonArena, r.out)
+	}
+	if err == nil {
+		l.countResponseBytes(len(r.out))
+	}
+	return parsed, err
+}
+
+// privateSnapshot is a body that only the GC frees.
+type privateSnapshot []byte
+
+func (privateSnapshot) Release() {}
+
+// heldBody takes the pooled buffer of the body, so that it goes back only once,
+// also when the entries of a multi fetch parse the same body again.
+func (r *result) heldBody() arena.Held {
+	if rc := r.httpResponseContext; rc != nil && rc.Body != nil && len(r.out) > 0 && len(rc.Body.Data) > 0 && &rc.Body.Data[0] == &r.out[0] {
+		body := rc.Body
+		rc.Body = nil
+		return body
+	}
+	return privateSnapshot(r.out)
 }
 
 // responseErrors returns the subgraph errors to merge for this result: a multi
@@ -377,10 +400,10 @@ type Loader struct {
 	responseBytes       int
 	rows                rowProjection
 
-	// Single-pass renders can keep one private body alive until the tree
+	// Single-pass renders can keep private bodies alive until the tree
 	// has been serialized. Other users need self-contained arena values.
-	retainBody   bool
-	responseBody []byte
+	retainBody bool
+	rowsBody   int // Size of the body that rows decodes.
 
 	// Apollo compatibility flags — copied from ResolvableOptions in NewLoader.
 	// Replaces reading l.resolvable.options at fetch time.
@@ -454,7 +477,7 @@ func (l *Loader) Free() {
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
 	l.responseBytes = 0
-	l.responseBody = nil
+	l.rowsBody = 0
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -470,7 +493,7 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
 	l.responseBytes = 0
-	l.responseBody = nil
+	l.rowsBody = 0
 	l.subgraphErrors = nil
 	l.ctx = ctx
 	l.info = responseInfo
@@ -1060,7 +1083,7 @@ func (l *Loader) callOnFinished(res *result) {
 	if res.directHooks != nil {
 		res.directHooks.OnDirectFinished(res.loaderHookContext, res.ds, res.statusCode, time.Since(res.directStart), res.subgraphError)
 	} else if l.ctx.LoaderHooks != nil && res.loaderHookContext != nil {
-		if h, ok := l.ctx.LoaderHooks.(StatusLoaderHooks); ok && !h.RequiresResponseInfo() && l.canSkipResponseInfo() {
+		if h, ok := l.ctx.LoaderHooks.(StatusLoaderHooks); ok && (res.statusOnly || !h.RequiresResponseInfo() && l.canSkipResponseInfo()) {
 			h.OnFinishedStatus(res.loaderHookContext, res.ds, res.statusCode, res.subgraphError)
 			return
 		}
@@ -3417,16 +3440,24 @@ func (l *Loader) executeSourceLoad(ctx context.Context, fetchItem *FetchItem, so
 		}
 	}
 	requestCtx, responseContext := httpclient.InjectResponseContext(requestCtx)
+	// Hooks that get the response can keep its body after the request.
+	reuseBody := l.retainBody && l.canSkipResponseInfo()
 
 	if hooks := l.ctx.LoaderHooks; hooks != nil {
 		if direct, ok := hooks.(DirectLoaderHooks); ok && direct.DirectMetricsOnly() && l.canSkipResponseInfo() {
 			res.directHooks = direct
 			res.directStart = time.Now()
-		} else if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {
-			requestCtx = hookCtx
+		} else {
+			status, ok := hooks.(StatusLoaderHooks)
+			res.statusOnly = ok && !status.RequiresResponseInfo() && l.canSkipResponseInfo()
+			reuseBody = reuseBody && res.statusOnly
+			if hookCtx := hooks.OnLoad(requestCtx, res.ds); hookCtx != nil {
+				requestCtx = hookCtx
+			}
 		}
 		res.loaderHookContext = requestCtx
 	}
+	responseContext.PoolBody = reuseBody
 	res.err = l.loadByContext(requestCtx, source, fetchItem, input, res)
 	res.statusCode = responseContext.StatusCode
 	res.httpResponseContext = responseContext

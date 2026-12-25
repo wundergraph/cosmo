@@ -78,6 +78,11 @@ type ResponseContext struct {
 	StatusCode int
 	Request    *http.Request
 	Response   *http.Response
+
+	// PoolBody lets the client read an identity encoded response into a pooled buffer.
+	// The caller releases Body when nothing refers to the response any more, or leaves it to the GC.
+	PoolBody bool
+	Body     *Body
 }
 
 func InjectResponseContext(ctx context.Context) (context.Context, *ResponseContext) {
@@ -126,8 +131,7 @@ func redactHeaders(headers http.Header) http.Header {
 	return redactedHeaders
 }
 
-func readBody(r io.Reader, hint int) ([]byte, error) {
-	buf := make([]byte, 0, hint)
+func readBody(r io.Reader, buf []byte) ([]byte, error) {
 	for {
 		n, err := r.Read(buf[len(buf):cap(buf)])
 		buf = buf[:len(buf)+n]
@@ -158,6 +162,10 @@ type gzipDecoder struct {
 var gzipDecoders = sync.Pool{New: func() any { return new(gzipDecoder) }}
 
 func readResponseBody(ctx context.Context, res *http.Response) ([]byte, error) {
+	rc := GetResponseContext(ctx)
+	if rc != nil {
+		rc.Body = nil // It can hold an earlier response of the same context.
+	}
 	if res.Body == http.NoBody {
 		return []byte{}, nil
 	}
@@ -201,16 +209,29 @@ func readResponseBody(ctx context.Context, res *http.Response) ([]byte, error) {
 			// the initial allocation above 1 MiB. Grow as bytes arrive.
 			hint = int(min(res.ContentLength, int64(max(hint, 1<<20))))
 		}
-		data, err := readBody(res.Body, hint)
+		var pooled *Body
+		var buf []byte
+		if rc != nil && rc.PoolBody {
+			pooled = acquireBody(hint)
+			buf = pooled.Data
+		} else {
+			buf = make([]byte, 0, hint)
+		}
+		data, err := readBody(res.Body, buf)
 		if err == nil && int64(len(data)) < res.ContentLength {
 			return nil, io.ErrUnexpectedEOF
+		}
+		if err == nil && pooled != nil {
+			pooled.Data, rc.Body = data, pooled
+			// The rest of the buffer can have bytes of another response.
+			data = slices.Clip(data)
 		}
 		return data, err
 	}
 }
 
 func readDecoded(reader io.ReadCloser, hint int) ([]byte, error) {
-	data, err := readBody(reader, hint)
+	data, err := readBody(reader, make([]byte, 0, hint))
 	return finishBody(data, err, reader.Close())
 }
 
