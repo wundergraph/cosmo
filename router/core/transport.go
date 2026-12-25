@@ -427,7 +427,7 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 			span := otrace.SpanFromContext(r.Context())
 			reqContext := getRequestContext(r.Context())
 
-			var attributes []attribute.KeyValue
+			attributes := make([]attribute.KeyValue, 0, 2+len(reqContext.telemetry.traceAttrs))
 
 			subgraph := reqContext.ActiveSubgraph(r)
 			if subgraph != nil {

@@ -60,10 +60,7 @@ func createExporter(log *zap.Logger, exp *ExporterConfig) (sdktrace.SpanExporter
 		if len(exp.HTTPPath) > 0 {
 			opts = append(opts, otlptracehttp.WithURLPath(exp.HTTPPath))
 		}
-		exporter, err = otlptracehttp.New(
-			context.Background(),
-			opts...,
-		)
+		exporter, err = newOTLPExporter(context.Background(), otlptracehttp.NewClient(opts...))
 	case otelconfig.ExporterOTLPGRPC:
 		opts := []otlptracegrpc.Option{
 			// Includes host and port
@@ -81,10 +78,7 @@ func createExporter(log *zap.Logger, exp *ExporterConfig) (sdktrace.SpanExporter
 		if len(exp.HTTPPath) > 0 {
 			log.Warn("Otlptracegrpc exporter doesn't support arbitrary paths", zap.String("path", exp.HTTPPath))
 		}
-		exporter, err = otlptracegrpc.New(
-			context.Background(),
-			opts...,
-		)
+		exporter, err = newOTLPExporter(context.Background(), otlptracegrpc.NewClient(opts...))
 	default:
 		return nil, fmt.Errorf("unknown exporter type: %s", exp.Exporter)
 	}

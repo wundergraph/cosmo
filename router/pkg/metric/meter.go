@@ -370,6 +370,10 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 		if slices.Contains(defaultExcludedOtelKeys, value.Key) {
 			return false
 		}
+		// This runs for every attribute of every measurement.
+		if len(c.Prometheus.ExcludeMetricLabels) == 0 {
+			return true
+		}
 		name := SanitizeName(string(value.Key))
 		for _, re := range c.Prometheus.ExcludeMetricLabels {
 			if re.MatchString(name) {
@@ -480,7 +484,10 @@ func defaultOtlpMetricOptions(ctx context.Context, serviceInstanceID string, c *
 		}
 
 		// Filter out attributes that match the excludeMetricAttributes regexes
-		s.AttributeFilter = attributeFilter
+		if len(c.OpenTelemetry.ExcludeMetricLabels) > 0 {
+			// The SDK hashes all attributes again if there is a filter.
+			s.AttributeFilter = attributeFilter
+		}
 
 		if i.Unit == unitBytes && i.Kind == sdkmetric.InstrumentKindHistogram {
 			s.Aggregation = bytesBucketHistogram
