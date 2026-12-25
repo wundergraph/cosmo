@@ -84,11 +84,13 @@ type hostPool struct {
 type directConn struct {
 	net.Conn
 
-	idleSince time.Time
-	remaining int64
-	reader    *bufio.Reader
-	writer    *bufio.Writer
-	ready     chan bool
+	idleSince  time.Time
+	remaining  int64
+	reader     *bufio.Reader
+	writer     *bufio.Writer
+	ready      chan bool
+	idleProbe  func() bool
+	watchTimer *time.Timer
 }
 
 // A direct request is written completely before the response is read. The socket
@@ -140,7 +142,7 @@ func (t *DirectHTTP1Transport) CloseIdleConnections() {
 	t.mu.Lock()
 	for _, p := range t.hosts {
 		for _, c := range p.idle {
-			_ = c.Close()
+			c.closeIdle()
 		}
 		t.idle -= len(p.idle)
 		p.idle = nil
@@ -195,8 +197,18 @@ func (t *DirectHTTP1Transport) take(p *hostPool, deadline time.Time) *directConn
 	p.idle = slices.Delete(p.idle, i, i+1)
 	t.idle--
 	t.mu.Unlock()
+	// A recently returned TCP socket may still be waiting for its watcher.
+	if c.watchTimer != nil && c.watchTimer.Stop() {
+		if time.Since(c.idleSince) < t.cfg.IdleConnTimeout && c.idleProbe() && c.SetDeadline(deadline) == nil {
+			return c
+		}
+		_ = c.Close()
+		return nil
+	}
 	// Interrupt the watcher and wait for it to leave the buffered reader.
-	if c.SetReadDeadline(time.Now()) == nil && <-c.ready && c.SetDeadline(deadline) == nil {
+	// A timer can fire before its reader runs. Check a TCP socket once
+	// more in case the interrupt arrived before the read could begin.
+	if c.SetReadDeadline(time.Now()) == nil && <-c.ready && time.Since(c.idleSince) < t.cfg.IdleConnTimeout && (c.idleProbe == nil || c.idleProbe()) && c.SetDeadline(deadline) == nil {
 		return c
 	}
 	_ = c.Close()
@@ -207,7 +219,7 @@ func (t *DirectHTTP1Transport) put(p *hostPool, c *directConn) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	c.idleSince = time.Now()
-	if t.cfg.MaxIdleConns < 0 || len(p.idle) >= t.cfg.MaxIdleConnsPerHost || c.SetDeadline(c.idleSince.Add(t.cfg.IdleConnTimeout)) != nil {
+	if t.cfg.MaxIdleConns < 0 || len(p.idle) >= t.cfg.MaxIdleConnsPerHost || (c.idleProbe == nil && c.SetDeadline(c.idleSince.Add(t.cfg.IdleConnTimeout)) != nil) {
 		_ = c.Close()
 		return
 	}
@@ -216,7 +228,30 @@ func (t *DirectHTTP1Transport) put(p *hostPool, c *directConn) {
 	}
 	p.idle = append(p.idle, c)
 	t.idle++
-	go t.watch(p, c)
+	if c.idleProbe == nil {
+		go t.watch(p, c)
+		return
+	}
+	// take checks the connection, so the watcher only has to close those that nobody uses.
+	// Starting it for each request costs more than the check.
+	const watchDelay = time.Second
+	delay := min(t.cfg.IdleConnTimeout, watchDelay)
+	if c.watchTimer == nil {
+		c.watchTimer = time.AfterFunc(delay, func() {
+			// A borrower may already have interrupted the watcher. Set an
+			// idle deadline only while the connection is still in the pool.
+			t.mu.Lock()
+			if slices.Contains(p.idle, c) {
+				if err := c.SetReadDeadline(c.idleSince.Add(t.cfg.IdleConnTimeout)); err != nil {
+					_ = c.Close()
+				}
+			}
+			t.mu.Unlock()
+			t.watch(p, c)
+		})
+	} else {
+		c.watchTimer.Reset(delay)
+	}
 }
 
 // closeOldestIdle must be called with t.mu.
@@ -227,10 +262,17 @@ func (t *DirectHTTP1Transport) closeOldestIdle() {
 			oldest = p
 		}
 	}
-	_ = oldest.idle[0].Close()
+	oldest.idle[0].closeIdle()
 	oldest.idle = slices.Delete(oldest.idle, 0, 1)
 	t.idle--
 	t.prune(oldest)
+}
+
+func (c *directConn) closeIdle() {
+	if c.watchTimer != nil {
+		c.watchTimer.Stop()
+	}
+	_ = c.Close()
 }
 
 func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
@@ -614,7 +656,7 @@ func (a *directAttempt) dial(t *DirectHTTP1Transport, key hostKey) (*directConn,
 		_ = conn.Close()
 		return nil, err
 	}
-	c := &directConn{Conn: conn, writer: bufio.NewWriter(conn), ready: make(chan bool, 1)}
+	c := &directConn{Conn: conn, writer: bufio.NewWriter(conn), ready: make(chan bool, 1), idleProbe: newIdleProbe(conn)}
 	c.reader = bufio.NewReader(c)
 	return c, nil
 }
