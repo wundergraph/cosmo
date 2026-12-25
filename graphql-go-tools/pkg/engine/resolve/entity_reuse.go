@@ -1,6 +1,8 @@
 package resolve
 
 import (
+	"net/http"
+
 	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/go-arena"
 
@@ -135,13 +137,20 @@ func (idx *entityIndex) keep(group map[string]entityFields) {
 	}
 }
 
+// immutableHeaderBuilder supplies a snapshot that stays immutable for the request.
+// Other builders transfer a writable map during preparation as before.
+type immutableHeaderBuilder interface {
+	ImmutableHeadersForSubgraph(name string) (http.Header, uint64)
+}
+
 type entityFetchState struct {
-	dependency *entityDependency
-	plan       *EntityReusePlan
-	headerHash uint64
-	variables  map[string]string
-	misses     []entityMiss // One per outgoing representation, in response order.
-	hits       []entityHit
+	immutableHeaders bool
+	dependency       *entityDependency
+	plan             *EntityReusePlan
+	headerHash       uint64
+	variables        map[string]string
+	misses           []entityMiss // One per outgoing representation, in response order.
+	hits             []entityHit
 }
 
 type entityHit struct{ target, data *astjson.Value }
@@ -164,7 +173,12 @@ func (l *Loader) prepareEntityReuse(res, request *result, info *FetchInfo) {
 	// Use the same headers for lookup and load, including merged requests.
 	if request.reuse == nil {
 		request.reuse = l.reuse.new()
-		request.sentHeaders, request.reuse.headerHash = l.ctx.HeadersForSubgraphRequest(request.ds.Name)
+		if builder, ok := l.ctx.SubgraphHeadersBuilder.(immutableHeaderBuilder); ok {
+			request.sentHeaders, request.reuse.headerHash = builder.ImmutableHeadersForSubgraph(request.ds.Name)
+			request.reuse.immutableHeaders = true
+		} else {
+			request.sentHeaders, request.reuse.headerHash = l.ctx.HeadersForSubgraphRequest(request.ds.Name)
+		}
 	}
 	if request != res {
 		res.reuse = l.reuse.new()

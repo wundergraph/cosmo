@@ -349,15 +349,21 @@ func (c *headerBuilder) HashAll() (out uint64) {
 }
 
 func (c *headerBuilder) HeadersForSubgraph(subgraphName string) (http.Header, uint64) {
+	headers, hash := c.ImmutableHeadersForSubgraph(subgraphName)
+	return headers.Clone(), hash
+}
+
+// ImmutableHeadersForSubgraph returns the headers without a copy. Nobody may change them.
+func (c *headerBuilder) ImmutableHeadersForSubgraph(subgraphName string) (http.Header, uint64) {
 	if c.uniform.Header != nil {
 		if (c.trigger != nil && *c.trigger == subgraphName) ||
 			slices.ContainsFunc(c.sources, func(source resolve.DataSourceInfo) bool { return source.Name == subgraphName }) {
-			return c.uniform.Header.Clone(), c.uniform.Hash
+			return c.uniform.Header, c.uniform.Hash
 		}
 		return nil, 0
 	}
 	if header, ok := c.headers[subgraphName]; ok {
-		return header.Header.Clone(), header.Hash
+		return header.Header, header.Hash
 	}
 	return nil, 0
 }
