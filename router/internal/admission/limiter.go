@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -67,33 +68,40 @@ type placeKey struct{}
 // place of a running request.
 type place struct {
 	limiter *Limiter
+	pending *atomic.Int64
 	once    sync.Once
 }
 
 func (p *place) release() {
-	p.once.Do(p.limiter.leave)
+	p.once.Do(func() {
+		p.limiter.leave()
+		p.pending.Add(-1)
+	})
 }
 
-// Handler lets the requests to next wait for a place.
-func (l *Limiter) Handler(next http.Handler) http.Handler {
+// Handler lets the requests to next wait for a place. It counts those that wait or have one in
+// pending, because the limiter is shared by servers that are shut down at different times.
+func (l *Limiter) Handler(pending *atomic.Int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A WebSocket stays open, and mostly waits.
 		if websocket.IsWebSocketUpgrade(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
+		pending.Add(1)
 		arrival := time.Now()
 		waited, ok := l.enter(r.Context())
 		if !ok {
+			pending.Add(-1)
 			// Mostly the client is gone and doesn't see it, but it can also be a timeout of a module.
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		p := &place{limiter: l}
+		p := &place{limiter: l, pending: pending}
 		defer p.release()
 		ctx := context.WithValue(r.Context(), placeKey{}, p)
 		if waited {
-			// The root span starts at this time.
+			// For StartTime. The root span already started before the wait.
 			ctx = otelhttp.ContextWithStartTime(ctx, arrival)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))

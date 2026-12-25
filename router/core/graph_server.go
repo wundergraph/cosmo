@@ -86,6 +86,8 @@ type (
 	// All fields are shared between all feature muxes. On shutdown, all graph instances are shutdown.
 	graphServer struct {
 		*Config
+		// pendingRequests wait for a place of the limiter or have one.
+		pendingRequests         atomic.Int64
 		graphServerCtx          context.Context
 		graphServerCancel       context.CancelFunc
 		routerCtx               context.Context
@@ -430,8 +432,10 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 	 */
 	httpRouter.Group(func(cr chi.Router) {
 		if s.limiter != nil {
-			// A waiting request should hold as little memory as possible, so this comes first.
-			cr.Use(s.limiter.Handler)
+			// Before everything that needs memory for the response or the operation.
+			cr.Use(func(h http.Handler) http.Handler {
+				return s.limiter.Handler(&s.pendingRequests, h)
+			})
 		}
 
 		// We are applying it conditionally because compressing 3MB playground is still slow even with stdlib gzip
@@ -2068,7 +2072,8 @@ func (s *graphServer) wait(ctx context.Context) error {
 	defer timer.Stop()
 
 	for {
-		if s.inFlightOwnedRequests() == 0 {
+		// First the pending ones: they get into a mux before they leave.
+		if s.pendingRequests.Load() == 0 && s.inFlightOwnedRequests() == 0 {
 			return nil
 		}
 		select {

@@ -18,6 +18,10 @@ type state struct {
 	Running, Waiting, Limit int
 }
 
+func (l *Limiter) handler(next http.Handler) http.Handler {
+	return l.Handler(new(atomic.Int64), next)
+}
+
 func (l *Limiter) state() state {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -54,7 +58,7 @@ func TestRequestsWaitOnlyWhileTheProcessorsAreBusy(t *testing.T) {
 		var wait fakeWait
 		wait.set(targetWait)
 		l := newLimiter(2, 4, wait.average)
-		finish := serve(t.Context(), l.Handler, 20, nil)
+		finish := serve(t.Context(), l.handler, 20, nil)
 		require.Equal(t, state{Running: 4, Waiting: 16, Limit: 4}, l.state())
 
 		wait.set(0)
@@ -85,10 +89,10 @@ func TestAWaitingRequestStartsWhenAnotherOneEnds(t *testing.T) {
 		var wait fakeWait
 		wait.set(2 * targetWait)
 		l := newLimiter(1, 1, wait.average)
-		first := serve(t.Context(), l.Handler, 1, nil)
+		first := serve(t.Context(), l.handler, 1, nil)
 		var order []int
-		second := serve(t.Context(), l.Handler, 1, func(context.Context) { order = append(order, 2) })
-		third := serve(t.Context(), l.Handler, 1, func(context.Context) { order = append(order, 3) })
+		second := serve(t.Context(), l.handler, 1, func(context.Context) { order = append(order, 2) })
+		third := serve(t.Context(), l.handler, 1, func(context.Context) { order = append(order, 3) })
 		require.Equal(t, state{Running: 1, Waiting: 2, Limit: 1}, l.state())
 		first()
 		require.Equal(t, []int{2}, order)
@@ -105,10 +109,10 @@ func TestARequestOfAClientThatIsGoneLeavesTheQueue(t *testing.T) {
 		var wait fakeWait
 		wait.set(2 * targetWait)
 		l := newLimiter(1, 1, wait.average)
-		finish := serve(t.Context(), l.Handler, 1, nil)
+		finish := serve(t.Context(), l.handler, 1, nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		served := false
-		serve(ctx, l.Handler, 1, func(context.Context) { served = true })
+		serve(ctx, l.handler, 1, func(context.Context) { served = true })
 		require.Equal(t, state{Running: 1, Waiting: 1, Limit: 1}, l.state())
 		cancel()
 		synctest.Wait()
@@ -125,11 +129,11 @@ func TestLongResponsesAndWebSocketsHoldNoPlace(t *testing.T) {
 		var wait fakeWait
 		wait.set(2 * targetWait)
 		l := newLimiter(1, 1, wait.average)
-		finish := serve(t.Context(), l.Handler, 3, Release)
+		finish := serve(t.Context(), l.handler, 3, Release)
 		require.Equal(t, state{Limit: 1}, l.state())
 
 		upgraded := serve(t.Context(), func(next http.Handler) http.Handler {
-			h := l.Handler(next)
+			h := l.Handler(new(atomic.Int64), next)
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				r.Header.Set("Connection", "Upgrade")
 				r.Header.Set("Upgrade", "websocket")
@@ -147,7 +151,7 @@ func TestLongResponsesAndWebSocketsHoldNoPlace(t *testing.T) {
 func TestAPanicGivesThePlaceBack(t *testing.T) {
 	l := newLimiter(1, 1, func() time.Duration { return 0 })
 	require.Panics(t, func() {
-		l.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("test") })).
+		l.Handler(new(atomic.Int64), http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("test") })).
 			ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/graphql", nil))
 	})
 	require.Equal(t, state{Limit: 1}, l.state())
@@ -174,7 +178,7 @@ func TestNoRequestWaitsLongerThanTheMaximum(t *testing.T) {
 		var wait fakeWait
 		wait.set(2 * targetWait)
 		l := newLimiter(1, 1, wait.average)
-		finish := serve(t.Context(), l.Handler, 3, nil)
+		finish := serve(t.Context(), l.handler, 3, nil)
 		time.Sleep(maxQueueTime - interval)
 		synctest.Wait()
 		require.Equal(t, state{Running: 1, Waiting: 2, Limit: 1}, l.state())
@@ -191,7 +195,7 @@ func TestTheLimitStaysWhileMoreRequestsThanAtTheStartRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var wait fakeWait
 		l := newLimiter(2, 4, wait.average)
-		finish := serve(t.Context(), l.Handler, 20, nil)
+		finish := serve(t.Context(), l.handler, 20, nil)
 		time.Sleep(10 * quietIntervals * interval)
 		synctest.Wait()
 		require.Equal(t, state{Running: 20, Limit: 32}, l.state())
@@ -211,13 +215,40 @@ func TestTheDurationOfARequestContainsItsWait(t *testing.T) {
 		var started []time.Duration
 		record := func(ctx context.Context) { started = append(started, StartTime(ctx).Sub(arrival)) }
 		time.Sleep(time.Second)
-		first := serve(t.Context(), l.Handler, 1, record)
-		second := serve(t.Context(), l.Handler, 1, record)
+		first := serve(t.Context(), l.handler, 1, record)
+		second := serve(t.Context(), l.handler, 1, record)
 		time.Sleep(time.Second)
 		first()
 		time.Sleep(time.Second)
 		second()
 		require.Equal(t, []time.Duration{time.Second, time.Second}, started)
+		time.Sleep(2 * quietIntervals * interval)
+	})
+}
+
+func TestPendingRequestsAreCountedPerServer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var wait fakeWait
+		wait.set(2 * targetWait)
+		l := newLimiter(1, 1, wait.average)
+		var previous, current atomic.Int64
+		on := func(pending *atomic.Int64) func(http.Handler) http.Handler {
+			return func(next http.Handler) http.Handler { return l.Handler(pending, next) }
+		}
+		counts := func() []int64 { return []int64{previous.Load(), current.Load()} }
+
+		first := serve(t.Context(), on(&current), 1, nil)
+		second := serve(t.Context(), on(&previous), 1, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		serve(ctx, on(&previous), 1, nil)
+		require.Equal(t, []int64{2, 1}, counts())
+		cancel()
+		synctest.Wait()
+		require.Equal(t, []int64{1, 1}, counts())
+		first()
+		require.Equal(t, []int64{1, 0}, counts())
+		second()
+		require.Equal(t, []int64{0, 0}, counts())
 		time.Sleep(2 * quietIntervals * interval)
 	})
 }
