@@ -14,6 +14,7 @@ type monotonicArena struct {
 	minBufferSize      uintptr // minimum size for new buffers
 	initialBufferCount int     // number of initial buffers to create
 	pool               *BoundedPool
+	held               held
 	// cursor is the index of the buffer where the most recent Alloc found
 	// space. Subsequent Allocs start their walk at cursor instead of index 0,
 	// skipping buffers that earlier Allocs have already exhausted. The cursor
@@ -227,11 +228,17 @@ func (a *monotonicArena) tryExtendLast(ptr unsafe.Pointer, oldSize, newSize uint
 	return true
 }
 
+// Hold satisfies the Holder interface.
+func (a *monotonicArena) Hold(h Held) {
+	a.held.add(h)
+}
+
 // Reset satisfies the Arena interface.
 func (a *monotonicArena) Reset() {
 	for _, s := range a.buffers {
 		s.reset()
 	}
+	a.held.release()
 	a.totalAlloc = 0
 	a.lastSize = 0
 	a.cursor = 0
@@ -242,6 +249,7 @@ func (a *monotonicArena) Release() {
 	for _, s := range a.buffers {
 		s.release()
 	}
+	a.held.release()
 	a.totalAlloc = 0
 	a.lastSize = 0
 	a.cursor = 0

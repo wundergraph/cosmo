@@ -385,3 +385,29 @@ func TestBoundedArenaLeasesRemainIsolatedDuringGrowthAndRecycling(t *testing.T) 
 	}
 	done.Wait()
 }
+
+type heldMemory struct{ released int }
+
+func (h *heldMemory) Release() { h.released++ }
+
+func TestHeldMemoryIsReleasedOnceWithTheArena(t *testing.T) {
+	arenas := map[string]func() Arena{
+		"monotonic":  func() Arena { return NewMonotonicArena() },
+		"concurrent": func() Arena { return NewConcurrentArena(NewMonotonicArena()) },
+		"no arena":   func() Arena { return NewConcurrentArena(nil) },
+	}
+	for name, create := range arenas {
+		for end, finish := range map[string]func(Arena){"reset": Arena.Reset, "release": Arena.Release} {
+			t.Run(name+" "+end, func(t *testing.T) {
+				a := create()
+				first, second := &heldMemory{}, &heldMemory{}
+				a.(Holder).Hold(first)
+				a.(Holder).Hold(second)
+				assert.Equal(t, []int{0, 0}, []int{first.released, second.released})
+				finish(a)
+				finish(a)
+				assert.Equal(t, []int{1, 1}, []int{first.released, second.released})
+			})
+		}
+	}
+}

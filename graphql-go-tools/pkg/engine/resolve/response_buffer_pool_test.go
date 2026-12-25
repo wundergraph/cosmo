@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"math"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/go-arena"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -559,14 +561,11 @@ func TestLargeBufferSnapshotLifetime(t *testing.T) {
 	const prefix = `{"data":{"field":"`
 	source := FakeDataSource(prefix + value + `"}}`)
 	response, fetch := gcTestResponse(source)
-	body, err := r.loadResponseData(resolvable, response, nil, true)
-	require.NoError(t, err)
-	require.Equal(t, source.data, body)
-	require.NotSame(t, &body[0], &source.data[0])
-	require.Same(t, &body[len(prefix)], &resolvable.data.GetStringBytes("field")[0])
+	require.NoError(t, r.loadResponseData(resolvable, response, nil, true))
+	// The value is a part of a private copy of the source, not a copy of its own.
+	require.Less(t, a.Arena.Peak(), len(value))
 	l := <-r.loaderPool
 	require.False(t, l.retainBody)
-	require.Nil(t, l.responseBody)
 	r.loaderPool <- l
 
 	// No request-local data can depend on the source or the pooled loader.
@@ -575,59 +574,54 @@ func TestLargeBufferSnapshotLifetime(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, resolvable.Resolve(ctx.ctx, response.Data, response.Fetches, &out))
 	require.Equal(t, prefix+value+`"}}`, out.String())
-	runtime.KeepAlive(body)
 
-	// A query that finishes without followers still owns its snapshot.
+	// A query that finishes without followers still owns its body.
 	fetch.Info.OperationType = ast.OperationTypeQuery
 	fetch.DataSource = FakeDataSource(out.String())
 	require.NoError(t, resolvable.Init(ctx, nil, ast.OperationTypeQuery))
-	alone, err := r.loadResponseData(resolvable, response, nil, true)
-	require.NoError(t, err)
-	require.Len(t, alone, out.Len())
-	require.Same(t, &alone[len(prefix)], &resolvable.data.GetStringBytes("field")[0])
+	require.NoError(t, r.loadResponseData(resolvable, response, nil, true))
+	require.Equal(t, value, string(resolvable.data.GetStringBytes("field")))
+	require.Less(t, a.Arena.Peak(), len(value))
 
 	// A follower joined during the load. Keep the arena copy for shared replies.
 	joinResponseFetch(t, r, response)
 	require.NoError(t, resolvable.Init(ctx, nil, ast.OperationTypeQuery))
-	shared, err := r.loadResponseData(resolvable, response, nil, true)
-	require.NoError(t, err)
-	require.Nil(t, shared)
+	require.NoError(t, r.loadResponseData(resolvable, response, nil, true))
 	require.Equal(t, value, string(resolvable.data.GetStringBytes("field")))
+	require.Greater(t, a.Arena.Peak(), len(value))
 }
 
-func TestLargeBufferSnapshotSelection(t *testing.T) {
+// The arena holds every private body until it is reset, because the GC does not
+// see the references from its values.
+func TestPrivateBodiesAreHeldByTheArena(t *testing.T) {
 	a := arena.NewMonotonicArena()
 	defer a.Release()
 	l := Loader{jsonArena: a, retainBody: true}
-	resultOfSize := func(size int) *result {
-		return &result{privateBody: true, out: []byte(`"` + strings.Repeat("x", size-2) + `"`)}
+	const values = 20
+	parsed := make([]*astjson.Value, values)
+	for i := range parsed {
+		var err error
+		parsed[i], err = (&result{privateBody: true, out: fmt.Appendf(nil, `{"key%d":"value%d"}`, i, i)}).parsedResponse(&l)
+		require.NoError(t, err)
 	}
-	bad := resultOfSize(64 << 10)
-	bad.out[0] = '{'
-	_, err := bad.parsedResponse(&l)
+	runtime.GC()
+	garbage := make([][]byte, 1000)
+	for i := range garbage {
+		garbage[i] = bytes.Repeat([]byte("?"), 24)
+	}
+	for i, v := range parsed {
+		require.Equal(t, fmt.Sprintf(`{"key%d":"value%d"}`, i, i), string(v.MarshalTo(nil)))
+	}
+	runtime.KeepAlive(garbage)
+	runtime.KeepAlive(a)
+
+	shared := &result{out: []byte(`"shared"`)}
+	v, err := shared.parsedResponse(&l)
+	require.NoError(t, err)
+	require.NotSame(t, &shared.out[1], &v.GetStringBytes()[0])
+	bad := &result{privateBody: true, out: []byte(`{"broken"`)}
+	before := l.responseBytes
+	_, err = bad.parsedResponse(&l)
 	require.Error(t, err)
-	require.Nil(t, l.responseBody)
-	require.Zero(t, l.responseBytes)
-
-	small := resultOfSize(32 << 10)
-	_, err = small.parsedResponse(&l)
-	require.NoError(t, err)
-	require.Nil(t, l.responseBody)
-	first := resultOfSize(32<<10 + 1)
-	_, err = first.parsedResponse(&l)
-	require.NoError(t, err)
-	second := resultOfSize(64 << 10)
-	parsed, err := second.parsedResponse(&l)
-	require.NoError(t, err)
-	require.Same(t, &first.out[0], &l.responseBody[0])
-	require.NotSame(t, &second.out[1], &parsed.GetStringBytes()[0])
-	require.Equal(t, len(small.out)+len(first.out)+len(second.out), l.responseBytes)
-
-	// Init may be called directly without returning the loader to the pool.
-	l.Init(NewContext(t.Context()), nil)
-	require.Nil(t, l.responseBody)
-	next := resultOfSize(64 << 10)
-	parsed, err = next.parsedResponse(&l)
-	require.NoError(t, err)
-	require.Same(t, &next.out[1], &parsed.GetStringBytes()[0])
+	require.Equal(t, before, l.responseBytes)
 }

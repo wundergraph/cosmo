@@ -35,6 +35,34 @@ type Arena interface {
 	Peak() int
 }
 
+// Held is memory outside of an arena that values in the arena refer to.
+type Held interface {
+	// Release is called once, when no value in the arena is in use any more.
+	// It must not use the arena.
+	Release()
+}
+
+// Holder is an arena that keeps memory alive which its values refer to.
+// The GC does not see references from arena memory.
+type Holder interface {
+	Arena
+	// Hold keeps h reachable until the next Reset or Release of the arena, which releases it.
+	Hold(h Held)
+}
+
+// held is the memory outside of an arena that its values refer to.
+type held []Held
+
+func (s *held) add(h Held) { *s = append(*s, h) }
+
+func (s *held) release() {
+	for i, h := range *s {
+		(*s)[i] = nil
+		h.Release()
+	}
+	*s = (*s)[:0]
+}
+
 // Allocate allocates memory for a value of type T using the provided Arena.
 // If the arena is non-nil, it returns a  *T pointer with memory allocated from the arena.
 // If passed arena is nil, it allocates memory using Go's built-in new function.

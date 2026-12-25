@@ -50,17 +50,15 @@ func frozenRowFields(t *testing.T, item Node, buf []astjson.RowField) []astjson.
 	return rowFields(frozen, root, buf)
 }
 
-func loadProjection(t *testing.T, r *Resolver, plan *GraphQLResponse, retain bool) (*Resolvable, []byte) {
+func loadProjection(t *testing.T, r *Resolver, plan *GraphQLResponse, retain bool) *Resolvable {
 	t.Helper()
 	a := arena.NewMonotonicArena()
 	t.Cleanup(a.Release)
 	res := NewResolvable(a, r.options.ResolvableOptions)
 	t.Cleanup(res.rows.release)
 	require.NoError(t, res.Init(NewContext(t.Context()), nil, ast.OperationTypeQuery))
-	body, err := r.loadResponseData(res, plan, nil, retain)
-	require.NoError(t, err)
-	t.Cleanup(func() { runtime.KeepAlive(body) })
-	return res, body
+	require.NoError(t, r.loadResponseData(res, plan, nil, retain))
+	return res
 }
 
 func TestListProjectionLifetime(t *testing.T) {
@@ -69,9 +67,7 @@ func TestListProjectionLifetime(t *testing.T) {
 	want := projectionBody("first", 64<<10)
 	source := FakeDataSource(want)
 	plan := projectionPlan(source, projectionItem())
-	first, snapshot := loadProjection(t, r, plan, true)
-	require.Equal(t, want, string(snapshot))
-	require.NotSame(t, &source.data[0], &snapshot[0])
+	first := loadProjection(t, r, plan, true)
 	require.Same(t, plan, first.rows.plan)
 	require.NotNil(t, first.rows.decoder)
 	require.Empty(t, r.rowDecoders)
@@ -81,10 +77,10 @@ func TestListProjectionLifetime(t *testing.T) {
 	r.loaderPool <- loader
 
 	// Reuse the loader and the source's backing array while the first
-	// renderer still owns its decoder and the private snapshot.
+	// renderer still owns its decoder, and its arena the body.
 	next := projectionBody("next", 64<<10)
 	copy(source.data, next)
-	second, _ := loadProjection(t, r, plan, true)
+	second := loadProjection(t, r, plan, true)
 	secondDecoder := second.rows.decoder
 	require.NotNil(t, secondDecoder)
 	require.NotSame(t, first.rows.decoder, secondDecoder)
@@ -130,7 +126,7 @@ func TestListProjectionLifetime(t *testing.T) {
 	decoder.Reset()
 	r.rowDecoders <- decoder
 	copy(source.data, next)
-	third, _ := loadProjection(t, r, plan, true)
+	third := loadProjection(t, r, plan, true)
 	require.Same(t, decoder, third.rows.decoder)
 	require.Same(t, layout.matcher, plan.rows.lists[0].matcher)
 	out.Reset()
@@ -146,7 +142,7 @@ func TestListProjectionAbandonedRender(t *testing.T) {
 			plan := projectionPlan(FakeDataSource(raw), projectionItem())
 			var decoder *astjson.RowDecoder
 			t.Run("load", func(t *testing.T) {
-				res, _ := loadProjection(t, r, plan, true)
+				res := loadProjection(t, r, plan, true)
 				decoder = res.rows.decoder
 				require.NotNil(t, decoder)
 				switch action {
@@ -163,8 +159,7 @@ func TestListProjectionAbandonedRender(t *testing.T) {
 					}
 					// The trigger error list can outlive a load too.
 					res.errors = res.data.Get("items")
-					body, err := r.loadResponseData(res, next, nil, true)
-					require.NoError(t, err)
+					require.NoError(t, r.loadResponseData(res, next, nil, true))
 					if action == "reload" {
 						require.Same(t, next, res.rows.plan)
 						require.NotNil(t, res.rows.decoder)
@@ -175,7 +170,6 @@ func TestListProjectionAbandonedRender(t *testing.T) {
 					}
 					require.Equal(t, "B", string(res.data.GetStringBytes("items", "1", "name")))
 					require.Equal(t, "B", string(res.errors.GetStringBytes("1", "name")))
-					runtime.KeepAlive(body)
 					return
 				case "cleanup":
 					return
@@ -216,14 +210,9 @@ func TestListProjectionSelection(t *testing.T) {
 				plan.Fetches.Item.Fetch.(*SingleFetch).Info.OperationType = ast.OperationTypeQuery
 				joinResponseFetch(t, r, plan)
 			}
-			res, body := loadProjection(t, r, plan, tc.name != "copy")
+			res := loadProjection(t, r, plan, tc.name != "copy")
 			require.Zero(t, res.rows)
 			require.Equal(t, tc.name != "copy", len(plan.rows.lists) > 0)
-			if tc.name == "shared" || tc.name == "copy" {
-				require.Nil(t, body)
-			} else {
-				require.Equal(t, raw, string(body))
-			}
 			clear(source.data)
 			runtime.GC()
 			var out bytes.Buffer
@@ -260,7 +249,7 @@ func TestListProjectionFallback(t *testing.T) {
 					Path: []string{"items"}, Item: &Object{Fields: projectionItem().Fields[:1]},
 				}})
 			}
-			res, _ := loadProjection(t, r, plan, true)
+			res := loadProjection(t, r, plan, true)
 			require.NotNil(t, res.rows.decoder)
 			_, ok := res.data.Get("items").AppendRows(nil, plan.rows.lists[0].matcher)
 			require.Equal(t, tc.verified, ok)
@@ -322,7 +311,7 @@ func TestListProjectionMismatch(t *testing.T) {
 			}
 			r := New(t.Context(), ResolverOptions{MaxConcurrency: 1})
 			plan := projectionPlan(FakeDataSource(body(tc.input)), projectionItem())
-			res, _ := loadProjection(t, r, plan, true)
+			res := loadProjection(t, r, plan, true)
 			require.Same(t, plan, res.rows.plan)
 			require.Nil(t, res.rows.decoder)
 			var out bytes.Buffer
@@ -348,7 +337,7 @@ func TestListProjectionRetry(t *testing.T) {
 		if i == 16 {
 			copy(source.data, want)
 		}
-		res, _ := loadProjection(t, r, plan, true)
+		res := loadProjection(t, r, plan, true)
 		require.Equal(t, i == 0 || i >= 16, res.rows.decoder != nil, "request %d", i)
 		var out bytes.Buffer
 		require.NoError(t, res.Resolve(t.Context(), plan.Data, plan.Fetches, &out))
@@ -489,8 +478,7 @@ func TestListProjectionRejectsFieldWork(t *testing.T) {
 	raw := projectionBody("alias", 70<<10)
 	r := New(t.Context(), ResolverOptions{})
 	plan := projectionPlan(FakeDataSource(raw), item)
-	res, body := loadProjection(t, r, plan, true)
-	require.Equal(t, raw, string(body))
+	res := loadProjection(t, r, plan, true)
 	require.Zero(t, res.rows)
 	require.Empty(t, plan.rows.lists)
 	var out bytes.Buffer
@@ -505,7 +493,7 @@ func TestListProjectionSameKeyDifferentTypes(t *testing.T) {
 	plan := projectionPlan(FakeDataSource(raw), text)
 	plan.Data.Fields = append(plan.Data.Fields, &Field{Name: []byte("numbers"), Value: &Array{Path: []string{"numbers"}, Item: num}})
 	r := New(t.Context(), ResolverOptions{})
-	res, _ := loadProjection(t, r, plan, true)
+	res := loadProjection(t, r, plan, true)
 	require.Len(t, plan.rows.lists, 2)
 	require.Equal(t, raw, string(appendFast(t, res, nil, plan.Data)))
 	strLayout, numLayout := plan.rows.lists[0].matcher, plan.rows.lists[1].matcher
@@ -556,12 +544,12 @@ func TestListProjectionLoadFailure(t *testing.T) {
 	_, err = bad.parsedResponse(loader)
 	require.EqualError(t, err, `unexpected tail: "!"`)
 	require.Same(t, decoder, loader.rows.decoder)
-	require.Nil(t, loader.responseBody)
+	require.Zero(t, loader.rowsBody)
 	good := result{privateBody: true, out: []byte(raw)}
 	data, err := good.parsedResponse(loader)
 	require.NoError(t, err)
 	require.Same(t, decoder, loader.rows.decoder)
-	require.Same(t, &good.out[0], &loader.responseBody[0])
+	require.Equal(t, len(good.out), loader.rowsBody)
 	_, ok := data.Get("data", "items").AppendRows(nil, plan.rows.lists[0].matcher)
 	require.True(t, ok)
 	require.Equal(t, len(raw), loader.responseBytes)
@@ -576,7 +564,7 @@ func TestListProjectionReorderedRows(t *testing.T) {
 		`{"id":3,"id":30},{"name":null,"id":4}]}}`
 	plan := projectionPlan(FakeDataSource(payload), item)
 	r := New(t.Context(), ResolverOptions{})
-	res, _ := loadProjection(t, r, plan, true)
+	res := loadProjection(t, r, plan, true)
 	require.Len(t, plan.rows.lists, 1)
 	prefixes := plan.rows.lists[0].prefixes
 	require.Equal(t, []string{`{"id":`, `,"name":`}, prefixes)

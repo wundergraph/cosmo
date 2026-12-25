@@ -977,7 +977,7 @@ func TestArenaGCSafety_FloatTruncation(t *testing.T) {
 	// A verified list must still go through float rendering.
 	raw := projectionBody("price", 64<<10)
 	plan := projectionPlan(FakeDataSource(raw), projectionItem())
-	res, _ := loadProjection(t, resolver, plan, true)
+	res := loadProjection(t, resolver, plan, true)
 	require.NotNil(t, res.rows.decoder)
 	forceGC()
 	var out bytes.Buffer

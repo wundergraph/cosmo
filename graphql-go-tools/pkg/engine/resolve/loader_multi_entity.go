@@ -724,13 +724,12 @@ func (l *Loader) parseMultiEntityResponse(res *result) (*astjson.Value, bool) {
 	if res.err != nil || res.authorizationRejected || res.rateLimitRejected || res.responseCacheHit || len(res.out) == 0 {
 		return nil, false
 	}
-	response, parseErr := astjson.ParseBytesWithArena(l.jsonArena, res.out)
+	response, parseErr := l.parseBody(res)
 	if parseErr != nil {
 		// Invalid body: fan out so each entry re-parses and renders today's
 		// guards. loadPhase recorded no errored fetch ID, so dependents still run.
 		return nil, false
 	}
-	l.countResponseBytes(len(res.out))
 	return response, true
 }
 

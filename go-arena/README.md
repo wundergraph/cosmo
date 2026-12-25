@@ -36,6 +36,19 @@ The Arena interface provides two methods for managing memory:
 - Use **`Reset()`** when you want to reuse the arena for multiple allocation cycles (e.g., processing multiple requests in a server)
 - Use **`Release()`** when you're completely done with the arena and want to free up memory
 
+### Memory outside of the arena
+
+The GC does not see pointers that are stored in arena memory.
+A value in an arena may only point to memory outside of it if the arena keeps that memory alive.
+`Hold` does this:
+
+```go
+a.(arena.Holder).Hold(body)
+```
+
+The arena keeps `body` reachable and calls its `Release` method once, on the next `Reset()` or `Release()`.
+No value of the arena may be used after that.
+
 ## Usage
 
 ### Basic Arena Allocation
