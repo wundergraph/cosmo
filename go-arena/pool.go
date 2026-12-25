@@ -136,10 +136,11 @@ func (p *Pool) recordSize(key uint64, peak int) {
 }
 
 // getArenaSize returns the optimal arena size for a given use case ID.
-// If no size is recorded, it defaults to 1MB.
+// If no size is recorded, it defaults to 128KB: after a start all concurrent requests get this size at once,
+// and an arena that needs more adds blocks.
 func (p *Pool) getArenaSize(id uint64) int {
 	if size, ok := p.sizes[id]; ok {
 		return size.totalBytes / size.count
 	}
-	return 1024 * 1024 // Default 1MB
+	return 128 * 1024
 }

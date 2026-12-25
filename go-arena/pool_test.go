@@ -159,7 +159,7 @@ func TestArenaPool_GetArenaSize(t *testing.T) {
 
 	// Test default size for unknown ID
 	size1 := pool.getArenaSize(999)
-	expectedDefault := 1024 * 1024
+	expectedDefault := 128 * 1024
 	assert.Equal(t, expectedDefault, size1, "expected default size")
 
 	// Test calculated size after usage

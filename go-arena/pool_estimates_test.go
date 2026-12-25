@@ -20,5 +20,5 @@ func TestPoolLimitsItsSizeEstimatesAndKeepsThoseOfFrequentOperations(t *testing.
 	}
 	require.Equal(t, maxSizeEstimates, largest)
 	require.Equal(t, 4096, p.getArenaSize(0))
-	require.Equal(t, 1<<20, p.getArenaSize(1)) // The default.
+	require.Equal(t, 128<<10, p.getArenaSize(1)) // The default.
 }
