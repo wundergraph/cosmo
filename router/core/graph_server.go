@@ -977,6 +977,7 @@ func (s *graphServer) buildGraphMux(
 		m, err := rmetric.NewStore(otlpOpts, promOpts,
 			rmetric.WithPromMeterProvider(s.promMeterProvider),
 			rmetric.WithOtlpMeterProvider(s.otlpMeterProvider),
+			rmetric.WithExemplarFilters(s.metricConfig.OpenTelemetry.ExemplarFilter, s.metricConfig.Prometheus.ExemplarFilter),
 			rmetric.WithBaseAttributes(baseMetricAttributes),
 			rmetric.WithLogger(s.logger),
 			rmetric.WithProcessStartTime(s.processStartTime),
