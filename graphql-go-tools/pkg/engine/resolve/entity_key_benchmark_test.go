@@ -2,6 +2,7 @@ package resolve
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,7 @@ func representationRenderer(obj *Object, planned bool) *GraphQLVariableResolveRe
 	compactInputTemplate(&template, FreezeOptions{}, bytes.Clone)
 	renderer := template.Segments[0].Renderer.(*GraphQLVariableResolveRenderer)
 	if !planned {
-		renderer.key = nil
+		renderer.key = entityKeyPlan{}
 	}
 	return renderer
 }
@@ -64,6 +65,37 @@ func BenchmarkEntityKey(b *testing.B) {
 				}
 				b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N), "ns/representation")
 				require.Equal(b, tc.want, string(out.Bytes()))
+			})
+		}
+	}
+}
+
+func BenchmarkCompositeEntityKey(b *testing.B) {
+	obj := productKey()
+	obj.Fields = append(obj.Fields,
+		&Field{Name: []byte("price"), Value: &Integer{Path: []string{"price"}, Nullable: true}},
+		&Field{Name: []byte("weight"), Value: &Integer{Path: []string{"weight"}, Nullable: true}},
+	)
+	data := astjson.MustParse(`{"__typename":"Product","id":"1","price":899,"weight":100}`)
+	for _, conditions := range []bool{false, true} {
+		ctx := NewContext(b.Context())
+		ctx.ConditionsEvaluated = true
+		if conditions {
+			ctx.Conditions = ConditionMask{word0: 0b101, numNodes: 3}
+		}
+		for _, planned := range []bool{false, true} {
+			template := InputTemplate{Segments: []TemplateSegment{{
+				SegmentType: VariableSegmentType, VariableKind: ResolvableObjectVariableKind, Renderer: representationRenderer(obj, planned),
+			}}}
+			b.Run(fmt.Sprintf("conditions=%t/planned=%t", conditions, planned), func(b *testing.B) {
+				var out bytes.Buffer
+				b.ReportAllocs()
+				for b.Loop() {
+					out.Reset()
+					if err := template.Render(ctx, data, &out); err != nil {
+						b.Fatal(err)
+					}
+				}
 			})
 		}
 	}

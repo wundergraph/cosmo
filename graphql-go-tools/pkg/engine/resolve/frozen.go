@@ -1257,9 +1257,7 @@ func estimateTemplateSegmentsBytes(segs []TemplateSegment) int64 {
 			if gr.frozen != nil {
 				ts += gr.frozen.EstimatedSizeBytes()
 			}
-			if gr.key != nil {
-				ts += int64(unsafe.Sizeof(entityKeyPlan{})) + int64(len(gr.key.prefix)+len(gr.key.separator))
-			}
+			ts += int64(cap(gr.key.fields)) * int64(unsafe.Sizeof(entityKeyPlanField{}))
 			ts += int64(cap(gr.flatPaths)) * int64(unsafe.Sizeof(""))
 			if gr.Node != nil {
 				ts += estimateNodeBytes(gr.Node)

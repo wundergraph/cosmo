@@ -1,77 +1,100 @@
 package resolve
 
 import (
+	"slices"
 	"unicode/utf8"
 
 	"github.com/wundergraph/astjson"
 )
 
-// entityKeyPlan describes a representation with a dynamic __typename and one
-// scalar field. Output aliases are independent of the lookup path.
+// entityKeyPlan describes a representation with a dynamic __typename and
+// scalar fields. Output names are independent of the lookup paths. The strings
+// belong to the frozen response, so a cached plan needs one object for each key.
 type entityKeyPlan struct {
-	prefix, separator string
-	path, typeName    string
+	typeField string // name of __typename in the output
+	typeName  string
+	fields    []entityKeyPlanField // empty if the representation needs the ordinary walk
 }
 
-// compileEntityKey returns nil when the representation needs the ordinary walk.
+type entityKeyPlanField struct {
+	name string
+	path string
+	kind NodeKind
+}
+
+// compileEntityKey returns an empty plan when the representation needs the ordinary walk.
 // Its selection must be the same in every request, so a field with a condition is never eligible.
-func compileEntityKey(f *FrozenResponse) *entityKeyPlan {
+func compileEntityKey(f *FrozenResponse) (plan entityKeyPlan) {
 	obj := f.Node(f.Root)
-	if obj == nil || NodeKind(obj.Kind) != NodeKindObject || obj.Path.Len != 0 || obj.B != 2 || f.needsFieldWalk {
-		return nil
+	if obj == nil || NodeKind(obj.Kind) != NodeKindObject || obj.Path.Len != 0 || obj.B < 2 || f.needsFieldWalk {
+		return entityKeyPlan{}
 	}
 	meta := &f.Objects[obj.Ext-1]
 	if f.hasPossibleTypes(obj, meta) || meta.InaccessibleTypesROM != 0 || meta.InaccessibleTypes.Len != 0 {
-		return nil
+		return entityKeyPlan{}
 	}
 	fields := f.Fields[obj.A : obj.A+obj.B]
-	typ, key := f.Node(fields[0].Value), f.Node(fields[1].Value)
-	if typ == nil || NodeKind(typ.Kind) != NodeKindString || typ.Path.Len != 1 || f.Str(f.PathSegs[typ.Path.Off]) != "__typename" {
-		return nil
-	}
-	if key == nil || NodeKind(key.Kind) != NodeKindScalar || key.Path.Len != 1 {
-		return nil
-	}
-	path := f.Str(f.PathSegs[key.Path.Off])
-	if path == "" || path == "__typename" {
-		return nil
-	}
-
-	var guard string
+	planned := make([]entityKeyPlanField, 0, len(fields)-1)
 	for i := range fields {
 		field := &fields[i]
 		name := f.Str(field.Name)
 		if field.ConditionIdx != 0 || field.DeferID != 0 || field.ParentOnTypeNames.Len != 0 || name == "" {
-			return nil
+			return entityKeyPlan{}
 		}
 		// The ordinary writer emits field names literally. Only fold names
 		// that can be used verbatim inside JSON quotes.
 		for _, c := range []byte(name) {
 			if c < ' ' || c == '"' || c == '\\' || c >= utf8.RuneSelf {
-				return nil
+				return entityKeyPlan{}
 			}
 		}
-		if field.Flags&frozenFieldFlagHasTypeCondition == 0 {
+		if field.Flags&frozenFieldFlagHasTypeCondition != 0 {
+			if field.OnTypeNames.Len != 1 {
+				return entityKeyPlan{}
+			}
+			typeName := f.Str(f.TypeNameRefs[field.OnTypeNames.Off])
+			if typeName == "" || plan.typeName != "" && plan.typeName != typeName {
+				return entityKeyPlan{}
+			}
+			plan.typeName = typeName
+		}
+
+		node := f.Node(field.Value)
+		if node == nil || node.Path.Len != 1 {
+			return entityKeyPlan{}
+		}
+		kind, path := NodeKind(node.Kind), f.Str(f.PathSegs[node.Path.Off])
+		if i == 0 {
+			if kind != NodeKindString || path != "__typename" {
+				return entityKeyPlan{}
+			}
+			plan.typeField = name
 			continue
 		}
-		if field.OnTypeNames.Len != 1 {
-			return nil
+		switch kind {
+		case NodeKindScalar, NodeKindInteger:
+		case NodeKindString:
+			if node.Flags&^frozenFlagNullable != 0 {
+				return entityKeyPlan{}
+			}
+		default:
+			return entityKeyPlan{}
 		}
-		typeName := f.Str(f.TypeNameRefs[field.OnTypeNames.Off])
-		if typeName == "" || guard != "" && guard != typeName {
-			return nil
+		if path == "" || path == "__typename" {
+			return entityKeyPlan{}
 		}
-		guard = typeName
+		// Leave two fields with one name to the walk.
+		if slices.ContainsFunc(fields[:i], func(other FrozenField) bool { return f.Str(other.Name) == name }) {
+			return entityKeyPlan{}
+		}
+		planned = append(planned, entityKeyPlanField{name: name, path: path, kind: kind})
 	}
-	return &entityKeyPlan{
-		prefix:    `{"` + f.Str(fields[0].Name) + `":`,
-		separator: `,"` + f.Str(fields[1].Name) + `":`,
-		path:      path,
-		typeName:  guard,
-	}
+	plan.fields = planned
+	return plan
 }
 
-// A miss leaves even the spare capacity of dst untouched for the ordinary walk.
+// appendTo returns nil if the ordinary walk must render data, for example a null or a value of another
+// type. It can then have written to the spare capacity of dst.
 func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
 	obj := data.GetObject()
 	if obj == nil {
@@ -81,15 +104,23 @@ func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
 	if typ == nil || typ.Type() != astjson.TypeString || k.typeName != "" && string(typ.GetStringBytes()) != k.typeName {
 		return nil
 	}
-	value := obj.Get(k.path)
-	if astjson.ValueIsNull(value) || value.Type() == astjson.TypeObject || value.Type() == astjson.TypeArray {
-		return nil
-	}
-
-	dst = append(dst, k.prefix...)
+	dst = append(append(append(dst, `{"`...), k.typeField...), `":`...)
 	dst = typ.MarshalTo(dst)
-	dst = append(dst, k.separator...)
-	dst = value.MarshalTo(dst)
+	for i := range k.fields {
+		field := &k.fields[i]
+		value := obj.Get(field.path)
+		if astjson.ValueIsNull(value) {
+			return nil
+		}
+		switch t := value.Type(); {
+		case t == astjson.TypeObject || t == astjson.TypeArray,
+			field.kind == NodeKindString && t != astjson.TypeString,
+			field.kind == NodeKindInteger && t != astjson.TypeNumber:
+			return nil
+		}
+		dst = append(append(append(dst, `,"`...), field.name...), `":`...)
+		dst = value.MarshalTo(dst)
+	}
 	return append(dst, '}')
 }
 

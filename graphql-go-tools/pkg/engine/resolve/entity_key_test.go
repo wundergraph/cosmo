@@ -47,8 +47,11 @@ func TestEntityKeyEligibility(t *testing.T) {
 	}{
 		{"subpath", func(o *Object) { o.Path = []string{"product"} }},
 		{"typename only", func(o *Object) { o.Fields = o.Fields[:1] }},
-		{"composite", func(o *Object) {
-			o.Fields = append(o.Fields, &Field{Name: []byte("sku"), Value: &Scalar{Path: []string{"sku"}}})
+		{"nested field of a composite key", func(o *Object) {
+			o.Fields = append(o.Fields, &Field{Name: []byte("owner"), Value: &Object{Path: []string{"owner"}}})
+		}},
+		{"same name", func(o *Object) {
+			o.Fields = append(o.Fields, &Field{Name: []byte("id"), Value: &Scalar{Path: []string{"sku"}}})
 		}},
 		{"unresolvable", func(o *Object) { o.Unresolvable = true }},
 		{"abstract", func(o *Object) { o.PossibleTypes = map[string]struct{}{"Product": {}} }},
@@ -58,7 +61,7 @@ func TestEntityKeyEligibility(t *testing.T) {
 		{"other string", func(o *Object) { o.Fields[0].Value = &String{Path: []string{"kind"}} }},
 		{"nested typename", func(o *Object) { o.Fields[0].Value.(*String).Path = []string{"__typename", "kind"} }},
 		{"unescape", func(o *Object) { o.Fields[0].Value.(*String).UnescapeResponseJson = true }},
-		{"typed key", func(o *Object) { o.Fields[1].Value = &Integer{Path: []string{"id"}} }},
+		{"float key", func(o *Object) { o.Fields[1].Value = &Float{Path: []string{"id"}} }},
 		{"nested key", func(o *Object) { o.Fields[1].Value = &Object{Path: []string{"owner"}} }},
 		{"missing path", func(o *Object) { o.Fields[1].Value = &Scalar{} }},
 		{"empty path", func(o *Object) { o.Fields[1].Value = &Scalar{Path: []string{""}} }},
@@ -82,7 +85,7 @@ func TestEntityKeyEligibility(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			obj := productKey()
 			tc.change(obj)
-			require.Nil(t, representationRenderer(obj, true).key)
+			require.Equal(t, entityKeyPlan{}, representationRenderer(obj, true).key)
 		})
 	}
 }
@@ -97,7 +100,7 @@ func TestEntityKeyDescriptor(t *testing.T) {
 	obj.Fields[0].Name[0] = 'x'
 	obj.Fields[1].Name[0] = 'y'
 	obj.Fields[1].OnTypeNames[0][0] = 'z'
-	require.Equal(t, entityKeyPlan{prefix: `{"kind":`, separator: `,"code":`, path: "sku", typeName: "Product"}, *plan)
+	require.Equal(t, entityKeyPlan{typeField: "kind", typeName: "Product", fields: []entityKeyPlanField{{name: "code", path: "sku", kind: NodeKindScalar}}}, plan)
 
 	var hits, misses int
 	for _, tc := range []struct {
@@ -126,7 +129,6 @@ func TestEntityKeyDescriptor(t *testing.T) {
 		got := plan.appendTo(scratch[:2], data)
 		if tc.want == "" {
 			require.Nil(t, got, tc.input)
-			require.Equal(t, strings.Repeat("!", 128), string(scratch), tc.input)
 			misses++
 		} else {
 			require.Equal(t, "!!"+tc.want, string(got), tc.input)
@@ -192,7 +194,7 @@ func TestEntityKeyRendering(t *testing.T) {
 		}, input, `{"__typename":"Product","user":{"id":5}}`, "", false},
 		{"composite", func(o *Object) {
 			o.Fields = append(o.Fields, &Field{Name: []byte("sku"), Value: &Scalar{Path: []string{"sku"}}})
-		}, input, `{"__typename":"Product","id":123,"sku":"q\"u\\o\nt"}`, "", false},
+		}, input, `{"__typename":"Product","id":123,"sku":"q\"u\\o\nt"}`, "", true},
 		{"deferred", func(o *Object) { o.Fields[1].Defer = &DeferField{DeferID: 1} }, input, product, "", false},
 		{"protected", func(o *Object) { o.Fields[1].Info = &FieldInfo{HasAuthorizationRule: true} }, input, product, "", true},
 	} {
@@ -202,8 +204,8 @@ func TestEntityKeyRendering(t *testing.T) {
 				tc.change(obj)
 			}
 			planned, control := representationRenderer(obj, true), representationRenderer(obj, false)
-			require.Equal(t, tc.eligible, planned.key != nil)
-			require.Nil(t, control.key)
+			require.Equal(t, tc.eligible, len(planned.key.fields) > 0)
+			require.Equal(t, entityKeyPlan{}, control.key)
 			for _, out := range []InputTemplateWriter{&bytes.Buffer{}, arena.NewArenaBuffer(nil)} {
 				render := func(r VariableRenderer) (string, error) {
 					out.Reset()
@@ -332,7 +334,7 @@ func TestEntityKeyWithCondition(t *testing.T) {
 	on.setBit(2, true)
 	data := astjson.MustParse(`{"__typename":"Product","id":1}`)
 	renderer := representationRenderer(obj, true)
-	require.Nil(t, renderer.key)
+	require.Equal(t, entityKeyPlan{}, renderer.key)
 	for _, tc := range []struct {
 		mask ConditionMask
 		want string
@@ -343,5 +345,32 @@ func TestEntityKeyWithCondition(t *testing.T) {
 		var out bytes.Buffer
 		require.NoError(t, renderer.RenderVariable(WithConditionsContext(t.Context(), tc.mask), data, &out))
 		require.Equal(t, tc.want, out.String())
+	}
+}
+
+func TestEntityKeyWithTypedFieldsEqualsTheWalk(t *testing.T) {
+	obj := productKey()
+	obj.Fields = append(obj.Fields,
+		&Field{Name: []byte("sku"), Value: &String{Path: []string{"sku"}, Nullable: true}},
+		&Field{Name: []byte("price"), Value: &Integer{Path: []string{"price"}, Nullable: true}},
+	)
+	planned, control := representationRenderer(obj, true), representationRenderer(obj, false)
+	require.NotEmpty(t, planned.key.fields)
+	for _, input := range []string{
+		`{"__typename":"Product","id":"1","sku":"a\"b","price":5}`,
+		`{"price":5.5,"sku":"","id":1,"__typename":"Product"}`,
+		`{"__typename":"Product","id":"1","sku":null,"price":5}`,
+		`{"__typename":"Product","id":"1","price":5}`,
+		`{"__typename":"Product","id":"1","sku":1,"price":5}`,
+		`{"__typename":"Product","id":"1","sku":"a","price":"5"}`,
+		`{"__typename":"Product","id":null,"sku":"a","price":5}`,
+		`{"__typename":"Book","id":"1","sku":"a","price":5}`,
+		`{"__typename":"Product","id":"1","sku":"` + strings.Repeat("long", 200) + `","price":5}`,
+	} {
+		var got, want bytes.Buffer
+		gotErr := planned.RenderVariable(t.Context(), astjson.MustParse(input), &got)
+		wantErr := control.RenderVariable(t.Context(), astjson.MustParse(input), &want)
+		require.Equal(t, wantErr == nil, gotErr == nil, input)
+		require.Equal(t, want.String(), got.String(), input)
 	}
 }
