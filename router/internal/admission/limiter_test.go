@@ -164,14 +164,20 @@ func TestAverageWaitCountsOnlyNewWaits(t *testing.T) {
 		Buckets: []float64{math.Inf(-1), 0, 0.002, 0.004, math.Inf(1)},
 	}
 	seen := make([]uint64, 4)
-	require.Equal(t, 1500*time.Microsecond, averageWait(h, seen))
-	require.Equal(t, time.Duration(0), averageWait(h, seen))
+	require.Equal(t, 1500*time.Microsecond, averageWait(h, seen, false))
+	require.Equal(t, time.Duration(0), averageWait(h, seen, false))
 	// One wait of 3 ms in a time without others.
 	h.Counts[2]++
-	require.Equal(t, 300*time.Microsecond, averageWait(h, seen))
+	require.Equal(t, 300*time.Microsecond, averageWait(h, seen, false))
 	h.Counts[3] += 10
-	require.Equal(t, 4*time.Millisecond, averageWait(h, seen))
-	require.Equal(t, []uint64{0, 30, 11, 10}, seen)
+	require.Equal(t, 4*time.Millisecond, averageWait(h, seen, false))
+	// Few waits, but goroutines queue: the processors are busy with long steps.
+	h.Counts[1]++
+	require.Equal(t, 2*targetWait, averageWait(h, seen, true))
+	// Enough waits count, also with a queue.
+	h.Counts[3] += 10
+	require.Equal(t, 4*time.Millisecond, averageWait(h, seen, true))
+	require.Equal(t, []uint64{0, 31, 11, 20}, seen)
 }
 
 func TestARequestLosesItsPlaceAfterTheMaximum(t *testing.T) {

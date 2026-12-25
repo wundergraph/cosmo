@@ -231,7 +231,7 @@ func (l *Limiter) adjust(wait time.Duration) {
 // processorWait returns a function for the average time that goroutines waited for a processor
 // since its last call.
 func processorWait() func() time.Duration {
-	samples := []metrics.Sample{{Name: "/sched/latencies:seconds"}}
+	samples := []metrics.Sample{{Name: "/sched/latencies:seconds"}, {Name: "/sched/goroutines/runnable:goroutines"}}
 	var seen []uint64
 	return func() time.Duration {
 		metrics.Read(samples)
@@ -239,12 +239,14 @@ func processorWait() func() time.Duration {
 		if seen == nil {
 			seen = make([]uint64, len(h.Counts))
 		}
-		return averageWait(h, seen)
+		return averageWait(h, seen, samples[1].Value.Uint64() >= uint64(runtime.GOMAXPROCS(0)))
 	}
 }
 
 // averageWait returns the average of the waits that are not in seen, and adds them to it.
-func averageWait(h *metrics.Float64Histogram, seen []uint64) time.Duration {
+// Few waits end if the processors are idle, but also if they are busy with long steps. Then goroutines
+// queue at this moment, and the average is too long.
+func averageWait(h *metrics.Float64Histogram, seen []uint64, queue bool) time.Duration {
 	var sum float64
 	var count uint64
 	for i, total := range h.Counts {
@@ -262,6 +264,9 @@ func averageWait(h *metrics.Float64Histogram, seen []uint64) time.Duration {
 		}
 		sum += float64(n) * (from + to) / 2
 		count += n
+	}
+	if count < minSamples && queue {
+		return 2 * targetWait
 	}
 	return time.Duration(sum / float64(max(count, minSamples)) * float64(time.Second))
 }
