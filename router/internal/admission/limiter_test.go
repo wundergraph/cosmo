@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime/metrics"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -270,6 +271,29 @@ func TestPendingRequestsAreCountedPerServer(t *testing.T) {
 		require.Equal(t, []int64{1, 0}, counts())
 		second()
 		require.Equal(t, []int64{0, 0}, counts())
+		time.Sleep(2 * quietIntervals * interval)
+	})
+}
+
+func TestNothingIsLeftAfterManyClientsDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var wait fakeWait
+		wait.set(2 * targetWait)
+		l := newLimiter(4, 4, wait.average)
+		var pending atomic.Int64
+		handler := l.Handler(&pending, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { time.Sleep(time.Millisecond) }))
+		var group sync.WaitGroup
+		for i := range 1000 {
+			group.Go(func() {
+				// Every tenth of a millisecond some leave, also at the moment when they get a place.
+				ctx, cancel := context.WithTimeout(t.Context(), time.Duration(i%200+1)*100*time.Microsecond)
+				defer cancel()
+				handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodPost, "/graphql", nil))
+			})
+		}
+		group.Wait()
+		require.Equal(t, state{Limit: 4}, l.state())
+		require.Equal(t, int64(0), pending.Load())
 		time.Sleep(2 * quietIntervals * interval)
 	})
 }
