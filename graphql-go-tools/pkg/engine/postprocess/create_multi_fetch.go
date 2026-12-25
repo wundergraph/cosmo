@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wundergraph/astjson"
+
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/datasource/httpclient"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -375,6 +377,19 @@ func mergedFetchInfo(members []*resolve.SingleFetch, pretty string) *resolve.Fet
 		DataSourceID:   members[0].Info.DataSourceID,
 		DataSourceName: members[0].Info.DataSourceName,
 		OperationType:  ast.OperationTypeQuery,
+	}
+	repeated := astjson.RepeatedPath{Key: "data"}
+	for i, m := range members {
+		if m.Info.Repeated() == nil {
+			continue
+		}
+		for _, entities := range m.Info.Repeated().Children[0].Children {
+			entities.Key = "f" + strconv.Itoa(i+1)
+			repeated.Children = append(repeated.Children, entities)
+		}
+	}
+	if len(repeated.Children) != 0 {
+		info.SetRepeated(&astjson.RepeatedPath{Children: []astjson.RepeatedPath{repeated}})
 	}
 	hasAnyRootCond := false
 	for _, m := range members {

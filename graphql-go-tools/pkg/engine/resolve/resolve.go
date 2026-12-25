@@ -399,6 +399,8 @@ func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLRes
 	if retainBody && response.hasRowLayouts() && !resolvable.requiresFieldWalk() {
 		loader.rows = rowProjection{plan: response, pool: r.rowDecoders}
 	}
+	// A trace lists the input data of a fetch for each position.
+	loader.shareObjects = retainBody && !resolvable.requiresFieldWalk() && !resolvable.ctx.TracingOptions.Enable
 	loader.authorization = resolvable.authorization
 	defer r.releaseLoader(loader, loader.dataBuffer)
 
@@ -417,6 +419,7 @@ func (r *Resolver) loadResponseData(resolvable *Resolvable, response *GraphQLRes
 	resolvable.subgraphExtensions = loader.subgraphExtensions
 	resolvable.skipValueCompletion = loader.skipValueCompletion
 	resolvable.responseBytes = loader.responseBytes
+	resolvable.sharedObjects = loader.sharedObjects
 	if loader.rows.plan != nil && loader.rowsBody != 0 {
 		resolvable.rows = loader.rows
 		loader.rows = rowProjection{}

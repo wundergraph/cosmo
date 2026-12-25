@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/wundergraph/astjson"
+
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 )
 
@@ -298,10 +300,23 @@ type FetchConfiguration struct {
 	SubgraphOperation *SubgraphOperation
 
 	entityReuse *EntityReusePlan
+
+	// objects are the object fields of the response, until the postprocessor needs them.
+	objects *astjson.RepeatedPath
 }
 
 func (fc *FetchConfiguration) EntityReuse() *EntityReusePlan        { return fc.entityReuse }
 func (fc *FetchConfiguration) SetEntityReuse(spec *EntityReusePlan) { fc.entityReuse = spec }
+
+// Repeated returns the paths of the response at which equal objects can share one value.
+func (fi *FetchInfo) Repeated() *astjson.RepeatedPath { return fi.repeated }
+
+func (fi *FetchInfo) SetRepeated(paths *astjson.RepeatedPath) { fi.repeated = paths }
+
+// ResponseObjects returns the object fields of the response, or nil if they are not known.
+func (fc *FetchConfiguration) ResponseObjects() *astjson.RepeatedPath { return fc.objects }
+
+func (fc *FetchConfiguration) SetResponseObjects(objects *astjson.RepeatedPath) { fc.objects = objects }
 
 func (fc *FetchConfiguration) Equals(other *FetchConfiguration) bool {
 	// entityReuse is derived from the request and does not affect input or merge semantics.
@@ -440,6 +455,9 @@ type FetchInfo struct {
 	OperationType       ast.OperationType
 	QueryPlan           *QueryPlan
 	EntityReuse         *EntityReusePlan `json:"-"`
+	// repeated are the paths of the response at which equal objects stay equal
+	// during the whole request. It is nil without one.
+	repeated *astjson.RepeatedPath
 
 	// CoordinateDependencies contain a list of GraphCoordinates (typeName+fieldName)
 	// and which fields from other fetches they depend on.

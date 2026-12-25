@@ -61,6 +61,7 @@ func (r *Resolvable) ResolveFrozen(ctx context.Context, frozen *FrozenResponse, 
 		}
 	}
 
+	r.separateObjects()
 	r.skipAddingNullErrors = r.hasErrors() && !r.hasData()
 
 	if r.authorization.preFetchEnabled() {
@@ -127,12 +128,15 @@ func (r *Resolvable) ResolveFrozenNode(frozen *FrozenResponse, data *astjson.Val
 	switch out.(type) {
 	case *bytes.Buffer, *arena.Buffer:
 		if r.depth == 1 && r.fastEligible(frozen) {
+			clear(r.rendered)
 			if rendered := r.appendFastNode(r.marshalBuf[:0], &frozen.Nodes[frozen.Root-1], data); rendered != nil {
 				return r.writeVariable(out, rendered)
 			}
 		}
 	}
 
+	// The walk changes the data for null propagation, but the response still needs it.
+	data = astjson.DeepCopy(r.astjsonArena, data)
 	hasErrors := r.walkFrozenNode(frozen.Root, data)
 	if hasErrors {
 		return fmt.Errorf("error resolving node")

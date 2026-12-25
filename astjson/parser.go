@@ -120,13 +120,13 @@ func (p *Parser) ParseBytesWithArenaNoCopy(a arena.Arena, b []byte) (*Value, err
 }
 
 func (p *Parser) parse(a arena.Arena, s string) (*Value, error) {
-	return parseDocument(a, s, nil)
+	return parseDocument(a, s, nil, nil)
 }
 
-func parseDocument(a arena.Arena, s string, rows *RowDecoder) (*Value, error) {
+func parseDocument(a arena.Arena, s string, rows *RowDecoder, repeated *RepeatedPath) (*Value, error) {
 	s = skipWS(s)
 
-	v, tail, err := parseNextWithRows(a, s, &scratchPool, rows)
+	v, tail, err := parseNextWithRows(a, s, &scratchPool, rows, repeated)
 	if err != nil {
 		return nil, NewParseError(fmt.Errorf("cannot parse JSON: %s; unparsed tail: %q", err, startEndString(tail)))
 	}
@@ -181,6 +181,9 @@ type parseScratch struct {
 	peakFields, peakElems int
 	rows                  *RowDecoder
 	input                 string
+
+	path     *RepeatedPath // Of the current value, nil without shared objects below.
+	repeated []repeatedObject
 }
 
 var scratchPool = sync.Pool{
@@ -193,12 +196,13 @@ var scratchPool = sync.Pool{
 }
 
 func parseNext(a arena.Arena, s string, pool *sync.Pool) (*Value, string, error) {
-	return parseNextWithRows(a, s, pool, nil)
+	return parseNextWithRows(a, s, pool, nil, nil)
 }
 
-func parseNextWithRows(a arena.Arena, s string, pool *sync.Pool, rows *RowDecoder) (*Value, string, error) {
+func parseNextWithRows(a arena.Arena, s string, pool *sync.Pool, rows *RowDecoder, repeated *RepeatedPath) (*Value, string, error) {
 	sc := pool.Get().(*parseScratch)
 	sc.rows, sc.input = rows, s
+	sc.path = repeated
 	// Small inputs may leave most of a scalar block unused.
 	if a != nil && len(s) >= 64<<10 {
 		sc.scalars = []Value{}
@@ -225,6 +229,9 @@ func (sc *parseScratch) nextScalar(a arena.Arena) *Value {
 // unfinished entries left above the last completed container on error.
 func (sc *parseScratch) reset() {
 	sc.rows, sc.input = nil, ""
+	sc.path = nil
+	clear(sc.repeated)
+	sc.repeated = sc.repeated[:0]
 	sc.scalars = nil
 	clear(sc.fields[:max(sc.peakFields, len(sc.fields))])
 	clear(sc.elems[:max(sc.peakElems, len(sc.elems))])
@@ -265,9 +272,18 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		}
 	case '{':
 		// Object - very common
+		path := sc.path
+		if path != nil && path.Share {
+			if v, tail := sc.recent(path).find(s, depth); v != nil {
+				return v, tail, nil
+			}
+		}
 		v, tail, err := sc.parseObject(a, s[1:], depth)
 		if err != nil {
 			return nil, tail, fmt.Errorf("cannot parse object: %s", err)
+		}
+		if path != nil && path.Share {
+			sc.recent(path).add(s[:len(s)-len(tail)], v, depth)
 		}
 		return v, tail, nil
 	case '[':
@@ -417,7 +433,13 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 
 		// Parse value
 		s = skipWS(s)
-		entry.v, s, err = sc.parseValue(a, s, depth)
+		if path := sc.path; path != nil && len(s) > 0 && (s[0] == '{' || s[0] == '[') {
+			sc.path = path.child(entry.k)
+			entry.v, s, err = sc.parseValue(a, s, depth)
+			sc.path = path
+		} else {
+			entry.v, s, err = sc.parseValue(a, s, depth)
+		}
 		if err != nil {
 			return nil, s, fmt.Errorf("cannot parse object value: %s", err)
 		}

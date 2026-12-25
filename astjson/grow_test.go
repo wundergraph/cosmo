@@ -176,12 +176,13 @@ func TestMergeOneNewField(t *testing.T) {
 		require.Equal(t, tc.base+1, o.Len())
 		require.Equal(t, tc.capacity, cap(o.kvs))
 		require.Equal(t, "key00", o.kvs[tc.base].k)
-		require.Equal(t, tc.capacity*int(unsafe.Sizeof(kv{}))+8, a.Len()-before)
+		require.Equal(t, tc.capacity*int(unsafe.Sizeof(kv{})), a.Len()-before)
 		runtime.KeepAlive(a)
 	}
 }
 
-func TestMergeCopiesNewKeys(t *testing.T) {
+// Both sides have the same arena, so new keys live as long as the values.
+func TestMergeSharesNewKeys(t *testing.T) {
 	a := arena.NewMonotonicArena()
 	left := ObjectValue(a)
 	right := ObjectValue(a)
@@ -193,12 +194,12 @@ func TestMergeCopiesNewKeys(t *testing.T) {
 	require.False(t, changed)
 	require.Same(t, left, merged)
 	o := left.GetObject()
-	require.NotSame(t, unsafe.StringData(key), unsafe.StringData(o.kvs[0].k))
+	require.Same(t, unsafe.StringData(key), unsafe.StringData(o.kvs[0].k))
 	require.Same(t, valueTrue, o.Get(key))
 	require.Equal(t, 2, cap(o.kvs))
 	require.Same(t, valueNull, o.Get("nil"))
-	runtime.KeepAlive(key)
 	forceGC()
 	require.Equal(t, `{"new\nkey":true,"nil":null}`, merged.String())
+	runtime.KeepAlive(key)
 	runtime.KeepAlive(a)
 }

@@ -549,6 +549,7 @@ func (p *Planner[T]) ConfigureFetch() resolve.FetchConfiguration {
 		}
 	}
 
+	objects := responseObjects(p.upstreamOperation)
 	var subgraphOperation *resolve.SubgraphOperation
 	if deferInput || deferGRPC {
 		// Record only the header bytes that are actually printed into the
@@ -594,6 +595,7 @@ func (p *Planner[T]) ConfigureFetch() resolve.FetchConfiguration {
 		SubgraphOperation:                     subgraphOperation,
 	}
 	fc.SetEntityReuse(entityReuse)
+	fc.SetResponseObjects(objects)
 	return fc
 }
 

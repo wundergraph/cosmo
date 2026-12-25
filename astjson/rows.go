@@ -195,7 +195,7 @@ func (d *RowDecoder) Reset() {
 // Keep b immutable and reachable outside the arena through the last use,
 // including through merges. The decoder retains matched arenas until Reset.
 func (d *RowDecoder) ParseBytesWithArenaNoCopy(a arena.Arena, b []byte) (*Value, error) {
-	return parseDocument(a, b2s(b), d)
+	return parseDocument(a, b2s(b), d, nil)
 }
 
 // Arena handles index stable slots. Odd generations are in use, even
@@ -284,7 +284,7 @@ func (v *Value) rowSource() rowSource {
 }
 
 func parseRows(a arena.Arena, s string) *Value {
-	parsed, err := parseDocument(a, s, nil)
+	parsed, err := parseDocument(a, s, nil, nil)
 	if err != nil {
 		panic(err) // The validated input must remain immutable.
 	}

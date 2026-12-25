@@ -113,6 +113,9 @@ type Resolvable struct {
 	skipValueCompletion bool
 	responseBytes       int
 	rows                rowProjection
+	// sharedObjects says that objects of data can have more than one parent.
+	sharedObjects bool
+	rendered      map[renderedKey]renderedObject
 
 	// representationConditions carries request-local conditions when Resolvable
 	// renders an entity representation object via GraphQLVariableResolveRenderer.
@@ -241,6 +244,8 @@ func (r *Resolvable) SetFieldAuthorization(authorization *FieldAuthorization) {
 
 func (r *Resolvable) Reset() {
 	r.rows.release()
+	clear(r.rendered)
+	r.sharedObjects = false
 	r.parsers = r.parsers[:0]
 	r.typeNames = r.typeNames[:0]
 	clear(r.enclosingTypeNames[:cap(r.enclosingTypeNames)])
