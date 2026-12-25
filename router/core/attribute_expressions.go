@@ -82,6 +82,10 @@ func (r *attributeExpressions) hasExpressions() bool {
 	return r != nil && len(r.expressions) != 0
 }
 
+func (r *attributeExpressions) hasExpressionsFor(bucket expr.AttributeBucket) bool {
+	return r != nil && len(r.expressions[bucket]) != 0
+}
+
 func setTelemetryAttributes(ctx context.Context, requestContext *requestContext, key expr.AttributeBucket) {
 	t := requestContext.telemetry
 	if !t.telemetryAttributeExpressions.hasExpressions() && !t.metricAttributeExpressions.hasExpressions() && !t.tracingAttributeExpressions.hasExpressions() {
