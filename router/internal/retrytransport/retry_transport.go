@@ -106,37 +106,14 @@ func (rt *RetryHTTPTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		return resp, nil
 	}
 
-	b := backoff.New(rt.RetryOptions.MaxDuration, rt.RetryOptions.Interval)
-
 	requestLogger := rt.getRequestLogger(req)
+	next := rt.RetryOptions.Start(req, requestLogger)
 
 	// Retry logic
-	retries := 0
-	for (rt.RetryOptions.ShouldRetry(err, req, resp)) && retries < rt.RetryOptions.MaxRetryCount {
-		retries++
-
-		// Check if we should use Retry-After header for 429 responses
-		var sleepDuration time.Duration
-		if retryAfterDuration, useRetryAfter := shouldUseRetryAfter(requestLogger, resp, rt.RetryOptions.MaxDuration); useRetryAfter {
-			sleepDuration = retryAfterDuration
-			requestLogger.Debug("Using Retry-After header for 429 response",
-				zap.Int("retry", retries),
-				zap.String("url", req.URL.String()),
-				zap.Duration("retry-after", sleepDuration),
-			)
-		} else {
-			// Use normal backoff for non-429 or 429 without valid Retry-After
-			sleepDuration = b.Duration()
-			requestLogger.Debug("Retrying request",
-				zap.Int("retry", retries),
-				zap.String("url", req.URL.String()),
-				zap.Duration("sleep", sleepDuration),
-			)
-		}
-
-		// Test Specific
-		if rt.RetryOptions.OnRetry != nil {
-			rt.RetryOptions.OnRetry(retries, req, resp, sleepDuration, err)
+	for {
+		sleepDuration, retry := next(resp, err)
+		if !retry {
+			return resp, err
 		}
 
 		// Wait for the specified duration
@@ -159,10 +136,44 @@ func (rt *RetryHTTPTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		if err == nil && isResponseOK(resp) {
 			return resp, nil
 		}
-
 	}
+}
 
-	return resp, err
+// Start returns a function that decides about the failed attempts of one request.
+// It returns the time to wait before the next attempt, or false if there is none.
+func (o RetryOptions) Start(req *http.Request, requestLogger *zap.Logger) func(resp *http.Response, err error) (time.Duration, bool) {
+	b := backoff.New(o.MaxDuration, o.Interval)
+	retries := 0
+	return func(resp *http.Response, err error) (time.Duration, bool) {
+		if !o.ShouldRetry(err, req, resp) || retries >= o.MaxRetryCount {
+			return 0, false
+		}
+		retries++
+
+		// Check if we should use Retry-After header for 429 responses
+		sleepDuration, useRetryAfter := shouldUseRetryAfter(requestLogger, resp, o.MaxDuration)
+		if useRetryAfter {
+			requestLogger.Debug("Using Retry-After header for 429 response",
+				zap.Int("retry", retries),
+				zap.String("url", req.URL.String()),
+				zap.Duration("retry-after", sleepDuration),
+			)
+		} else {
+			// Use normal backoff for non-429 or 429 without valid Retry-After
+			sleepDuration = b.Duration()
+			requestLogger.Debug("Retrying request",
+				zap.Int("retry", retries),
+				zap.String("url", req.URL.String()),
+				zap.Duration("sleep", sleepDuration),
+			)
+		}
+
+		// Test Specific
+		if o.OnRetry != nil {
+			o.OnRetry(retries, req, resp, sleepDuration, err)
+		}
+		return sleepDuration, true
+	}
 }
 
 func (rt *RetryHTTPTransport) drainBody(resp *http.Response, logger *zap.Logger) {

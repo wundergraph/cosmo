@@ -365,10 +365,10 @@ router_config_path: "config.json"
 		env  string
 		want bool
 	}{
-		{name: "entity reuse is disabled by default"},
-		{name: "YAML enables entity reuse", yaml: "engine:\n  enable_entity_reuse: true", want: true},
-		{name: "the environment variable enables entity reuse", env: "true", want: true},
-		{name: "YAML can disable entity reuse enabled by the environment", yaml: "engine:\n  enable_entity_reuse: false", env: "true"},
+		{name: "entity reuse is enabled by default", want: true},
+		{name: "YAML disables entity reuse", yaml: "engine:\n  enable_entity_reuse: false"},
+		{name: "the environment variable disables entity reuse", env: "false"},
+		{name: "YAML can enable entity reuse disabled by the environment", yaml: "engine:\n  enable_entity_reuse: true", env: "false", want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ENGINE_ENABLE_ENTITY_REUSE", tc.env)

@@ -15,10 +15,10 @@ graph:
 		name, env, yaml string
 		want            bool
 	}{
-		{"disabled by default", "", "", false},
-		{"enabled in YAML", "", "engine:\n  enable_direct_http1_subgraphs: true", true},
-		{"enabled by environment", "true", "", true},
-		{"disabled in YAML despite environment", "true", "engine:\n  enable_direct_http1_subgraphs: false", false},
+		{"enabled by default", "", "", true},
+		{"disabled in YAML", "", "engine:\n  enable_direct_http1_subgraphs: false", false},
+		{"disabled by environment", "false", "", false},
+		{"enabled in YAML despite environment", "false", "engine:\n  enable_direct_http1_subgraphs: true", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.env != "" {

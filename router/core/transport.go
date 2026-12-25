@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -207,24 +208,36 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 		if key != routerWide {
 			fields = append(fields, zap.String("subgraph", key))
 		}
-		opts.Logger.Info("Using standard HTTP transport for subgraph requests", fields...)
+		opts.Logger.Debug("Using standard HTTP transport for subgraph requests", fields...)
 	}
-	if setting := s.directHTTP1Blocker(opts, subgraphLogging, docker.Inside()); setting != "" {
+	if setting := s.directHTTP1Blocker(opts, subgraphLogging); setting != "" {
 		logFallback(routerWide, setting)
 		return nil
 	}
 
 	all := opts.SubgraphTransportOptions
 	pools := make(directTransports)
+	var retry func(req *http.Request) func(*http.Response, error) (time.Duration, bool)
+	if opts.RetryOptions.Enabled {
+		retry = func(req *http.Request) func(*http.Response, error) (time.Duration, bool) {
+			return opts.RetryOptions.Start(req, getRequestContext(req.Context()).Logger())
+		}
+	}
+	localhostFallback := opts.LocalhostFallbackInsideDocker
 	add := func(name string, base *http.Transport, settings *TransportRequestOptions) {
-		if setting := s.directTransportBlocker(name, base, settings); setting != "" {
+		if setting := s.directTransportBlocker(name, base); setting != "" {
 			logFallback(name, setting)
 			return
 		}
 		pools[base] = httpclient.NewDirectHTTP1Transport(nil, httpclient.DirectHTTP1Config{
+			Dialer:                &net.Dialer{Timeout: settings.DialTimeout, KeepAlive: settings.KeepAliveProbeInterval},
 			IdleConnTimeout:       base.IdleConnTimeout,
 			ResponseHeaderTimeout: base.ResponseHeaderTimeout,
+			MaxConnsPerHost:       base.MaxConnsPerHost,
+			MaxIdleConns:          base.MaxIdleConns,
 			MaxIdleConnsPerHost:   base.MaxIdleConnsPerHost,
+			Retry:                 retry,
+			LocalhostFallback:     localhostFallback,
 		})
 	}
 	add("", s.baseTransport, all.TransportRequestOptions)
@@ -239,7 +252,7 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 	return pools
 }
 
-func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging, insideDocker bool) string {
+func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging bool) string {
 	_, noop := opts.MetricStore.(*metric.NoopMetrics)
 	switch {
 	case s.traceConfig.Enabled:
@@ -270,8 +283,6 @@ func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging
 			return "telemetry.metrics.prometheus.network.enabled"
 		}
 		return "subgraph trace expressions"
-	case opts.RetryOptions.Enabled:
-		return "traffic_shaping.all.retry.enabled"
 	case opts.CircuitBreaker.HasCircuits():
 		if cb := s.subgraphCircuitBreakerOptions; cb != nil && !cb.CircuitBreaker.Enabled {
 			for _, name := range slices.Sorted(maps.Keys(cb.SubgraphMap)) {
@@ -281,15 +292,13 @@ func (s *graphServer) directHTTP1Blocker(opts *TransportOptions, subgraphLogging
 			}
 		}
 		return "traffic_shaping.all.circuit_breaker.enabled"
-	case opts.LocalhostFallbackInsideDocker && insideDocker:
-		return "localhost_fallback_inside_docker"
 	case len(opts.PreHandlers) != 0 || len(opts.PostHandlers) != 0:
 		return "module origin handlers"
 	}
 	return ""
 }
 
-func (s *graphServer) directTransportBlocker(name string, base *http.Transport, opts *TransportRequestOptions) string {
+func (s *graphServer) directTransportBlocker(name string, base *http.Transport) string {
 	rule, configured := s.subgraphTransportRules[name]
 	setting := func(key string, overridden bool) string {
 		if name == "" || (configured && !overridden) {
@@ -298,8 +307,6 @@ func (s *graphServer) directTransportBlocker(name string, base *http.Transport, 
 		return "traffic_shaping.subgraphs." + name + "." + key
 	}
 
-	// The engine uses a fixed dialer. Separate direct and fallback pools cannot
-	// enforce a shared connection limit or a cross-host idle limit.
 	switch {
 	case base.Proxy != nil:
 		return "proxy"
@@ -308,16 +315,6 @@ func (s *graphServer) directTransportBlocker(name string, base *http.Transport, 
 			return "tls.client.subgraphs." + name
 		}
 		return "tls.client.all"
-	case opts.DialTimeout != 30*time.Second:
-		return setting("dial_timeout", rule.DialTimeout != nil)
-	case opts.KeepAliveProbeInterval != 30*time.Second:
-		return setting("keep_alive_probe_interval", rule.KeepAliveProbeInterval != nil)
-	case base.TLSHandshakeTimeout != 10*time.Second:
-		return setting("tls_handshake_timeout", rule.TLSHandshakeTimeout != nil)
-	case base.MaxConnsPerHost != 0:
-		return setting("max_conns_per_host", rule.MaxConnsPerHost != nil)
-	case base.MaxIdleConns != 0:
-		return setting("max_idle_conns", rule.MaxIdleConns != nil)
 	case base.IdleConnTimeout <= 0:
 		return setting("keep_alive_idle_timeout", rule.KeepAliveIdleTimeout != nil)
 	case base.MaxIdleConnsPerHost < 0 || base.MaxIdleConnsPerHost > 128:
@@ -380,7 +377,7 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 		preHandlers:                   opts.PreHandlers,
 		postHandlers:                  opts.PostHandlers,
 		retryOptions:                  opts.RetryOptions,
-		localhostFallbackInsideDocker: opts.LocalhostFallbackInsideDocker,
+		localhostFallbackInsideDocker: opts.LocalhostFallbackInsideDocker && docker.Inside(),
 		metricStore:                   opts.MetricStore,
 		connectionMetricStore:         opts.ConnectionMetricStore,
 		logger:                        opts.Logger,
@@ -393,7 +390,8 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 }
 
 func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.RoundTripper {
-	if t.localhostFallbackInsideDocker && docker.Inside() {
+	base, _ := baseTransport.(*http.Transport)
+	if t.localhostFallbackInsideDocker {
 		baseTransport = docker.NewLocalhostFallbackRoundTripper(baseTransport)
 	}
 
@@ -442,11 +440,9 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 	tp.postHandlers = t.postHandlers
 	tp.logger = t.logger
 
-	if base, ok := baseTransport.(*http.Transport); ok {
-		if direct := t.directTransports[base]; direct != nil {
-			// Keep the full RoundTripper chain for requests the engine declines before sending.
-			return direct.WithFallback(tp)
-		}
+	if direct := t.directTransports[base]; direct != nil {
+		// Keep the full RoundTripper chain for requests the engine declines before sending.
+		return direct.WithFallback(tp)
 	}
 	return tp
 }
