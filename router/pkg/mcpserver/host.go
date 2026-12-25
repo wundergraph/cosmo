@@ -123,7 +123,8 @@ func (h *Host) Stop(ctx context.Context) error {
 		return nil
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// net/http waits more than 5 seconds for the first request of a new connection.
+	shutdownCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	if err := h.httpServer.Shutdown(shutdownCtx); err != nil {
