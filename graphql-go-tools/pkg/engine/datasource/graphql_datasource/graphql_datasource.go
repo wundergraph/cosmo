@@ -380,7 +380,7 @@ func (p *Planner[T]) setUpstreamVariable(target []byte, name string, raw []byte)
 	if err != nil {
 		return out, err
 	}
-	if p.recordUpstreamVariables || (p.dataSourcePlannerConfig.Options.EnableEntityReuse && p.hasFederationRoot && name != p.representationsVariableNameCached) {
+	if p.recordUpstreamVariables || (p.dataSourcePlannerConfig.Options.EnableEntityReuse && name != p.representationsVariableNameCached) {
 		value := make([]byte, len(raw))
 		copy(value, raw)
 		for i := range p.upstreamVariablesList {
@@ -541,7 +541,7 @@ func (p *Planner[T]) ConfigureFetch() resolve.FetchConfiguration {
 	}
 
 	var entityReuse *resolve.EntityReusePlan
-	if p.dataSourcePlannerConfig.Options.EnableEntityReuse && (requiresEntityFetch || requiresEntityBatchFetch) && p.config.IsFederationEnabled() {
+	if p.dataSourcePlannerConfig.Options.EnableEntityReuse && p.config.IsFederationEnabled() {
 		// Template arguments in the envelope can depend on the fetch location.
 		static := func(s string) bool { return !strings.Contains(s, "{{") && !strings.Contains(s, "$$") }
 		if static(fetchMethod) && static(fetchURL) && static(string(header)) {

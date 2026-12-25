@@ -282,11 +282,17 @@ func TestEntityReuseCompleteConsumers(t *testing.T) {
 		require.Equal(t, []resolve.EntityField{alias, name}, plan(both).Selections[0].Fields)
 	})
 
-	t.Run("scheduled sequences are independent", func(t *testing.T) {
+	t.Run("scheduled sequences can wait for a complete fetch of another one", func(t *testing.T) {
 		direct, a, b, c := fetch(name), fetch(price), fetch(alias), fetch(name, price)
 		pruneEntityReuse(resolve.Parallel(direct, resolve.Sequence(a), resolve.Sequence(b), c))
-		for _, node := range []*resolve.FetchTreeNode{direct, a, b, c} {
-			require.Nil(t, plan(node))
+		// No other fetch has the name before c, and no single one has both fields of c.
+		require.Nil(t, plan(direct))
+		// The loader decides at runtime which of the others goes first.
+		require.Equal(t, []resolve.EntityField{price}, plan(a).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{alias}, plan(b).Selections[0].Produces)
+		require.Equal(t, []resolve.EntityField{price}, plan(c).Selections[0].Produces)
+		for _, node := range []*resolve.FetchTreeNode{a, b, c} {
+			require.True(t, plan(node).Selections[0].Concurrent)
 		}
 	})
 

@@ -1,7 +1,6 @@
 package postprocess
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
@@ -31,141 +30,230 @@ func writeEntityKey(key *strings.Builder, fields []resolve.EntityKeyField) {
 }
 
 type reuseField struct {
-	source, sourceName, typeName, entityKey, selection string
+	source, sourceName, typeName, representation, selection string
 }
 
-type reuseProducers map[reuseField][]*resolve.FetchTreeNode
-
+// reuseOffer is a set of entities in the response of a fetch.
 type reuseOffer struct {
-	field reuseField
-	node  *resolve.FetchTreeNode
+	node *resolve.FetchTreeNode
+	path []reuseStep // From the root of the tree.
+	info *resolve.FetchInfo
+
+	selection *resolve.EntitySelection
+	template  resolve.InputTemplate // Renders a representation of selection.
+	nested    *resolve.NestedEntity // Set instead of selection.
+
+	wanted   bool   // Other fetches have all fields of selection, one or several together.
+	produces []bool // By index of the fields of selection.
 }
 
-type reuseDemand map[reuseOffer]bool
-
-func (d reuseDemand) mark(fields []reuseField, prior, siblings reuseProducers) bool {
-	if len(fields) == 0 {
-		return false
-	}
-	matched := false
-	// The loader can combine fields from any completed requests.
-	if !slices.ContainsFunc(fields, func(k reuseField) bool { return len(prior[k]) == 0 }) {
-		for _, k := range fields {
-			for _, node := range prior[k] {
-				d[reuseOffer{k, node}] = true
-			}
-		}
-		matched = true
-	}
-
-	// Completed requests may have covered different entity IDs.
-	// Parallel retry waits on just one earlier direct sibling. Its merged
-	// entries may supply different fields of the same selection.
-	for _, node := range siblings[fields[0]] {
-		if slices.ContainsFunc(fields[1:], func(k reuseField) bool { return !slices.Contains(siblings[k], node) }) {
-			continue
-		}
-		for _, k := range fields {
-			d[reuseOffer{k, node}] = true
-		}
-		matched = true
-	}
-	return matched
+type reuseStep struct {
+	parent *resolve.FetchTreeNode
+	index  int
 }
 
-func pruneEntityReuse(root *resolve.FetchTreeNode) {
-	type candidate struct {
-		node *resolve.FetchTreeNode
-		info *resolve.FetchInfo
+type reuseOrder int
+
+const (
+	reuseLater reuseOrder = iota
+	reuseConcurrent
+	reuseCompleted
+)
+
+// order tells when o is available for the consumer.
+func (o *reuseOffer) order(consumer *reuseOffer) reuseOrder {
+	if o.node == consumer.node {
+		return reuseLater
 	}
-	var candidates []candidate
-	demand := make(reuseDemand)
-	consumers := make(map[*resolve.EntitySelection]bool)
-	var fields []reuseField
-	var offers []reuseOffer
-	add := func(node *resolve.FetchTreeNode, info *resolve.FetchInfo, prior, siblings reuseProducers) {
+	i := 0
+	for o.path[i] == consumer.path[i] {
+		i++
+	}
+	before := o.path[i].index < consumer.path[i].index
+	if o.path[i].parent.Kind == resolve.FetchTreeNodeKindSequence {
+		if before {
+			return reuseCompleted
+		}
+		return reuseLater
+	}
+	// Direct siblings are prepared in plan order, so only the earlier one can be a producer.
+	if !before && len(o.path) == i+1 && len(consumer.path) == i+1 {
+		return reuseLater
+	}
+	return reuseConcurrent
+}
+
+func (o *reuseOffer) field(selection string) reuseField {
+	representation := entityKeySignature(o.selection.Key)
+	if len(o.selection.Requires) != 0 {
+		representation += "+" + strings.Join(o.selection.Requires, "+")
+	}
+	return reuseField{o.info.DataSourceID, o.info.DataSourceName, o.selection.TypeName, representation, selection}
+}
+
+func (o *reuseOffer) produce(selection string) {
+	for i, field := range o.selection.Fields {
+		if field.Selection == selection {
+			o.produces[i] = true
+		}
+	}
+}
+
+// nestedFor returns the entities of o in the form that the consumer looks for,
+// or false when they lack its key or a field.
+func (o *reuseOffer) nestedFor(consumer *reuseOffer) (resolve.NestedEntity, bool) {
+	want := consumer.selection
+	entity := *o.nested
+	if entity.TypeName != want.TypeName || o.info.DataSourceID != consumer.info.DataSourceID || o.info.DataSourceName != consumer.info.DataSourceName ||
+		len(want.Requires) != 0 || len(consumer.template.Segments) == 0 || o.order(consumer) != reuseCompleted {
+		return entity, false
+	}
+	for _, key := range want.Key {
+		if len(key.Children) != 0 || !slices.ContainsFunc(entity.Key, func(k resolve.EntityKeyField) bool { return k.Name == key.Name }) {
+			return entity, false
+		}
+	}
+	entity.Produces = make([]resolve.EntityField, 0, len(want.Fields))
+	for _, field := range want.Fields {
+		i := slices.IndexFunc(entity.Fields, func(f resolve.EntityField) bool { return f.Selection == field.Selection })
+		if i < 0 {
+			return entity, false
+		}
+		entity.Produces = append(entity.Produces, entity.Fields[i])
+	}
+	entity.Key, entity.Fields, entity.Representation = want.Key, nil, consumer.template
+	return entity, true
+}
+
+func collectReuse(node *resolve.FetchTreeNode, path []reuseStep, out []*reuseOffer) []*reuseOffer {
+	if node == nil {
+		return out
+	}
+	if node.Kind != resolve.FetchTreeNodeKindSingle {
+		for i, child := range node.ChildNodes {
+			out = collectReuse(child, append(slices.Clip(path), reuseStep{node, i}), out)
+		}
+		return out
+	}
+	if node.Item == nil || node.Item.Fetch == nil {
+		return out
+	}
+	add := func(info *resolve.FetchInfo, template resolve.InputTemplate) {
 		if info == nil || info.EntityReuse == nil {
 			return
 		}
-		candidates = append(candidates, candidate{node, info})
 		for i := range info.EntityReuse.Selections {
-			branch := &info.EntityReuse.Selections[i]
-			entityKey := entityKeySignature(branch.Key)
-			fields = fields[:0]
-			for _, field := range branch.Fields {
-				k := reuseField{info.DataSourceID, info.DataSourceName, branch.TypeName, entityKey, field.Selection}
-				fields = append(fields, k)
-				offers = append(offers, reuseOffer{k, node})
-			}
-			consumers[branch] = demand.mark(fields, prior, siblings)
+			selection := &info.EntityReuse.Selections[i]
+			out = append(out, &reuseOffer{node: node, path: path, info: info, selection: selection, template: template, produces: make([]bool, len(selection.Fields))})
+		}
+		for i := range info.EntityReuse.Nested {
+			out = append(out, &reuseOffer{node: node, path: path, info: info, nested: &info.EntityReuse.Nested[i]})
 		}
 	}
-	publish := func(to reuseProducers, start int) {
-		for _, offer := range offers[start:] {
-			to[offer.field] = append(to[offer.field], offer.node)
+	switch fetch := node.Item.Fetch.(type) {
+	case *resolve.MultiEntityFetch:
+		for i := range fetch.Input.Entries {
+			add(fetch.Input.Entries[i].Info, fetch.Input.Entries[i].Representations)
+		}
+	case *resolve.BatchEntityFetch:
+		var template resolve.InputTemplate
+		if len(fetch.Input.Items) == 1 {
+			template = fetch.Input.Items[0]
+		}
+		add(fetch.Info, template)
+	case *resolve.EntityFetch:
+		add(fetch.Info, fetch.Input.Item)
+	default:
+		add(fetch.FetchInfo(), resolve.InputTemplate{})
+	}
+	return out
+}
+
+// pruneEntityReuse keeps only the fields that a fetch can take from another one.
+func pruneEntityReuse(root *resolve.FetchTreeNode) {
+	fetches := collectReuse(root, nil, nil)
+	offers := make(map[reuseField][]*reuseOffer)
+	var nested []*reuseOffer
+	for _, offer := range fetches {
+		if offer.nested != nil {
+			nested = append(nested, offer)
+			continue
+		}
+		for _, field := range offer.selection.Fields {
+			key := offer.field(field.Selection)
+			offers[key] = append(offers[key], offer)
 		}
 	}
-	var visit func(*resolve.FetchTreeNode, reuseProducers, reuseProducers)
-	visit = func(node *resolve.FetchTreeNode, prior, siblings reuseProducers) {
-		if node == nil {
-			return
-		}
-		start := len(offers)
-		switch node.Kind {
-		case resolve.FetchTreeNodeKindSequence:
-			for _, child := range node.ChildNodes {
-				visit(child, prior, nil)
-			}
-		case resolve.FetchTreeNodeKindParallel:
-			wave := make(reuseProducers)
-			for _, child := range node.ChildNodes {
-				if child != nil && child.Kind == resolve.FetchTreeNodeKindSingle {
-					visit(child, prior, wave)
-				} else {
-					// Scheduled branches see only the steps preceding this group.
-					visit(child, maps.Clone(prior), nil)
+	found := make(map[*resolve.FetchInfo][]resolve.NestedEntity)
+	for _, consumer := range fetches {
+		if consumer.nested == nil && len(consumer.selection.Fields) != 0 {
+			markEntityReuse(consumer, offers)
+			for _, offer := range nested {
+				if entity, ok := offer.nestedFor(consumer); ok {
+					consumer.wanted = true
+					found[offer.info] = append(found[offer.info], entity)
 				}
-			}
-			publish(prior, start)
-		case resolve.FetchTreeNodeKindSingle:
-			if node.Item == nil || node.Item.Fetch == nil {
-				return
-			}
-			if multi, ok := node.Item.Fetch.(*resolve.MultiEntityFetch); ok {
-				for i := range multi.Input.Entries {
-					add(node, multi.Input.Entries[i].Info, prior, siblings)
-				}
-			} else {
-				add(node, node.Item.Fetch.FetchInfo(), prior, siblings)
-			}
-			// Publish only after all entries in the request have been checked.
-			if siblings != nil {
-				publish(siblings, start)
-			} else {
-				publish(prior, start)
 			}
 		}
 	}
-	visit(root, make(reuseProducers), nil)
-	for _, c := range candidates {
-		spec := c.info.EntityReuse
-		kept := spec.Selections[:0]
-		for i, branch := range spec.Selections {
-			entityKey := entityKeySignature(branch.Key)
-			for _, field := range branch.Fields {
-				k := reuseField{c.info.DataSourceID, c.info.DataSourceName, branch.TypeName, entityKey, field.Selection}
-				if demand[reuseOffer{k, c.node}] {
-					branch.Produces = append(branch.Produces, field)
-				}
-			}
-			if consumers[&spec.Selections[i]] || len(branch.Produces) != 0 {
-				kept = append(kept, branch)
+
+	kept := make(map[*resolve.FetchInfo][]resolve.EntitySelection)
+	for _, offer := range fetches {
+		if offer.nested != nil {
+			continue
+		}
+		for i, field := range offer.selection.Fields {
+			if offer.produces[i] {
+				offer.selection.Produces = append(offer.selection.Produces, field)
 			}
 		}
-		clear(spec.Selections[len(kept):])
-		spec.Selections = kept
-		if len(spec.Selections) == 0 {
-			c.info.EntityReuse = nil
+		if offer.wanted || len(offer.selection.Produces) != 0 {
+			kept[offer.info] = append(kept[offer.info], *offer.selection)
+		}
+	}
+	for _, offer := range fetches {
+		if len(kept[offer.info])+len(found[offer.info]) == 0 {
+			offer.info.EntityReuse = nil
+			continue
+		}
+		offer.info.EntityReuse = &resolve.EntityReusePlan{Selections: kept[offer.info], Nested: found[offer.info]}
+	}
+}
+
+func markEntityReuse(consumer *reuseOffer, offers map[reuseField][]*reuseOffer) {
+	fields := consumer.selection.Fields
+	incomplete := false
+	concurrent := make(map[*resolve.FetchTreeNode]int)
+	for _, field := range fields {
+		completed := false
+		seen := make(map[*resolve.FetchTreeNode]bool)
+		for _, offer := range offers[consumer.field(field.Selection)] {
+			switch offer.order(consumer) {
+			case reuseCompleted:
+				completed = true
+			case reuseConcurrent:
+				// The entries of one request can supply different fields.
+				if !seen[offer.node] {
+					seen[offer.node] = true
+					concurrent[offer.node]++
+				}
+			}
+		}
+		incomplete = incomplete || !completed
+	}
+	for _, field := range fields {
+		for _, offer := range offers[consumer.field(field.Selection)] {
+			switch order := offer.order(consumer); {
+			// The loader can combine fields from any completed requests,
+			// but waits only for a single request that is still running.
+			case order == reuseCompleted && !incomplete:
+			case order == reuseConcurrent && concurrent[offer.node] == len(fields):
+				offer.selection.Concurrent = true
+			default:
+				continue
+			}
+			offer.produce(field.Selection)
+			consumer.wanted = true
 		}
 	}
 }

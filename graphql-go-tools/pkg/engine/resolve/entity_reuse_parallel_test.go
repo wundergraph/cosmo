@@ -314,6 +314,14 @@ func TestEntityReuseParallelOverlap(t *testing.T) {
 	})
 }
 
+func producerOf(link *entityDependency, keys ...entityFieldKey) entityProducer {
+	p := entityProducer{link: link, keys: make(map[entityFieldKey]struct{})}
+	for _, key := range keys {
+		p.keys[key] = struct{}{}
+	}
+	return p
+}
+
 func TestEntityReuseParallelPlanOrder(t *testing.T) {
 	l := reuseLoader(t, `{"a":{"__typename":"Employee","id":1}}`)
 	node := siblingFetch(new(recordingDataSource), "a", "first")
@@ -325,9 +333,9 @@ func TestEntityReuseParallelPlanOrder(t *testing.T) {
 	age := EntityField{ResponseKey: "age", Selection: "age"}
 	other := p.res.parallelKey(miss, age)
 	partial, first, second := &entityDependency{}, &entityDependency{}, &entityDependency{}
-	producers := parallelEntityProducers{key: {partial, first, second}, other: {first, second}}
+	l.producers = []entityProducer{producerOf(partial, key), producerOf(first, key, other), producerOf(second, key, other)}
 	miss.branch.Fields = append(miss.branch.Fields, age)
-	link := producers.match(p, l.entities)
+	link := l.matchEntityProducer(p)
 	require.NotNil(t, link)
 	require.NotNil(t, first.done)
 	require.Equal(t, first.done, link.done)
@@ -335,44 +343,41 @@ func TestEntityReuseParallelPlanOrder(t *testing.T) {
 	require.Nil(t, partial.done)
 	require.Nil(t, second.done)
 	require.Equal(t, []entityFieldKey{key, other}, link.keys)
-	producers[other] = []*entityDependency{{}}
-	require.Nil(t, producers.match(p, l.entities))
+	l.producers = l.producers[:1]
+	require.Nil(t, l.matchEntityProducer(p))
 	p.res.reuse.misses[0].branch = nil
-	require.Nil(t, producers.match(p, l.entities))
+	require.Nil(t, l.matchEntityProducer(p))
 	p.res.reuse.misses = nil
-	require.Nil(t, producers.match(p, l.entities))
+	require.Nil(t, l.matchEntityProducer(p))
 	p.multiEntries = []preparedMultiEntry{{res: &result{fetchSkipped: true}}}
-	require.Nil(t, producers.match(p, l.entities))
+	require.Nil(t, l.matchEntityProducer(p))
 }
 
+// The keys of a load are collected only when another load could wait for it.
 func TestEntityReuseParallelNoConsumer(t *testing.T) {
 	l := reuseLoader(t, `{"a":{"__typename":"Employee","id":1}}`)
-	node := siblingFetch(new(recordingDataSource), "a", "first")
-	p, err := l.preparePhase(node.Item)
+	name := EntityField{ResponseKey: "name", Selection: "name"}
+	unplanned := reuseSingle(new(recordingDataSource), "a", reuseFields(name))
+	unplanned.Item.Fetch.FetchInfo().EntityReuse.Selections[0].Concurrent = false
+	p, err := l.preparePhase(unplanned.Item)
 	require.NoError(t, err)
 	defer batchEntityToolPool.Put(p.res.tools)
-	other := siblingFetch(new(recordingDataSource), "b", "second")
-	other.Item.Fetch.FetchInfo().DataSourceID = "another"
-	unplanned := siblingFetch(new(recordingDataSource), "b", "second")
-	unplanned.Item.Fetch.FetchInfo().EntityReuse = nil
-	partial := reuseSingle(new(recordingDataSource), "b", reuseFields(EntityField{ResponseKey: "name", Selection: "name"}, EntityField{ResponseKey: "age", Selection: "age"}))
-	for _, later := range [][]*FetchTreeNode{nil, {nil, Sequence(node), {}, other, unplanned, partial, Single(twoEntryMultiFetch(nil))}} {
-		var producers parallelEntityProducers
-		require.Zero(t, testing.AllocsPerRun(10, func() { producers.connect(p, later, l.entities) }))
-		require.Nil(t, producers)
-		require.Nil(t, p.res.reuse.dependency)
-	}
-	// If there is a consumer, register only the fields that survived pruning.
-	branch := p.res.reuse.misses[0].branch
-	branch.Fields = append(branch.Fields, EntityField{ResponseKey: "unused", Selection: "unused"})
-	var producers parallelEntityProducers
-	producers.connect(p, []*FetchTreeNode{siblingFetch(new(recordingDataSource), "b", "second")}, l.entities)
-	require.Len(t, producers, 1)
-	require.True(t, p.res.reuse.dependency.producer)
-	key := p.res.parallelKey(p.res.reuse.misses[0], branch.Fields[0])
-	require.Len(t, producers[key], 1)
-	require.Same(t, p.res.reuse.dependency, producers[key][0])
-	require.Nil(t, p.res.reuse.dependency.done)
+	require.Nil(t, p.res.reuse.dependency)
+	require.Empty(t, l.producers)
+
+	first, err := l.preparePhase(siblingFetch(new(recordingDataSource), "a", "first").Item)
+	require.NoError(t, err)
+	defer batchEntityToolPool.Put(first.res.tools)
+	require.Equal(t, &entityDependency{producer: true}, first.res.reuse.dependency)
+	require.Equal(t, []entityProducer{{link: first.res.reuse.dependency, fetch: first}}, l.producers)
+
+	second, err := l.preparePhase(siblingFetch(new(recordingDataSource), "a", "second").Item)
+	require.NoError(t, err)
+	defer batchEntityToolPool.Put(second.res.tools)
+	key := first.res.parallelKey(first.res.reuse.misses[0], first.res.reuse.misses[0].branch.Fields[0])
+	require.Equal(t, map[entityFieldKey]struct{}{key: {}}, l.producers[0].keys)
+	require.Equal(t, &entityDependency{done: first.res.reuse.dependency.done, keys: []entityFieldKey{key}}, second.res.reuse.dependency)
+	require.Len(t, l.producers, 1)
 }
 
 func TestEntityReuseParallelMultiProducer(t *testing.T) {
@@ -455,16 +460,16 @@ func TestEntityReuseParallelSignal(t *testing.T) {
 		miss := p.res.reuse.misses[0]
 		key := p.res.parallelKey(miss, miss.branch.Fields[0])
 		producer := &entityDependency{producer: true}
-		producers := parallelEntityProducers{key: {producer}}
+		l.producers = []entityProducer{producerOf(producer, key)}
 		signal := make(chan struct{}, 1)
 		l.entities.signal = signal
-		waiter := producers.match(p, l.entities)
+		waiter := l.matchEntityProducer(p)
 		require.Equal(t, signal, waiter.done)
 		require.Nil(t, l.entities.signal)
 		require.False(t, producer.shared)
 		require.Empty(t, waiter.done)
 
-		second := producers.match(p, l.entities)
+		second := l.matchEntityProducer(p)
 		require.True(t, producer.shared)
 		require.Equal(t, waiter.done, second.done)
 		l.finishEntityProducer(producer)
@@ -506,8 +511,8 @@ func TestEntityReuseParallelCancelledSignal(t *testing.T) {
 		miss := p.res.reuse.misses[0]
 		key := p.res.parallelKey(miss, miss.branch.Fields[0])
 		producer := &entityDependency{producer: true}
-		producers := parallelEntityProducers{key: {producer}}
-		p.res.reuse.dependency = producers.match(p, l.entities)
+		l.producers = []entityProducer{producerOf(producer, key)}
+		p.res.reuse.dependency = l.matchEntityProducer(p)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		require.NoError(t, l.resolvePrepared(ctx, p))

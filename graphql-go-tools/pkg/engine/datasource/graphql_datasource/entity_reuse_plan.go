@@ -41,6 +41,14 @@ func (p *Planner[T]) entityReusePlan() *resolve.EntityReusePlan {
 			return nil
 		}
 	}
+	if !p.requiresEntityFetch() && !p.requiresEntityBatchFetch() {
+		meta := p.dataSourceConfig.FederationConfiguration()
+		nested := p.nestedEntities(nil, op.SelectionSet, &meta, p.visitor.Definition.Index.QueryTypeName.String(), nil)
+		if len(nested) == 0 {
+			return nil
+		}
+		return &resolve.EntityReusePlan{Nested: nested}
+	}
 	branches := p.entityBranches(op.SelectionSet)
 	if len(branches) == 0 {
 		return nil
@@ -77,7 +85,11 @@ func (p *Planner[T]) entityBranches(set int) []resolve.EntitySelection {
 				continue
 			}
 			// The representation merges all requirements for the type.
-			if cfg.FieldName != "" || branch.Key != nil {
+			if cfg.FieldName != "" {
+				branch.Requires = append(branch.Requires, cfg.SelectionSet)
+				continue
+			}
+			if branch.Key != nil {
 				return nil
 			}
 			branch.Key = meta.EntityKeyFields(cfg)
@@ -85,7 +97,8 @@ func (p *Planner[T]) entityBranches(set int) []resolve.EntitySelection {
 				return nil
 			}
 		}
-		branch.Fields = entityFields(doc, frag.SelectionSet, &meta, name)
+		slices.Sort(branch.Requires)
+		branch.Fields = entityFields(doc, frag.SelectionSet)
 		if len(branch.Key) == 0 || len(branch.Fields) == 0 {
 			return nil
 		}
@@ -94,7 +107,7 @@ func (p *Planner[T]) entityBranches(set int) []resolve.EntitySelection {
 	return branches
 }
 
-func entityFields(doc *ast.Document, set int, meta *plan.FederationMetaData, typeName string) []resolve.EntityField {
+func entityFields(doc *ast.Document, set int) []resolve.EntityField {
 	refs := doc.SelectionSets[set].SelectionRefs
 	fields := make([]resolve.EntityField, 0, len(refs))
 	for _, ref := range refs {
@@ -103,9 +116,6 @@ func entityFields(doc *ast.Document, set int, meta *plan.FederationMetaData, typ
 			return nil
 		}
 		name := doc.FieldNameUnsafeString(s.Ref)
-		if _, requires := meta.RequiredFieldsByRequires(typeName, name); requires {
-			return nil
-		}
 		responseKey := string(doc.FieldAliasOrNameBytes(s.Ref))
 		if slices.ContainsFunc(fields, func(f resolve.EntityField) bool { return f.ResponseKey == responseKey }) {
 			return nil
@@ -175,4 +185,58 @@ func writeEntityField(doc *ast.Document, ref int, sig *strings.Builder, names *[
 		sig.WriteByte('}')
 	}
 	return true
+}
+
+// nestedEntities collects the entities below the root fields. They hold what the
+// data source itself resolves, so an _entities request for the same key repeats it.
+func (p *Planner[T]) nestedEntities(out []resolve.NestedEntity, set int, meta *plan.FederationMetaData, typeName string, path []string) []resolve.NestedEntity {
+	doc, definition := p.upstreamOperation, p.visitor.Definition
+	node, ok := definition.Index.FirstNodeByNameStr(typeName)
+	if !ok || node.Kind != ast.NodeKindObjectTypeDefinition {
+		return out
+	}
+	entity := resolve.NestedEntity{Path: slices.Clone(path)}
+	entity.TypeName = strings.Clone(typeName)
+	for _, ref := range doc.SelectionSets[set].SelectionRefs {
+		s := doc.Selections[ref]
+		if s.Kind != ast.SelectionKindField || doc.Fields[s.Ref].HasDirectives {
+			continue
+		}
+		name, responseKey := doc.FieldNameString(s.Ref), string(doc.FieldAliasOrNameBytes(s.Ref))
+		if name == "__typename" {
+			continue
+		}
+		if doc.Fields[s.Ref].HasSelections {
+			field, ok := definition.NodeFieldDefinitionByName(node, []byte(name))
+			if ok {
+				out = p.nestedEntities(out, doc.Fields[s.Ref].SelectionSet, meta, definition.FieldDefinitionTypeNameString(field), append(path, responseKey))
+			}
+			continue
+		}
+		if name == responseKey && !doc.Fields[s.Ref].HasArguments {
+			entity.Key = append(entity.Key, resolve.EntityKeyField{Name: name})
+		}
+		// An external field has the value of another subgraph on this path only.
+		// A field with @requires needs values of others, which a request for the key alone lacks too.
+		if p.dataSourceConfig.HasExternalRootNode(typeName, name) || p.dataSourceConfig.HasExternalChildNode(typeName, name) ||
+			slices.ContainsFunc(meta.Requires, func(cfg plan.FederationFieldConfiguration) bool {
+				return cfg.TypeName == typeName && cfg.FieldName == name
+			}) {
+			continue
+		}
+		field := resolve.EntityField{ResponseKey: responseKey}
+		var sig strings.Builder
+		if !writeEntityField(doc, s.Ref, &sig, &field.Variables) {
+			continue
+		}
+		field.Selection = sig.String()
+		slices.Sort(field.Variables)
+		field.Variables = slices.Compact(field.Variables)
+		entity.Fields = append(entity.Fields, field)
+	}
+	if len(path) == 0 || !meta.HasEntity(typeName) || meta.HasInterfaceObject(typeName) || meta.HasEntityInterface(typeName) ||
+		len(entity.Key) == 0 || len(entity.Fields) == 0 {
+		return out
+	}
+	return append(out, entity)
 }

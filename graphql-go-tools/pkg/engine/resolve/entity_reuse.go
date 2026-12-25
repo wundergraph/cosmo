@@ -8,9 +8,21 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/internal/unsafebytes"
 )
 
-// EntityReusePlan describes one upstream _entities query.
+// EntityReusePlan describes the entities of one upstream query.
 type EntityReusePlan struct {
+	// Selections describe the _entities field.
 	Selections []EntitySelection
+	// Nested are the entities that a query without _entities returns below its root fields.
+	Nested []NestedEntity
+}
+
+// NestedEntity is an entity in a response that a later fetch would ask for again.
+type NestedEntity struct {
+	EntitySelection
+
+	Path []string // From the data of the response. A list contributes all its items.
+	// Representation is the template of the later fetch, so both render the same bytes.
+	Representation InputTemplate
 }
 
 type EntitySelection struct {
@@ -18,6 +30,10 @@ type EntitySelection struct {
 	Key      []EntityKeyField
 	Fields   []EntityField // All must match to skip a representation.
 	Produces []EntityField // Only fields requested by a later fetch.
+	// Requires are the selections of @requires in the representation.
+	Requires []string
+	// Concurrent is set when a fetch of another branch can wait for Produces.
+	Concurrent bool
 }
 
 type EntityKeyField struct {
@@ -126,25 +142,32 @@ func (l *Loader) prepareEntityReuse(res, request *result, info *FetchInfo) {
 		res.reuse = &entityFetchState{headerHash: request.reuse.headerHash}
 	}
 	res.reuse.plan = info.EntityReuse
-	for _, branch := range info.EntityReuse.Selections {
-		for _, field := range branch.Fields {
-			if len(field.Variables) == 0 || res.reuse.variables[field.Selection] != "" {
-				continue
-			}
-			if res.reuse.variables == nil {
-				res.reuse.variables = make(map[string]string)
-			}
-			var variables []byte
-			for _, name := range field.Variables {
-				variables = append(variables, name...)
-				variables = append(variables, '=')
-				if v := l.ctx.VariablesView().Get(name); v != nil {
-					variables = v.MarshalTo(variables)
-				}
-				variables = append(variables, 0)
-			}
-			res.reuse.variables[field.Selection] = string(variables)
+	for i := range info.EntityReuse.Selections {
+		l.renderEntityVariables(res.reuse, info.EntityReuse.Selections[i].Fields)
+	}
+	for i := range info.EntityReuse.Nested {
+		l.renderEntityVariables(res.reuse, info.EntityReuse.Nested[i].Produces)
+	}
+}
+
+func (l *Loader) renderEntityVariables(state *entityFetchState, fields []EntityField) {
+	for _, field := range fields {
+		if len(field.Variables) == 0 || state.variables[field.Selection] != "" {
+			continue
 		}
+		if state.variables == nil {
+			state.variables = make(map[string]string)
+		}
+		var variables []byte
+		for _, name := range field.Variables {
+			variables = append(variables, name...)
+			variables = append(variables, '=')
+			if v := l.ctx.VariablesView().Get(name); v != nil {
+				variables = v.MarshalTo(variables)
+			}
+			variables = append(variables, 0)
+		}
+		state.variables[field.Selection] = string(variables)
 	}
 }
 
@@ -198,8 +221,15 @@ func (l *Loader) matchEntity(res *result, miss entityMiss, target *astjson.Value
 		stored := fields.find(field.Selection, res.reuse.variables[field.Selection])
 		data.Set(l.jsonArena, field.ResponseKey, l.entityValue(stored))
 	}
-	res.reuse.hits = append(res.reuse.hits, entityHit{target: target, data: data})
+	l.addEntityHit(res, target, data)
 	return true
+}
+
+func (l *Loader) addEntityHit(res *result, target, data *astjson.Value) {
+	if hits := res.reuse.hits; len(hits) == cap(hits) {
+		res.reuse.hits = append(l.hits.take(max(16, 2*len(hits))), hits...)
+	}
+	res.reuse.hits = append(res.reuse.hits, entityHit{target: target, data: data})
 }
 
 // Stage hits until merge so sibling inputs see the same data with or without reuse.
@@ -213,6 +243,19 @@ func (l *Loader) mergeEntityHits(res *result, item *FetchItem) error {
 		}
 	}
 	return nil
+}
+
+// rememberHit shares the data of the last hit with later items. A container is
+// extended by the merge into its target, so each target needs its own.
+func (b *batchIndex) rememberHit(res *result) {
+	hit := res.reuse.hits[len(res.reuse.hits)-1]
+	shared := true
+	hit.data.GetObject().Visit(func(_ []byte, v *astjson.Value) {
+		shared = shared && v.Type() != astjson.TypeObject && v.Type() != astjson.TypeArray
+	})
+	if shared {
+		b.remember(batchSource{hit: hit.data})
+	}
 }
 
 func hasEntityKey(obj *astjson.Value, fields []EntityKeyField) bool {
@@ -262,10 +305,70 @@ func (l *Loader) entityValue(field *storedEntityField) *astjson.Value {
 	return astjson.DeepCopy(l.jsonArena, v)
 }
 
+// recordNested stores the entities below the root fields. A container can be
+// extended by later merges, so only scalars are stored.
+func (l *Loader) recordNested(res *result, data *astjson.Value) {
+	for i := range res.reuse.plan.Nested {
+		nested := &res.reuse.plan.Nested[i]
+		scope := entityScope{source: res.ds, headerHash: res.reuse.headerHash, typeName: nested.TypeName}
+		buf := arena.NewArenaBuffer(l.jsonArena)
+		group := l.entities.group(scope)
+		visitObjects(data, nested.Path, func(obj *astjson.Value) {
+			if string(obj.GetStringBytes("__typename")) != nested.TypeName || !hasEntityKey(obj, nested.Key) {
+				return
+			}
+			buf.Reset()
+			if err := nested.Representation.RenderWithArena(l.ctx, l.jsonArena, obj, buf); err != nil {
+				return
+			}
+			if group == nil {
+				group = l.entities.addGroup(scope, 16)
+			}
+			fields, stored := group[string(buf.Bytes())]
+			if !stored {
+				fields = l.entityFields.take(len(nested.Produces))
+			}
+			for j := range nested.Produces {
+				field := &nested.Produces[j]
+				if stored && fields.find(field.Selection, res.reuse.variables[field.Selection]) != nil {
+					continue
+				}
+				v := obj.Get(field.ResponseKey)
+				if v == nil || v.Type() == astjson.TypeObject || v.Type() == astjson.TypeArray {
+					continue
+				}
+				fields = append(fields, storedEntityField{plan: field, variables: res.reuse.variables[field.Selection], value: v})
+			}
+			// The index is dropped before the arena.
+			key := arena.SliceAppend(l.jsonArena, []byte(nil), buf.Bytes()...)
+			group[unsafebytes.BytesToString(key)] = fields
+		})
+	}
+}
+
+func visitObjects(v *astjson.Value, path []string, visit func(*astjson.Value)) {
+	if v == nil {
+		return
+	}
+	switch v.Type() {
+	case astjson.TypeArray:
+		for _, item := range v.GetArray() {
+			visitObjects(item, path, visit)
+		}
+	case astjson.TypeObject:
+		if len(path) == 0 {
+			visit(v)
+			return
+		}
+		visitObjects(v.Get(path[0]), path[1:], visit)
+	}
+}
+
 func (l *Loader) recordEntities(res *result, response, data *astjson.Value) {
 	if res.reuse == nil || len(response.GetArray("errors")) != 0 || (res.statusCode != 0 && res.statusCode != 200) {
 		return
 	}
+	l.recordNested(res, data)
 	var original *entityResponse
 	var storage entityFields // Each new entity gets a capped slice of this batch allocation.
 	for i, miss := range res.reuse.misses {

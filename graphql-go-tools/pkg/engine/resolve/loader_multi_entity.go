@@ -263,7 +263,12 @@ func (l *Loader) renderEntryRepresentations(
 
 	var responseCacheItems []caching.Digest
 
+	flatPaths := entry.Representations.flatPaths()
+
 	for i, item := range items {
+		if index.known(l, flatPaths, entryRes, items, i) {
+			continue
+		}
 		itemInput.Reset()
 		err := entry.Representations.RenderWithArena(l.ctx, l.jsonArena, item, itemInput)
 		if err != nil {
@@ -283,6 +288,7 @@ func (l *Loader) renderEntryRepresentations(
 			continue
 		}
 		if entryRes.reuse != nil && l.reuseEntity(entryRes, item, itemInput.Bytes()) {
+			index.rememberHit(entryRes)
 			continue
 		}
 		if len(index.counts) > 0 {
@@ -295,6 +301,7 @@ func (l *Loader) renderEntryRepresentations(
 		start := repsBuf.Len()
 		_, _ = itemInput.WriteTo(repsBuf)
 		index.add(itemHash, start, repsBuf.Len(), i)
+		index.remember(batchSource{group: len(index.counts) - 1})
 	}
 
 	entryRes.batchStats = index.groupTargets(tools, items)

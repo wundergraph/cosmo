@@ -6,9 +6,34 @@ import (
 	"github.com/wundergraph/astjson"
 )
 
-// A parallel group is prepared in plan order. Only an earlier sibling
-// can be a producer, so a consumer never waits on itself or a cycle.
-type parallelEntityProducers map[entityFieldKey][]*entityDependency
+// entityProducer is a running load that others can wait for. Only a load that waits for
+// nothing is registered, so a consumer never waits on itself or a cycle.
+type entityProducer struct {
+	link  *entityDependency
+	fetch *preparedFetch
+	keys  map[entityFieldKey]struct{} // Collected for the first consumer.
+}
+
+func (p *entityProducer) produces(key entityFieldKey) bool {
+	if p.keys == nil {
+		p.keys = make(map[entityFieldKey]struct{})
+		for res := range p.fetch.entityResults {
+			if res.reuse == nil {
+				continue
+			}
+			for _, miss := range res.reuse.misses {
+				if miss.branch == nil || !miss.branch.Concurrent {
+					continue
+				}
+				for _, field := range miss.branch.Produces {
+					p.keys[res.parallelKey(miss, field)] = struct{}{}
+				}
+			}
+		}
+	}
+	_, ok := p.keys[key]
+	return ok
+}
 
 type entityFieldKey struct {
 	entityKey
@@ -27,61 +52,12 @@ type entityDependency struct {
 	keys     []entityFieldKey
 }
 
-func (p *preparedFetch) produces(typeName, selection string) bool {
-	for res := range p.entityResults {
-		if res.reuse == nil {
-			continue
-		}
-		for _, branch := range res.reuse.plan.Selections {
-			if branch.TypeName == typeName && slices.ContainsFunc(branch.Produces, func(output EntityField) bool {
-				return output.Selection == selection
-			}) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// A producer may be useful to the next wave but have no consumers here.
-// Check the remaining sibling plans before allocating any tracking state.
-func (p *preparedFetch) hasParallelConsumer(later []*FetchTreeNode) bool {
-	matches := func(info *FetchInfo) bool {
-		if info == nil || info.EntityReuse == nil || info.DataSourceID != p.res.ds.ID || info.DataSourceName != p.res.ds.Name {
-			return false
-		}
-		for _, need := range info.EntityReuse.Selections {
-			if !slices.ContainsFunc(need.Fields, func(field EntityField) bool {
-				return !p.produces(need.TypeName, field.Selection)
-			}) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, node := range later {
-		if node == nil || node.Kind != FetchTreeNodeKindSingle || node.Item == nil {
-			continue
-		}
-		switch f := node.Item.Fetch.(type) {
-		case *EntityFetch, *BatchEntityFetch:
-			if matches(f.FetchInfo()) {
-				return true
-			}
-		case *MultiEntityFetch:
-			for i := range f.Input.Entries {
-				if matches(f.Input.Entries[i].Info) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
 // Only wait for a single request that can satisfy every outstanding key.
 // A partial overlap must not serialize two loads or hide an earlier producer.
-func (producers parallelEntityProducers) match(p *preparedFetch, index *entityIndex) *entityDependency {
+func (l *Loader) matchEntityProducer(p *preparedFetch) *entityDependency {
+	if len(l.producers) == 0 {
+		return nil
+	}
 	var keys []entityFieldKey
 	for res := range p.entityResults {
 		if res.reuse == nil || len(res.reuse.misses) == 0 {
@@ -92,71 +68,46 @@ func (producers parallelEntityProducers) match(p *preparedFetch, index *entityIn
 				return nil
 			}
 			for _, field := range miss.branch.Fields {
-				key := res.parallelKey(miss, field)
-				if len(producers[key]) == 0 {
-					return nil
-				}
-				keys = append(keys, key)
+				keys = append(keys, res.parallelKey(miss, field))
 			}
 		}
 	}
 	if len(keys) == 0 {
 		return nil
 	}
-	for _, candidate := range producers[keys[0]] {
-		if !slices.ContainsFunc(keys[1:], func(key entityFieldKey) bool {
-			return !slices.Contains(producers[key], candidate)
-		}) {
-			// Allocate only after matching the actual representations.
-			if candidate.done != nil {
-				candidate.shared = true
-			} else if index.signal != nil {
-				candidate.done, index.signal = index.signal, nil
-			} else {
-				candidate.done = make(chan struct{}, 1)
-			}
-			return &entityDependency{done: candidate.done, keys: keys}
+	for i := range l.producers {
+		candidate := &l.producers[i]
+		if slices.ContainsFunc(keys, func(key entityFieldKey) bool { return !candidate.produces(key) }) {
+			continue
 		}
+		// Allocate only after matching the actual representations.
+		if link := candidate.link; link.done != nil {
+			link.shared = true
+		} else if l.entities.signal != nil {
+			link.done, l.entities.signal = l.entities.signal, nil
+		} else {
+			link.done = make(chan struct{}, 1)
+		}
+		return &entityDependency{done: candidate.link.done, keys: keys}
 	}
 	return nil
 }
 
-func (producers *parallelEntityProducers) connect(p *preparedFetch, later []*FetchTreeNode, index *entityIndex) {
+func (l *Loader) connectEntityProducers(p *preparedFetch) {
 	if p.skipLoad {
 		return
 	}
-	if *producers != nil {
-		if link := producers.match(p, index); link != nil {
-			p.res.reuse.dependency = link
-			return
-		}
-	}
-	if !p.hasParallelConsumer(later) {
+	if link := l.matchEntityProducer(p); link != nil {
+		p.res.reuse.dependency = link
 		return
 	}
 	for res := range p.entityResults {
-		if res.reuse == nil {
-			continue
-		}
-		for _, miss := range res.reuse.misses {
-			if miss.branch == nil {
-				continue
-			}
-			for _, field := range miss.branch.Produces {
-				producers.add(p.res.reuse, res.parallelKey(miss, field))
-			}
+		if res.reuse != nil && slices.ContainsFunc(res.reuse.misses, func(miss entityMiss) bool { return miss.branch != nil && miss.branch.Concurrent }) {
+			p.res.reuse.dependency = &entityDependency{producer: true}
+			l.producers = append(l.producers, entityProducer{link: p.res.reuse.dependency, fetch: p})
+			return
 		}
 	}
-}
-
-func (producers *parallelEntityProducers) add(state *entityFetchState, key entityFieldKey) {
-	if *producers == nil {
-		*producers = make(parallelEntityProducers)
-	}
-	if state.dependency == nil {
-		state.dependency = &entityDependency{producer: true}
-	}
-	(*producers)[key] = append((*producers)[key], state.dependency)
 }
 
 // entityResults yields the entries that would go out on the wire, together
@@ -179,6 +130,7 @@ func (p *preparedFetch) entityResults(yield func(*result, []*astjson.Value) bool
 func (l *Loader) finishEntityProducer(link *entityDependency) {
 	l.dataBuffer.Lock()
 	defer l.dataBuffer.Unlock()
+	l.producers = slices.DeleteFunc(l.producers, func(p entityProducer) bool { return p.link == link })
 	if link.shared {
 		close(link.done)
 	} else if link.done != nil {

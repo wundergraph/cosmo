@@ -25,7 +25,7 @@ func reuseLoader(t *testing.T, data string) *Loader {
 
 func reuseFields(fields ...EntityField) *EntityReusePlan {
 	return &EntityReusePlan{Selections: []EntitySelection{{
-		TypeName: "Employee", Key: []EntityKeyField{{Name: "id"}}, Fields: fields, Produces: fields,
+		TypeName: "Employee", Key: []EntityKeyField{{Name: "id"}}, Fields: fields, Produces: fields, Concurrent: true,
 	}}}
 }
 

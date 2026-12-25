@@ -2,6 +2,7 @@ package graphql_datasource
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,7 @@ func reusePlanner(t *testing.T, operation string) *Planner[Configuration] {
 	}, Configuration{})
 	require.NoError(t, err)
 	return &Planner[Configuration]{
+		hasFederationRoot:                 strings.Contains(operation, "_entities"),
 		upstreamOperation:                 &doc,
 		visitor:                           &plan.Visitor{Definition: &def},
 		dataSourceConfig:                  ds,
@@ -52,14 +54,40 @@ func reusePlanner(t *testing.T, operation string) *Planner[Configuration] {
 	}
 }
 
+// Every plain field can be a part of the key that the later request uses.
+func nestedEntity(typeName string, path []string, keys []string, fields ...resolve.EntityField) resolve.NestedEntity {
+	entity := resolve.NestedEntity{Path: path, EntitySelection: resolve.EntitySelection{
+		TypeName: typeName, Fields: append([]resolve.EntityField{{ResponseKey: "id", Selection: "id"}}, fields...),
+	}}
+	for _, key := range keys {
+		entity.Key = append(entity.Key, resolve.EntityKeyField{Name: key})
+	}
+	return entity
+}
+
+// The entities below the root fields hold what a later request for their key would return.
 func TestEntityReuseRootSelections(t *testing.T) {
-	for _, tc := range []struct{ root, entity string }{
-		{"{myOrganization{members{id role}}}", "{_entities{... on User{role}}}"},
-		{`{staff(locale:"de"){id notes}}`, "{_entities{... on Employee{notes}}}"},
-		{"{staff{id notes}}", "{_entities{... on Employee{notes}}}"},
+	notes := resolve.EntityField{ResponseKey: "notes", Selection: "notes"}
+	for _, tc := range []struct {
+		root string
+		want []resolve.NestedEntity
+	}{
+		{"{myOrganization{members{id role}}}", []resolve.NestedEntity{nestedEntity("User", []string{"myOrganization", "members"}, []string{"id", "role"}, resolve.EntityField{ResponseKey: "role", Selection: "role"})}},
+		{`{staff(locale:"de"){id notes}}`, []resolve.NestedEntity{nestedEntity("Employee", []string{"staff"}, []string{"id", "notes"}, notes)}},
+		{"{people:staff{id text:notes(n:1)}}", []resolve.NestedEntity{nestedEntity("Employee", []string{"people"}, []string{"id"}, resolve.EntityField{ResponseKey: "text", Selection: "notes(n: 1)"})}},
+		{"{staff{id notes office{id}}}", []resolve.NestedEntity{nestedEntity("Office", []string{"staff", "office"}, []string{"id"}), nestedEntity("Employee", []string{"staff"}, []string{"id", "notes"}, notes)}},
+		// The value of a field with @requires depends on more than the key.
+		{"{staff{id notes salary}}", []resolve.NestedEntity{nestedEntity("Employee", []string{"staff"}, []string{"id", "notes", "salary"}, notes)}},
 	} {
-		require.Nil(t, reusePlanner(t, tc.root).entityReusePlan())
-		require.NotNil(t, reusePlanner(t, tc.entity).entityReusePlan())
+		p := reusePlanner(t, tc.root)
+		got := p.entityReusePlan()
+		// The plan outlives the documents of the planner.
+		clear(p.upstreamOperation.Input.RawBytes)
+		clear(p.visitor.Definition.Input.RawBytes)
+		require.Equal(t, &resolve.EntityReusePlan{Nested: tc.want}, got, tc.root)
+	}
+	for _, root := range []string{"{staff{number:id text:notes}}", "{staff{__typename}}", "{myOrganization{__typename}}"} {
+		require.Nil(t, reusePlanner(t, root).entityReusePlan(), root)
 	}
 }
 
@@ -195,13 +223,18 @@ func TestEntityReuseRequirements(t *testing.T) {
 	p := reusePlanner(t, "{_entities{... on Employee{id notes}}}")
 	for _, fields := range []plan.FederationFieldConfigurations{
 		{{TypeName: "Employee", FieldName: "salary", SelectionSet: "id"}},
-		{key, requires}, {requires, key}, {key, remapped}, {remapped, key}, {key, compound}, {compound, key}, {key, key},
+		{key, compound}, {compound, key}, {key, key},
 		{{TypeName: "Employee", SelectionSet: "notAKey"}},
 		{{TypeName: "Employee", SelectionSet: "id", Conditions: []plan.KeyCondition{{}}}},
 		{{TypeName: "Employee", SelectionSet: "id", RemappedPaths: map[string]string{"id": "other"}}},
 	} {
 		p.dataSourcePlannerConfig.RequiredFields = fields
 		require.Nil(t, p.entityReusePlan(), "%v", fields)
+	}
+	// The representation has the required values too, so it identifies the entity together with them.
+	for _, fields := range []plan.FederationFieldConfigurations{{key, requires}, {requires, key}, {key, remapped}, {remapped, key}} {
+		p.dataSourcePlannerConfig.RequiredFields = fields
+		require.Equal(t, []string{"notes"}, p.entityReusePlan().Selections[0].Requires, "%v", fields)
 	}
 	requires.TypeName = "Office"
 	p.dataSourcePlannerConfig.RequiredFields = plan.FederationFieldConfigurations{compound, requires}
@@ -210,8 +243,6 @@ func TestEntityReuseRequirements(t *testing.T) {
 	want := []resolve.EntityKeyField{{Name: "office", Children: []resolve.EntityKeyField{{Name: "id"}}}, {Name: "id"}}
 	require.Equal(t, want, first.Selections[0].Key)
 	require.Same(t, &first.Selections[0].Key[0], &p.entityReusePlan().Selections[0].Key[0])
-	// Reject the whole branch even if @requires wasn't copied into RequiredFields.
-	require.Nil(t, reusePlanner(t, "{_entities{... on Employee{notes pay:salary}}}").entityReusePlan())
 }
 
 func TestEntityReuseKeyShapes(t *testing.T) {
@@ -278,7 +309,14 @@ func TestEntityReuseConfigureFetch(t *testing.T) {
 			check := func(t *testing.T, actual plan.Plan) {
 				raw := actual.(*plan.SynchronousResponsePlan).Response.RawFetches
 				require.Len(t, raw, 3)
-				require.Nil(t, raw[0].Fetch.FetchInfo().EntityReuse)
+				root := raw[0].Fetch.FetchInfo().EntityReuse
+				if tc == "disabled" || tc == "operation name" {
+					require.Nil(t, root)
+				} else {
+					require.Len(t, root.Nested, 2)
+					require.Equal(t, []string{"employees"}, root.Nested[0].Path)
+					require.Equal(t, []string{"employee"}, root.Nested[1].Path)
+				}
 				batch := raw[1].Fetch.(*resolve.SingleFetch)
 				single := raw[2].Fetch.(*resolve.SingleFetch)
 				require.True(t, batch.RequiresEntityBatchFetch)

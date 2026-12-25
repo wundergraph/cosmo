@@ -29,7 +29,8 @@ type Configuration struct {
 	// executable plan (they are cleared during postprocessing).
 	EnableMultiFetch bool
 
-	// EnableEntityReuse plans reuse only for _entities queries. It assumes
+	// EnableEntityReuse lets _entities queries use fields that an earlier query of the
+	// request returned, also below root fields. It assumes
 	// identical representations, arguments and headers yield the same fields
 	// within a request regardless of alias or batch position.
 	EnableEntityReuse bool
