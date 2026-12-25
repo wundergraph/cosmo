@@ -729,7 +729,7 @@ func CreateTestSupervisorEnv(t testing.TB, cfg *Config) (*Environment, error) {
 	rs, err := core.NewRouterSupervisor(&core.RouterSupervisorOpts{
 		BaseLogger: cfg.Logger,
 		ConfigFactory: func() (*config.Config, error) {
-			return &config.Config{}, nil
+			return &config.Config{ShutdownDelay: cfg.ShutdownDelay}, nil
 		},
 		RouterFactory: func(ctx context.Context, res *core.RouterResources) (*core.Router, error) {
 			rr, err := configureRouter(ctx, listenerAddr, cfg, &routerConfig, cdnServer, natsSetup)
