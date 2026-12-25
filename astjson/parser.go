@@ -2,6 +2,7 @@ package astjson
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -240,13 +241,27 @@ func (sc *parseScratch) reset() {
 	sc.peakFields, sc.peakElems = 0, 0
 }
 
+var errDepth = fmt.Errorf("too big depth for the nested JSON; it exceeds %d", MaxDepth)
+
+// The errors are built in functions of their own, because their arguments would make the
+// stack frames of the recursive functions below several times larger.
+
+//go:noinline
+func newError(text string) error { return errors.New(text) }
+
+//go:noinline
+func wrapError(text string, err error) error { return errors.New(text + err.Error()) }
+
+//go:noinline
+func unexpectedValue(s string) error { return fmt.Errorf("unexpected value found: %q", s) }
+
 func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, string, error) {
 	if len(s) == 0 {
-		return nil, s, fmt.Errorf("cannot parse empty string")
+		return nil, s, newError("cannot parse empty string")
 	}
 	depth++
 	if depth > MaxDepth {
-		return nil, s, fmt.Errorf("too big depth for the nested JSON; it exceeds %d", MaxDepth)
+		return nil, s, errDepth
 	}
 
 	var typ Type
@@ -261,7 +276,7 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		var plain bool
 		raw, tail, plain, err = parseRawStringFast(s[1:])
 		if err != nil {
-			return nil, tail, fmt.Errorf("cannot parse string: %s", err)
+			return nil, tail, wrapError("cannot parse string: ", err)
 		}
 		if plain {
 			typ = typePlainString
@@ -280,7 +295,7 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		}
 		v, tail, err := sc.parseObject(a, s[1:], depth)
 		if err != nil {
-			return nil, tail, fmt.Errorf("cannot parse object: %s", err)
+			return nil, tail, wrapError("cannot parse object: ", err)
 		}
 		if path != nil && path.Share {
 			sc.recent(path).add(s[:len(s)-len(tail)], v, depth)
@@ -290,19 +305,19 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 		// Array - common
 		v, tail, err := sc.parseArray(a, s[1:], depth)
 		if err != nil {
-			return nil, tail, fmt.Errorf("cannot parse array: %s", err)
+			return nil, tail, wrapError("cannot parse array: ", err)
 		}
 		return v, tail, nil
 	case 't':
 		// true literal - less common
 		if len(s) < len("true") || s[:len("true")] != "true" {
-			return nil, s, fmt.Errorf("unexpected value found: %q", s)
+			return nil, s, unexpectedValue(s)
 		}
 		return valueTrue, s[len("true"):], nil
 	case 'f':
 		// false literal - less common
 		if len(s) < len("false") || s[:len("false")] != "false" {
-			return nil, s, fmt.Errorf("unexpected value found: %q", s)
+			return nil, s, unexpectedValue(s)
 		}
 		return valueFalse, s[len("false"):], nil
 	case 'n':
@@ -311,14 +326,14 @@ func (sc *parseScratch) parseValue(a arena.Arena, s string, depth int) (*Value, 
 			return valueNull, s[len("null"):], nil
 		}
 		if len(s) < 3 || !strings.EqualFold(s[:3], "nan") {
-			return nil, s, fmt.Errorf("unexpected value found: %q", s)
+			return nil, s, unexpectedValue(s)
 		}
 		typ, raw, tail = TypeNumber, s[:3], s[3:]
 	default:
 		// Number - very common, but handled last due to complex parsing
 		raw, tail, err = parseRawNumber(s)
 		if err != nil {
-			return nil, tail, fmt.Errorf("cannot parse number: %s", err)
+			return nil, tail, wrapError("cannot parse number: ", err)
 		}
 		typ = TypeNumber
 	}
@@ -347,7 +362,7 @@ func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, 
 	}
 	s = skipWS(s)
 	if len(s) == 0 {
-		return nil, s, fmt.Errorf("missing ']'")
+		return nil, s, newError("missing ']'")
 	}
 
 	if s[0] == ']' {
@@ -362,13 +377,13 @@ func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, 
 		s = skipWS(s)
 		v, s, err = sc.parseValue(a, s, depth)
 		if err != nil {
-			return nil, s, fmt.Errorf("cannot parse array value: %s", err)
+			return nil, s, wrapError("cannot parse array value: ", err)
 		}
 		sc.elems = append(sc.elems, v)
 
 		s = skipWS(s)
 		if len(s) == 0 {
-			return nil, s, fmt.Errorf("unexpected end of array")
+			return nil, s, newError("unexpected end of array")
 		}
 		if s[0] == ',' {
 			s = s[1:]
@@ -383,7 +398,7 @@ func (sc *parseScratch) parseArray(a arena.Arena, s string, depth int) (*Value, 
 			sc.elems = sc.elems[:start]
 			return arr, s[1:], nil
 		}
-		return nil, s, fmt.Errorf("missing ',' after array value")
+		return nil, s, newError("missing ',' after array value")
 	}
 }
 
@@ -409,25 +424,25 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 			// An empty object can close here, but a comma requires another field.
 			if len(sc.fields) == start {
 				if len(s) == 0 {
-					return nil, s, fmt.Errorf("missing '}'")
+					return nil, s, newError("missing '}'")
 				}
 				if s[0] == '}' {
 					return newContainer(a, TypeObject), s[1:], nil
 				}
 			}
-			return nil, s, fmt.Errorf(`cannot find opening '"" for object key`)
+			return nil, s, newError(`cannot find opening '"" for object key`)
 		}
 		var escaped bool
 		entry.k, s, escaped, err = parseRawKey(s[1:])
 		if err != nil {
-			return nil, s, fmt.Errorf("cannot parse object key: %s", err)
+			return nil, s, wrapError("cannot parse object key: ", err)
 		}
 		if escaped {
 			entry.k = unescapeStringBestEffort(a, entry.k)
 		}
 		s = skipWS(s)
 		if len(s) == 0 || s[0] != ':' {
-			return nil, s, fmt.Errorf("missing ':' after object key")
+			return nil, s, newError("missing ':' after object key")
 		}
 		s = s[1:]
 
@@ -441,12 +456,12 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 			entry.v, s, err = sc.parseValue(a, s, depth)
 		}
 		if err != nil {
-			return nil, s, fmt.Errorf("cannot parse object value: %s", err)
+			return nil, s, wrapError("cannot parse object value: ", err)
 		}
 		sc.fields = append(sc.fields, entry)
 		s = skipWS(s)
 		if len(s) == 0 {
-			return nil, s, fmt.Errorf("unexpected end of object")
+			return nil, s, newError("unexpected end of object")
 		}
 		if s[0] == ',' {
 			s = s[1:]
@@ -456,7 +471,7 @@ func (sc *parseScratch) parseObject(a arena.Arena, s string, depth int) (*Value,
 			s = s[1:]
 			break
 		}
-		return nil, s, fmt.Errorf("missing ',' after object value")
+		return nil, s, newError("missing ',' after object value")
 	}
 
 done:
