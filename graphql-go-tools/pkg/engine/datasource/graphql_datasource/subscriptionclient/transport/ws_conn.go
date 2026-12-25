@@ -94,7 +94,9 @@ func (c *wsConnection) subscribe(ctx context.Context, id string, req *common.Req
 	c.subs[id] = handler
 	c.subsMu.Unlock()
 
-	subscribeCtx, subscribeCancel := context.WithTimeout(ctx, c.writeTimeout)
+	// The connection closes when the context ends during a write. A client that leaves must not
+	// close it for the other subscriptions.
+	subscribeCtx, subscribeCancel := context.WithTimeout(context.WithoutCancel(ctx), c.writeTimeout)
 	defer subscribeCancel()
 
 	if err := c.protocol.Subscribe(subscribeCtx, c.conn, id, req); err != nil {
