@@ -12,8 +12,8 @@ type inputField struct {
 }
 
 // splitInput finds the values of inputPaths in one pass over the input. jsonparser.EachKey
-// goes through the body three times. It returns false for an input that it does not expect
-// from the planner, for example one with an escaped key or a number.
+// goes through the body more than once. It returns false for an input that it does not expect
+// from the planner, for example one with an escaped name or a number at the top level.
 func splitInput(input []byte) (fields [6]inputField, ok bool) {
 	if len(input) == 0 || input[0] != '{' {
 		return fields, false
@@ -81,8 +81,10 @@ func jsonStringEnd(data []byte, i int) int {
 	}
 }
 
-// jsonBlockEnd returns the index after the object or array that starts at i, or -1.
+// jsonBlockEnd returns the index after the object or array that starts at i, or -1. Like jsonparser,
+// it only counts the brackets of the same kind.
 func jsonBlockEnd(data []byte, i int) int {
+	start, end := data[i], data[i]+2 // '}' and ']' are two after '{' and '['.
 	for depth := 0; i < len(data); {
 		switch data[i] {
 		case '"':
@@ -90,9 +92,9 @@ func jsonBlockEnd(data []byte, i int) int {
 				return -1
 			}
 			continue
-		case '{', '[':
+		case start:
 			depth++
-		case '}', ']':
+		case end:
 			if depth--; depth == 0 {
 				return i + 1
 			}
