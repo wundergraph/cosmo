@@ -74,6 +74,7 @@ func TestRequestMetricExport(t *testing.T) {
 func recordRequestMetrics(t *testing.T, ctx context.Context, filter ExemplarFilter, cached, exemplar bool) ([]byte, []byte) {
 	t.Helper()
 	cfg := testPrometheusConfig(100)
+	cfg.Prometheus.ExemplarFilter = filter
 	cfg.OpenTelemetry.ExcludeMetricLabels = []*regexp.Regexp{regexp.MustCompile(`^wg\.operation\.hash$`)}
 	// Register just the metric exporter so process statistics cannot vary between scrapes.
 	registry := cfg.Prometheus.TestRegistry
@@ -92,7 +93,8 @@ func recordRequestMetrics(t *testing.T, ctx context.Context, filter ExemplarFilt
 	reader := sdkmetric.NewManualReader()
 	base := []attribute.KeyValue{attribute.String("graph", "main"), attribute.String("client", "default")}
 	opts := MetricOpts{CostStats: config.CostStats{EstimatedEnabled: true, ActualEnabled: true}}
-	store, err := NewStore(opts, opts,
+	cfg.Prometheus.CostStats = opts.CostStats
+	store, err := NewStore(opts, PromMetricOpts(cfg.Prometheus),
 		WithPromMeterProvider(provider(promOpts, exporter)), WithOtlpMeterProvider(provider(otlpOpts, reader)),
 		WithBaseAttributes(base), WithRouterInfoAttributes(otelmetric.WithAttributes(attribute.String("version", "v1"))))
 	require.NoError(t, err)
@@ -103,6 +105,7 @@ func recordRequestMetrics(t *testing.T, ctx context.Context, filter ExemplarFilt
 		attribute.Int("http.status_code", 200), attribute.String("document_id", "456"))
 	opt := otelmetric.WithAttributeSet(attrs)
 	if cached {
+		opt = AttributesOption(store, attrs.ToSlice())
 		store.MeasureRequestCount(ctx, nil, opt)
 		store.MeasureLatency(ctx, 1500*time.Microsecond, nil, opt)
 		store.MeasureRequestSize(ctx, 48, nil, opt)

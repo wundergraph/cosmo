@@ -19,7 +19,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	otelmetric "go.opentelemetry.io/otel/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -30,6 +29,7 @@ import (
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	"github.com/wundergraph/cosmo/router/pkg/art"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	rmetric "github.com/wundergraph/cosmo/router/pkg/metric"
 	"github.com/wundergraph/cosmo/router/pkg/otel"
 	rtrace "github.com/wundergraph/cosmo/router/pkg/trace"
 
@@ -336,7 +336,7 @@ func (s *handlerScope) startOperation() {
 		s.requestLogger,
 		s.r.ContentLength,
 		requestContext.telemetry.metricSliceAttrs,
-		otelmetric.WithAttributeSet(attribute.NewSet(startAttrs...)),
+		rmetric.AttributesOption(s.h.metrics.MetricStore(), startAttrs),
 	)
 
 	requestContext.telemetry.ReleaseAttributes(&startAttrs)
@@ -1493,7 +1493,7 @@ func (s *handlerScope) planOperation(operationKit *OperationKit) error {
 		s.r.Context(),
 		requestContext.operation.planningTime,
 		requestContext.telemetry.metricSliceAttrs,
-		otelmetric.WithAttributeSet(attribute.NewSet(planningAttrs...)),
+		rmetric.AttributesOption(s.operationMetrics.routerMetrics.MetricStore(), planningAttrs),
 	)
 
 	requestContext.telemetry.ReleaseAttributes(&planningAttrs)

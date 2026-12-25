@@ -157,6 +157,8 @@ type (
 		EnableCircuitBreaker bool
 		ResolverStats        bool
 		CostStats            config.CostStats
+		// labelFilterInSDK is only set by PromMetricOpts.
+		labelFilterInSDK bool
 	}
 
 	// Provider is the interface that wraps the basic metric methods.

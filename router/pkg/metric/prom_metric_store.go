@@ -3,6 +3,7 @@ package metric
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
@@ -22,6 +23,7 @@ type PromMetricStore struct {
 	measurements            *Measurements
 	instrumentRegistrations []otelmetric.Registration
 	circuitBreakerEnabled   bool
+	labelFilterInSDK        bool
 }
 
 func NewPromMetricStore(
@@ -40,6 +42,7 @@ func NewPromMetricStore(
 		meterProvider:           meterProvider,
 		instrumentRegistrations: make([]otelmetric.Registration, 0, 1),
 		circuitBreakerEnabled:   opts.EnableCircuitBreaker,
+		labelFilterInSDK:        opts.labelFilterInSDK,
 	}
 
 	measures, err := createMeasures(meter, opts)
@@ -73,6 +76,7 @@ func (h *PromMetricStore) startInitMetrics(initAttributes otelmetric.ObserveOpti
 }
 
 func (h *PromMetricStore) MeasureInFlight(ctx context.Context, opts ...otelmetric.AddOption) func() {
+	opts = h.addOptions(opts)
 	if c, ok := h.measurements.upDownCounters[InFlightRequestsUpDownCounter]; ok {
 		c.Add(ctx, 1, opts...)
 	}
@@ -85,6 +89,7 @@ func (h *PromMetricStore) MeasureInFlight(ctx context.Context, opts ...otelmetri
 }
 
 func (h *PromMetricStore) MeasureRequestCount(ctx context.Context, opts ...otelmetric.AddOption) {
+	opts = h.addOptions(opts)
 	if c, ok := h.measurements.counters[RequestCounter]; ok {
 		c.Add(ctx, 1, opts...)
 	}
@@ -116,30 +121,35 @@ func (h *PromMetricStore) SetCircuitBreakerState(ctx context.Context, state bool
 }
 
 func (h *PromMetricStore) MeasureRequestSize(ctx context.Context, contentLength int64, opts ...otelmetric.AddOption) {
+	opts = h.addOptions(opts)
 	if c, ok := h.measurements.counters[RequestContentLengthCounter]; ok && contentLength >= 0 {
 		c.Add(ctx, contentLength, opts...)
 	}
 }
 
 func (h *PromMetricStore) MeasureResponseSize(ctx context.Context, size int64, opts ...otelmetric.AddOption) {
+	opts = h.addOptions(opts)
 	if c, ok := h.measurements.counters[ResponseContentLengthCounter]; ok && size >= 0 {
 		c.Add(ctx, size, opts...)
 	}
 }
 
 func (h *PromMetricStore) MeasureLatency(ctx context.Context, latency float64, opts ...otelmetric.RecordOption) {
+	opts = h.recordOptions(opts)
 	if c, ok := h.measurements.histograms[ServerLatencyHistogram]; ok {
 		c.Record(ctx, latency, opts...)
 	}
 }
 
 func (h *PromMetricStore) MeasureRequestError(ctx context.Context, opts ...otelmetric.AddOption) {
+	opts = h.addOptions(opts)
 	if c, ok := h.measurements.counters[RequestError]; ok {
 		c.Add(ctx, 1, opts...)
 	}
 }
 
 func (h *PromMetricStore) MeasureOperationPlanningTime(ctx context.Context, planningTime float64, opts ...otelmetric.RecordOption) {
+	opts = h.recordOptions(opts)
 	if c, ok := h.measurements.histograms[OperationPlanningTime]; ok {
 		c.Record(ctx, planningTime, opts...)
 	}
@@ -158,12 +168,14 @@ func (h *PromMetricStore) MeasureSchemaFieldUsage(ctx context.Context, schemaUsa
 }
 
 func (h *PromMetricStore) MeasureOperationCostEstimated(ctx context.Context, cost int64, opts ...otelmetric.RecordOption) {
+	opts = h.recordOptions(opts)
 	if c, ok := h.measurements.int64Histograms[OperationCostEstimatedHistogram]; ok {
 		c.Record(ctx, cost, opts...)
 	}
 }
 
 func (h *PromMetricStore) MeasureOperationCostActual(ctx context.Context, cost int64, opts ...otelmetric.RecordOption) {
+	opts = h.recordOptions(opts)
 	if c, ok := h.measurements.int64Histograms[OperationCostActualHistogram]; ok {
 		c.Record(ctx, cost, opts...)
 	}
@@ -233,4 +245,67 @@ func explodeRecordInstrument(ctx context.Context, sliceAttrs []attribute.KeyValu
 			collect(ctx, o...)
 		}
 	}
+}
+
+// requestInstruments are measured several times for each request.
+var requestInstruments = []string{
+	InFlightRequestsUpDownCounter, RequestCounter, RequestError, RequestContentLengthCounter, ResponseContentLengthCounter,
+	ServerLatencyHistogram, OperationPlanningTime, OperationCostEstimatedHistogram, OperationCostActualHistogram,
+}
+
+// PromMetricOpts returns the options for a store that measures with the Prometheus provider of c.
+func PromMetricOpts(c PrometheusConfig) MetricOpts {
+	return MetricOpts{
+		EnableCircuitBreaker: c.Enabled,
+		ResolverStats:        c.ResolverStats,
+		CostStats:            c.CostStats,
+		labelFilterInSDK:     labelFilterInSDK(c),
+	}
+}
+
+// labelFilterInSDK returns true if the SDK has to remove labels from the measurements of requests. It
+// hashes all labels of every measurement again then. Otherwise PromMetricStore removes those that are
+// excluded by default, once for all measurements with the same labels. Exemplars show the labels that
+// the SDK removes.
+func labelFilterInSDK(c PrometheusConfig) bool {
+	return len(c.ExcludeMetricLabels) > 0 || c.ExemplarFilter == ExemplarFilterTraceBased || c.ExemplarFilter == ExemplarFilterAlwaysOn
+}
+
+func (h *PromMetricStore) addOptions(opts []otelmetric.AddOption) []otelmetric.AddOption {
+	if h.labelFilterInSDK {
+		return opts
+	}
+	if len(opts) == 1 {
+		if o, ok := opts[0].(*mergedOption); ok {
+			return o.promAdd
+		}
+	}
+	return []otelmetric.AddOption{otelmetric.WithAttributeSet(withoutExcludedLabels(withRawAttributes(otelmetric.NewAddConfig(opts).Attributes(), opts)))}
+}
+
+func (h *PromMetricStore) recordOptions(opts []otelmetric.RecordOption) []otelmetric.RecordOption {
+	if h.labelFilterInSDK {
+		return opts
+	}
+	if len(opts) == 1 {
+		if o, ok := opts[0].(*mergedOption); ok {
+			return o.promRecord
+		}
+	}
+	return []otelmetric.RecordOption{otelmetric.WithAttributeSet(withoutExcludedLabels(withRawAttributes(otelmetric.NewRecordConfig(opts).Attributes(), opts)))}
+}
+
+// withRawAttributes adds the attributes of the experimental option that the configs of the SDK ignore.
+func withRawAttributes[T any](set attribute.Set, opts []T) attribute.Set {
+	for _, opt := range opts {
+		if raw, ok := any(opt).(interface{ RawAttributes() []attribute.KeyValue }); ok {
+			set = attribute.NewSet(append(set.ToSlice(), raw.RawAttributes()...)...)
+		}
+	}
+	return set
+}
+
+func withoutExcludedLabels(set attribute.Set) attribute.Set {
+	kept, _ := set.Filter(func(kv attribute.KeyValue) bool { return !slices.Contains(defaultExcludedOtelKeys, kv.Key) })
+	return kept
 }

@@ -383,6 +383,7 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 		return true
 	}
 
+	filterInSDK := labelFilterInSDK(c.Prometheus)
 	msBucketHistogram := sdkmetric.AggregationExplicitBucketHistogram{
 		Boundaries: prometheusMsBuckets,
 	}
@@ -412,7 +413,9 @@ func defaultPrometheusMetricOptions(ctx context.Context, serviceInstanceID strin
 		}
 
 		// Filter out attributes that match the excludeMetricAttributes regexes
-		s.AttributeFilter = attributeFilter
+		if filterInSDK || i.Scope.Name != cosmoRouterPrometheusMeterName || !slices.Contains(requestInstruments, i.Name) {
+			s.AttributeFilter = attributeFilter
+		}
 
 		// Use different histogram buckets for PrometheusConfig
 		if i.Unit == unitBytes && i.Kind == sdkmetric.InstrumentKindHistogram {
