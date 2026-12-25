@@ -221,6 +221,8 @@ type result struct {
 	// cache digests these for Vary, not a second call to the headers builder,
 	// which need not answer the same twice.
 	sentHeaders http.Header
+	// immutableHeaders is set while sentHeaders belongs to the headers builder.
+	immutableHeaders bool
 	// sharedWireHeaders are the singleflight leader's wire headers, set on a follower.
 	sharedWireHeaders http.Header
 	// responseCacheHit and responseCacheTTL record that the fetch was served entirely from the cache
@@ -476,6 +478,8 @@ type Loader struct {
 	reuse             slab[entityFetchState]  // Protected by dataBuffer.Lock.
 	buffers           slab[arena.Buffer]      // Protected by dataBuffer.Lock.
 	prunedParts       slab[RenderedMultiEntityPart]
+	mergeConfigs      slab[multiEntryMergeConfig] // Protected by dataBuffer.Lock.
+	spareKeys         map[entityFieldKey]struct{} // Protected by dataBuffer.Lock.
 	results           slab[result]
 	prepared          slab[preparedFetch]
 	entries           slab[preparedMultiEntry]
@@ -509,6 +513,7 @@ func (l *Loader) Free() {
 	l.reuse.reset()
 	l.buffers.reset()
 	l.prunedParts.reset()
+	l.mergeConfigs.reset()
 }
 
 func (l *Loader) LoadGraphQLResponseData(ctx *Context, response *GraphQLResponse) (err error) {
@@ -529,6 +534,7 @@ func (l *Loader) Init(ctx *Context, responseInfo *GraphQLResponseInfo) {
 	l.reuse.reset()
 	l.buffers.reset()
 	l.prunedParts.reset()
+	l.mergeConfigs.reset()
 	l.errors = nil
 	l.subgraphExtensions = nil
 	l.skipValueCompletion = false
@@ -2273,10 +2279,11 @@ func (l *Loader) validatePreFetch(input []byte, info *FetchInfo, res *result) (a
 
 func (l *Loader) prepareSingleFetch(fetchItem *FetchItem, fetch *SingleFetch, items []*astjson.Value, res *result, prepared *preparedFetch) error {
 	res.init(fetch.PostProcessing, fetch.Info)
+	res.tools = batchEntityToolPool.Get()
 	if fetch.Info != nil && fetch.Info.EntityReuse != nil && len(fetch.Info.EntityReuse.Nested) != 0 {
 		l.prepareEntityReuse(res, res, fetch.Info)
 	}
-	buf := bytes.NewBuffer(nil)
+	buf := l.newBuffer(res.tools.a)
 
 	inputData := l.itemsData(items)
 	if l.ctx.TracingOptions.Enable {
@@ -3060,15 +3067,23 @@ func GetOperationTypeFromContext(ctx context.Context) ast.OperationType {
 	return ast.OperationTypeQuery
 }
 
-func (l *Loader) headersForSubgraphRequest(fetchItem *FetchItem) (http.Header, uint64) {
+// setSentHeaders returns the hash of the headers.
+func (l *Loader) setSentHeaders(fetchItem *FetchItem, res *result) (hash uint64) {
 	if fetchItem == nil || fetchItem.Fetch == nil {
-		return nil, 0
+		return 0
 	}
 	info := fetchItem.Fetch.FetchInfo()
 	if info == nil {
-		return nil, 0
+		return 0
 	}
-	return l.ctx.HeadersForSubgraphRequest(info.DataSourceName)
+	// The response cache reads what the client added to the headers.
+	if builder, ok := l.ctx.SubgraphHeadersBuilder.(immutableHeaderBuilder); ok && !l.responseCacheEnabled() {
+		res.sentHeaders, hash = builder.ImmutableHeadersForSubgraph(info.DataSourceName)
+		res.immutableHeaders = true
+		return hash
+	}
+	res.sentHeaders, hash = l.ctx.HeadersForSubgraphRequest(info.DataSourceName)
+	return hash
 }
 
 // singleFlightAllowed returns true if the specific GraphQL Operation is a Query
@@ -3106,7 +3121,7 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 	if res.reuse != nil {
 		extraKey = res.reuse.headerHash
 	} else {
-		res.sentHeaders, extraKey = l.headersForSubgraphRequest(fetchItem)
+		extraKey = l.setSentHeaders(fetchItem, res)
 	}
 	headers := res.sentHeaders
 
@@ -3185,6 +3200,7 @@ func (l *Loader) loadByContext(ctx context.Context, source DataSource, fetchItem
 		// Finish removes the flight under the bucket lock. No more followers
 		// can join, and only the first follower creates the loaded channel.
 		res.privateBody = item.loaded == nil
+		item.release()
 	}()
 
 	// helps the http client to create buffers at the right size
@@ -3217,14 +3233,12 @@ type borrowingDataSource interface {
 	CanBorrowFetchInput(DataSource) bool
 }
 
+// A source that gives its headers and context unchanged to httpclient.Do needs no copy of an immutable snapshot.
+type headerBorrowingDataSource interface {
+	CanBorrowHeaders(DataSource) bool
+}
+
 func (l *Loader) loadByContextDirect(ctx context.Context, source DataSource, headers http.Header, input []byte, res *result) error {
-	// Reuse hits and singleflight followers never send a request. Only the
-	// actual source needs a writable copy of an immutable header snapshot.
-	if res.reuse != nil && res.reuse.immutableHeaders {
-		headers = headers.Clone()
-		res.sentHeaders = headers
-		res.reuse.immutableHeaders = false
-	}
 	if l.ctx != nil && l.ctx.ConditionsEvaluated {
 		ctx = WithConditionsContext(ctx, l.ctx.Conditions)
 	}
@@ -3233,6 +3247,18 @@ func (l *Loader) loadByContextDirect(ctx context.Context, source DataSource, hea
 	if !borrow {
 		// The batch arena can be reset while the source still reads its input.
 		input = bytes.Clone(input)
+	}
+	if res.immutableHeaders {
+		// Reuse hits and singleflight followers never send a request. Only the
+		// actual source needs a copy of an immutable header snapshot, unless it only reads it.
+		reader, ok := source.(headerBorrowingDataSource)
+		if rc := httpclient.GetResponseContext(ctx); ok && reader.CanBorrowHeaders(source) && l.ctx.Files == nil && rc != nil {
+			rc.BorrowedHeaders = true
+		} else {
+			headers = headers.Clone()
+			res.sentHeaders = headers
+			res.immutableHeaders = false
+		}
 	}
 	if l.ctx.Files != nil {
 		files := l.ctx.Files

@@ -83,6 +83,10 @@ type ResponseContext struct {
 	// The caller releases Body when nothing refers to the response any more, or leaves it to the GC.
 	PoolBody bool
 	Body     *Body
+
+	// BorrowedHeaders says that others read the base headers of the next Do too, so it must not change them.
+	// Do clears it, because it gives everybody else a copy.
+	BorrowedHeaders bool
 }
 
 func InjectResponseContext(ctx context.Context) (context.Context, *ResponseContext) {
@@ -436,9 +440,14 @@ func doRequest(client *http.Client, ctx context.Context, request *http.Request, 
 }
 
 // Do adds fetch headers and defaults to baseHeaders when non-nil.
-// Provide a fresh map for each request.
+// Provide a fresh map for each request. Only with BorrowedHeaders of the response context,
+// the map can be shared, and Do does not change it.
 func Do(client *http.Client, ctx context.Context, baseHeaders http.Header, requestInput []byte) (data []byte, err error) {
 	SetResponseStatus(ctx, nil, nil)
+	borrowed := false
+	if rc := GetResponseContext(ctx); rc != nil {
+		borrowed, rc.BorrowedHeaders = rc.BorrowedHeaders, false
+	}
 	url, method, body, headers, queryParams, enableTrace, err := requestInputParams(requestInput)
 	if err != nil {
 		return nil, err
@@ -448,11 +457,14 @@ func Do(client *http.Client, ctx context.Context, baseHeaders http.Header, reque
 			if len(method) == 0 {
 				method = []byte(http.MethodGet)
 			}
-			data, handled, err := dispatchDirect(doer, ctx, baseHeaders, url, method, headers, body, client.Timeout)
+			data, handled, err := dispatchDirect(doer, ctx, baseHeaders, borrowed, url, method, headers, body, client.Timeout)
 			if handled || err != nil {
 				return data, err
 			}
 		}
+	}
+	if borrowed {
+		baseHeaders = baseHeaders.Clone()
 	}
 	// RoundTrip can return before the transport finishes reading Body.
 	// GetBody also retains the reader's bytes for redirects and retries.

@@ -2271,6 +2271,12 @@ func (s *Source) CanBorrowFetchInput(source resolve.DataSource) bool {
 	return source == s
 }
 
+// CanBorrowHeaders reports whether source leaves the headers of Load to httpclient.Do.
+// A wrapper embedding Source may change them.
+func (s *Source) CanBorrowHeaders(source resolve.DataSource) bool {
+	return source == s
+}
+
 func (s *Source) compactAndUnNullVariables(input []byte) []byte {
 	undefined := httpclient.UndefinedVariables(input)
 	if len(undefined) == 0 {

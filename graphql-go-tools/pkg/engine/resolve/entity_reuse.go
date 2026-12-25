@@ -144,13 +144,12 @@ type immutableHeaderBuilder interface {
 }
 
 type entityFetchState struct {
-	immutableHeaders bool
-	dependency       *entityDependency
-	plan             *EntityReusePlan
-	headerHash       uint64
-	variables        map[string]string
-	misses           []entityMiss // One per outgoing representation, in response order.
-	hits             []entityHit
+	dependency *entityDependency
+	plan       *EntityReusePlan
+	headerHash uint64
+	variables  map[string]string
+	misses     []entityMiss // One per outgoing representation, in response order.
+	hits       []entityHit
 }
 
 type entityHit struct{ target, data *astjson.Value }
@@ -175,7 +174,7 @@ func (l *Loader) prepareEntityReuse(res, request *result, info *FetchInfo) {
 		request.reuse = l.reuse.new()
 		if builder, ok := l.ctx.SubgraphHeadersBuilder.(immutableHeaderBuilder); ok {
 			request.sentHeaders, request.reuse.headerHash = builder.ImmutableHeadersForSubgraph(request.ds.Name)
-			request.reuse.immutableHeaders = true
+			request.immutableHeaders = true
 		} else {
 			request.sentHeaders, request.reuse.headerHash = l.ctx.HeadersForSubgraphRequest(request.ds.Name)
 		}

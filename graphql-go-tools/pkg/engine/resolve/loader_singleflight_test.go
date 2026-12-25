@@ -455,3 +455,78 @@ func TestSingleFlightJoinDuringFinish(t *testing.T) {
 		require.NoError(t, ctx.Err(), "a follower waited until the deadline")
 	})
 }
+
+func TestSingleFlightItemIsReusedOnlyWithoutFollowers(t *testing.T) {
+	type outcome struct {
+		body string
+		err  error
+	}
+	for name, exit := range map[string]func(cancel func()){
+		"canceled": func(cancel func()) { cancel() },
+		"panic":    func(func()) { panic(io.ErrUnexpectedEOF) },
+		"Goexit":   func(func()) { runtime.Goexit() },
+	} {
+		for _, followers := range []int{0, 2} {
+			t.Run(fmt.Sprintf("%s with %d followers", name, followers), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					sf := NewSingleFlight(1)
+					item := newFetchItem(&FetchInfo{OperationType: ast.OperationTypeQuery})
+					load := func(ctx context.Context, input string, source parallelLoad) chan outcome {
+						done := make(chan outcome, 1)
+						go func() {
+							var res result
+							var err error
+							defer func() {
+								_ = recover()
+								done <- outcome{string(res.out), err}
+							}()
+							l := parallelLoader(ctx)
+							l.singleFlight = sf
+							err = l.loadByContext(ctx, source, item, []byte(input), &res)
+						}()
+						synctest.Wait()
+						return done
+					}
+					release := make(chan struct{})
+					answer := func(ctx context.Context, _ http.Header, input []byte) ([]byte, error) {
+						<-release
+						return append([]byte("answer to "), input...), nil
+					}
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					leave := make(chan struct{})
+					leader := load(ctx, "first", func(ctx context.Context, _ http.Header, _ []byte) ([]byte, error) {
+						<-leave
+						exit(cancel)
+						return nil, ctx.Err()
+					})
+					sfKey, fetchKey := sf.computeKeys(item, []byte("first"), 0)
+					abandoned := sf.shardFor(sfKey).bucketFor(sfKey).items[sfKey]
+					require.NotNil(t, abandoned)
+					var waiting []chan outcome
+					for range followers {
+						waiting = append(waiting, load(t.Context(), "first", answer))
+					}
+					close(leave)
+					<-leader
+					synctest.Wait()
+					if followers == 0 {
+						require.Equal(t, SingleFlightItem{}, *abandoned)
+					} else {
+						// The followers can still read it.
+						require.True(t, abandoned.leaderAborted)
+						require.Equal(t, []uint64{sfKey, fetchKey}, []uint64{abandoned.SFKey, abandoned.FetchKey})
+					}
+					// The next request can get the same item.
+					other, otherFollower := load(t.Context(), "second", answer), load(t.Context(), "second", answer)
+					close(release)
+					require.Equal(t, outcome{body: "answer to second"}, <-other)
+					require.Equal(t, outcome{body: "answer to second"}, <-otherFollower)
+					for _, follower := range waiting {
+						require.Equal(t, outcome{body: "answer to first"}, <-follower)
+					}
+				})
+			})
+		}
+	}
+}

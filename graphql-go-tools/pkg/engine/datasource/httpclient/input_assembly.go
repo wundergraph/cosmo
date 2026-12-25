@@ -29,13 +29,18 @@ import (
 // invariant of AssembleGraphQLRequestInputSplitVariables — depend on which
 // sjson version a consumer build resolves.
 func AssembleGraphQLRequestInput(variables, query, header []byte, url, method string) []byte {
+	return AppendGraphQLRequestInput(nil, variables, query, header, url, method)
+}
+
+// AppendGraphQLRequestInput is AssembleGraphQLRequestInput with the empty buffer dst, which grows on the heap if it is too small.
+func AppendGraphQLRequestInput(dst, variables, query, header []byte, url, method string) []byte {
 	includeHeader := len(header) != 0 && !bytes.Equal(header, literal.NULL)
 	includeBody := len(query) != 0 || len(variables) != 0
 	if method == "" && url == "" && !includeHeader && !includeBody {
 		return nil
 	}
 
-	var buf bytes.Buffer
+	buf := bytes.NewBuffer(dst)
 	buf.Grow(len(variables) + len(query) + len(header) + len(url) + 128)
 	buf.WriteByte('{')
 	writeKey := func(key string) {

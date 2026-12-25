@@ -220,7 +220,7 @@ func TestDoDirectHeaderPublication(t *testing.T) {
 	})})
 	const overlay = `{"Authorization":["Bearer test"],"X-Key":["second"]}`
 	// A late decline must leave the entire input available for fallback.
-	_, handled, err := dispatchDirect(tr, t.Context(), base, []byte("http://example.test/"), nil, []byte(overlay), nil, 0)
+	_, handled, err := dispatchDirect(tr, t.Context(), base, false, []byte("http://example.test/"), nil, []byte(overlay), nil, 0)
 	require.NoError(t, err)
 	require.False(t, handled)
 	require.Equal(t, original, base)

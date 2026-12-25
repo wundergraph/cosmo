@@ -202,11 +202,13 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 
 	prepared.source = fetch.DataSource
 	prepared.input = assembled.inputBuffer
-	prepared.multiAssembly = &multiAssembly{
-		fetch:               fetch,
-		included:            included,
-		representationBytes: repsBytes,
-		prunedParts:         prunedParts,
+	if l.responseCacheEnabled() {
+		prepared.multiAssembly = &multiAssembly{
+			fetch:               fetch,
+			included:            included,
+			representationBytes: repsBytes,
+			prunedParts:         prunedParts,
+		}
 	}
 	prepared.trace = fetch.Trace
 	if l.ctx.TracingOptions.Enable && !l.ctx.TracingOptions.ExcludeRawInputData {
@@ -256,7 +258,7 @@ func (l *Loader) renderEntryRepresentations(
 	itemInput *arena.Buffer,
 	tools *batchEntityTools,
 	cacheItems bool,
-) (*renderEntryRepresentationsResult, error) {
+) (renderEntryRepresentationsResult, error) {
 	repsBuf := l.newBuffer(tools.a)
 	index := acquireBatchIndex(len(items))
 	defer index.release()
@@ -275,7 +277,7 @@ func (l *Loader) renderEntryRepresentations(
 			if entry.SkipErrItems {
 				continue
 			}
-			return nil, errors.WithStack(err)
+			return renderEntryRepresentationsResult{}, errors.WithStack(err)
 		}
 		if entry.SkipNullItems && itemInput.Len() == 4 && bytes.Equal(itemInput.Bytes(), null) {
 			continue
@@ -307,11 +309,11 @@ func (l *Loader) renderEntryRepresentations(
 	entryRes.batchStats = index.groupTargets(tools, items)
 	if len(entryRes.batchStats) == 0 {
 		entryRes.fetchSkipped = true
-		return &renderEntryRepresentationsResult{
+		return renderEntryRepresentationsResult{
 			entryIncluded: false,
 		}, nil
 	}
-	return &renderEntryRepresentationsResult{
+	return renderEntryRepresentationsResult{
 		representationBuffer: repsBuf.Bytes(),
 		representations:      responseCacheItems,
 		entryIncluded:        true,
@@ -362,7 +364,7 @@ func (l *Loader) assembleMultiEntity(opts *assembleMultiEntityOptions) (*assembl
 			size += len(opts.representationBytes[k])
 		}
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, size))
+	buf := bytes.NewBuffer(arena.AllocateSlice[byte](opts.result.tools.a, 0, size))
 	var undefined []string
 	if err := fetch.Input.Header.RenderAndCollectUndefinedVariables(l.ctx, nil, buf, &undefined); err != nil {
 		return nil, errors.WithStack(err)
@@ -500,11 +502,13 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		return nil, errors.WithStack(err)
 	}
 
-	input := httpclient.AssembleGraphQLRequestInput(vars, query, hdrBytes, urlStr, methodStr)
-	return &assembleMultiEntityResult{
-		inputBuffer: input,
-		envelopeKey: buildEnvelopeKeyBytes(methodStr, urlStr, hdrBytes),
-	}, nil
+	// 128 bytes are for the keys, and the quotes of the query are escaped.
+	buf := arena.AllocateSlice[byte](a, 0, len(vars)+len(query)+bytes.Count(query, []byte{'"'})+len(hdrBytes)+len(urlStr)+128)
+	assembled := &assembleMultiEntityResult{inputBuffer: httpclient.AppendGraphQLRequestInput(buf, vars, query, hdrBytes, urlStr, methodStr)}
+	if l.responseCacheEnabled() {
+		assembled.envelopeKey = buildEnvelopeKeyBytes(methodStr, urlStr, hdrBytes)
+	}
+	return assembled, nil
 }
 
 // setResponseCacheKeys derives and sets a key per unique representation of every
@@ -805,7 +809,7 @@ func (l *Loader) applyParsedResponseToEntries(prepared *preparedFetch, response 
 		if entryErrors != nil {
 			errs = entryErrors[i]
 		}
-		entry.setMergeConfig(res, response, errs)
+		entry.setMergeConfig(l.mergeConfigs.new(), res, response, errs)
 		entry.res.httpResponseContext = res.httpResponseContext
 		entry.res.statusCode = res.statusCode
 	}
@@ -813,8 +817,8 @@ func (l *Loader) applyParsedResponseToEntries(prepared *preparedFetch, response 
 }
 
 // setMergeConfig gives the entry its slice of the shared response and its partitioned errors.
-func (e *preparedMultiEntry) setMergeConfig(res *result, response, entryErrors *astjson.Value) {
-	e.res.multi = &multiEntryMergeConfig{
+func (e *preparedMultiEntry) setMergeConfig(config *multiEntryMergeConfig, res *result, response, entryErrors *astjson.Value) {
+	*config = multiEntryMergeConfig{
 		alias:             e.entry.Alias,
 		originSingle:      e.entry.OriginKind == EntityFetchOriginSingle,
 		info:              e.entry.Info,
@@ -822,6 +826,7 @@ func (e *preparedMultiEntry) setMergeConfig(res *result, response, entryErrors *
 		errors:            entryErrors,
 		providerConsumers: e.entry.ProviderConsumers,
 	}
+	e.res.multi = config
 	e.res.ds = res.ds
 	e.res.out = res.out // Not sure if we need this at all.
 }
@@ -874,7 +879,7 @@ func (l *Loader) serveCachedEntriesWithoutResponse(prepared *preparedFetch) (*as
 		if !entry.cacheHit() {
 			continue
 		}
-		entry.setMergeConfig(prepared.res, response, nil)
+		entry.setMergeConfig(l.mergeConfigs.new(), prepared.res, response, nil)
 		// Neither a failed request's status code nor its body says anything
 		// about an entry that was answered before it was sent.
 		entry.res.statusCode = http.StatusOK
