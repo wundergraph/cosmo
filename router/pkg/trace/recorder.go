@@ -368,7 +368,7 @@ func (s *span) SpanKind() oteltrace.SpanKind                    { return s.data.
 func (s *span) StartTime() time.Time                            { return s.data.start }
 func (s *span) Resource() *resource.Resource                    { return s.tracer.recorder.resource }
 func (s *span) InstrumentationScope() instrumentation.Scope     { return s.tracer.scope }
-func (s *span) InstrumentationLibrary() instrumentation.Library { return s.tracer.scope } //nolint:staticcheck // The interface still has it.
+func (s *span) InstrumentationLibrary() instrumentation.Library { return s.tracer.scope }
 func (s *span) Name() string                                    { return read(s, func(d *spanData) string { return d.name }) }
 func (s *span) EndTime() time.Time                              { return read(s, func(d *spanData) time.Time { return d.end }) }
 func (s *span) Status() sdktrace.Status {
