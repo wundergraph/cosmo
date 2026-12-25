@@ -12,6 +12,7 @@ import (
 	otrace "go.opentelemetry.io/otel/trace"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 )
 
@@ -47,12 +48,8 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	startTime := time.Now()
 
-	// otelhttp v0.67.0 no longer emits http.request_content_length on client spans.
-	// Set it here for backward compatibility with downstream systems.
-	if r.ContentLength > 0 {
-		span := otrace.SpanFromContext(r.Context())
-		span.SetAttributes(semconv.HTTPRequestContentLength(int(r.ContentLength)))
-	}
+	// The transport below may change the request.
+	requestLength := r.ContentLength
 
 	res, err := t.rt.RoundTrip(r)
 
@@ -62,12 +59,17 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 
-	// otelhttp v0.67.0 no longer emits http.response_content_length on client spans.
-	// Set it here for backward compatibility with downstream systems.
-	if res != nil && res.ContentLength > 0 {
-		span := otrace.SpanFromContext(r.Context())
-		span.SetAttributes(semconv.HTTPResponseContentLength(int(res.ContentLength)))
+	// otelhttp v0.67.0 no longer emits http.request_content_length and http.response_content_length
+	// on client spans. Set them here for backward compatibility with downstream systems, and in one
+	// call, because each call can copy all attributes of the span.
+	lengths := make([]attribute.KeyValue, 0, 2)
+	if requestLength > 0 {
+		lengths = append(lengths, semconv.HTTPRequestContentLength(int(requestLength)))
 	}
+	if res != nil && res.ContentLength > 0 {
+		lengths = append(lengths, semconv.HTTPResponseContentLength(int(res.ContentLength)))
+	}
+	otrace.SpanFromContext(r.Context()).SetAttributes(lengths...)
 
 	// In case of a roundtrip error the span status is set to error by the otelhttp.RoundTrip function.
 	// Also, status code >= 500 is considered an error.
