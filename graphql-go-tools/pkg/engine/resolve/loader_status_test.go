@@ -105,8 +105,10 @@ func TestStatusHooksFullCompletion(t *testing.T) {
 				t.Error("unexpected status-only completion")
 			}
 			var finished []*ResponseInfo
+			var body string
 			h.onFinished = func(_ context.Context, _ DataSourceInfo, info *ResponseInfo) {
 				finished = append(finished, info)
+				body = info.GetResponseBody()
 			}
 			ds := &recordingDataSource{
 				response:        []byte(`{"data":{"ok":true}}`),
@@ -116,7 +118,7 @@ func TestStatusHooksFullCompletion(t *testing.T) {
 			require.Len(t, finished, 1)
 			require.Equal(t, ds.responseHeaders, finished[0].ResponseHeaders)
 			require.Equal(t, http.StatusOK, finished[0].StatusCode)
-			require.Equal(t, string(ds.response), finished[0].GetResponseBody())
+			require.Equal(t, string(ds.response), body)
 			require.NoError(t, finished[0].Err)
 		})
 	}

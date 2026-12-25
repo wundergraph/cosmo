@@ -146,11 +146,15 @@ func requireDirectFallbackLog(t *testing.T, logs *observer.ObservedLogs, name, s
 	require.Equal(t, 1, logs.Len())
 	entry := logs.All()[0]
 	require.Equal(t, zap.DebugLevel, entry.Level)
-	require.Equal(t, "Using standard HTTP transport for subgraph requests", entry.Message)
-	want := map[string]any{"setting": setting}
-	if name != "*" {
-		want["subgraph"] = name
+	message, want := "Using standard HTTP transport for subgraph requests", map[string]any{"setting": setting, "subgraph": name}
+	switch name {
+	case "all":
+		delete(want, "subgraph")
+	case "*":
+		message = "Subgraph requests pass the HTTP middleware"
+		delete(want, "subgraph")
 	}
+	require.Equal(t, message, entry.Message)
 	require.Equal(t, want, entry.ContextMap())
 }
 
@@ -177,23 +181,23 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		{"custom metrics", "*", "custom metric store", func(_ *graphServer, o *TransportOptions) { o.MetricStore = &spyMetricStore{} }},
 		{"tracing", "*", "telemetry.tracing.enabled", func(s *graphServer, _ *TransportOptions) { s.traceConfig.Enabled = true }},
 		{"propagator", "*", "telemetry.tracing.propagation", func(_ *graphServer, o *TransportOptions) { o.TracePropagators = propagation.TraceContext{} }},
-		{"OTLP connection statistics", "*", "telemetry.metrics.otlp.connection_stats", func(s *graphServer, o *TransportOptions) {
+		{"OTLP connection statistics", "all", "telemetry.metrics.otlp.connection_stats", func(s *graphServer, o *TransportOptions) {
 			o.EnableTraceClient = true
 			s.metricConfig.OpenTelemetry.ConnectionStats = true
 		}},
-		{"Prometheus connection statistics", "*", "telemetry.metrics.prometheus.connection_stats", func(s *graphServer, o *TransportOptions) {
+		{"Prometheus connection statistics", "all", "telemetry.metrics.prometheus.connection_stats", func(s *graphServer, o *TransportOptions) {
 			o.EnableTraceClient = true
 			s.metricConfig.Prometheus.ConnectionStats = true
 		}},
-		{"OTLP network metrics", "*", "telemetry.metrics.otlp.network.enabled", func(s *graphServer, o *TransportOptions) {
+		{"OTLP network metrics", "all", "telemetry.metrics.otlp.network.enabled", func(s *graphServer, o *TransportOptions) {
 			o.EnableTraceClient = true
 			s.metricConfig.OpenTelemetry.NetworkStats = true
 		}},
-		{"Prometheus network metrics", "*", "telemetry.metrics.prometheus.network.enabled", func(s *graphServer, o *TransportOptions) {
+		{"Prometheus network metrics", "all", "telemetry.metrics.prometheus.network.enabled", func(s *graphServer, o *TransportOptions) {
 			o.EnableTraceClient = true
 			s.metricConfig.Prometheus.NetworkStats = true
 		}},
-		{"trace expression", "*", "subgraph trace expressions", func(_ *graphServer, o *TransportOptions) { o.EnableTraceClient = true }},
+		{"trace expression", "all", "subgraph trace expressions", func(_ *graphServer, o *TransportOptions) { o.EnableTraceClient = true }},
 		{"circuit breaker", "*", "traffic_shaping.all.circuit_breaker.enabled", func(s *graphServer, o *TransportOptions) {
 			o.CircuitBreaker = manager
 			s.subgraphCircuitBreakerOptions = &SubgraphCircuitBreakerOptions{CircuitBreaker: circuit.CircuitBreakerConfig{Enabled: true}}
@@ -219,7 +223,11 @@ func TestDirectHTTP1Selection(t *testing.T) {
 			// A second mux on the same router must not duplicate the startup message.
 			for range 2 {
 				opts.directTransports = s.directSubgraphTransports(opts, false)
-				require.Empty(t, opts.directTransports)
+				wantTransports := 0
+				if tc.scope == "*" && tc.setting != "" {
+					wantTransports = 1 // below the middleware
+				}
+				require.Len(t, opts.directTransports, wantTransports)
 				require.IsType(t, &CustomTransport{}, NewTransport(opts).RoundTripper(s.baseTransport))
 			}
 			if tc.setting == "" {
@@ -233,8 +241,8 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		s, opts := directTestServer(t)
 		core, logs := observer.New(zap.DebugLevel)
 		opts.Logger = zap.New(core)
-		s.baseTransport.IdleConnTimeout = 0
-		require.Nil(t, s.directSubgraphTransports(opts, true))
+		require.Len(t, s.directSubgraphTransports(opts, true), 1)
+		require.True(t, opts.directNeedsMiddleware)
 		requireDirectFallbackLog(t, logs, "*", "access_logs.subgraphs.enabled")
 	})
 	t.Run("global propagation", func(t *testing.T) {
@@ -248,7 +256,8 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		s, opts := directTestServer(t)
 		core, logs := observer.New(zap.DebugLevel)
 		opts.Logger = zap.New(core)
-		require.Nil(t, s.directSubgraphTransports(opts, false))
+		require.Len(t, s.directSubgraphTransports(opts, false), 1)
+		require.True(t, opts.directNeedsMiddleware)
 		requireDirectFallbackLog(t, logs, "*", "global trace propagator")
 	})
 }

@@ -2367,24 +2367,20 @@ Configure the GraphQL Execution Engine of the Router.
 
 ### Direct subgraph requests
 
-With `engine.enable_direct_http1_subgraphs`, which is on by default, the router sends requests to subgraphs over its own connections. They cost less than the standard transport. Tracing and metrics still need the standard transport and are also on by default, so the router uses its own connections only if you turn them off. It uses HTTP/2 if a subgraph offers it over TLS, and HTTP/1.1 otherwise. With HTTP/2, the router opens up to four connections to a subgraph, or `max_conns_per_host` if that is lower. When the subgraph accepts no further requests on them, it opens more, up to `max_conns_per_host` if that is set. `max_idle_conns` and `max_idle_conns_per_host` do not apply to HTTP/2. Set `engine.enable_direct_http1_subgraphs` to `false` to send all requests with the standard transport. If a setting needs the standard transport, the router logs the first one at startup with the level `debug`, once per affected transport. An empty `subgraph` field identifies the default transport. The router logs a router-wide blocker separately and omits the `subgraph` field.
+With `engine.enable_direct_http1_subgraphs`, which is on by default, the router sends requests to subgraphs over its own connections. They cost less than the standard transport. Tracing, metrics, access logs, retries, circuit breakers and custom modules work the same with both. It uses HTTP/2 if a subgraph offers it over TLS, and HTTP/1.1 otherwise. With HTTP/2, the router opens up to four connections to a subgraph, or `max_conns_per_host` if that is lower. When the subgraph accepts no further requests on them, it opens more, up to `max_conns_per_host` if that is set. `max_idle_conns` and `max_idle_conns_per_host` do not apply to HTTP/2. Set `engine.enable_direct_http1_subgraphs` to `false` to send all requests with the standard transport. If a setting needs the standard transport, the router logs it at startup with the level `debug`, once per affected transport. An empty `subgraph` field identifies the default transport, and no `subgraph` field means all transports.
 
-These settings keep all subgraphs on the standard transport.
+Requests without tracing, metrics, subgraph access logs, circuit breakers and module origin handlers also skip the HTTP middleware of the router, which saves more time. The router logs with the level `debug` which setting needs the middleware.
 
-- `telemetry.tracing.enabled`, `telemetry.tracing.propagation`, or a global trace propagator.
-- `telemetry.metrics.otlp.enabled`, `telemetry.metrics.otlp.connection_stats`, or `telemetry.metrics.otlp.network.enabled`.
-- `telemetry.metrics.prometheus.enabled`, `telemetry.metrics.prometheus.connection_stats`, or `telemetry.metrics.prometheus.network.enabled`.
-- `access_logs.subgraphs.enabled`, subgraph trace expressions, or module origin handlers.
-- `traffic_shaping.all.circuit_breaker.enabled`, or an active `traffic_shaping.subgraphs.<name>.circuit_breaker.enabled`.
+The router uses the standard transport in the following cases. Check both the global settings and any `traffic_shaping.subgraphs.<name>` overrides.
 
-A proxy also requires the standard transport for affected requests. The router also uses the standard transport in the following cases. Check both the global settings and any `traffic_shaping.subgraphs.<name>` overrides.
-
+- A proxy is configured for the requests.
+- `connection_stats` or `network.enabled` is set in `telemetry.metrics.otlp` or `telemetry.metrics.prometheus`, or there is an expression that uses the client trace of a subgraph request.
 - `traffic_shaping.all.max_idle_conns_per_host` is outside 0–128.
 - `traffic_shaping.all.keep_alive_idle_timeout` is nonpositive.
 
 Each graph mux, including each feature-flag mux, has its own direct connection pool per eligible transport. `max_conns_per_host`, `max_idle_conns` and `max_idle_conns_per_host` apply separately to each pool and to the standard transport, so a subgraph that gets requests from both can have more connections than one limit allows.
 
-Requests that the direct client does not support use the standard transport, for example file uploads, request bodies above 64 KiB, and requests with [Advanced Request Tracing](/router/advanced-request-tracing-art).
+Requests that the direct client does not support use the standard transport, for example file uploads, request bodies above 64 KiB, and requests with the load statistics of [Advanced Request Tracing](/router/advanced-request-tracing-art).
 
 ### Example YAML config:
 

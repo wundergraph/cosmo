@@ -204,30 +204,43 @@ func readResponseBody(ctx context.Context, res *http.Response) ([]byte, error) {
 		}
 		return data, nil
 	default:
-		if res.ContentLength > 0 {
-			// A peer can overstate the length. Only a caller hint can raise
-			// the initial allocation above 1 MiB. Grow as bytes arrive.
-			hint = int(min(res.ContentLength, int64(max(hint, 1<<20))))
-		}
-		var pooled *Body
-		var buf []byte
-		if rc != nil && rc.PoolBody {
-			pooled = acquireBody(hint)
-			buf = pooled.Data
-		} else {
-			buf = make([]byte, 0, hint)
-		}
-		data, err := readBody(res.Body, buf)
-		if err == nil && int64(len(data)) < res.ContentLength {
-			return nil, io.ErrUnexpectedEOF
-		}
-		if err == nil && pooled != nil {
-			pooled.Data, rc.Body = data, pooled
-			// The rest of the buffer can have bytes of another response.
-			data = slices.Clip(data)
-		}
-		return data, err
+		return readIdentityBody(ctx, res)
 	}
+}
+
+func readIdentityBody(ctx context.Context, res *http.Response) ([]byte, error) {
+	if res.Body == http.NoBody {
+		return []byte{}, nil
+	}
+	rc := GetResponseContext(ctx)
+	hint, _ := ctx.Value(sizeHintKey).(int)
+	// Ignore implausible sizes that would overflow a 32-bit allocation.
+	if hint <= 0 || hint > math.MaxInt32 {
+		hint = 1024
+	}
+	if res.ContentLength > 0 {
+		// A peer can overstate the length. Only a caller hint can raise
+		// the initial allocation above 1 MiB. Grow as bytes arrive.
+		hint = int(min(res.ContentLength, int64(max(hint, 1<<20))))
+	}
+	var pooled *Body
+	var buf []byte
+	if rc != nil && rc.PoolBody {
+		pooled = acquireBody(hint)
+		buf = pooled.Data
+	} else {
+		buf = make([]byte, 0, hint)
+	}
+	data, err := readBody(res.Body, buf)
+	if err == nil && int64(len(data)) < res.ContentLength {
+		return nil, io.ErrUnexpectedEOF
+	}
+	if err == nil && pooled != nil {
+		pooled.Data, rc.Body = data, pooled
+		// The rest of the buffer can have bytes of another response.
+		data = slices.Clip(data)
+	}
+	return data, err
 }
 
 func readDecoded(reader io.ReadCloser, hint int) ([]byte, error) {

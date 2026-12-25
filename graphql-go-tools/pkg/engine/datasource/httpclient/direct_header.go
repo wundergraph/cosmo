@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"cmp"
 	"net/http"
 	"net/textproto"
 	"slices"
@@ -14,7 +15,7 @@ func appendDirectHeader(buf []byte, req *http.Request) []byte {
 	buf = append(buf, ' ')
 	buf = append(buf, req.URL.RequestURI()...)
 	buf = append(buf, " HTTP/1.1\r\nHost: "...)
-	buf = append(buf, req.Host...)
+	buf = append(buf, cmp.Or(req.Host, req.URL.Host)...)
 	buf = append(buf, "\r\n"...)
 	if req.ContentLength > 0 || req.Method == http.MethodPost {
 		buf = append(buf, "Content-Length: "...)

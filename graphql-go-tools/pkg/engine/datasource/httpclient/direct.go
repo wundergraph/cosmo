@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"net/http"
@@ -148,11 +149,12 @@ func prepareDirectHTTPRequest(ctx context.Context, baseHeaders http.Header, url,
 }
 
 func directRequest(req *http.Request) bool {
-	if req.URL.Hostname() == "" || req.URL.User != nil || !httpguts.ValidHostHeader(req.Host) {
+	host := cmp.Or(req.Host, req.URL.Host) // http.Client leaves Host empty after a redirect.
+	if req.URL.Hostname() == "" || req.URL.User != nil || !httpguts.ValidHostHeader(host) {
 		return false
 	}
-	// Scoped IPv6 hosts and unescaped query whitespace need net/http handling.
-	if strings.Contains(req.Host, "%") || strings.ContainsAny(req.URL.RawQuery, " \t") {
+	// Scoped IPv6 hosts, unescaped whitespace and control characters need net/http handling.
+	if strings.Contains(host, "%") || strings.ContainsFunc(req.URL.RequestURI(), func(r rune) bool { return r <= ' ' || r == 0x7f }) {
 		return false
 	}
 	for name, values := range req.Header {

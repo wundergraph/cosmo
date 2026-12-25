@@ -342,10 +342,11 @@ func TestScatterUnevenResponses(t *testing.T) {
 		ctx    context.Context
 		source string
 		info   *ResponseInfo
+		body   string
 	}
 	finished := make(chan completion, width)
 	l.ctx.LoaderHooks = &spyLoaderHooks{onFinished: func(ctx context.Context, ds DataSourceInfo, info *ResponseInfo) {
-		finished <- completion{ctx, ds.Name, info}
+		finished <- completion{ctx, ds.Name, info, info.GetResponseBody()}
 	}}
 	load := parallelLoad(func(ctx context.Context, h http.Header, input []byte) ([]byte, error) {
 		return httpclient.Do(client, ctx, h, input)
@@ -396,12 +397,12 @@ func TestScatterUnevenResponses(t *testing.T) {
 		if got.info.StatusCode == http.StatusBadGateway {
 			failures++
 			require.EqualError(t, got.info.Err, "Failed to fetch from Subgraph '"+name+"', Reason: empty response.")
-			require.Empty(t, got.info.responseBody)
+			require.Empty(t, got.body)
 			continue
 		}
 		require.Equal(t, http.StatusOK, got.info.StatusCode)
 		require.NoError(t, got.info.Err)
-		require.Equal(t, `{"data":{"`+name+`":true}}`, string(got.info.responseBody))
+		require.Equal(t, `{"data":{"`+name+`":true}}`, got.body)
 		require.True(t, l.dataBuffer.Get().GetBool(name))
 	}
 	require.Len(t, peers, 2)

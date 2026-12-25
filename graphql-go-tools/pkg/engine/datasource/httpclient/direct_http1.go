@@ -247,17 +247,21 @@ func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
 	}
 }
 
+// supported returns false if the base transport has settings that only net/http knows.
+func (t *DirectHTTP1Transport) supported() bool {
+	return t.base.Proxy == nil && (t.ownBase || t.base.DialContext == nil) && !t.base.DisableKeepAlives && t.base.DialTLSContext == nil &&
+		t.base.DialTLS == nil && //nolint:staticcheck // As below.
+		t.base.Dial == nil && //nolint:staticcheck // Legacy dial hooks must also run on the fallback path.
+		(t.base.Protocols == nil || (t.base.Protocols.HTTP1() && !t.base.Protocols.UnencryptedHTTP2()))
+}
+
 // DoDirect applies one timeout to admission, dialing and the whole response.
 func (t *DirectHTTP1Transport) DoDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration) ([]byte, bool, error) {
 	return t.doDirect(ctx, baseHeaders, rawURL, method, extraHeaders, body, timeout, nil, false)
 }
 
 func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.Header, rawURL, method, extraHeaders, body []byte, timeout time.Duration, hops http.RoundTripper, publish bool) ([]byte, bool, error) {
-	if t == nil || len(body) > maxDirectBody || t.base.Proxy != nil || (!t.ownBase && t.base.DialContext != nil) || t.base.DisableKeepAlives || t.base.DialTLSContext != nil ||
-		httptrace.ContextClientTrace(ctx) != nil ||
-		t.base.DialTLS != nil || //nolint:staticcheck // As below.
-		t.base.Dial != nil || //nolint:staticcheck // Legacy dial hooks must also run on the fallback path.
-		(t.base.Protocols != nil && (!t.base.Protocols.HTTP1() || t.base.Protocols.UnencryptedHTTP2())) {
+	if t == nil || len(body) > maxDirectBody || !t.supported() || httptrace.ContextClientTrace(ctx) != nil {
 		return nil, false, nil
 	}
 	req, ok := prepareDirectHTTPRequest(ctx, baseHeaders, rawURL, method, extraHeaders, body, publish)
@@ -319,14 +323,7 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		}
 		data, err = followRedirect(hopCtx, hops, redirect, body)
 	} else if err != nil {
-		// The caller can cancel after the timeout already ended the request.
-		timedOut := attempt.expired() && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded))
-		if cause := context.Cause(attempt.ctx); cause != nil && !timedOut {
-			err = cause
-		} else if attempt.expired() {
-			err = context.DeadlineExceeded
-		}
-		err = &url.Error{Op: req.Method[:1] + strings.ToLower(req.Method[1:]), URL: req.URL.String(), Err: err}
+		err = &url.Error{Op: req.Method[:1] + strings.ToLower(req.Method[1:]), URL: req.URL.String(), Err: attempt.cause(err)}
 	}
 	if attempt.response != nil {
 		attempt.finish(ctx, err)
@@ -346,6 +343,7 @@ type directAttempt struct {
 	received *http.Response // nil until the response headers are complete
 	response *ResponseContext
 	hook     DirectAttemptFinishHook
+	raw      bool // do returns the body of every response as it is
 }
 
 // failed is false for an error in the body of a successful response, because
@@ -404,7 +402,7 @@ func (a *directAttempt) withDeadline() (context.Context, context.CancelFunc) {
 
 // admit starts the trace of the attempt. It returns false if the attempt must not be sent.
 func (a *directAttempt) admit(t *DirectHTTP1Transport) (bool, error) {
-	if t.cfg.AttemptTracer == nil || a.response != nil {
+	if t.cfg.AttemptTracer == nil || a.raw || a.response != nil {
 		return true, nil
 	}
 	if err := a.err(); err != nil {
@@ -533,7 +531,7 @@ func (t *DirectHTTP1Transport) doHTTP1(a *directAttempt, key hostKey, body []byt
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	resp, err := c.roundTrip(req, body, &t.cfg, a.deadline)
-	if err != nil && reused && c.remaining == t.cfg.MaxResponseHeaderBytes && replayable(req) &&
+	if err != nil && reused && c.remaining == t.cfg.MaxResponseHeaderBytes && a.replayable() &&
 		!errors.Is(err, os.ErrDeadlineExceeded) && stop() {
 		// The server closed the idle connection while the request was on its way.
 		// Like net/http, send a request that may run twice again, but never a third time through the fallback.
@@ -548,14 +546,16 @@ func (t *DirectHTTP1Transport) doHTTP1(a *directAttempt, key hostKey, body []byt
 		resp.TLS = tlsState(c.Conn)
 		a.received = resp
 	}
-	if err == nil && shouldRedirect(resp) {
+	if err == nil && !a.raw && shouldRedirect(resp) {
 		redirect = resp
 	} else if err == nil {
 		SetResponseStatus(ctx, req, resp)
 		if t.cfg.ResponseHeaderTimeout > 0 {
 			err = c.SetReadDeadline(a.deadline)
 		}
-		if err == nil {
+		if err == nil && a.raw {
+			data, err = readIdentityBody(ctx, resp)
+		} else if err == nil {
 			data, err = readResponseBody(ctx, resp)
 		}
 		if err != nil {
@@ -652,7 +652,11 @@ func negotiatedHTTP2(conn net.Conn) bool {
 	return ok && secure.ConnectionState().NegotiatedProtocol == "h2"
 }
 
-func replayable(req *http.Request) bool {
+func (a *directAttempt) replayable() bool {
+	req := a.req
+	if a.raw && req.ContentLength > 0 && req.GetBody == nil {
+		return false
+	}
 	return req.Method != http.MethodPost || req.Header["Idempotency-Key"] != nil || req.Header["X-Idempotency-Key"] != nil
 }
 

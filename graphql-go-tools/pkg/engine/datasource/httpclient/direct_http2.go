@@ -236,7 +236,7 @@ func (t *DirectHTTP1Transport) sendHTTP2(a *directAttempt, key hostKey, body []b
 		}
 		resp, data, pooled := s.resp, s.body, s.pooled
 		s.recycle()
-		if shouldRedirect(resp) {
+		if !a.raw && shouldRedirect(resp) {
 			SetResponseStatus(a.ctx, a.req, nil)
 			resp.Body = http.NoBody
 			return nil, resp, nil
@@ -246,7 +246,7 @@ func (t *DirectHTTP1Transport) sendHTTP2(a *directAttempt, key hostKey, body []b
 			rc.Body = nil
 		}
 		encoding := resp.Header.Get(ContentEncodingHeader)
-		if len(data) > 0 && (encoding == EncodingGzip || encoding == EncodingDeflate) {
+		if !a.raw && len(data) > 0 && (encoding == EncodingGzip || encoding == EncodingDeflate) {
 			resp.Body = io.NopCloser(bytes.NewReader(data))
 			decoded, err := readResponseBody(a.ctx, resp)
 			resp.Body = http.NoBody

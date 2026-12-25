@@ -3957,15 +3957,16 @@ func TestFlakyAccessLogs(t *testing.T) {
 				g.Assert(t, "subgraph_response_body_employees", indentedJSON(bodies[0]))
 
 				// The availability, hobbies and products entity fetches run in
-				// parallel, so their log order is non-deterministic; sort the
-				// bodies to get a stable order before asserting.
-				parallel := bodies[1:4]
+				// parallel, and the tags fetch starts when hobbies is done, so
+				// their log order is non-deterministic; sort the bodies to get
+				// a stable order before asserting.
+				parallel := bodies[1:]
 				slices.Sort(parallel)
 				g.Assert(t, "subgraph_response_body_hobbies", indentedJSON(parallel[0]))
 				g.Assert(t, "subgraph_response_body_availability", indentedJSON(parallel[1]))
 				g.Assert(t, "subgraph_response_body_products", indentedJSON(parallel[2]))
 
-				g.Assert(t, "subgraph_response_body_tags", indentedJSON(bodies[4]))
+				g.Assert(t, "subgraph_response_body_tags", indentedJSON(parallel[3]))
 			})
 		})
 	})
