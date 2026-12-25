@@ -1364,6 +1364,18 @@ func TestDirectHTTP1MaxIdleConnsOfAllHosts(t *testing.T) {
 	require.Empty(t, idle())
 }
 
+func TestDirectHTTP1NegativeMaxIdleConnsKeepsNoConnection(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer s.Close()
+	tr := testTransport(t, DirectHTTP1Config{MaxIdleConns: -1})
+	_, handled, err := tr.DoDirect(t.Context(), nil, []byte(s.URL), []byte("POST"), nil, nil, 0)
+	require.NoError(t, err)
+	require.True(t, handled)
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	require.Equal(t, 0, tr.idle)
+}
+
 func TestDirectHTTP1Declines(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -1380,7 +1392,12 @@ func TestDirectHTTP1Declines(t *testing.T) {
 		{"the fallback gets a large body", false, make([]byte, maxDirectBody+1), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tr := testTransport(t, DirectHTTP1Config{LocalhostFallback: tc.fallback})
+			running := 0
+			tr := testTransport(t, DirectHTTP1Config{LocalhostFallback: tc.fallback, AttemptTracer: attemptTracerFunc(func(req *http.Request) (context.Context, DirectAttemptFinishHook, bool) {
+				running++
+				return req.Context(), attemptFinishFunc(func(int, int64, error) { running-- }), true
+			})})
+			defer func() { require.Equal(t, 0, running) }()
 			_, handled, err := tr.DoDirect(t.Context(), nil, []byte(refused), []byte("POST"), nil, tc.body, 0)
 			require.Equal(t, tc.handled, handled)
 			require.Equal(t, tc.handled, err != nil)

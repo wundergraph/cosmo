@@ -171,7 +171,7 @@ func (t *DirectHTTP1Transport) put(p *hostPool, c *directConn) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	c.idleSince = time.Now()
-	if len(p.idle) >= t.cfg.MaxIdleConnsPerHost || c.SetDeadline(c.idleSince.Add(t.cfg.IdleConnTimeout)) != nil {
+	if t.cfg.MaxIdleConns < 0 || len(p.idle) >= t.cfg.MaxIdleConnsPerHost || c.SetDeadline(c.idleSince.Add(t.cfg.IdleConnTimeout)) != nil {
 		_ = c.Close()
 		return
 	}
@@ -267,6 +267,9 @@ func (t *DirectHTTP1Transport) doDirect(ctx context.Context, baseHeaders http.He
 		}
 	}
 	if !handled {
+		if attempt.response != nil {
+			attempt.finish(ctx, err)
+		}
 		SetResponseStatus(ctx, nil, nil)
 		return nil, false, nil
 	}
