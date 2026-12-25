@@ -85,7 +85,7 @@ func TestEntityKeyEligibility(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			obj := productKey()
 			tc.change(obj)
-			require.Nil(t, representationRenderer(obj, true).key)
+			require.Equal(t, entityKeyPlan{}, representationRenderer(obj, true).key)
 		})
 	}
 }
@@ -100,7 +100,7 @@ func TestEntityKeyDescriptor(t *testing.T) {
 	obj.Fields[0].Name[0] = 'x'
 	obj.Fields[1].Name[0] = 'y'
 	obj.Fields[1].OnTypeNames[0][0] = 'z'
-	require.Equal(t, entityKeyPlan{prefix: `{"kind":`, typeName: "Product", fields: []entityKeyPlanField{{separator: `,"code":`, path: "sku", kind: NodeKindScalar}}}, *plan)
+	require.Equal(t, entityKeyPlan{typeField: "kind", typeName: "Product", fields: []entityKeyPlanField{{name: "code", path: "sku", kind: NodeKindScalar}}}, plan)
 
 	var hits, misses int
 	for _, tc := range []struct {
@@ -204,8 +204,8 @@ func TestEntityKeyRendering(t *testing.T) {
 				tc.change(obj)
 			}
 			planned, control := representationRenderer(obj, true), representationRenderer(obj, false)
-			require.Equal(t, tc.eligible, planned.key != nil)
-			require.Nil(t, control.key)
+			require.Equal(t, tc.eligible, len(planned.key.fields) > 0)
+			require.Equal(t, entityKeyPlan{}, control.key)
 			for _, out := range []InputTemplateWriter{&bytes.Buffer{}, arena.NewArenaBuffer(nil)} {
 				render := func(r VariableRenderer) (string, error) {
 					out.Reset()
@@ -334,7 +334,7 @@ func TestEntityKeyWithCondition(t *testing.T) {
 	on.setBit(2, true)
 	data := astjson.MustParse(`{"__typename":"Product","id":1}`)
 	renderer := representationRenderer(obj, true)
-	require.Nil(t, renderer.key)
+	require.Equal(t, entityKeyPlan{}, renderer.key)
 	for _, tc := range []struct {
 		mask ConditionMask
 		want string
@@ -355,7 +355,7 @@ func TestEntityKeyWithTypedFieldsEqualsTheWalk(t *testing.T) {
 		&Field{Name: []byte("price"), Value: &Integer{Path: []string{"price"}, Nullable: true}},
 	)
 	planned, control := representationRenderer(obj, true), representationRenderer(obj, false)
-	require.NotNil(t, planned.key)
+	require.NotEmpty(t, planned.key.fields)
 	for _, input := range []string{
 		`{"__typename":"Product","id":"1","sku":"a\"b","price":5}`,
 		`{"price":5.5,"sku":"","id":1,"__typename":"Product"}`,

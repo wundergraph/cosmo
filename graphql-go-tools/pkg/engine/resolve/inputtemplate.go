@@ -114,7 +114,7 @@ func (i *InputTemplate) renderSegments(ctx *Context, dataArena arena.Arena, data
 				reqCtx := ctx.Context()
 				// A key plan has no field that reads the conditions of the operation, so it needs no context for them.
 				renderer, ok := segment.Renderer.(*GraphQLVariableResolveRenderer)
-				if ctx.ConditionsEvaluated && (!ok || renderer.key == nil) {
+				if ctx.ConditionsEvaluated && (!ok || len(renderer.key.fields) == 0) {
 					reqCtx = WithConditionsContext(reqCtx, ctx.Conditions)
 				}
 				err = renderResponseVariable(reqCtx, dataArena, data, segment.Renderer, preparedInput)

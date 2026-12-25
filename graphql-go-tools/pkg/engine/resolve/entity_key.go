@@ -8,86 +8,88 @@ import (
 )
 
 // entityKeyPlan describes a representation with a dynamic __typename and
-// scalar fields. Output names are independent of the lookup paths.
+// scalar fields. Output names are independent of the lookup paths. The strings
+// belong to the frozen response, so a cached plan needs one object for each key.
 type entityKeyPlan struct {
-	prefix   string // `{"name of __typename":`
-	typeName string
-	fields   []entityKeyPlanField
+	typeField string // name of __typename in the output
+	typeName  string
+	fields    []entityKeyPlanField // empty if the representation needs the ordinary walk
 }
 
 type entityKeyPlanField struct {
-	separator string // `,"name":`
-	path      string
-	kind      NodeKind
+	name string
+	path string
+	kind NodeKind
 }
 
-// compileEntityKey returns nil when the representation needs the ordinary walk.
+// compileEntityKey returns an empty plan when the representation needs the ordinary walk.
 // Its selection must be the same in every request, so a field with a condition is never eligible.
-func compileEntityKey(f *FrozenResponse) *entityKeyPlan {
+func compileEntityKey(f *FrozenResponse) (plan entityKeyPlan) {
 	obj := f.Node(f.Root)
 	if obj == nil || NodeKind(obj.Kind) != NodeKindObject || obj.Path.Len != 0 || obj.B < 2 || f.needsFieldWalk {
-		return nil
+		return entityKeyPlan{}
 	}
 	meta := &f.Objects[obj.Ext-1]
 	if f.hasPossibleTypes(obj, meta) || meta.InaccessibleTypesROM != 0 || meta.InaccessibleTypes.Len != 0 {
-		return nil
+		return entityKeyPlan{}
 	}
 	fields := f.Fields[obj.A : obj.A+obj.B]
-	plan := &entityKeyPlan{fields: make([]entityKeyPlanField, 0, len(fields)-1)}
+	planned := make([]entityKeyPlanField, 0, len(fields)-1)
 	for i := range fields {
 		field := &fields[i]
 		name := f.Str(field.Name)
 		if field.ConditionIdx != 0 || field.DeferID != 0 || field.ParentOnTypeNames.Len != 0 || name == "" {
-			return nil
+			return entityKeyPlan{}
 		}
 		// The ordinary writer emits field names literally. Only fold names
 		// that can be used verbatim inside JSON quotes.
 		for _, c := range []byte(name) {
 			if c < ' ' || c == '"' || c == '\\' || c >= utf8.RuneSelf {
-				return nil
+				return entityKeyPlan{}
 			}
 		}
 		if field.Flags&frozenFieldFlagHasTypeCondition != 0 {
 			if field.OnTypeNames.Len != 1 {
-				return nil
+				return entityKeyPlan{}
 			}
 			typeName := f.Str(f.TypeNameRefs[field.OnTypeNames.Off])
 			if typeName == "" || plan.typeName != "" && plan.typeName != typeName {
-				return nil
+				return entityKeyPlan{}
 			}
 			plan.typeName = typeName
 		}
 
 		node := f.Node(field.Value)
 		if node == nil || node.Path.Len != 1 {
-			return nil
+			return entityKeyPlan{}
 		}
 		kind, path := NodeKind(node.Kind), f.Str(f.PathSegs[node.Path.Off])
 		if i == 0 {
 			if kind != NodeKindString || path != "__typename" {
-				return nil
+				return entityKeyPlan{}
 			}
-			plan.prefix = `{"` + name + `":`
+			plan.typeField = name
 			continue
 		}
 		switch kind {
 		case NodeKindScalar, NodeKindInteger:
 		case NodeKindString:
 			if node.Flags&^frozenFlagNullable != 0 {
-				return nil
+				return entityKeyPlan{}
 			}
 		default:
-			return nil
+			return entityKeyPlan{}
 		}
 		if path == "" || path == "__typename" {
-			return nil
+			return entityKeyPlan{}
 		}
 		// Leave two fields with one name to the walk.
 		if slices.ContainsFunc(fields[:i], func(other FrozenField) bool { return f.Str(other.Name) == name }) {
-			return nil
+			return entityKeyPlan{}
 		}
-		plan.fields = append(plan.fields, entityKeyPlanField{separator: `,"` + name + `":`, path: path, kind: kind})
+		planned = append(planned, entityKeyPlanField{name: name, path: path, kind: kind})
 	}
+	plan.fields = planned
 	return plan
 }
 
@@ -102,7 +104,8 @@ func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
 	if typ == nil || typ.Type() != astjson.TypeString || k.typeName != "" && string(typ.GetStringBytes()) != k.typeName {
 		return nil
 	}
-	dst = typ.MarshalTo(append(dst, k.prefix...))
+	dst = append(append(append(dst, `{"`...), k.typeField...), `":`...)
+	dst = typ.MarshalTo(dst)
 	for i := range k.fields {
 		field := &k.fields[i]
 		value := obj.Get(field.path)
@@ -115,7 +118,8 @@ func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
 			field.kind == NodeKindInteger && t != astjson.TypeNumber:
 			return nil
 		}
-		dst = value.MarshalTo(append(dst, field.separator...))
+		dst = append(append(append(dst, `,"`...), field.name...), `":`...)
+		dst = value.MarshalTo(dst)
 	}
 	return append(dst, '}')
 }

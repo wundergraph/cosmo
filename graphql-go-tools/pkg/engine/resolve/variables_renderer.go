@@ -332,8 +332,8 @@ type GraphQLVariableResolveRenderer struct {
 	Kind   string
 	Node   Node
 	frozen *FrozenResponse
-	// key renders the most common representation without a walk. It is nil when frozen needs one.
-	key *entityKeyPlan
+	// key renders the most common representation without a walk. It is empty when frozen needs one.
+	key entityKeyPlan
 	// flatPaths are all paths that frozen reads. It is nil when frozen reads more than scalars.
 	flatPaths []string
 }
@@ -374,7 +374,7 @@ func (g *GraphQLVariableResolveRenderer) RenderVariable(ctx context.Context, dat
 // the arena that owns data, or nil for heap-backed data.
 func (g *GraphQLVariableResolveRenderer) RenderVariableWithArena(ctx context.Context, dataArena arena.Arena, data *astjson.Value, out io.Writer) error {
 	r := getVariableResolvable()
-	if g.key != nil {
+	if len(g.key.fields) > 0 {
 		switch out.(type) {
 		case *bytes.Buffer, *arena.Buffer:
 			if rendered := g.key.appendTo(r.marshalBuf[:0], data); rendered != nil {

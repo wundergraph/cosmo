@@ -25,7 +25,7 @@ func representationRenderer(obj *Object, planned bool) *GraphQLVariableResolveRe
 	compactInputTemplate(&template, FreezeOptions{}, bytes.Clone)
 	renderer := template.Segments[0].Renderer.(*GraphQLVariableResolveRenderer)
 	if !planned {
-		renderer.key = nil
+		renderer.key = entityKeyPlan{}
 	}
 	return renderer
 }
