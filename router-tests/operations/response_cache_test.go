@@ -1,11 +1,13 @@
 package integration
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -147,59 +149,32 @@ func TestResponseCacheRedis(t *testing.T) {
 			// MONITOR sees every client on the shared redis: only this test's
 			// prefix counts. Commands arrive in server order, so the sentinel
 			// marks the end of the warm request's.
-			// Its own client: go-redis hands the monitoring connection back to
-			// the pool, where it would swallow the sentinels.
+			// A plain connection, because the monitor of go-redis has a data race.
 			client := redis.NewClient(&redis.Options{Addr: responseCacheRedisAddr})
 			defer func() { _ = client.Close() }()
-			monitorClient := redis.NewClient(&redis.Options{Addr: responseCacheRedisAddr})
-			ctx := context.Background()
-			lines := make(chan string, 1024)
-			monitor := monitorClient.Monitor(ctx, lines)
-			monitor.Start()
-			// Close the client first: the monitor goroutine holds the lock
-			// Stop needs while it waits on an idle connection.
-			defer func() {
-				_ = monitorClient.Close()
-				monitor.Stop()
-			}()
-
-			// MONITOR starts asynchronously: wait for it to see a command.
-			started := cfg.KeyPrefix + "started"
-			require.Eventually(t, func() bool {
-				_ = client.Echo(ctx, started).Err()
-				for {
-					select {
-					case line := <-lines:
-						if strings.Contains(line, started) {
-							return true
-						}
-					default:
-						return false
-					}
-				}
-			}, 5*time.Second, 50*time.Millisecond)
+			monitor, err := net.Dial("tcp", responseCacheRedisAddr)
+			require.NoError(t, err)
+			defer func() { _ = monitor.Close() }()
+			require.NoError(t, monitor.SetDeadline(time.Now().Add(10*time.Second)))
+			_, err = monitor.Write([]byte("MONITOR\r\n"))
+			require.NoError(t, err)
+			lines := bufio.NewScanner(monitor)
+			require.True(t, lines.Scan())
+			require.Equal(t, "+OK", lines.Text())
 
 			xEnv.MakeGraphQLRequestOK(query)
 			require.EqualValues(t, 1, xEnv.SubgraphRequestCount.Mood.Load(), "the second request must be a hit")
 
 			done := cfg.KeyPrefix + "done"
-			require.NoError(t, client.Echo(ctx, done).Err())
+			require.NoError(t, client.Echo(t.Context(), done).Err())
 			var commands []string
-			// go-redis never closes lines, so a dropped monitor connection
-			// would otherwise block until the package times out.
-			timeout := time.After(5 * time.Second)
-		collect:
 			for {
-				var line string
-				select {
-				case line = <-lines:
-				case <-timeout:
-					require.FailNow(t, "MONITOR never reported the done sentinel", "commands so far: %v", commands)
-				}
+				require.True(t, lines.Scan(), "MONITOR never reported the done sentinel, commands so far: %v", commands)
+				line := lines.Text()
 				if strings.Contains(line, done) {
-					break collect
+					break
 				}
-				if !strings.Contains(line, `"`+cfg.KeyPrefix) || strings.Contains(line, started) {
+				if !strings.Contains(line, `"`+cfg.KeyPrefix) {
 					continue
 				}
 				// 1700000000.000000 [0 127.0.0.1:1234] "mget" "key" ...
