@@ -1,6 +1,7 @@
 package postprocess
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -125,6 +126,35 @@ func (o *reuseOffer) nestedFor(consumer *reuseOffer) (resolve.NestedEntity, bool
 	return entity, true
 }
 
+// addNested adds the fields to the entry that finds the same entities, because every entry is a pass
+// over the response. The first entry that finds a field supplies its value, so a field must not move
+// before an entry that already has it.
+func addNested(entities []resolve.NestedEntity, entity resolve.NestedEntity) []resolve.NestedEntity {
+	for i := range entities {
+		same := entities[i]
+		same.Produces = entity.Produces
+		if !reflect.DeepEqual(same, entity) {
+			continue
+		}
+		missing := slices.DeleteFunc(slices.Clone(entity.Produces), func(field resolve.EntityField) bool {
+			// Aliases have the same selection, and the response can lack one of them.
+			return slices.ContainsFunc(entities[i].Produces, func(f resolve.EntityField) bool {
+				return f.Selection == field.Selection && f.ResponseKey == field.ResponseKey
+			})
+		})
+		if slices.ContainsFunc(entities[i+1:], func(later resolve.NestedEntity) bool {
+			return slices.ContainsFunc(missing, func(field resolve.EntityField) bool {
+				return slices.ContainsFunc(later.Produces, func(f resolve.EntityField) bool { return f.Selection == field.Selection })
+			})
+		}) {
+			continue
+		}
+		entities[i].Produces = append(entities[i].Produces, missing...)
+		return entities
+	}
+	return append(entities, entity)
+}
+
 func collectReuse(node *resolve.FetchTreeNode, path []reuseStep, out []*reuseOffer) []*reuseOffer {
 	if node == nil {
 		return out
@@ -191,7 +221,7 @@ func pruneEntityReuse(root *resolve.FetchTreeNode) {
 			for _, offer := range nested {
 				if entity, ok := offer.nestedFor(consumer); ok {
 					consumer.wanted = true
-					found[offer.info] = append(found[offer.info], entity)
+					found[offer.info] = addNested(found[offer.info], entity)
 				}
 			}
 		}

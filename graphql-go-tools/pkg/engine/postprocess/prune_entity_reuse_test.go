@@ -319,3 +319,57 @@ func TestEntityReuseCompleteConsumers(t *testing.T) {
 		require.Nil(t, plan(empty))
 	})
 }
+
+func TestLaterFetchesOfTheSameEntitiesShareOnePassOverTheResponse(t *testing.T) {
+	id, name, price := resolve.EntityField{ResponseKey: "id", Selection: "id"}, resolve.EntityField{ResponseKey: "name", Selection: "name"}, resolve.EntityField{ResponseKey: "price", Selection: "price"}
+	source := resolve.FetchInfo{DataSourceID: "products", DataSourceName: "products"}
+	template := func(key string) resolve.InputTemplate {
+		return resolve.InputTemplate{Segments: []resolve.TemplateSegment{{
+			SegmentType:  resolve.VariableSegmentType,
+			VariableKind: resolve.ResolvableObjectVariableKind,
+			Renderer: resolve.NewGraphQLVariableResolveRenderer(&resolve.Object{
+				Fields: []*resolve.Field{{Name: []byte(key), Value: &resolve.Scalar{Path: []string{key}}}},
+			}),
+		}}}
+	}
+	entities := func(path string) resolve.NestedEntity {
+		return resolve.NestedEntity{Path: []string{path}, EntitySelection: resolve.EntitySelection{
+			TypeName: "Product", Key: []resolve.EntityKeyField{{Name: "id"}, {Name: "sku"}}, Fields: []resolve.EntityField{id, name, price},
+		}}
+	}
+	later := func(key string, fields ...resolve.EntityField) *resolve.FetchTreeNode {
+		info := source
+		info.EntityReuse = &resolve.EntityReusePlan{Selections: []resolve.EntitySelection{{TypeName: "Product", Key: []resolve.EntityKeyField{{Name: key}}, Fields: fields}}}
+		return resolve.Single(&resolve.EntityFetch{Info: &info, Input: resolve.EntityInput{Item: template(key)}})
+	}
+	pass := func(path, key string, fields ...resolve.EntityField) resolve.NestedEntity {
+		return resolve.NestedEntity{Path: []string{path}, Representation: template(key), EntitySelection: resolve.EntitySelection{
+			TypeName: "Product", Key: []resolve.EntityKeyField{{Name: key}}, Produces: fields,
+		}}
+	}
+
+	info := source
+	info.EntityReuse = &resolve.EntityReusePlan{Nested: []resolve.NestedEntity{entities("top"), entities("new")}}
+	root := resolve.Single(&resolve.SingleFetch{Info: &info})
+	pruneEntityReuse(resolve.Sequence(root, later("id", name), later("sku", name), later("id", name), later("id", price, name)))
+
+	require.Equal(t, []resolve.NestedEntity{
+		pass("top", "id", name, price), pass("new", "id", name, price), pass("top", "sku", name), pass("new", "sku", name),
+	}, info.EntityReuse.Nested)
+
+	// The name comes from top, as before, although new has a pass before it.
+	withoutPrice := entities("top")
+	withoutPrice.Fields = []resolve.EntityField{id, name}
+	info.EntityReuse = &resolve.EntityReusePlan{Nested: []resolve.NestedEntity{withoutPrice, entities("new")}}
+	pruneEntityReuse(resolve.Sequence(root, later("id", price), later("id", name)))
+	require.Equal(t, []resolve.NestedEntity{
+		pass("new", "id", price), pass("top", "id", name), pass("new", "id", name),
+	}, info.EntityReuse.Nested)
+
+	alias := resolve.EntityField{ResponseKey: "title", Selection: "name"}
+	aliased := entities("top")
+	aliased.Fields = []resolve.EntityField{id, alias}
+	info.EntityReuse = &resolve.EntityReusePlan{Nested: []resolve.NestedEntity{withoutPrice, aliased}}
+	pruneEntityReuse(resolve.Sequence(root, later("id", name), later("id", name)))
+	require.Equal(t, []resolve.NestedEntity{pass("top", "id", name, alias)}, info.EntityReuse.Nested)
+}
