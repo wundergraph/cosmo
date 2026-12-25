@@ -1048,6 +1048,9 @@ type SubgraphQueryTemplate struct {
 	UploadBindings          []UploadBinding
 	RepresentationsVarIndex int
 	FetchVariables          Variables
+
+	// static is the part of a merged request that is the same for every request.
+	static *RenderedMultiEntityPart
 }
 
 // TemplateVariableDecl describes one declared upstream variable in a Tier 2 template.

@@ -187,3 +187,11 @@ func (i *InputTemplate) renderHeaderVariable(ctx *Context, path []string, prepar
 	}
 	return nil
 }
+
+// staticSize is the size of the rendered template without its variables.
+func (i *InputTemplate) staticSize() (size int) {
+	for j := range i.Segments {
+		size += len(i.Segments[j].Data)
+	}
+	return size
+}

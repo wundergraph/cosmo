@@ -62,6 +62,8 @@ type SingleFlightItem struct {
 	sizeHint int
 	// SFKey uniquely identifies a single flight request
 	SFKey uint64
+	// leader is the response that Finish copies the headers from for the followers.
+	leader *http.Response
 	// FetchKey groups similar fetches for size hinting
 	FetchKey uint64
 }
@@ -135,6 +137,15 @@ func (s *SubgraphRequestSingleFlight) Finish(item *SingleFlightItem) {
 	delete(bucket.items, item.SFKey)
 	bucket.mu.Unlock()
 	if item.loaded != nil {
+		// Only followers need copies. They wait for loaded.
+		if leader := item.leader; leader != nil {
+			// A follower can hold the item for longer than the leader's request lives.
+			item.leader = nil
+			item.responseHeaders = leader.Header.Clone()
+			if leader.Request != nil {
+				item.requestHeaders = leader.Request.Header.Clone()
+			}
+		}
 		close(item.loaded)
 	}
 	if item.err != nil || item.leaderAborted {
