@@ -23,7 +23,7 @@ import (
 )
 
 // DirectHTTP1Config overrides the base transport's per-host limits, idle
-// timeout and response header limits. MaxIdleConnsPerHost is capped at 128.
+// timeout and response header limits.
 type DirectHTTP1Config struct {
 	IdleConnTimeout, ResponseHeaderTimeout time.Duration
 	MaxConnsPerHost, MaxIdleConnsPerHost   int
@@ -109,7 +109,7 @@ func NewDirectHTTP1Transport(supplied *http.Transport, cfg DirectHTTP1Config) *D
 	cfg.ResponseHeaderTimeout = cmp.Or(cfg.ResponseHeaderTimeout, base.ResponseHeaderTimeout)
 	cfg.MaxIdleConns = cmp.Or(cfg.MaxIdleConns, base.MaxIdleConns)
 	cfg.MaxConnsPerHost = cmp.Or(cfg.MaxConnsPerHost, base.MaxConnsPerHost)
-	cfg.MaxIdleConnsPerHost = min(128, cmp.Or(cfg.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost, http.DefaultMaxIdleConnsPerHost))
+	cfg.MaxIdleConnsPerHost = cmp.Or(cfg.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost, http.DefaultMaxIdleConnsPerHost)
 	cfg.MaxResponseHeaderBytes = cmp.Or(max(0, cfg.MaxResponseHeaderBytes), max(0, base.MaxResponseHeaderBytes), 10<<20)
 	config := &tls.Config{}
 	if c := cmp.Or(cfg.TLS, base.TLSClientConfig); c != nil {

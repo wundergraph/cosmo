@@ -317,7 +317,7 @@ func (s *graphServer) directTransportBlocker(name string, base *http.Transport) 
 		return "proxy"
 	case base.IdleConnTimeout <= 0:
 		return setting("keep_alive_idle_timeout", rule.KeepAliveIdleTimeout != nil)
-	case base.MaxIdleConnsPerHost < 0 || base.MaxIdleConnsPerHost > 128:
+	case base.MaxIdleConnsPerHost < 0:
 		return setting("max_idle_conns_per_host", rule.MaxIdleConnsPerHost != nil)
 	}
 	return ""
