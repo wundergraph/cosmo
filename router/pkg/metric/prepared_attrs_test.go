@@ -331,3 +331,9 @@ func TestAPreparedOptionOfAnotherStoreGetsTheBaseLabelsOfTheStoreThatMeasures(t 
 		require.Equal(t, attribute.NewSet(attribute.String("graph", "other"), attribute.String("client", "app")), points[0].Attributes)
 	}
 }
+
+func TestLabelsForAStoreThatMeasuresNothingAllocateNothing(t *testing.T) {
+	store := NewNoopMetrics()
+	attrs := []attribute.KeyValue{attribute.String("client", "app"), attribute.Int("status", 200)}
+	require.Equal(t, float64(0), testing.AllocsPerRun(100, func() { AttributesOption(store, attrs) }))
+}

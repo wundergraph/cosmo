@@ -38,11 +38,17 @@ type mergedOption struct {
 	promRecord []otelmetric.RecordOption
 }
 
+// noAttributes is for a store that measures nothing, so nobody reads the labels.
+var noAttributes = otelmetric.WithAttributeSet(*attribute.EmptySet())
+
 // AttributesOption returns the option for the labels of a measurement. It does not keep attrs, but can
 // sort them. It is faster than a new attribute.Set if the store has measured the same labels before.
 func AttributesOption(store Store, attrs []attribute.KeyValue) otelmetric.MeasurementOption {
 	h, ok := store.(*Metrics)
 	if !ok {
+		if _, ok := store.(*NoopMetrics); ok {
+			return noAttributes
+		}
 		return otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
 	}
 	hash, ok := hashAttributes(h.requestCache.seed, attrs)
