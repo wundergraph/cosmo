@@ -2755,9 +2755,9 @@ func DefaultTransportRequestOptions() *TransportRequestOptions {
 		KeepAliveIdleTimeout:   90 * time.Second,
 		DialTimeout:            10 * time.Second, // Reduced from 30s for faster failure detection
 
-		MaxConnsPerHost:     1024,
-		MaxIdleConnsPerHost: 64,
-		MaxIdleConns:        64 * 10,
+		MaxConnsPerHost:     256,
+		MaxIdleConnsPerHost: 256,
+		MaxIdleConns:        1024,
 	}
 }
 
