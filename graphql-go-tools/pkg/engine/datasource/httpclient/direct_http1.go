@@ -577,7 +577,7 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 	if t.cfg.Proxy != nil {
 		// Some networks allow connections only through the proxy, so never connect if it is unclear.
 		if proxy, err := t.cfg.Proxy(req); proxy != nil || err != nil {
-			return nil, nil, false, nil
+			return nil, nil, false, nil //nolint:nilerr // The fallback asks again and returns the error.
 		}
 	}
 	key := hostKey{https: req.URL.Scheme == "https"}
