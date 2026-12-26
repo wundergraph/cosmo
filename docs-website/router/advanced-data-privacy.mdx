@@ -107,3 +107,6 @@ var (
 	_ core.Provisioner            = (*RouterCustomValueRendererModule)(nil)
 )
 ```
+
+`value.Data` and `value.ParsedData` are only valid during the call of `RenderFieldValue`.
+Copy what you keep.
