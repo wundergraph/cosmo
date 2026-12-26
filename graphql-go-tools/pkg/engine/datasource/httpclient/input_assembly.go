@@ -29,6 +29,16 @@ import (
 // invariant of AssembleGraphQLRequestInputSplitVariables — depend on which
 // sjson version a consumer build resolves.
 func AssembleGraphQLRequestInput(variables, query, header []byte, url, method string) []byte {
+	return assembleGraphQLRequestInput(variables, query, header, url, method, false)
+}
+
+// AssembleGraphQLRequestInputValidVariables is AssembleGraphQLRequestInput for variables that are
+// known to be a valid JSON object, so that they are not read again.
+func AssembleGraphQLRequestInputValidVariables(variables, query, header []byte, url, method string) []byte {
+	return assembleGraphQLRequestInput(variables, query, header, url, method, true)
+}
+
+func assembleGraphQLRequestInput(variables, query, header []byte, url, method string, validVariables bool) []byte {
 	includeHeader := len(header) != 0 && !bytes.Equal(header, literal.NULL)
 	includeBody := len(query) != 0 || len(variables) != 0
 	if method == "" && url == "" && !includeHeader && !includeBody {
@@ -70,7 +80,10 @@ func AssembleGraphQLRequestInput(variables, query, header []byte, url, method st
 				buf.WriteByte(',')
 			}
 			buf.WriteString(`"variables":`)
-			buf.Write(wrapQuotesIfString(variables))
+			if !validVariables {
+				variables = wrapQuotesIfString(variables)
+			}
+			buf.Write(variables)
 		}
 		buf.WriteByte('}')
 	}

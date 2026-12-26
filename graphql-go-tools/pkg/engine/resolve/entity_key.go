@@ -94,34 +94,51 @@ func compileEntityKey(f *FrozenResponse) (plan entityKeyPlan) {
 }
 
 // appendTo returns nil if the ordinary walk must render data, for example a null or a value of another
-// type. It can then have written to the spare capacity of dst.
-func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) []byte {
+// type. It can then have written to the spare capacity of dst. The result is valid JSON if valid is
+// true: strings are checked or escaped by the parser, but it accepts numbers like 1-2 or nan.
+func (k *entityKeyPlan) appendTo(dst []byte, data *astjson.Value) (rendered []byte, valid bool) {
 	obj := data.GetObject()
 	if obj == nil {
-		return nil
+		return nil, false
 	}
 	typ := obj.Get("__typename")
 	if typ == nil || typ.Type() != astjson.TypeString || k.typeName != "" && string(typ.GetStringBytes()) != k.typeName {
-		return nil
+		return nil, false
 	}
+	valid = true
 	dst = append(append(append(dst, `{"`...), k.typeField...), `":`...)
 	dst = typ.MarshalTo(dst)
 	for i := range k.fields {
 		field := &k.fields[i]
 		value := obj.Get(field.path)
 		if astjson.ValueIsNull(value) {
-			return nil
+			return nil, false
 		}
 		switch t := value.Type(); {
 		case t == astjson.TypeObject || t == astjson.TypeArray,
 			field.kind == NodeKindString && t != astjson.TypeString,
 			field.kind == NodeKindInteger && t != astjson.TypeNumber:
-			return nil
+			return nil, false
 		}
 		dst = append(append(append(dst, `,"`...), field.name...), `":`...)
+		start := len(dst)
 		dst = value.MarshalTo(dst)
+		if value.Type() == astjson.TypeNumber && astjson.ValidateBytes(dst[start:]) != nil {
+			valid = false
+		}
 	}
-	return append(dst, '}')
+	return append(dst, '}'), valid
+}
+
+// keyPlan returns nil when the template renders more than a representation with an entityKeyPlan.
+func (i *InputTemplate) keyPlan() *entityKeyPlan {
+	if len(i.Segments) != 1 || i.Segments[0].SegmentType != VariableSegmentType || i.Segments[0].VariableKind != ResolvableObjectVariableKind {
+		return nil
+	}
+	if renderer, ok := i.Segments[0].Renderer.(*GraphQLVariableResolveRenderer); ok && len(renderer.key.fields) > 0 {
+		return &renderer.key
+	}
+	return nil
 }
 
 // compileFlatPaths returns the paths of everything that a representation of scalars

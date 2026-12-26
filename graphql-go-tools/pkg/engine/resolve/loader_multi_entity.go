@@ -59,6 +59,7 @@ type multiAssembly struct {
 	fetch               *MultiEntityFetch
 	included            []bool
 	representationBytes [][]byte
+	validBytes          bool
 	prunedParts         []RenderedMultiEntityPart
 }
 
@@ -81,6 +82,8 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 	repsBytes := make([][]byte, len(fetch.Input.Entries))
 	// still false at the end means no request goes out
 	anyIncluded := false
+	// true if all of repsBytes is known to be valid JSON
+	validBytes := true
 
 	// One item-render buffer serves every entry: it is reset per item and the
 	// arena behind it (res.tools.a) survives until assembly.
@@ -143,6 +146,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 		}
 		included[k] = true
 		repsBytes[k] = result.representationBuffer
+		validBytes = validBytes && result.validBytes
 		entries[k].representations = result.representations
 		anyIncluded = true
 	}
@@ -162,6 +166,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 		result:              res,
 		included:            included,
 		representationBytes: repsBytes,
+		validBytes:          validBytes,
 		prunedParts:         prunedParts,
 	})
 	if err != nil {
@@ -206,6 +211,7 @@ func (l *Loader) prepareMultiEntityFetch(fetchItem *FetchItem, fetch *MultiEntit
 		fetch:               fetch,
 		included:            included,
 		representationBytes: repsBytes,
+		validBytes:          validBytes,
 		prunedParts:         prunedParts,
 	}
 	prepared.trace = fetch.Trace
@@ -237,6 +243,8 @@ func (l *Loader) authorizeEntry(entry *MultiEntityFetchEntry, entryRes *result) 
 type renderEntryRepresentationsResult struct {
 	// representationBuffer is the buffer containing the rendered representations.
 	representationBuffer []byte
+	// validBytes is true if representationBuffer is known to be valid JSON.
+	validBytes bool
 	// representations is one digest per unique representation.
 	representations []caching.Digest
 	// entryIncluded is true if the entry is included in the merged request.
@@ -264,14 +272,23 @@ func (l *Loader) renderEntryRepresentations(
 	var responseCacheItems []caching.Digest
 
 	flatPaths := entry.Representations.flatPaths()
+	plan := entry.Representations.keyPlan()
+	validBytes := true
 
 	for i, item := range items {
 		if index.known(l, flatPaths, entryRes, items, i) {
 			continue
 		}
 		itemInput.Reset()
-		err := entry.Representations.RenderWithArena(l.ctx, l.jsonArena, item, itemInput)
-		if err != nil {
+		var rendered []byte
+		var valid bool
+		if plan != nil {
+			rendered, valid = plan.appendTo(index.rendered[:0], item)
+		}
+		if rendered != nil {
+			index.rendered = rendered
+			_, _ = itemInput.Write(rendered)
+		} else if err := entry.Representations.RenderWithArena(l.ctx, l.jsonArena, item, itemInput); err != nil {
 			if entry.SkipErrItems {
 				continue
 			}
@@ -301,6 +318,7 @@ func (l *Loader) renderEntryRepresentations(
 		start := repsBuf.Len()
 		_, _ = itemInput.WriteTo(repsBuf)
 		index.add(itemHash, start, repsBuf.Len(), i)
+		validBytes = validBytes && valid
 		index.remember(batchSource{group: len(index.counts) - 1})
 	}
 
@@ -313,6 +331,7 @@ func (l *Loader) renderEntryRepresentations(
 	}
 	return &renderEntryRepresentationsResult{
 		representationBuffer: repsBuf.Bytes(),
+		validBytes:           validBytes,
 		representations:      responseCacheItems,
 		entryIncluded:        true,
 	}, nil
@@ -323,6 +342,7 @@ type assembleMultiEntityOptions struct {
 	result              *result
 	included            []bool
 	representationBytes [][]byte
+	validBytes          bool
 	prunedParts         []RenderedMultiEntityPart
 }
 
@@ -443,6 +463,7 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		query = append(query, fetch.Input.OperationName...)
 	}
 	declared, selected := false, false
+	validVars := opts.validBytes
 	for k := range fetch.Input.Entries {
 		if !opts.included[k] || len(opts.prunedParts[k].Selection) == 0 {
 			continue
@@ -484,6 +505,7 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		vars = append(vars, opts.representationBytes[k]...)
 		vars = append(vars, ']')
 		vars = append(vars, part.ExtraVarsJSON...)
+		validVars = validVars && len(part.ExtraVarsJSON) == 0
 	}
 	query = append(query, '}')
 	vars = append(vars, '}')
@@ -500,9 +522,12 @@ func (l *Loader) assembleConditionalMultiEntity(opts *assembleMultiEntityOptions
 		return nil, errors.WithStack(err)
 	}
 
-	input := httpclient.AssembleGraphQLRequestInput(vars, query, hdrBytes, urlStr, methodStr)
+	assemble := httpclient.AssembleGraphQLRequestInput
+	if validVars {
+		assemble = httpclient.AssembleGraphQLRequestInputValidVariables
+	}
 	return &assembleMultiEntityResult{
-		inputBuffer: input,
+		inputBuffer: assemble(vars, query, hdrBytes, urlStr, methodStr),
 		envelopeKey: buildEnvelopeKeyBytes(methodStr, urlStr, hdrBytes),
 	}, nil
 }
@@ -608,6 +633,7 @@ func (l *Loader) applyMultiEntityResponseCache(ctx context.Context, prepared *pr
 		result:              prepared.res,
 		included:            assembly.included,
 		representationBytes: assembly.representationBytes,
+		validBytes:          assembly.validBytes,
 		prunedParts:         assembly.prunedParts,
 	})
 	if err != nil {

@@ -2585,6 +2585,8 @@ type batchIndex struct {
 	keys    []byte // All keys of sources, and the one that known looked for last.
 	key     int    // Where the last key starts, or -1.
 	keyHash uint64
+
+	rendered []byte
 }
 
 // batchSource is where an earlier item went: into a group of the request,
