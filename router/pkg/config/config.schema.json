@@ -5277,12 +5277,12 @@
         },
         "max_conns_per_host": {
           "type": "integer",
-          "default": 100,
+          "default": 256,
           "description": "MaxConnsPerHost limits the total number of connections per host, including connections in the dialing, active, and idle states. Zero means no limit."
         },
         "max_idle_conns_per_host": {
           "type": "integer",
-          "default": 100,
+          "default": 256,
           "description": "MaxIdleConnsPerHost, if non-zero, controls the maximum idle (keep-alive) connections to keep per-host. Zero will default to 2"
         },
         "circuit_breaker": {

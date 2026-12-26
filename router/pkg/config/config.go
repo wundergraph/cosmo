@@ -269,9 +269,9 @@ type GlobalSubgraphRequestRule struct {
 	KeepAliveProbeInterval *time.Duration `yaml:"keep_alive_probe_interval,omitempty" envDefault:"30s"`
 
 	// Connection configuration
-	MaxConnsPerHost     *int `yaml:"max_conns_per_host,omitempty" envDefault:"100"`
+	MaxConnsPerHost     *int `yaml:"max_conns_per_host,omitempty" envDefault:"256"`
 	MaxIdleConns        *int `yaml:"max_idle_conns,omitempty" envDefault:"1024"`
-	MaxIdleConnsPerHost *int `yaml:"max_idle_conns_per_host,omitempty" envDefault:"100"`
+	MaxIdleConnsPerHost *int `yaml:"max_idle_conns_per_host,omitempty" envDefault:"256"`
 }
 
 type SubgraphTrafficRequestRule struct {

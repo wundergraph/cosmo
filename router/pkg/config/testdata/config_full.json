@@ -558,9 +558,9 @@
       "TLSHandshakeTimeout": 0,
       "KeepAliveIdleTimeout": 0,
       "KeepAliveProbeInterval": 30000000000,
-      "MaxConnsPerHost": 100,
+      "MaxConnsPerHost": 256,
       "MaxIdleConns": 1024,
-      "MaxIdleConnsPerHost": 100
+      "MaxIdleConnsPerHost": 256
     },
     "Router": {
       "MaxRequestBodyBytes": 5000000,
