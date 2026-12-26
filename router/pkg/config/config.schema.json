@@ -4444,7 +4444,7 @@
         "enable_direct_http1_subgraphs": {
           "type": "boolean",
           "default": true,
-          "description": "Send subgraph requests over direct connections, which cost less than the standard transport. Subgraphs that offer HTTP/2 over TLS get HTTP/2, all others HTTP/1.1. Requires a positive idle timeout, and max_idle_conns_per_host of at least 0. Requests through a proxy and requests with connection or network statistics use the standard transport."
+          "description": "Send subgraph requests over direct connections, which cost less than the standard transport. Subgraphs that offer HTTP/2 over TLS get HTTP/2, all others HTTP/1.1. Requires a max_idle_conns_per_host of at least 0. Requests through a proxy and requests with connection or network statistics use the standard transport."
         },
         "enable_multi_fetch": {
           "type": "boolean",
