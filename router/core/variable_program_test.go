@@ -300,8 +300,7 @@ func TestVariableProgramPublicationAndEviction(t *testing.T) {
 	defer current.Free()
 	held := entry.variableProgram.Load()
 	require.NotNil(t, held)
-	p.caches.Normalization.Del(key)
-	p.caches.Wait()
+	clearCache(p.caches.Normalization)
 	replacement := NewIndependentOperationKit(p)
 	defer replacement.Free()
 	replacement.parsedOperation.Request = GraphQLRequest{Query: teamQuery, Variables: []byte(`{"id":18}`)}

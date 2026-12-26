@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/wundergraph/cosmo/router/internal/requestlogger"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/metric"
 	"github.com/wundergraph/cosmo/router/pkg/otel"
@@ -27,8 +27,13 @@ func TestPreparedOperationCacheSignals(t *testing.T) {
 		t.Helper()
 		server := newReplayServer(t, schema, enabled)
 		h := server.h
+		var store *sievecache.Cache[*preparedBody]
+		if enabled {
+			store = newPreparedBodyStore()
+		}
 		caches, _, err := buildOperationCaches(&graphServer{Config: &Config{
-			metricConfig: &metric.Config{OpenTelemetry: metric.OpenTelemetry{GraphqlCache: true}},
+			preparedBodies: store,
+			metricConfig:   &metric.Config{OpenTelemetry: metric.OpenTelemetry{GraphqlCache: true}},
 			engineExecutionConfiguration: config.EngineExecutionConfiguration{
 				EnableNormalizationCache: true, NormalizationCacheSize: 64,
 				EnableValidationCache: true, ValidationCacheSize: 64, ExecutionPlanCacheSize: 64,
@@ -80,10 +85,12 @@ func TestPreparedOperationCacheSignals(t *testing.T) {
 		t.Helper()
 		in := replayInput{subject: "web", body: prefix + vars + "}"}
 		cache := cached.h.operationProcessor.caches
-		counters := []*ristretto.Metrics{cache.Normalization.Metrics, cache.VariablesNormalization.Metrics,
+		counters := []*sievecache.Metrics{cache.Normalization.Metrics, cache.VariablesNormalization.Metrics,
 			cache.RemapVariables.Metrics, cache.Plan.Metrics, cache.Validation.Metrics}
-		for _, m := range counters {
-			m.Clear()
+		type counts struct{ hits, misses, added uint64 }
+		before := make([]counts, len(counters))
+		for i, m := range counters {
+			before[i] = counts{m.Hits(), m.Misses(), m.KeysAdded()}
 		}
 		got := cached.replay(t, in)
 		require.Equal(t, reference.replay(t, in), got)
@@ -115,9 +122,8 @@ func TestPreparedOperationCacheSignals(t *testing.T) {
 			if hit {
 				n = 1
 			}
-			require.Equal(t, n, counters[i].Hits())
-			require.Equal(t, 1-n, counters[i].Misses())
-			require.Equal(t, 1-n, counters[i].KeysAdded())
+			m := counters[i]
+			require.Equal(t, counts{n, 1 - n, 1 - n}, counts{m.Hits() - before[i].hits, m.Misses() - before[i].misses, m.KeysAdded() - before[i].added})
 			if i == len(fields) {
 				continue
 			}
@@ -147,15 +153,19 @@ func TestPreparedOperationCacheSignals(t *testing.T) {
 		clearCache func(*OperationCaches)
 		want       hits
 	}{
-		{func(c *OperationCaches) { c.RemapVariables.Clear() }, hits{true, true, false, true, true}},
-		{func(c *OperationCaches) { c.VariablesNormalization.Clear() }, hits{true, false, true, true, true}},
-		{func(c *OperationCaches) { c.Normalization.Clear() }, hits{false, true, true, true, true}},
-		{func(c *OperationCaches) { c.Validation.Clear() }, hits{true, true, true, true, false}},
-		{func(c *OperationCaches) { c.Plan.Clear() }, hits{true, true, true, false, true}},
+		{func(c *OperationCaches) { clearCache(c.RemapVariables) }, hits{true, true, false, true, true}},
+		{func(c *OperationCaches) { clearCache(c.VariablesNormalization) }, hits{true, false, true, true, true}},
+		{func(c *OperationCaches) { clearCache(c.Normalization) }, hits{false, true, true, true, true}},
+		{func(c *OperationCaches) { clearCache(c.Validation) }, hits{true, true, true, true, false}},
+		{func(c *OperationCaches) { clearCache(c.Plan) }, hits{true, true, true, false, true}},
 	} {
 		tc.clearCache(cached.h.operationProcessor.caches)
 		tc.clearCache(reference.h.operationProcessor.caches)
 		require.Equal(t, second.body, run(two, tc.want).body)
 		require.Equal(t, second.body, run(two, warm).body)
 	}
+}
+
+func clearCache[V any](c *sievecache.Cache[V]) {
+	c.DeleteFunc(func(V) bool { return true })
 }

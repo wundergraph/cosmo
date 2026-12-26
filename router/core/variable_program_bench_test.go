@@ -21,10 +21,10 @@ func newLiteralProcessor(tb testing.TB, schema string) *OperationProcessor {
 	require.NoError(tb, asttransform.MergeDefinitionWithBaseSchema(&doc))
 	caches := NewOperationCaches()
 	tb.Cleanup(caches.Close)
-	caches.Normalization = newTestRistrettoCache[NormalizationCacheEntry](tb)
-	caches.VariablesNormalization = newTestRistrettoCache[VariablesNormalizationCacheEntry](tb)
-	caches.RemapVariables = newTestRistrettoCache[RemapVariablesCacheEntry](tb)
-	caches.Validation = newTestRistrettoCache[bool](tb)
+	caches.Normalization = newTestSieveCache[NormalizationCacheEntry](tb)
+	caches.VariablesNormalization = newTestSieveCache[VariablesNormalizationCacheEntry](tb)
+	caches.RemapVariables = newTestSieveCache[RemapVariablesCacheEntry](tb)
+	caches.Validation = newTestSieveCache[bool](tb)
 	processor, err := NewOperationProcessor(OperationProcessorOptions{
 		Caches: caches, Executor: &Executor{ClientSchema: &doc, RouterSchema: &doc},
 		MaxOperationSizeInBytes: 1 << 20, ParseKitPoolSize: runtime.GOMAXPROCS(0),

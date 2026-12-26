@@ -9,12 +9,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.uber.org/zap"
 
 	"github.com/wundergraph/cosmo/router/internal/expr"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/metric"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
@@ -32,13 +32,8 @@ const smallProduct = `{"operationName":"Product","query":"query Product($id: ID!
 
 const mediumProduct = `{"operationName":"Details","query":"query Details($id: ID!, $count: Int!, $reviews: Boolean!) {\n  product(id: $id) {\n    id name price description\n    seller { ...Profile }\n    reviews(first: $count) @include(if: $reviews) {\n      title rating body\n      author { ...Profile }\n    }\n  }\n}\nfragment Profile on Seller { id name location }","variables":{"id":"234","count":20,"reviews":true}}`
 
-func newPreparedTestCache[V any](tb testing.TB) *ristretto.Cache[uint64, V] {
-	tb.Helper()
-	cache, err := ristretto.NewCache(&ristretto.Config[uint64, V]{
-		NumCounters: 10240, MaxCost: 1024, IgnoreInternalCost: true, BufferItems: 64,
-	})
-	require.NoError(tb, err)
-	return cache
+func newPreparedTestCache[V any]() *sievecache.Cache[V] {
+	return sievecache.New(sievecache.Config[V]{MaxCost: 1024})
 }
 
 func preparedHandler(tb testing.TB, schema string) *PreHandler {
@@ -54,10 +49,11 @@ func preparedHandlerWithPlanning(tb testing.TB, schema string, conditional bool)
 	executor := &Executor{ClientSchema: &doc, RouterSchema: &doc, PlanConfig: plan.Configuration{EnableConditionalPlanning: conditional}}
 	caches := NewOperationCaches()
 	tb.Cleanup(caches.Close)
-	caches.Normalization = newPreparedTestCache[NormalizationCacheEntry](tb)
-	caches.VariablesNormalization = newPreparedTestCache[VariablesNormalizationCacheEntry](tb)
-	caches.RemapVariables = newPreparedTestCache[RemapVariablesCacheEntry](tb)
-	caches.Validation = newPreparedTestCache[bool](tb)
+	caches.Normalization = newPreparedTestCache[NormalizationCacheEntry]()
+	caches.VariablesNormalization = newPreparedTestCache[VariablesNormalizationCacheEntry]()
+	caches.RemapVariables = newPreparedTestCache[RemapVariablesCacheEntry]()
+	caches.Validation = newPreparedTestCache[bool]()
+	caches.PreparedBodies = newPreparedBodyCache(newPreparedBodyStore())
 	processor, err := NewOperationProcessor(OperationProcessorOptions{
 		Caches: caches, Executor: executor, IntrospectionEnabled: true, EnableConditionalPlanning: conditional,
 		MaxOperationSizeInBytes: 1 << 20, ParseKitPoolSize: runtime.GOMAXPROCS(0),

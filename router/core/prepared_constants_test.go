@@ -55,13 +55,13 @@ func TestPreparedOperationLiteralReplay(t *testing.T) {
 	// A later request that needs the ordinary path must be able to consume
 	// the entries written on a hit, even after independent remap eviction.
 	for _, server := range []*replayServer{cached, ordinary} {
-		server.h.operationProcessor.caches.RemapVariables.Clear()
+		clearCache(server.h.operationProcessor.caches.RemapVariables)
 	}
 	in.client = "different"
 	require.Empty(t, run(`{"id":"two"}`).err)
 	in.client = "web"
 	for _, server := range []*replayServer{cached, ordinary} {
-		server.h.operationProcessor.caches.VariablesNormalization.Clear()
+		clearCache(server.h.operationProcessor.caches.VariablesNormalization)
 	}
 	require.False(t, run(`{"id":"two"}`).operation.VariablesNormalizationCacheHit)
 	require.True(t, run(`{"id":"two"}`).operation.VariablesNormalizationCacheHit)
@@ -131,7 +131,7 @@ func TestPreparedOperationDefaultAdmissionOrder(t *testing.T) {
 				require.Nil(t, preparedFor(t, cached.h, in))
 				run(omitted)
 				s := handlerScope{h: cached.h, r: in.request(t), body: []byte(in.body)}
-				entry, _, _ := s.lookupPreparedBody()
+				entry := s.lookupPreparedBody().body
 				require.False(t, entry.retryOperation)
 			}
 			p := preparedFor(t, cached.h, in)
@@ -321,26 +321,21 @@ func TestPreparedOperationAfterModuleEditsOrdinaryVariables(t *testing.T) {
 	}
 }
 
-func TestPreparedOperationUpgradeDoesNotReplaceNewerBody(t *testing.T) {
+func TestPreparedOperationIsAddedWhenLaterVariablesAllowIt(t *testing.T) {
 	server := newReplayServer(t, offersSchema, true)
-	h := server.h
-	h.preparedBodies = h.preparedBodies[:1]
 	in := replayInput{subject: "alice", body: operationBody(`query Offers($id: ID!) { echo(id:$id) }`, `{"id":"\u0061"}`)}
 	for range 2 {
 		require.Empty(t, server.replay(t, in).err)
 	}
-	slot := &h.preparedBodies[0]
-	original := slot.entry.Load()
+	s := handlerScope{h: server.h, r: in.request(t), body: []byte(in.body)}
+	original := s.lookupPreparedBody().body
 	require.True(t, original.retryOperation)
 	require.Nil(t, original.operation)
-	h.spanNameFormatter = func(r *http.Request) string {
-		// Evict the envelope between matching and successful admission.
-		slot.entry.Store(&preparedBody{body: smallProduct})
-		return DefaultSpanNameFormatter(r)
-	}
 	in.body = strings.Replace(in.body, `\u0061`, "a", 1)
 	require.Empty(t, server.replay(t, in).err)
-	require.Equal(t, smallProduct, slot.entry.Load().body)
+	updated := s.lookupPreparedBody().body
+	require.False(t, updated.retryOperation)
+	require.NotNil(t, updated.operation)
 	require.Nil(t, original.operation)
 }
 
@@ -396,7 +391,7 @@ func TestPreparedOperationRestoresTheVariableProgram(t *testing.T) {
 		require.Empty(t, server.replay(t, in).err)
 	}
 	require.NotNil(t, preparedFor(t, h, in))
-	h.operationProcessor.caches.Normalization.Clear()
+	clearCache(h.operationProcessor.caches.Normalization)
 	require.False(t, server.replay(t, in).operation.NormalizationCacheHit)
 	in.client = "mobile"
 	for _, id := range []string{"two", "three"} {

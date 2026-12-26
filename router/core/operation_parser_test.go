@@ -89,24 +89,24 @@ func TestHTTPParserSelectsTheNamedOperationAfterIndependentEviction(t *testing.T
 	write := run("Write", "mutation", writeVars, cold)
 	read := run("Read", "query", readVars, cold)
 	// The source still selects index one before the first metadata hit.
-	p.caches.RemapVariables.Clear()
+	clearCache(p.caches.RemapVariables)
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{metadata: true, remap: true}))
 	require.Equal(t, read, run("Read", "query", readVars, misses{metadata: true, remap: true}))
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{}))
 	require.Equal(t, read, run("Read", "query", readVars, misses{}))
 
-	p.caches.Validation.Clear()
+	clearCache(p.caches.Validation)
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{validation: true}))
 	require.Equal(t, read, run("Read", "query", readVars, misses{validation: true}))
-	p.caches.VariablesNormalization.Clear()
+	clearCache(p.caches.VariablesNormalization)
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{variables: true}))
-	p.caches.RemapVariables.Clear()
+	clearCache(p.caches.RemapVariables)
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{remap: true}))
 	require.Equal(t, read, run("Read", "query", readVars, misses{variables: true, remap: true}))
-	p.caches.Normalization.Clear()
+	clearCache(p.caches.Normalization)
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{normalization: true}))
-	p.caches.Normalization.Clear()
-	p.caches.RemapVariables.Clear()
+	clearCache(p.caches.Normalization)
+	clearCache(p.caches.RemapVariables)
 	require.Equal(t, write, run("Write", "mutation", writeVars, misses{normalization: true, remap: true}))
 	require.Equal(t, read, run("Read", "query", readVars, misses{normalization: true, remap: true}))
 
@@ -162,7 +162,7 @@ func TestDeferredParseWithScalarExtraction(t *testing.T) {
 	run(2, repeat, true, false)
 	run(3, repeat, true, true)
 	run(3, hits{normalization: true, metadata: true, variables: true, remap: true}, true, true)
-	p.caches.RemapVariables.Clear()
+	clearCache(p.caches.RemapVariables)
 	run(4, hits{normalization: true, metadata: true}, true, true)
 }
 
@@ -204,7 +204,7 @@ func TestHTTPParserBoundsAndOwnsRecentNamesAndQueries(t *testing.T) {
 	require.Equal(t, 32<<10, total)
 	before := parser.recentParses
 	for i := range 3 {
-		run(queries[0]+" ", "Q", i > 0, false)
+		run(queries[0]+" ", "Q", true, false)
 		run("query Implicit {__typename}", "", i > 0, false)
 		run("query Q {__typename @include(if:true)}", "Q", i > 0, false)
 	}

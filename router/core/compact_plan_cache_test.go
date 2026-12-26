@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"github.com/wundergraph/astjson"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astnormalization"
@@ -135,19 +135,13 @@ func normalizeTestQuery(t testing.TB, pg *PlanGenerator, opName, query string) s
 	return out
 }
 
-func buildTestPlanner(t testing.TB, pg *PlanGenerator, maxBytes int64, trackUsage bool) (*OperationPlanner, *ristretto.Cache[uint64, *planWithMetaData]) {
+func buildTestPlanner(t testing.TB, pg *PlanGenerator, maxBytes int64, trackUsage bool) (*OperationPlanner, *sievecache.Cache[*planWithMetaData]) {
 	t.Helper()
 	maxCost := int64(1024)
 	if maxBytes > 0 {
 		maxCost = maxBytes
 	}
-	cache, err := ristretto.NewCache(&ristretto.Config[uint64, *planWithMetaData]{
-		MaxCost:            maxCost,
-		NumCounters:        10240,
-		IgnoreInternalCost: true,
-		BufferItems:        64,
-	})
-	require.NoError(t, err)
+	cache := sievecache.New(sievecache.Config[*planWithMetaData]{MaxCost: maxCost})
 	t.Cleanup(cache.Close)
 
 	var sharedCost map[plan.DSHash]*plan.DataSourceCostConfig
@@ -175,8 +169,8 @@ func TestCompactPlanCacheSemanticsStatsAndByteBudget(t *testing.T) {
 	pg := loadTestFederatedPlanGenerator(t, true)
 	normFull := loadNormalizedFullQuery(t, pg)
 
-	countPlanner, countCache := buildTestPlanner(t, pg, 0, true)
-	bytePlanner, byteCache := buildTestPlanner(t, pg, 10<<20, true)
+	countPlanner, _ := buildTestPlanner(t, pg, 0, true)
+	bytePlanner, _ := buildTestPlanner(t, pg, 10<<20, true)
 
 	makeOpCtx := func(hash uint64) *operationContext {
 		return &operationContext{
@@ -191,11 +185,9 @@ func TestCompactPlanCacheSemanticsStatsAndByteBudget(t *testing.T) {
 
 	countOp := makeOpCtx(1)
 	require.NoError(t, countPlanner.plan(countOp, planOpts))
-	countCache.Wait()
 
 	byteOp := makeOpCtx(2)
 	require.NoError(t, bytePlanner.plan(byteOp, planOpts))
-	byteCache.Wait()
 
 	// Uncached IncludeQueryPlanInResponse still freezes once while preserving QueryPlan.
 	qpOp := makeOpCtx(3)

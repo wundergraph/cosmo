@@ -22,7 +22,7 @@ type setRequest[V any] struct {
 }
 
 // Cache is a bounded map that holds expensive-to-compute values
-// that should not be subject to TinyLFU eviction in the main cache.
+// that should not be subject to eviction in the main cache.
 // Writes are buffered through a channel and applied asynchronously by a
 // background goroutine, making Set non-blocking. Reads use sync.Map for lock-free access.
 // It tracks the minimum-duration entry so that rejection of cheaper entries is O(1).

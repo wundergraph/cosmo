@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cespare/xxhash/v2"
+	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/astjson"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
@@ -33,7 +34,10 @@ func TestPreparedOperationBeforeCachedAPQRenewal(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, client.Close()) })
 			caches := h.operationProcessor.caches
-			caches.PersistedOperation = newPreparedTestCache[NormalizationCacheEntry](t)
+			caches.PersistedOperation, err = ristretto.NewCache(&ristretto.Config[uint64, NormalizationCacheEntry]{
+				NumCounters: 10240, MaxCost: 1024, IgnoreInternalCost: true, BufferItems: 64,
+			})
+			require.NoError(t, err)
 			processor, err := NewOperationProcessor(OperationProcessorOptions{
 				Executor: h.executor, Caches: caches, ParseKitPoolSize: 1, IntrospectionEnabled: true,
 				MaxOperationSizeInBytes: 1 << 20, PersistedOperationClient: client,

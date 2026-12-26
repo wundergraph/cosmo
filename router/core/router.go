@@ -331,6 +331,8 @@ func NewRouter(ctx context.Context, opts ...Option) (*Router, error) {
 		r.limiter = admission.NewLimiter()
 	}
 
+	r.preparedBodies = newPreparedBodyStore()
+
 	if r.fileUploadConfig == nil {
 		r.fileUploadConfig = DefaultFileUploadConfig()
 	}
