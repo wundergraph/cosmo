@@ -32,12 +32,16 @@ import (
 )
 
 type collectingClient struct {
+	// The recorder and the SDK export at the same time.
+	mu       sync.Mutex
 	requests []*coltracepb.ExportTraceServiceRequest
 }
 
 func (c *collectingClient) Start(context.Context) error { return nil }
 func (c *collectingClient) Stop(context.Context) error  { return nil }
 func (c *collectingClient) UploadTraces(_ context.Context, spans []*tracepb.ResourceSpans) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	b, err := proto.Marshal(&coltracepb.ExportTraceServiceRequest{ResourceSpans: spans})
 	if err != nil {
 		return err
@@ -585,4 +589,15 @@ func TestTheSDKCreatesAllSpansIfASecondProcessorCannotBeFound(t *testing.T) {
 
 func TestAProviderThatSamplesNothingDoesNotNeedTheSDK(t *testing.T) {
 	require.NotNil(t, NewUnsampledProvider().recorder)
+}
+
+func TestDroppedStartAttributesStayInTheOptionsOfTheCaller(t *testing.T) {
+	attributes := []attribute.KeyValue{attribute.String("client.address", "127.0.0.1"), attribute.String("a", "1"), attribute.String("url.path", "/graphql"), attribute.String("b", "2")}
+	want := slices.Clone(attributes)
+	for _, sdk := range []bool{true, false} {
+		p := testProvider(t, &collectingClient{}, sdk)
+		_, s := (&FilteringTracerProvider{TracerProvider: p}).Tracer("server").Start(t.Context(), "span", oteltrace.WithAttributes(attributes...))
+		assert.Equal(t, []attribute.KeyValue{attribute.String("a", "1"), attribute.String("b", "2")}, s.(*filteringSpan).Span.(sdktrace.ReadOnlySpan).Attributes())
+		assert.Equal(t, want, attributes)
+	}
 }

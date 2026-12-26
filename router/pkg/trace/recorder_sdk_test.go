@@ -820,7 +820,7 @@ func TestAnEventDoesNotKeepItsDroppedAttributes(t *testing.T) {
 		attributes[i] = attribute.Int(strconv.Itoa(i), i)
 	}
 	s.AddEvent("event", oteltrace.WithAttributes(attributes...))
-	event := s.(*span).data.events[0]
+	event := s.(*span).data.optional.events[0]
 	assert.Equal(t, attributes[:128], event.Attributes)
 	// Nothing is behind them in the same memory.
 	assert.Equal(t, make([]attribute.KeyValue, cap(event.Attributes)-128), event.Attributes[128:cap(event.Attributes)])

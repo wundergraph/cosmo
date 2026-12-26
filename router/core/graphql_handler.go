@@ -224,7 +224,7 @@ func (h *GraphQLHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reqCtx := getRequestContext(r.Context())
 
 	executionContext, graphqlExecutionSpan := rtrace.StartSpan(r.Context(), h.tracer, "Operation - Execute", trace.SpanKindInternal, nil)
-	graphqlExecutionSpan.SetAttributes(reqCtx.telemetry.traceAttrs...)
+	reqCtx.telemetry.setTraceAttributes(graphqlExecutionSpan)
 	defer graphqlExecutionSpan.End()
 	defer func() {
 		if cacheStatus, ok := reqCtx.responseCacheStatus(); ok {

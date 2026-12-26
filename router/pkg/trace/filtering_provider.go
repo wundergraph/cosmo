@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 	oteltrace "go.opentelemetry.io/otel/trace"
@@ -58,11 +59,15 @@ func (t *filteringTracer) Start(ctx context.Context, name string, opts ...oteltr
 	if len(startAttrs) > 0 {
 		// Filter out dropped keys and rebuild the options without the
 		// original WithAttributes, replacing it with a filtered version.
-		filtered := make([]attribute.KeyValue, 0, len(startAttrs))
-		for _, a := range startAttrs {
-			if _, drop := semconvDropKeys[a.Key]; !drop {
-				filtered = append(filtered, a)
-			}
+		// The config has its own copy, so that this does not change the attributes of the caller.
+		filtered := slices.DeleteFunc(startAttrs, func(a attribute.KeyValue) bool {
+			_, drop := semconvDropKeys[a.Key]
+			return drop
+		})
+
+		if t, ok := t.Tracer.(*tracer); ok && ctx != nil && !t.provider.usesSDK() {
+			ctx, span := t.start(ctx, name, &cfg, filtered)
+			return ctx, &filteringSpan{Span: span}
 		}
 
 		// Rebuild from the normalized config so we preserve other start options

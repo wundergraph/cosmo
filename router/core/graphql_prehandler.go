@@ -350,7 +350,7 @@ func (s *handlerScope) startOperation() {
 
 	requestContext.telemetry.ReleaseAttributes(&startAttrs)
 
-	s.routerSpan.SetAttributes(requestContext.telemetry.traceAttrs...)
+	requestContext.telemetry.setTraceAttributes(s.routerSpan)
 
 	setTelemetryAttributes(s.r.Context(), requestContext, expr.BucketDefault)
 
@@ -430,7 +430,7 @@ func (s *handlerScope) readRequestBody() error {
 	}
 
 	_, readOperationBodySpan := rtrace.StartSpan(s.r.Context(), s.h.tracer, "HTTP - Read Body", trace.SpanKindInternal, nil)
-	readOperationBodySpan.SetAttributes(s.requestContext.telemetry.traceAttrs...)
+	s.requestContext.telemetry.setTraceAttributes(readOperationBodySpan)
 	defer readOperationBodySpan.End()
 
 	body, err := s.h.operationProcessor.ReadBody(s.r.Body, s.h.getBodyReadBuffer(s.r.ContentLength))
@@ -774,7 +774,7 @@ type operationStage struct {
 // ending its span. A processor of a module sees attributes already when the span starts.
 func (s *handlerScope) startStage(kind stageKind, attributes ...attribute.KeyValue) operationStage {
 	ctx, span := rtrace.StartSpan(s.r.Context(), s.h.tracer, stageSpanNames[kind], trace.SpanKindInternal, attributes)
-	span.SetAttributes(s.requestContext.telemetry.traceAttrs...)
+	s.requestContext.telemetry.setTraceAttributes(span)
 
 	// The trace timings are always recorded. Excluded stats are left out
 	// when they are reported, see art.SetRequestTracingStats.

@@ -324,21 +324,43 @@ func (s unsampledSpan) TracerProvider() oteltrace.TracerProvider { return s.prov
 
 // spanData is what an exporter needs of a span.
 type spanData struct {
-	spanContext, parent                            oteltrace.SpanContext
-	name                                           string
-	kind                                           oteltrace.SpanKind
-	start, end                                     time.Time
-	attributes                                     []attribute.KeyValue
+	spanContext, parent oteltrace.SpanContext
+	name                string
+	kind                oteltrace.SpanKind
+	start, end          time.Time
+	attributes          []attribute.KeyValue
+	shared              sharedOfSpan
+	children            int
+	// optional is nil for most spans, so that they need less memory.
+	optional *optionalSpanData
+}
+
+type optionalSpanData struct {
 	events                                         []sdktrace.Event
 	links                                          []sdktrace.Link
 	status                                         sdktrace.Status
 	droppedAttributes, droppedEvents, droppedLinks int
-	children                                       int
+}
+
+var noOptionalSpanData optionalSpanData
+
+// readOptional returns data that must not be changed.
+func (d *spanData) readOptional() *optionalSpanData {
+	if d.optional == nil {
+		return &noOptionalSpanData
+	}
+	return d.optional
+}
+
+func (d *spanData) changeOptional() *optionalSpanData {
+	if d.optional == nil {
+		d.optional = &optionalSpanData{}
+	}
+	return d.optional
 }
 
 type span struct {
-	embedded.Span
-	readOnly
+	*privateMethods
 	tracer *tracer
 
 	mu    sync.Mutex
@@ -354,8 +376,12 @@ type span struct {
 	endTask func()
 }
 
-// readOnly has the private method of the interface. A span implements all others.
-type readOnly struct{ sdktrace.ReadOnlySpan }
+// privateMethods has the private methods of the interfaces. A span implements all others, so its pointer
+// is always nil.
+type privateMethods struct {
+	embedded.Span
+	sdktrace.ReadOnlySpan
+}
 
 // Modules can read the span of the context with the types of the SDK.
 var _ sdktrace.ReadWriteSpan = (*span)(nil)
@@ -372,19 +398,23 @@ func (s *span) InstrumentationLibrary() instrumentation.Library { return s.trace
 func (s *span) Name() string                                    { return read(s, func(d *spanData) string { return d.name }) }
 func (s *span) EndTime() time.Time                              { return read(s, func(d *spanData) time.Time { return d.end }) }
 func (s *span) Status() sdktrace.Status {
-	return read(s, func(d *spanData) sdktrace.Status { return d.status })
+	return read(s, func(d *spanData) sdktrace.Status { return d.readOptional().status })
 }
 func (s *span) Events() []sdktrace.Event {
-	return read(s, func(d *spanData) []sdktrace.Event { return slices.Clone(d.events) })
+	return read(s, func(d *spanData) []sdktrace.Event { return slices.Clone(d.readOptional().events) })
 }
 func (s *span) Links() []sdktrace.Link {
-	return read(s, func(d *spanData) []sdktrace.Link { return slices.Clone(d.links) })
+	return read(s, func(d *spanData) []sdktrace.Link { return slices.Clone(d.readOptional().links) })
 }
 func (s *span) DroppedAttributes() int {
-	return read(s, func(d *spanData) int { return d.droppedAttributes })
+	return read(s, func(d *spanData) int { return d.readOptional().droppedAttributes })
 }
-func (s *span) DroppedEvents() int { return read(s, func(d *spanData) int { return d.droppedEvents }) }
-func (s *span) DroppedLinks() int  { return read(s, func(d *spanData) int { return d.droppedLinks }) }
+func (s *span) DroppedEvents() int {
+	return read(s, func(d *spanData) int { return d.readOptional().droppedEvents })
+}
+func (s *span) DroppedLinks() int {
+	return read(s, func(d *spanData) int { return d.readOptional().droppedLinks })
+}
 
 // ChildSpanCount does not have the children that a module started with the SDK, which counts them only
 // for its own spans. The other way around, its spans do not count children of the router.
@@ -396,9 +426,11 @@ func (s *span) Attributes() []attribute.KeyValue {
 			return decodedAttributes(s.encoded)
 		}
 		// The exporters read the attributes after the end without the lock.
-		if !s.ended {
-			s.compactAttributes()
+		if s.ended {
+			return d.exportedAttributes()
 		}
+		s.copyShared()
+		s.compactAttributes()
 		return slices.Clone(d.attributes)
 	})
 }
@@ -434,13 +466,13 @@ func (s *span) SetName(name string) {
 func (s *span) SetStatus(code codes.Code, description string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ended || s.data.status.Code > code {
+	if s.ended || code == codes.Unset || s.data.readOptional().status.Code > code {
 		return
 	}
 	if code != codes.Error {
 		description = ""
 	}
-	s.data.status = sdktrace.Status{Code: code, Description: description}
+	s.data.changeOptional().status = sdktrace.Status{Code: code, Description: description}
 }
 
 func (s *span) SetAttributes(attributes ...attribute.KeyValue) {
@@ -452,6 +484,14 @@ func (s *span) SetAttributes(attributes ...attribute.KeyValue) {
 	if s.ended {
 		return
 	}
+	if n := s.data.shared.count(); n > 0 && len(s.data.attributes)+n+len(attributes) > s.tracer.recorder.limits.AttributeCountLimit {
+		s.copyShared()
+	}
+	s.setAttributes(attributes)
+}
+
+// setAttributes must be called with the lock.
+func (s *span) setAttributes(attributes []attribute.KeyValue) {
 	r := s.tracer.recorder
 	limit := r.limits.AttributeCountLimit
 	if s.data.attributes == nil {
@@ -461,7 +501,7 @@ func (s *span) SetAttributes(attributes ...attribute.KeyValue) {
 	for i := range attributes {
 		a := attributes[i]
 		if !a.Valid() {
-			s.data.droppedAttributes++
+			s.data.changeOptional().droppedAttributes++
 			continue
 		}
 		if a.Value.Type() != attribute.STRING || len(a.Value.AsString()) > r.limits.AttributeValueLengthLimit {
@@ -490,7 +530,7 @@ func (s *span) makeRoom(a attribute.KeyValue) bool {
 			return false
 		}
 	}
-	s.data.droppedAttributes++
+	s.data.changeOptional().droppedAttributes++
 	return false
 }
 
@@ -529,10 +569,16 @@ func (s *span) compactAttributes() {
 	kept := all[:0]
 	// Most keys differ in their length or last byte, so that this finds most of the new ones.
 	var seen uint64
+	positions := s.data.shared.used()
 next:
 	for i := range all {
 		a := &all[i]
-		bit := uint64(1) << ((uint(len(a.Key))*7 + uint(a.Key[len(a.Key)-1])) % 64)
+		for j := range positions {
+			if positions[j].at == int32(i) {
+				positions[j].at = int32(len(kept))
+			}
+		}
+		bit := keyBit(a.Key)
 		if seen&bit != 0 {
 			for j := range kept {
 				if kept[j].Key == a.Key {
@@ -544,8 +590,17 @@ next:
 		seen |= bit
 		kept = append(kept, *a)
 	}
+	for j := range positions {
+		if positions[j].at == int32(len(all)) {
+			positions[j].at = int32(len(kept))
+		}
+	}
 	clear(all[len(kept):])
 	s.data.attributes = kept
+}
+
+func keyBit(key attribute.Key) uint64 {
+	return 1 << ((uint(len(key))*7 + uint(key[len(key)-1])) % 64)
 }
 
 func (s *span) RecordError(err error, options ...oteltrace.EventOption) {
@@ -593,7 +648,8 @@ func (s *span) addEvent(name string, options ...oteltrace.EventOption) {
 			s.AddEvent(name, oteltrace.WithAttributes(event.Attributes...))
 		}).Events()[0].Attributes
 	}
-	s.data.events, s.data.droppedEvents = appendEvicting(s.data.events, event, limits.EventCountLimit, s.data.droppedEvents)
+	o := s.data.changeOptional()
+	o.events, o.droppedEvents = appendEvicting(o.events, event, limits.EventCountLimit, o.droppedEvents)
 }
 
 func (s *span) AddLink(link oteltrace.Link) {
@@ -615,7 +671,8 @@ func (s *span) AddLink(link oteltrace.Link) {
 			s.AddLink(oteltrace.Link{SpanContext: link.SpanContext, Attributes: l.Attributes})
 		}).Links()[0].Attributes
 	}
-	s.data.links, s.data.droppedLinks = appendEvicting(s.data.links, l, limits.LinkCountLimit, s.data.droppedLinks)
+	o := s.data.changeOptional()
+	o.links, o.droppedLinks = appendEvicting(o.links, l, limits.LinkCountLimit, o.droppedLinks)
 }
 
 func limited(attributes []attribute.KeyValue, limit int) ([]attribute.KeyValue, int) {
@@ -658,6 +715,9 @@ func (s *span) End(options ...oteltrace.SpanEndOption) {
 	}
 	s.data.end = end
 	s.ended = true
+	if s.data.replacesShared() {
+		s.copyShared()
+	}
 	s.compactAttributes()
 	r := s.tracer.recorder
 	r.transform(&s.data)
@@ -695,7 +755,7 @@ func (s *span) End(options ...oteltrace.SpanEndOption) {
 	clear(s.data.attributes)
 	*s.buffer = s.data.attributes[:0]
 	attributeBuffers.Put(s.buffer)
-	s.buffer, s.data.attributes = nil, nil
+	s.buffer, s.data.attributes, s.data.shared = nil, nil, sharedOfSpan{}
 }
 
 var attributeBuffers = sync.Pool{New: func() any {
@@ -708,11 +768,15 @@ func (r *recorder) transform(d *spanData) {
 	for i := range d.attributes {
 		a := &d.attributes[i]
 		a.Key = oldSemconvKey(a.Key, d.kind)
-		for _, transform := range r.transformers {
-			if v, replace := transform(*a); replace {
-				a.Value = v
-				break
-			}
+		r.transformValue(a)
+	}
+}
+
+func (r *recorder) transformValue(a *attribute.KeyValue) {
+	for _, transform := range r.transformers {
+		if v, replace := transform(*a); replace {
+			a.Value = v
+			break
 		}
 	}
 }
@@ -752,10 +816,11 @@ func truncateString(s string, limit int) string {
 
 // snapshot copies the span for the SDK.
 func (d *spanData) snapshot(r *resource.Resource, scope instrumentation.Scope) sdktrace.ReadOnlySpan {
+	o := d.readOptional()
 	return tracetest.SpanStub{
 		Name: d.name, SpanContext: d.spanContext, Parent: d.parent, SpanKind: d.kind, StartTime: d.start, EndTime: d.end,
-		Attributes: slices.Clone(d.attributes), Events: d.events, Links: d.links, Status: d.status,
-		DroppedAttributes: d.droppedAttributes, DroppedEvents: d.droppedEvents, DroppedLinks: d.droppedLinks,
+		Attributes: d.exportedAttributes(), Events: o.events, Links: o.links, Status: o.status,
+		DroppedAttributes: o.droppedAttributes, DroppedEvents: o.droppedEvents, DroppedLinks: o.droppedLinks,
 		ChildSpanCount: d.children,
 		Resource:       r, InstrumentationScope: scope,
 	}.Snapshot()

@@ -35,6 +35,8 @@ type TransportConfig struct {
 	SpanName func(r *http.Request) string
 	// Attributes appends to the attributes of the request.
 	Attributes func(r *http.Request, attributes []attribute.KeyValue) []attribute.KeyValue
+	// SharedAttributes returns the attributes that follow those of the request.
+	SharedAttributes func(r *http.Request) (*SharedAttributes, []attribute.KeyValue)
 }
 
 // NewTransport creates a span for each request that CommonRequestFilter accepts. It ends when the response body is read or
@@ -102,7 +104,11 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 // so setError or setResponse sets all of them at the end.
 type clientSpan struct {
 	otrace.Span
-	attributes   *[]attribute.KeyValue
+	attributes *[]attribute.KeyValue
+	shared     *SharedAttributes
+	common     []attribute.KeyValue
+	// sharedAt is the number of attributes before the shared ones.
+	sharedAt     int
 	requestProto string
 }
 
@@ -112,16 +118,26 @@ func (t *transport) start(r *http.Request) (context.Context, clientSpan) {
 	if t.config.Attributes != nil {
 		attributes = t.config.Attributes(r, attributes)
 	}
+	var shared *SharedAttributes
+	var common []attribute.KeyValue
+	sharedAt := len(attributes)
+	if t.config.SharedAttributes != nil {
+		shared, common = t.config.SharedAttributes(r)
+	}
 	if r.ContentLength > 0 {
 		attributes = append(attributes, oldsemconv.HTTPRequestContentLength(int(r.ContentLength)))
 	}
 	*pooled = attributes
 	ctx, span := t.tracer.Start(r.Context(), t.config.SpanName(r), otrace.WithSpanKind(otrace.SpanKindClient))
-	return ctx, clientSpan{Span: span, attributes: pooled, requestProto: r.Proto}
+	return ctx, clientSpan{Span: span, attributes: pooled, shared: shared, common: common, sharedAt: sharedAt, requestProto: r.Proto}
 }
 
 func (s clientSpan) setAttributes(attributes []attribute.KeyValue) {
-	s.SetAttributes(attributes...)
+	s.SetAttributes(attributes[:s.sharedAt]...)
+	if s.shared != nil {
+		s.shared.SetOn(s.Span, s.common)
+	}
+	s.SetAttributes(attributes[s.sharedAt:]...)
 	clear(attributes)
 	*s.attributes = attributes[:0]
 	attributesPool.Put(s.attributes)

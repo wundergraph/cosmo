@@ -1205,7 +1205,7 @@ func (s *graphServer) buildGraphMux(
 				reqContext.logger = requestLogger
 
 				span := oteltrace.SpanFromContext(r.Context())
-				span.SetAttributes(reqContext.telemetry.traceAttrs...)
+				reqContext.telemetry.setTraceAttributes(span)
 
 				// Set if the trace is sampled in the expression context
 				isSampled := span.SpanContext().IsSampled()
