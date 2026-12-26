@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
-import { and, count, desc, eq, gt, inArray, lt, sql, SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, lt, ne, sql, SQL } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
 import pLimit from 'p-limit';
@@ -31,6 +31,12 @@ const proposalComparisonConcurrency = 5;
 export class ProposalNotDraftError extends ServiceError {
   constructor(state: ProposalState) {
     super(EnumStatusCode.ERR, `Proposal is in ${state} state, cannot update subgraphs`);
+  }
+}
+
+export class ProposalPublishedError extends ServiceError {
+  constructor(state: ProposalState) {
+    super(EnumStatusCode.ERR, `Proposal is in PUBLISHED state, cannot update state to ${state}`);
   }
 }
 
@@ -383,8 +389,26 @@ export class ProposalRepository {
     return result[0]?.count || 0;
   }
 
-  public async updateState({ id, state }: { id: string; state: ProposalState }) {
-    await this.db.update(schema.proposals).set({ state }).where(eq(schema.proposals.id, id)).execute();
+  public async updateState({
+    id,
+    state,
+  }: {
+    id: string;
+    state: ProposalState;
+  }): Promise<{ ok: true } | { ok: false; error: ProposalPublishedError }> {
+    const updated = await this.db
+      .update(schema.proposals)
+      .set({ state })
+      .where(
+        and(eq(schema.proposals.id, id), state === 'PUBLISHED' ? undefined : ne(schema.proposals.state, 'PUBLISHED')),
+      )
+      .returning({ id: schema.proposals.id })
+      .execute();
+    if (updated.length === 0) {
+      return { ok: false, error: new ProposalPublishedError(state) };
+    }
+
+    return { ok: true };
   }
 
   public replaceSubgraphs({

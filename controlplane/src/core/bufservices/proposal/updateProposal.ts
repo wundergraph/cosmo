@@ -196,7 +196,28 @@ export function updateProposal(
 
     if (req.updateAction.case === 'state') {
       const stateValue = req.updateAction.value as ProposalState;
-      await proposalRepo.updateState({ id: proposal.proposal.id, state: stateValue });
+      const updated = await proposalRepo.updateState({ id: proposal.proposal.id, state: stateValue });
+      if (!updated.ok) {
+        return {
+          response: {
+            code: updated.error.code,
+            details: updated.error.message,
+          },
+          breakingChanges: [],
+          nonBreakingChanges: [],
+          compositionErrors: [],
+          checkId: '',
+          lintWarnings: [],
+          lintErrors: [],
+          graphPruneWarnings: [],
+          graphPruneErrors: [],
+          compositionWarnings: [],
+          lintingSkipped: false,
+          graphPruningSkipped: false,
+          checkUrl: '',
+          composedSchemaBreakingChanges: [],
+        };
+      }
 
       await auditLogRepo.addAuditLog({
         organizationId: authContext.organizationId,

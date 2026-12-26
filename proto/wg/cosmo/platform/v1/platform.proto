@@ -3678,6 +3678,8 @@ message GetOperationsResponse {
 message GetClientsFromAnalyticsRequest {
   string federatedGraphName = 1;
   string namespace = 2;
+  optional int32 limit = 3; // defaults to 100, at most 1000
+  optional int32 offset = 4; // pagination offset
 }
 
 message GetClientsFromAnalyticsResponse {

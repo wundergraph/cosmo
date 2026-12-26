@@ -1184,6 +1184,112 @@ describe('Update proposal tests', () => {
     expect(getProposalResponse.proposal?.subgraphs[0].schemaSDL).not.toBe(furtherUpdatedSubgraphSDL);
   });
 
+  test.each(['DRAFT', 'APPROVED', 'CLOSED'])(
+    'should not allow updating the state of a PUBLISHED proposal to %s',
+    async (state) => {
+      const { client, server } = await SetupTest({
+        dbname,
+        chClient,
+        setupBilling: { plan: 'enterprise' },
+        enabledFeatures: ['proposals'],
+      });
+      onTestFinished(() => server.close());
+
+      // Setup a federated graph with a single subgraph
+      const subgraphName = genID('subgraph1');
+      const fedGraphName = genID('fedGraph');
+      const label = genUniqueLabel('label');
+      const proposalName = genID('proposal');
+
+      const subgraphSchemaSDL = `
+      type Query {
+        hello: String!
+      }
+    `;
+
+      await createThenPublishSubgraph(
+        client,
+        subgraphName,
+        DEFAULT_NAMESPACE,
+        subgraphSchemaSDL,
+        [label],
+        DEFAULT_SUBGRAPH_URL_ONE,
+      );
+
+      await createFederatedGraph(client, fedGraphName, DEFAULT_NAMESPACE, [joinLabel(label)], DEFAULT_ROUTER_URL);
+
+      // Enable proposals for the namespace
+      const enableResponse = await enableProposalsForNamespace(client);
+      expect(enableResponse.response?.code).toBe(EnumStatusCode.OK);
+
+      // Create a proposal with a schema change to the subgraph
+      const updatedSubgraphSDL = `
+      type Query {
+        hello: String!
+        newField: Int!
+      }
+    `;
+
+      const createProposalResponse = await createTestProposal(client, {
+        federatedGraphName: fedGraphName,
+        proposalName,
+        subgraphName,
+        subgraphSchemaSDL,
+        updatedSubgraphSDL,
+      });
+
+      expect(createProposalResponse.response?.code).toBe(EnumStatusCode.OK);
+
+      // Approve the proposal
+      await client.updateProposal({
+        proposalName: createProposalResponse.proposalName,
+        federatedGraphName: fedGraphName,
+        namespace: DEFAULT_NAMESPACE,
+        updateAction: {
+          case: 'state',
+          value: 'APPROVED',
+        },
+      });
+
+      // Publish the subgraph schema to transition proposal to PUBLISHED state
+      await client.publishFederatedSubgraph({
+        name: subgraphName,
+        namespace: DEFAULT_NAMESPACE,
+        schema: updatedSubgraphSDL,
+      });
+
+      // Verify the proposal is now in PUBLISHED state
+      let getProposalResponse = await client.getProposal({
+        proposalId: createProposalResponse.proposalId,
+      });
+      expect(getProposalResponse.response?.code).toBe(EnumStatusCode.OK);
+      expect(getProposalResponse.proposal?.state).toBe('PUBLISHED');
+
+      // Try to set the proposal back to an earlier state - should fail
+      const updateProposalResponse = await client.updateProposal({
+        proposalName: createProposalResponse.proposalName,
+        federatedGraphName: fedGraphName,
+        namespace: DEFAULT_NAMESPACE,
+        updateAction: {
+          case: 'state',
+          value: state,
+        },
+      });
+
+      expect(updateProposalResponse.response?.code).toBe(EnumStatusCode.ERR);
+      expect(updateProposalResponse.response?.details).toBe(
+        `Proposal is in PUBLISHED state, cannot update state to ${state}`,
+      );
+
+      // Verify the proposal is still in PUBLISHED state
+      getProposalResponse = await client.getProposal({
+        proposalId: createProposalResponse.proposalId,
+      });
+      expect(getProposalResponse.response?.code).toBe(EnumStatusCode.OK);
+      expect(getProposalResponse.proposal?.state).toBe('PUBLISHED');
+    },
+  );
+
   test('should not allow updating proposal subgraphs when proposal is in CLOSED state', async (testContext) => {
     const { client, server } = await SetupTest({
       dbname,

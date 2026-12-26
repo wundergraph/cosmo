@@ -1235,7 +1235,7 @@ export class MetricsRepository {
     }
   }
 
-  public async getClients(props: GetMetricsViewProps) {
+  public async getClients(props: GetMetricsViewProps & { limit: number; offset: number }) {
     const { dateRange, organizationId, graphId } = this.getMetricsProps(props);
 
     const query = `
@@ -1248,15 +1248,18 @@ export class MetricsRepository {
     PREWHERE Timestamp >= startDate AND Timestamp <= endDate
       AND OrganizationID = {organizationId:String}
       AND FederatedGraphID = {federatedGraphId:String}
+      AND notEmpty(ClientName)
     GROUP BY ClientName
-    ORDER BY max(Timestamp) DESC
-    LIMIT 100`;
+    ORDER BY max(Timestamp) DESC, ClientName ASC
+    LIMIT {limit:UInt32} OFFSET {offset:UInt32}`;
 
     const params = {
       startDate: dateRange.start,
       endDate: dateRange.end,
       organizationId,
       federatedGraphId: graphId,
+      limit: props.limit,
+      offset: props.offset,
     };
 
     const res: {
@@ -1264,7 +1267,7 @@ export class MetricsRepository {
     }[] = await this.client.queryPromise(query, params);
 
     if (Array.isArray(res)) {
-      return res.filter((r) => r.name !== '');
+      return res;
     }
 
     return [];

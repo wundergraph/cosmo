@@ -32570,6 +32570,8 @@ type GetClientsFromAnalyticsRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	FederatedGraphName string                 `protobuf:"bytes,1,opt,name=federatedGraphName,proto3" json:"federatedGraphName,omitempty"`
 	Namespace          string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Limit              *int32                 `protobuf:"varint,3,opt,name=limit,proto3,oneof" json:"limit,omitempty"`   // defaults to 100, at most 1000
+	Offset             *int32                 `protobuf:"varint,4,opt,name=offset,proto3,oneof" json:"offset,omitempty"` // pagination offset
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -32616,6 +32618,20 @@ func (x *GetClientsFromAnalyticsRequest) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *GetClientsFromAnalyticsRequest) GetLimit() int32 {
+	if x != nil && x.Limit != nil {
+		return *x.Limit
+	}
+	return 0
+}
+
+func (x *GetClientsFromAnalyticsRequest) GetOffset() int32 {
+	if x != nil && x.Offset != nil {
+		return *x.Offset
+	}
+	return 0
 }
 
 type GetClientsFromAnalyticsResponse struct {
@@ -40484,10 +40500,14 @@ const file_wg_cosmo_platform_v1_platform_proto_rawDesc = "" +
 	"\x05QUERY\x10\x00\x12\f\n" +
 	"\bMUTATION\x10\x01\x12\x10\n" +
 	"\fSUBSCRIPTION\x10\x02B\r\n" +
-	"\v_totalCount\"n\n" +
+	"\v_totalCount\"\xbb\x01\n" +
 	"\x1eGetClientsFromAnalyticsRequest\x12.\n" +
 	"\x12federatedGraphName\x18\x01 \x01(\tR\x12federatedGraphName\x12\x1c\n" +
-	"\tnamespace\x18\x02 \x01(\tR\tnamespace\"\xd3\x01\n" +
+	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x19\n" +
+	"\x05limit\x18\x03 \x01(\x05H\x00R\x05limit\x88\x01\x01\x12\x1b\n" +
+	"\x06offset\x18\x04 \x01(\x05H\x01R\x06offset\x88\x01\x01B\b\n" +
+	"\x06_limitB\t\n" +
+	"\a_offset\"\xd3\x01\n" +
 	"\x1fGetClientsFromAnalyticsResponse\x12:\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1e.wg.cosmo.platform.v1.ResponseR\bresponse\x12V\n" +
 	"\aclients\x18\x02 \x03(\v2<.wg.cosmo.platform.v1.GetClientsFromAnalyticsResponse.ClientR\aclients\x1a\x1c\n" +
@@ -42785,6 +42805,7 @@ func file_wg_cosmo_platform_v1_platform_proto_init() {
 	file_wg_cosmo_platform_v1_platform_proto_msgTypes[471].OneofWrappers = []any{}
 	file_wg_cosmo_platform_v1_platform_proto_msgTypes[488].OneofWrappers = []any{}
 	file_wg_cosmo_platform_v1_platform_proto_msgTypes[489].OneofWrappers = []any{}
+	file_wg_cosmo_platform_v1_platform_proto_msgTypes[490].OneofWrappers = []any{}
 	file_wg_cosmo_platform_v1_platform_proto_msgTypes[492].OneofWrappers = []any{}
 	file_wg_cosmo_platform_v1_platform_proto_msgTypes[494].OneofWrappers = []any{}
 	file_wg_cosmo_platform_v1_platform_proto_msgTypes[508].OneofWrappers = []any{}
