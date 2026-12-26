@@ -17,7 +17,7 @@ import (
 // field conversion. The first pass visits each operation and client once.
 // Later passes change the ID value and visit those same groups in reverse.
 func TestSchemaUsageExportBytes(t *testing.T) {
-	planner, cache := newUsagePlanner(t)
+	planner, _ := newUsagePlanner(t)
 	const operations, passes = 32, 4
 	clients := []*metrics.ClientInfo{
 		{Name: "web", Version: "1"}, {Name: "app", Version: "1"},
@@ -42,7 +42,6 @@ func TestSchemaUsageExportBytes(t *testing.T) {
 			}
 			require.NoError(t, planner.plan(ctx, PlanOptions{TrackSchemaUsageInfo: true}))
 			if i < operations && pass == 0 {
-				cache.Wait()
 			} else {
 				require.True(t, ctx.planCacheHit)
 			}

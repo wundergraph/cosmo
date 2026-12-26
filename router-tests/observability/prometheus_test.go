@@ -3920,6 +3920,13 @@ func TestPrometheus(t *testing.T) {
 
 			require.JSONEq(t, employeesTagData, res.Body)
 
+			// The full validation cache takes the new operation at its second use.
+			res = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query myQuery { employees { tag } }`,
+			})
+
+			require.JSONEq(t, employeesTagData, res.Body)
+
 			metricFamilies, err = promRegistry.Gather()
 			require.NoError(t, err)
 
@@ -3973,7 +3980,7 @@ func TestPrometheus(t *testing.T) {
 				Value: new("misses"),
 			}), cacheRequestExecutionStats[1].Label)
 
-			require.Equal(t, float64(1), cacheRequestExecutionStats[0].GetCounter().GetValue())
+			require.Equal(t, float64(2), cacheRequestExecutionStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestExecutionStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
@@ -3992,7 +3999,7 @@ func TestPrometheus(t *testing.T) {
 				Value: new("misses"),
 			}), cacheRequestNormalizationStats[1].Label)
 
-			require.Equal(t, float64(1), cacheRequestNormalizationStats[0].GetCounter().GetValue())
+			require.Equal(t, float64(2), cacheRequestNormalizationStats[0].GetCounter().GetValue())
 			require.Equal(t, float64(2), cacheRequestNormalizationStats[1].GetCounter().GetValue())
 
 			require.ElementsMatch(t, append(baseAttributes, &io_prometheus_client.LabelPair{
@@ -4012,7 +4019,7 @@ func TestPrometheus(t *testing.T) {
 			}), cacheRequestValidationStats[1].Label)
 
 			require.Equal(t, float64(1), cacheRequestValidationStats[0].GetCounter().GetValue())
-			require.Equal(t, float64(2), cacheRequestValidationStats[1].GetCounter().GetValue())
+			require.Equal(t, float64(3), cacheRequestValidationStats[1].GetCounter().GetValue())
 
 			// Cache cost stats
 			cacheCostStatsMf := findMetricFamilyByName(cacheMetrics, "router_graphql_cache_cost_stats_total")

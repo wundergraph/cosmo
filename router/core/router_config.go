@@ -13,6 +13,7 @@ import (
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
 	rd "github.com/wundergraph/cosmo/router/internal/rediscloser"
 	"github.com/wundergraph/cosmo/router/internal/retrytransport"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/cosmo/router/pkg/connectrpc"
 	"github.com/wundergraph/cosmo/router/pkg/controlplane/configpoller"
@@ -141,6 +142,8 @@ type Config struct {
 	subgraphCircuitBreakerOptions   *SubgraphCircuitBreakerOptions
 	graphqlMetricsConfig            *GraphQLMetricsConfig
 	routerTrafficConfig             *config.RouterTrafficConfiguration
+	// preparedBodies is shared by all graph muxes. It stays the same when the execution config changes.
+	preparedBodies *sievecache.Cache[*preparedBody]
 	// limiter is nil if requests never wait. It stays the same when the execution config changes.
 	limiter                         *admission.Limiter
 	batchingConfig                  *BatchingConfig

@@ -59,7 +59,7 @@ func randomUsageFilter(r *rand.Rand, depth int) string {
 // Keep every export alive until the end to detect writes through reused records.
 func TestRandomizedSchemaUsageExportsMatchFreshInputWalks(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 37))
-	planner, cache := newUsagePlanner(t)
+	planner, _ := newUsagePlanner(t)
 	client := new(usageCapture)
 	exporter, err := graphqlmetrics.NewGraphQLMetricsExporter(zap.NewNop(), client, "", nil)
 	require.NoError(t, err)
@@ -92,7 +92,6 @@ func TestRandomizedSchemaUsageExportsMatchFreshInputWalks(t *testing.T) {
 		}
 		require.NoError(t, planner.plan(ctx, PlanOptions{TrackSchemaUsageInfo: true}))
 		if !ctx.planCacheHit {
-			cache.Wait()
 		}
 		status := []int{200, 400}[r.IntN(2)]
 		client.last = nil

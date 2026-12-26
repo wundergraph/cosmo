@@ -84,7 +84,7 @@ func configureCatalog(tb testing.TB, h *PreHandler, client *http.Client) {
 		h.executor.PostprocessorOptions = append(h.executor.PostprocessorOptions, postprocess.EnableConditionalPlanning())
 	}
 	caches := h.operationProcessor.caches
-	caches.Plan = newPreparedTestCache[*planWithMetaData](tb)
+	caches.Plan = newPreparedTestCache[*planWithMetaData]()
 	h.planner = NewOperationPlanner(h.executor, caches.Plan, nil, nil)
 }
 

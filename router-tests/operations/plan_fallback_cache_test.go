@@ -115,7 +115,7 @@ func TestPlanFallbackCache(t *testing.T) {
 				require.Equal(t, 200, res.Response.StatusCode)
 			}
 
-			// Wait for Ristretto eviction
+			// Wait for the fallback cache
 			time.Sleep(200 * time.Millisecond)
 
 			// Fast queries should not be cached after eviction from the tiny main cache
@@ -167,7 +167,7 @@ func TestPlanFallbackCache(t *testing.T) {
 				require.Equal(t, "MISS", res.Response.Header.Get("x-wg-execution-plan-cache"))
 			}
 
-			// Trigger config reload — new Ristretto cache is created (size 1).
+			// Trigger config reload — a new plan cache is created (size 1).
 			<-pm.ready
 			pm.initConfig.Version = "updated"
 			require.NoError(t, pm.updateConfig(&routerconfig.Response{Config: pm.initConfig}))
@@ -449,17 +449,16 @@ func TestPlanFallbackCache(t *testing.T) {
 				require.Equal(t, "MISS", res.Response.Header.Get("x-wg-execution-plan-cache"))
 			}
 
-			// Wait for Ristretto eviction
-			time.Sleep(200 * time.Millisecond)
-
-			// Re-query — with main cache size 1, most are evicted from Ristretto.
-			// Since no plan met the 1h threshold, the fallback cache is empty.
-			// These should be re-planned (MISS).
-			for _, q := range allQueries {
+			// The main cache has room for one plan and keeps the first one, because the others came only once.
+			// Since no plan met the 1h threshold, the fallback cache is empty, so the others are planned again.
+			for i, q := range allQueries {
+				want := "MISS"
+				if i == 0 {
+					want = "HIT"
+				}
 				res := xEnv.MakeGraphQLRequestOK(q)
 				require.Equal(t, 200, res.Response.StatusCode)
-				require.Equal(t, "MISS", res.Response.Header.Get("x-wg-execution-plan-cache"),
-					"no plan should be cached with a 1h threshold")
+				require.Equal(t, want, res.Response.Header.Get("x-wg-execution-plan-cache"))
 			}
 		})
 	})

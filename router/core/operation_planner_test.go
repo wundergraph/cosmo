@@ -11,7 +11,6 @@ import (
 	"testing"
 	"weak"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/jensneuse/abstractlogger"
 	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/astjson"
@@ -25,6 +24,7 @@ import (
 	"go.uber.org/zap"
 
 	graphqlmetricsv1 "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/graphqlschemausage"
 )
 
@@ -66,10 +66,7 @@ func newTeamPlanner(tb testing.TB, trackUsage bool, factory plan.PlannerFactory[
 		staticdatasource.Configuration{Data: `{"team":"red"}`})
 	require.NoError(tb, err)
 	executor := &Executor{RouterSchema: &doc, TrackUsageInfo: trackUsage, TrackInputUsageInfo: true, PlanConfig: plan.Configuration{DataSources: []plan.DataSource{source}}}
-	cache, err := ristretto.NewCache(&ristretto.Config[uint64, *planWithMetaData]{
-		NumCounters: 1024, MaxCost: 100, IgnoreInternalCost: true, BufferItems: 64,
-	})
-	require.NoError(tb, err)
+	cache := sievecache.New(sievecache.Config[*planWithMetaData]{MaxCost: 100})
 	tb.Cleanup(cache.Close)
 	return NewOperationPlanner(executor, cache, nil, nil)
 }
@@ -85,7 +82,6 @@ func TestPlannerDocumentLifetime(t *testing.T) {
 	require.NoError(t, p.plan(cold, PlanOptions{}))
 	untrackedDoc := observer.document
 	require.NotZero(t, untrackedDoc)
-	p.planCache.(*ristretto.Cache[uint64, *planWithMetaData]).Wait()
 	for i := range 16 {
 		other := &operationContext{content: fmt.Sprintf("{ other%d: team }", i), internalHash: uint64(i + 2)}
 		require.NoError(t, p.plan(other, PlanOptions{}))
@@ -95,7 +91,6 @@ func TestPlannerDocumentLifetime(t *testing.T) {
 	warm := request("RED")
 	require.NoError(t, tracked.plan(warm, PlanOptions{}))
 	trackedDoc := observer.document
-	tracked.planCache.(*ristretto.Cache[uint64, *planWithMetaData]).Wait()
 	for range 3 {
 		runtime.GC()
 	}
@@ -276,7 +271,7 @@ func TestPlannerRetainsFetchQueriesForLoggingAndResponsePlans(t *testing.T) {
 		RootNodes: []plan.TypeField{{TypeName: "Query", FieldNames: []string{"employees"}}},
 	}, cfg)
 	require.NoError(t, err)
-	cache := newTestRistrettoCache[*planWithMetaData](t)
+	cache := newTestSieveCache[*planWithMetaData](t)
 	t.Cleanup(cache.Close)
 	planner := NewOperationPlanner(&Executor{
 		RouterSchema: &doc, PlanConfig: plan.Configuration{DataSources: []plan.DataSource{source}},
@@ -286,7 +281,6 @@ func TestPlannerRetainsFetchQueriesForLoggingAndResponsePlans(t *testing.T) {
 		// The operation context may not have execution options until after planning.
 		op := &operationContext{content: "query Staff { employees }", name: "Staff", internalHash: 1}
 		require.NoError(t, planner.plan(op, opts))
-		cache.Wait()
 		require.Equal(t, hit, op.planCacheHit)
 		fetches := op.preparedPlan.preparedPlan.(*plan.SynchronousResponsePlan).Response.Fetches
 		require.Equal(t, wantQuery, fetches.QueryPlan().Children[0].Fetch.Query)
@@ -301,7 +295,7 @@ func TestPlannerRetainsFetchQueriesForLoggingAndResponsePlans(t *testing.T) {
 	require.NotSame(t, first, run(response, false, query))
 	require.Same(t, first, run(PlanOptions{}, true, ""))
 
-	cache.Clear()
+	clearCache(cache)
 	planner.logQueryPlans = true
 	logged := run(PlanOptions{}, false, query)
 	require.NotSame(t, logged, run(trace, false, query))

@@ -30,6 +30,7 @@ import (
 
 	"github.com/wundergraph/cosmo/router/internal/operationmanifest"
 	"github.com/wundergraph/cosmo/router/internal/persistedoperation"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/internal/unsafebytes"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 
@@ -178,6 +179,8 @@ type parseKit struct {
 
 	// keyGen is used to calculate caching keys. Always "Reset" it after "Sum64".
 	keyGen *xxhash.Digest
+	// keyText holds the query of a normalization key, see appendQueryTokens.
+	keyText []byte
 
 	sha256Hash          hash.Hash
 	staticNormalizer    *astnormalization.OperationNormalizer
@@ -206,12 +209,12 @@ type OperationCache struct {
 	automaticPersistedOperationCacheTtl float64
 
 	persistedOperationNormalizationCache *ristretto.Cache[uint64, NormalizationCacheEntry]
-	normalizationCache                   *ristretto.Cache[uint64, NormalizationCacheEntry]
-	variablesNormalizationCache          *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
-	remapVariablesCache                  *ristretto.Cache[uint64, RemapVariablesCacheEntry]
-	complexityCache                      *ristretto.Cache[uint64, ComplexityCacheEntry]
-	validationCache                      *ristretto.Cache[uint64, bool]
-	operationHashCache                   *ristretto.Cache[uint64, string]
+	normalizationCache                   *sievecache.Cache[NormalizationCacheEntry]
+	variablesNormalizationCache          *sievecache.Cache[VariablesNormalizationCacheEntry]
+	remapVariablesCache                  *sievecache.Cache[RemapVariablesCacheEntry]
+	complexityCache                      *sievecache.Cache[ComplexityCacheEntry]
+	validationCache                      *sievecache.Cache[bool]
+	operationHashCache                   *sievecache.Cache[string]
 }
 
 // OperationKit provides methods to parse, normalize and validate operations.
@@ -1627,19 +1630,58 @@ func (o *OperationKit) normalizationCacheKey(skipIncludeVariableNames []string) 
 	if o.operationProcessor.parseKitOptions.enableConditionalPlanning {
 		_, _ = o.kit.keyGen.Write([]byte{executionModeFingerprint(true, o.operationProcessor.parseKitOptions.enableDefer)})
 	}
-	// Keep trailing comments, the selected operation name and conditional
-	// markers distinct without copying the query into a temporary buffer.
 	req := &o.parsedOperation.Request
+	if o.operationProcessor.parseKitOptions.validateInlineArguments.Enabled() {
+		// The entry has the positions of arguments in the text.
+		o.kit.keyText = append(o.kit.keyText[:0], req.Query...)
+	} else {
+		o.kit.keyText = appendQueryTokens(o.kit.keyText[:0], req.Query)
+	}
+	// Keep the query, the selected operation name and conditional markers distinct.
 	var lengths [16]byte
-	binary.LittleEndian.PutUint64(lengths[:8], uint64(len(req.Query)))
+	binary.LittleEndian.PutUint64(lengths[:8], uint64(len(o.kit.keyText)))
 	binary.LittleEndian.PutUint64(lengths[8:], uint64(len(req.OperationName)))
 	_, _ = o.kit.keyGen.Write(lengths[:])
-	_, _ = o.kit.keyGen.WriteString(req.Query)
+	_, _ = o.kit.keyGen.Write(o.kit.keyText)
 	_, _ = o.kit.keyGen.WriteString(req.OperationName)
 	o.writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames)
 	sum := o.kit.keyGen.Sum64()
 	o.kit.keyGen.Reset()
 	return sum
+}
+
+// appendQueryTokens appends the query with a single space for each run of comments, commas and
+// white space. The rest of a query with a string is copied, because these are content there.
+func appendQueryTokens(dst []byte, query string) []byte {
+	start := 0
+	for i := 0; i < len(query); {
+		switch query[i] {
+		case '"':
+			return append(dst, query[start:]...)
+		case ' ', '\t', '\r', '\n', ',', '#':
+		default:
+			i++
+			continue
+		}
+		dst = append(append(dst, query[start:i]...), ' ')
+		for i < len(query) && strings.IndexByte(" \t\r\n,#", query[i]) >= 0 {
+			if query[i] != '#' {
+				i++
+				continue
+			}
+			end := strings.IndexAny(query[i:], "\r\n\x00")
+			if end < 0 {
+				return dst
+			}
+			if query[i+end] == 0 {
+				// The parser ends a comment at a null byte.
+				return append(dst, query[i:]...)
+			}
+			i += end
+		}
+		start = i
+	}
+	return append(dst, query[start:]...)
 }
 
 func (o *OperationKit) writeSkipIncludeCacheKeyToKeyGen(skipIncludeVariableNames []string) {

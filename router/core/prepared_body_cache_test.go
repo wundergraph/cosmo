@@ -6,16 +6,17 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/cespare/xxhash/v2"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/trace"
@@ -34,75 +35,193 @@ import (
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
 )
 
-func TestPreparedBodySlots(t *testing.T) {
+func TestPreparedBodyLookup(t *testing.T) {
 	h := preparedHandler(t, preparedSchema)
-	require.Len(t, h.preparedBodies, 512)
-	p := h.operationProcessor
-	p.caches.Normalization.UpdateMaxCost(3)
-	require.Len(t, newPreparedBodyCache(p), 3)
-	disabled := NewOperationCaches()
-	t.Cleanup(disabled.Close)
-	require.Empty(t, newPreparedBodyCache(&OperationProcessor{caches: disabled}))
-
+	cache := h.operationProcessor.caches.PreparedBodies
 	s := &handlerScope{h: h, r: httptest.NewRequest(http.MethodPost, "/", nil)}
-	miss := func() {
-		t.Helper()
-		entry, slot, _ := s.lookupPreparedBody()
-		require.Nil(t, entry)
-		require.Nil(t, slot)
+	lookup := func(body string) preparedLookup {
+		s.body = []byte(body)
+		return s.lookupPreparedBody()
 	}
-	s.body = bytes.Repeat([]byte{' '}, 32<<10)
-	miss()
-	entry, slot, _ := s.lookupPreparedBody()
-	require.Nil(t, entry)
-	require.Same(t, &h.preparedBodies[xxhash.Sum64(s.body)%512], slot)
-	s.body = append(s.body, ' ')
-	miss()
-	miss()
-	s.body = nil
-	miss()
-	miss()
+	const query = `"query Product($id: ID!) { product(id: $id) { id } }"`
+	const body = `{"query":` + query + `,"operationName":"Product","variables":{"id":"1"}}`
+	first := lookup(body)
+	require.Equal(t, preparedLookup{key: first.key}, first)
+	fields := bodyFields{query: query, operationName: `"Product"`, variables: '{'}
+	require.Equal(t, preparedLookup{key: first.key, fields: fields, admit: true}, lookup(body))
+	held := &preparedBody{raw: fields, variables: `{"id":"1"}`}
+	cache.keep(first.key, held)
 
-	// Force every body into one slot, including equal-length bodies with
-	// different variable values. A single miss must leave the hot entry intact.
-	h.preparedBodies = h.preparedBodies[:1]
-	s.body = []byte(smallProduct)
-	hot := &preparedBody{body: smallProduct}
-	h.preparedBodies[0].entry.Store(hot)
+	for _, tc := range []struct{ name, body, variables string }{
+		{"the same body", body, ""},
+		{"white space", " {\t\"operationName\" : \"Product\" ,\r\n\"variables\":{\"id\":\"1\"}, \"query\":" + query + " } \n", ""},
+		{"other variables", `{"query":` + query + `,"operationName":"Product","variables":{"id":"2"}}`, `{"id":"2"}`},
+		{"variables first", `{"variables":{"id":"}\\\""},"query":` + query + `,"operationName":"Product"}`, `{"id":"}\\\""}`},
+		{"variables in the middle", `{"operationName":"Product","variables":{"a":{"b":[{}]}},"query":` + query + `}`, `{"a":{"b":[{}]}}`},
+	} {
+		got := lookup(tc.body)
+		require.Same(t, held, got.body, tc.name)
+		require.Equal(t, tc.variables, string(got.variables), tc.name)
+	}
+	for _, body := range []string{
+		`{"query":` + query + `,"operationName":"Product"}`,
+		`{"query":` + query + `,"operationName":"Product","variables":null}`,
+		`{"query":` + query + `,"variables":{"id":"1"}}`,
+		`{"query":` + query + `,"operationName":null,"variables":{"id":"1"}}`,
+		`{"query":"{ __typename }","operationName":"Product","variables":{"id":"1"}}`,
+	} {
+		got := lookup(body)
+		require.Equal(t, preparedLookup{key: got.key}, got, body)
+		require.NotEqual(t, first.key, got.key, body)
+	}
+	require.Equal(t, preparedLookup{key: first.key}, lookup(`{"query":`+query+`,"operationName":"Product","variables":{"id":01}}`))
+
 	s.r.Method = http.MethodGet
-	miss()
+	require.Equal(t, preparedLookup{}, lookup(body))
 	s.r.Method = http.MethodPost
 	s.files = []*httpclient.FileUpload{httpclient.NewFileUpload("upload", "file", "variables.id")}
-	miss()
+	require.Equal(t, preparedLookup{}, lookup(body))
 	s.files = nil
-	for _, layout := range []string{
-		`{"operationName":"Product","variables":{"id":"234"},"query":"query Product($id: ID!) { product(id: $id) { id } }"}`,
-		`{"query":"query Product($id: ID!) { product(id: $id) { id } }","variables":{"id":"234"},"operationName":"Product"}`,
-		strings.TrimSuffix(smallProduct, "}") + `,"extra":{}}`,
-		smallProduct + "\n",
-	} {
-		for id := range 8 {
-			s.body = []byte(strings.Replace(layout, "234", strconv.Itoa(id), 1))
-			miss()
-			require.Same(t, hot, h.preparedBodies[0].entry.Load())
-		}
-		// An exact repeat can still enter the ordinary body cache.
-		entry, target, raw := s.lookupPreparedBody()
-		require.Nil(t, entry)
-		require.Same(t, &h.preparedBodies[0], target)
-		require.Nil(t, raw)
+	require.Same(t, held, lookup(body+strings.Repeat(" ", maxPreparedBodySize-len(body))).body)
+	require.Equal(t, preparedLookup{}, lookup(body+strings.Repeat(" ", maxPreparedBodySize-len(body)+1)))
+	require.Equal(t, preparedLookup{}, lookup(""))
+
+	// Another query with the same hash must not be taken for this one.
+	cache.keep(first.key, &preparedBody{raw: bodyFields{query: `"{ other }"`, operationName: `"Product"`, variables: '{'}})
+	require.Equal(t, preparedLookup{key: first.key, fields: fields, admit: true}, lookup(body))
+
+	h.operationProcessor.caches.PreparedBodies = nil
+	require.Equal(t, preparedLookup{}, lookup(body))
+}
+
+func TestPreparedBodiesOfTwoGraphsShareTheLimitButNoEntries(t *testing.T) {
+	store := newPreparedBodyStore()
+	one, two := newPreparedBodyCache(store), newPreparedBodyCache(store)
+	query, name := []byte(`"{ a }"`), []byte(`"A"`)
+	require.NotEqual(t, one.key(query, name, '{'), two.key(query, name, '{'))
+	bodies := func(c *preparedBodyCache) (n int) {
+		store.IterValues(func(b *preparedBody) bool {
+			if b.cache == c {
+				n++
+			}
+			return false
+		})
+		return n
 	}
-	s.body = []byte(strings.Replace(smallProduct, "234", "235", 1))
-	miss()
-	s.body = []byte(smallProduct)
-	entry, slot, _ = s.lookupPreparedBody()
-	require.Same(t, hot, entry)
-	require.Nil(t, slot)
+	big := strings.Repeat("a", 1<<20-1024)
+	for i := range uint64(10) {
+		one.keep(i, &preparedBody{variables: big})
+	}
+	require.Equal(t, 10, bodies(one))
+	for i := range uint64(10) {
+		two.keep(100+i, &preparedBody{variables: big})
+	}
+	require.Equal(t, 16, bodies(one)+bodies(two))
+	require.Equal(t, 10, bodies(two))
+
+	one.Close()
+	require.Equal(t, 0, bodies(one))
+	require.Equal(t, 10, bodies(two))
+	// A request that is still running must not bring back the schema of a closed graph.
+	one.keep(1, &preparedBody{})
+	require.Equal(t, 0, bodies(one))
+	two.keep(1, &preparedBody{})
+	require.Equal(t, 11, bodies(two))
+}
+
+// A feature flag or a new config builds another graph with its own schema and the same store.
+func TestTheSameBodyInTwoGraphsWithASharedStoreIsPreparedForEachSchema(t *testing.T) {
+	const other = "type Query { product(id: ID!): Other } type Other { id: Int name: Int price: Int }"
+	store := newPreparedBodyStore()
+	in := replayInput{body: smallProduct, subject: "alice"}
+	build := func(schema string) *replayServer {
+		server := newReplayServer(t, schema, true)
+		server.h.operationProcessor.caches.PreparedBodies = newPreparedBodyCache(store)
+		return server
+	}
+	prepared := func(server *replayServer) *preparedBody {
+		s := handlerScope{h: server.h, r: in.request(t), body: []byte(in.body)}
+		return s.lookupPreparedBody().body
+	}
+	first, second := build(preparedSchema), build(other)
+	for range 3 {
+		require.Empty(t, first.replay(t, in).err)
+	}
+	require.NotNil(t, prepared(first))
+	require.Nil(t, prepared(second))
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			server := []*replayServer{first, second}[i%2]
+			for range 50 {
+				if err := server.replay(t, in).err; err != "" {
+					t.Error(err)
+				}
+				if i == 7 {
+					first.h.operationProcessor.caches.PreparedBodies.Close()
+				}
+			}
+		})
+	}
+	wg.Wait()
+	// The closed graph is gone, and the other one still has its own entry.
+	require.Nil(t, prepared(first))
+	require.NotNil(t, prepared(second))
+	store.IterValues(func(b *preparedBody) bool {
+		require.Same(t, second.h.operationProcessor.caches.PreparedBodies, b.cache)
+		return false
+	})
+}
+
+func TestSplitBodyAgreesWithTheDecoder(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	pick := func(values ...string) string { return values[random.IntN(len(values))] }
+	accepted := 0
+	for range 200_000 {
+		var b strings.Builder
+		b.WriteString(pick("", "", "", " ") + pick("{", "{", "{", "{", "{", "{", "[", ""))
+		for i := range random.IntN(4) {
+			if i > 0 {
+				b.WriteString(pick(",", ",", ",", ",", ",", " , ", "", ",,"))
+			}
+			b.WriteString(pick(`"query"`, `"query"`, `"query"`, `"operationName"`, `"variables"`, `"variables"`, `"Query"`, `"\u0071uery"`, `"variableſ"`, `"extensions"`, `"other"`, `query`))
+			b.WriteString(pick(":", ":", ":", ":", ":", " : ", "", "::"))
+			b.WriteString(pick(`"{ a }"`, `"{ a }"`, `"{ a(b: \"}\") }"`, `"\\"`, `"\\\""`, `"\q"`, `"open`, `null`, `{}`, `{"a":1}`, `{"a":"}"}`, `{"a":{"b":"\\"}}`, `{"a":]}`, `{"a":01}`, `{`, `[]`, `1`, `true`))
+		}
+		b.WriteString(pick("}", "}", "}", "}", "}", "}", "} ", "}}", "", "}x"))
+		body := b.String()
+		query, name, variables, ok := splitBody([]byte(body))
+		if !ok {
+			continue
+		}
+		stringOrNull := func(raw []byte) (value string, valid bool) {
+			return value, raw == nil || json.Unmarshal(raw, &value) == nil
+		}
+		want := GraphQLRequest{Variables: variables}
+		var validQuery, validName bool
+		want.Query, validQuery = stringOrNull(query)
+		want.OperationName, validName = stringOrNull(name)
+		var got GraphQLRequest
+		err := json.Unmarshal([]byte(body), &got)
+		require.Equal(t, validQuery && validName && (variables == nil || json.Valid(variables)), err == nil, body)
+		if err == nil {
+			accepted++
+			require.Equal(t, want, got, body)
+		}
+	}
+	require.Greater(t, accepted, 1000)
 }
 
 func TestPreparedBodyOwnership(t *testing.T) {
 	h := preparedHandler(t, preparedSchema)
-	h.preparedBodies = h.preparedBodies[:1]
+	stored := func() (bodies []*preparedBody) {
+		h.operationProcessor.caches.PreparedBodies.store.IterValues(func(b *preparedBody) bool {
+			bodies = append(bodies, b)
+			return false
+		})
+		return bodies
+	}
 	body := []byte(mediumProduct)
 	run := func() {
 		t.Helper()
@@ -116,36 +235,27 @@ func TestPreparedBodyOwnership(t *testing.T) {
 		h.operationProcessor.caches.Wait()
 	}
 	run()
-	slot := &h.preparedBodies[0]
-	require.Nil(t, slot.entry.Load())
-	require.Equal(t, xxhash.Sum64String(strings.SplitN(mediumProduct, `,"variables":`, 2)[0]), slot.candidate.Load())
+	require.Empty(t, stored())
 	run()
-	held := slot.entry.Load()
-	require.NotNil(t, held)
+	require.Len(t, stored(), 1)
+	held := stored()[0]
 	clear(body)
-	require.Equal(t, mediumProduct, held.body)
-	require.Equal(t, "Details", held.operationName)
-	require.Equal(t, `{"id":"234","count":20,"reviews":true}`, held.variables)
 	var want GraphQLRequest
 	require.NoError(t, json.Unmarshal([]byte(mediumProduct), &want))
+	rawQuery, err := json.Marshal(want.Query)
+	require.NoError(t, err)
+	require.Equal(t, bodyFields{query: string(rawQuery), operationName: `"Details"`, variables: '{'}, held.raw)
+	require.Equal(t, "Details", held.operationName)
+	require.Equal(t, `{"id":"234","count":20,"reviews":true}`, held.variables)
 	require.Equal(t, want.Query, held.query)
 
-	body = []byte(smallProduct)
-	run()
-	require.Same(t, held, slot.entry.Load())
-	run()
-	require.Equal(t, smallProduct, slot.entry.Load().body)
-	require.Same(t, slot, slot.envelope.Load())
-
-	// Unsupported layouts can be cached exactly, without publishing an envelope.
-	slot.envelope.Store(nil)
+	// Unknown fields are never cached.
 	body = []byte(strings.TrimSuffix(smallProduct, "}") + `,"extra":{}}`)
 	run()
 	run()
-	require.Equal(t, string(body), slot.entry.Load().body)
-	require.Nil(t, slot.envelope.Load())
+	require.Equal(t, []*preparedBody{held}, stored())
 
-	// A reader can finish after replacement. Mutating both representations
+	// A reader can finish after eviction. Mutating both representations
 	// of its variables must leave the next reader's input untouched.
 	s := &handlerScope{h: h, r: httptest.NewRequest(http.MethodPost, "/", nil),
 		requestContext: &requestContext{operation: &operationContext{}}}
@@ -225,7 +335,7 @@ func newReplayServer(t *testing.T, schema string, cached bool) *replayServer {
 func newReplayServerFor(t *testing.T, h *PreHandler, cached bool) *replayServer {
 	t.Helper()
 	if !cached {
-		h.preparedBodies = nil
+		h.operationProcessor.caches.PreparedBodies = nil
 	}
 	h.traceExportVariables = true
 	h.operationContentAttributes = true
@@ -235,7 +345,7 @@ func newReplayServerFor(t *testing.T, h *PreHandler, cached bool) *replayServer 
 	h.maxUploadFiles, h.maxUploadFileSize = 1, 1024
 	h.computeOperationSha256 = true
 	p := h.operationProcessor
-	p.caches.OperationHash = newPreparedTestCache[string](t)
+	p.caches.OperationHash = newPreparedTestCache[string]()
 	p.operationCache.operationHashCache = p.caches.OperationHash
 	store := operationmanifest.NewStore(h.log)
 	client, err := persistedoperation.NewClient(&persistedoperation.Options{PQLStore: store})
@@ -382,7 +492,7 @@ func TestPreparedBodySafelist(t *testing.T) {
 		require.Equal(t, id, got.operation.PersistedID)
 	}
 	s := handlerScope{h: server.h, r: in.request(t), body: []byte(in.body)}
-	entry, _, _ := s.lookupPreparedBody()
+	entry := s.lookupPreparedBody().body
 	require.Nil(t, entry)
 	server.store.Load(&operationmanifest.Manifest{Version: 1, Revision: "revoked"})
 	require.Equal(t, "PersistedQueryNotFound", server.replay(t, in).err)
@@ -424,21 +534,24 @@ func TestPreparedBodyReplay(t *testing.T) {
 			require.Equal(t, "web", got.header.Get("X-Client"))
 		}
 		s := handlerScope{h: cached.h, r: input.request(t), body: []byte(body)}
-		entry, _, raw := s.lookupPreparedBody()
+		lookup := s.lookupPreparedBody()
+		entry, raw := lookup.body, lookup.variables
+		if strings.Contains(body, "extensions") || strings.Contains(body, "QUERY") {
+			require.Nil(t, entry)
+			continue
+		}
 		var req GraphQLRequest
 		require.NoError(t, json.Unmarshal([]byte(body), &req))
-		if req.Extensions != nil {
-			require.Nil(t, entry)
-		} else {
-			require.NotNil(t, entry)
-			if raw == nil {
-				require.Equal(t, body, entry.body)
-			} else {
-				require.Equal(t, req.Query, entry.query)
-				require.Equal(t, req.OperationName, entry.operationName)
-				require.Equal(t, []byte(req.Variables), raw)
-			}
+		if len(req.Variables) == 0 || string(req.Variables) == "null" {
+			req.Variables = json.RawMessage("{}")
 		}
+		require.NotNil(t, entry)
+		require.Equal(t, req.Query, entry.query)
+		require.Equal(t, req.OperationName, entry.operationName)
+		if raw == nil {
+			raw = []byte(entry.variables)
+		}
+		require.Equal(t, string(req.Variables), string(raw))
 	}
 
 	for i := range 48 {
@@ -497,7 +610,7 @@ func TestPreparedBodyReplay(t *testing.T) {
 		require.Empty(t, compare(input).err)
 	}
 	s := handlerScope{h: cached.h, r: input.request(t), body: []byte(input.body)}
-	entry, _, _ := s.lookupPreparedBody()
+	entry := s.lookupPreparedBody().body
 	require.NotNil(t, entry)
 	cached, reference = newReplayServer(t, "type Query { other: String }", true), newReplayServer(t, "type Query { other: String }", false)
 	for range 3 {
@@ -505,7 +618,7 @@ func TestPreparedBodyReplay(t *testing.T) {
 		require.Equal(t, `Cannot query field "product" on type "Query".`, got.err)
 	}
 	s.h = cached.h
-	entry, _, _ = s.lookupPreparedBody()
+	entry = s.lookupPreparedBody().body
 	require.Nil(t, entry)
 }
 
@@ -517,7 +630,7 @@ func TestPreparedBodyConcurrentReplay(t *testing.T) {
 		require.Equal(t, reference.replay(t, in), cached.replay(t, in))
 	}
 	s := handlerScope{h: cached.h, r: in.request(t), body: []byte(in.body)}
-	shared, _, _ := s.lookupPreparedBody()
+	shared := s.lookupPreparedBody().body
 	require.NotNil(t, shared)
 	// Warm each variables entry so concurrent lookups have deterministic hit flags.
 	for id := 235; id <= 237; id++ {
@@ -540,7 +653,7 @@ func TestPreparedBodyConcurrentReplay(t *testing.T) {
 			require.Equal(t, in.flag, got.header.Get("X-Feature-Flag"))
 			require.Equal(t, `{"id":"`+id+`","count":20,"reviews":true}`, got.operation.Variables)
 			scope := handlerScope{h: cached.h, r: s.r, body: []byte(in.body)}
-			entry, _, _ := scope.lookupPreparedBody()
+			entry := scope.lookupPreparedBody().body
 			require.Same(t, shared, entry)
 		})
 	}
@@ -564,7 +677,7 @@ func TestPreparedBodyRejectedPlan(t *testing.T) {
 		require.Equal(t, "the router received a query with the @defer directive but the client does not accept multipart/mixed HTTP responses. To enable @defer support, add the HTTP header 'Accept: multipart/mixed'", got.err)
 	}
 	s := handlerScope{h: server.h, r: in.request(t), body: []byte(in.body)}
-	entry, _, _ := s.lookupPreparedBody()
+	entry := s.lookupPreparedBody().body
 	require.Nil(t, entry)
 }
 
@@ -584,10 +697,9 @@ func TestPreparedBodyChangingVariables(t *testing.T) {
 	require.Empty(t, compare(first).err)
 	require.Empty(t, compare(second).err)
 	s := handlerScope{h: cached.h, r: httptest.NewRequest(http.MethodPost, "/", nil), body: []byte(first)}
-	entry, slot, raw := s.lookupPreparedBody()
+	lookup := s.lookupPreparedBody()
+	entry, raw := lookup.body, lookup.variables
 	require.NotNil(t, entry)
-	require.Nil(t, slot)
-	require.Equal(t, second, entry.body)
 	require.Equal(t, "Second", entry.operationName)
 	require.Equal(t, `{"id":2}`, entry.variables)
 	require.Equal(t, `{"id":1}`, string(raw))
@@ -606,9 +718,9 @@ func TestPreparedBodyChangingVariables(t *testing.T) {
 	} {
 		body := prefix + vars + "}"
 		s.body = []byte(body)
-		hit, slot, raw := s.lookupPreparedBody()
+		lookup := s.lookupPreparedBody()
+		hit, raw := lookup.body, lookup.variables
 		require.Same(t, entry, hit)
-		require.Nil(t, slot)
 		require.Equal(t, vars, string(raw))
 		got := compare(body)
 		require.Empty(t, got.err)
@@ -634,61 +746,6 @@ func TestPreparedBodyChangingVariables(t *testing.T) {
 	got := compare(prefix + `{},"operationName":"First"}`)
 	require.Empty(t, got.err)
 	require.Equal(t, "First", got.operation.Name)
-}
-
-func TestPreparedBodyRejectsUnrelatedSuffixes(t *testing.T) {
-	const prefix = `{"query":"{ __typename }","variables":`
-	for _, tc := range []struct{ stored, incoming string }{
-		{prefix + `{}}`, prefix + `{"id":1},"extensions":{}}`},
-		{prefix + `{}}`, prefix + `{"id":1}]`},
-		{prefix + `{}}`, prefix + `{"id":1} }`},
-		{prefix + `{}}`, prefix + ` {"id":1}}`},
-		{prefix + `{}}`, prefix + `{"id":01}}`},
-		{prefix + `{}}`, prefix + `{`},
-		{prefix + `{}}`, `{"query":"{ otherField }","variables":{}}`},
-		{prefix + `{},"operationName":"Name"}`, prefix + `{}}`},
-		{`{"query":"{ __typename }","unused":{}}`, `{"query":"{ __typename }","unused":{"x":2}}`},
-		{`{"query":"{ __typename }","other":{"n":0,"variables":{}}}`, `{"query":"{ __typename }","other":{"n":0,"variables":{"id":2}}}`},
-	} {
-		h := &PreHandler{preparedBodies: make([]preparedBodySlot, 1)}
-		slot := &h.preparedBodies[0]
-		slot.entry.Store(&preparedBody{body: tc.stored, variables: "{}"})
-		slot.envelope.Store(slot)
-		s := handlerScope{h: h, r: httptest.NewRequest(http.MethodPost, "/", nil), body: []byte(tc.incoming)}
-		entry, _, raw := s.lookupPreparedBody()
-		require.Nil(t, entry, "%q and %q", tc.stored, tc.incoming)
-		require.Nil(t, raw)
-	}
-}
-
-func TestPreparedEnvelopeAfterSlotReplacement(t *testing.T) {
-	h := preparedHandler(t, preparedSchema)
-	s := handlerScope{h: h, r: httptest.NewRequest(http.MethodPost, "/", nil), body: []byte(smallProduct)}
-	group, key, _ := s.envelopeSlot()
-	require.Equal(t, xxhash.Sum64String(`{"operationName":"Product","query":"query Product($id: ID!) { product(id: $id) { id name price } }"`), key)
-	require.Same(t, &h.preparedBodies[key%512], group)
-	slot := &h.preparedBodies[xxhash.Sum64(s.body)%512]
-	require.NotSame(t, group, slot)
-	held := &preparedBody{body: smallProduct, variables: `{"id":"234"}`}
-	slot.entry.Store(held)
-	group.envelope.Store(slot)
-	s.body = []byte(strings.Replace(smallProduct, "234", "235", 1))
-	entry, target, variables := s.lookupPreparedBody()
-	require.Same(t, held, entry)
-	require.Nil(t, target)
-	require.Equal(t, `{"id":"235"}`, string(variables))
-	slot.entry.Store(&preparedBody{body: strings.Replace(smallProduct, "Product", "Another", 1), variables: held.variables})
-	entry, target, raw := s.lookupPreparedBody()
-	require.Nil(t, entry)
-	require.Nil(t, target)
-	require.Nil(t, raw)
-	require.Equal(t, key, group.candidate.Load())
-	entry, target, raw = s.lookupPreparedBody()
-	require.Nil(t, entry)
-	require.Same(t, &h.preparedBodies[xxhash.Sum64(s.body)%512], target)
-	require.Nil(t, raw)
-	require.Equal(t, smallProduct, held.body)
-	require.Equal(t, `{"id":"235"}`, string(variables))
 }
 
 func TestPreparedBodyWithVariablesBrokenByAModule(t *testing.T) {

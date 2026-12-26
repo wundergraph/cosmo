@@ -29,7 +29,7 @@ func TestUsageBatchWire(t *testing.T) {
 			graph, err := graphqlmetrics.NewGraphQLMetricsExporter(zap.NewNop(), client, "", settings)
 			require.NoError(t, err)
 			m := routerMetrics{routerConfigVersion: "one"}
-			planner, cache := newUsagePlanner(t)
+			planner, _ := newUsagePlanner(t)
 			type request struct {
 				ctx    *operationContext
 				status int
@@ -48,9 +48,6 @@ func TestUsageBatchWire(t *testing.T) {
 								variables: astjson.MustParse(`{"id":"7"}`), clientInfo: client,
 							}
 							require.NoError(t, planner.plan(ctx, PlanOptions{TrackSchemaUsageInfo: true}))
-							if !ctx.planCacheHit {
-								cache.Wait()
-							}
 							plan := ctx.preparedPlan
 							ctx.preparedPlan = nil
 							fresh := m.usageRecord(ctx, status, status != 200)

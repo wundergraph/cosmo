@@ -3,7 +3,6 @@ package metric
 import (
 	"context"
 	"errors"
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/wundergraph/cosmo/router/pkg/otel"
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
@@ -22,15 +21,26 @@ const (
 	operationCacheCostMaxMetric  = operationCacheMetricBaseName + "cost.max"
 )
 
+// CacheCounters are the totals of a cache since it was created.
+type CacheCounters interface {
+	Hits() uint64
+	Misses() uint64
+	KeysAdded() uint64
+	KeysUpdated() uint64
+	KeysEvicted() uint64
+	CostAdded() uint64
+	CostEvicted() uint64
+}
+
 // CacheMetricInfo is a struct that aggregates information to provide metrics for a single cache implementation.
 type CacheMetricInfo struct {
 	cacheType string
 	maxCost   int64
-	metrics   *ristretto.Metrics
+	metrics   CacheCounters
 }
 
 // NewCacheMetricInfo creates a new CacheMetricInfo instance.
-func NewCacheMetricInfo(cacheType string, maxCost int64, cacheMetrics *ristretto.Metrics) CacheMetricInfo {
+func NewCacheMetricInfo(cacheType string, maxCost int64, cacheMetrics CacheCounters) CacheMetricInfo {
 	return CacheMetricInfo{
 		cacheType: cacheType,
 		maxCost:   maxCost,
@@ -139,7 +149,7 @@ func (c *CacheMetrics) RegisterObservers(
 	return nil
 }
 
-func (c *CacheMetrics) observeForCacheType(o otelmetric.Observer, config *providerMetrics, cacheType string, metrics *ristretto.Metrics, maxCost int64) {
+func (c *CacheMetrics) observeForCacheType(o otelmetric.Observer, config *providerMetrics, cacheType string, metrics CacheCounters, maxCost int64) {
 	if metrics == nil {
 		return
 	}

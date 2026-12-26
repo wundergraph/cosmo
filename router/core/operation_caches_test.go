@@ -4,9 +4,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 )
 
 func TestOperationCaches(t *testing.T) {
@@ -57,8 +57,6 @@ func newTestOperationCaches(t *testing.T) *OperationCaches {
 	t.Helper()
 
 	caches := NewOperationCaches()
-	var err error
-	caches.Validation, err = ristretto.NewCache(&ristretto.Config[uint64, bool]{NumCounters: 100, MaxCost: 10, BufferItems: 64})
-	require.NoError(t, err)
+	caches.Validation = sievecache.New(sievecache.Config[bool]{MaxCost: 10})
 	return caches
 }

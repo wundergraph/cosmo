@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/astjson"
@@ -19,6 +18,7 @@ import (
 
 	metrics "github.com/wundergraph/cosmo/router/gen/proto/wg/cosmo/graphqlmetrics/v1"
 	"github.com/wundergraph/cosmo/router/internal/graphqlmetrics"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 )
 
 func TestOperationPlannerTracksSchemaUsage(t *testing.T) {
@@ -54,8 +54,7 @@ func TestOperationPlannerTracksSchemaUsage(t *testing.T) {
 				name = tc.name + ", plan of a traced request"
 			}
 			t.Run(name, func(t *testing.T) {
-				planCache, err := ristretto.NewCache(&ristretto.Config[uint64, *planWithMetaData]{MaxCost: 1, NumCounters: 10, BufferItems: 64})
-				require.NoError(t, err)
+				planCache := sievecache.New(sievecache.Config[*planWithMetaData]{MaxCost: 1})
 				defer planCache.Close()
 				planner := NewOperationPlanner(&Executor{
 					RouterSchema:        &schema,
@@ -80,7 +79,7 @@ func TestOperationPlannerTracksSchemaUsage(t *testing.T) {
 
 const usageQuery = "query Lookup($id: ID) { user(id: $id) { id name } }"
 
-func newUsagePlanner(t testing.TB) (*OperationPlanner, *ristretto.Cache[uint64, *planWithMetaData]) {
+func newUsagePlanner(t testing.TB) (*OperationPlanner, *sievecache.Cache[*planWithMetaData]) {
 	t.Helper()
 	const sdl = `
 		type Query { user(id: ID, filter: Filter): User }
@@ -118,10 +117,7 @@ func newUsagePlanner(t testing.TB) (*OperationPlanner, *ristretto.Cache[uint64, 
 			}},
 		},
 	}
-	cache, err := ristretto.NewCache(&ristretto.Config[uint64, *planWithMetaData]{
-		NumCounters: 1000, MaxCost: 128, BufferItems: 64, IgnoreInternalCost: true,
-	})
-	require.NoError(t, err)
+	cache := sievecache.New(sievecache.Config[*planWithMetaData]{MaxCost: 128})
 	t.Cleanup(cache.Close)
 	return NewOperationPlanner(executor, cache, nil, nil), cache
 }
@@ -129,7 +125,7 @@ func newUsagePlanner(t testing.TB) (*OperationPlanner, *ristretto.Cache[uint64, 
 // Each iteration records one cache hit. Alternate variables and clients,
 // aggregating a full batch at the same cadence as the exporter.
 func BenchmarkSchemaUsageRequest(b *testing.B) {
-	planner, cache := newUsagePlanner(b)
+	planner, _ := newUsagePlanner(b)
 	vars := []*astjson.Value{astjson.MustParse(`{"id":"7"}`), astjson.MustParse(`{"id":null}`)}
 	clients := make([]*metrics.ClientInfo, 64)
 	for i := range clients {
@@ -141,7 +137,6 @@ func BenchmarkSchemaUsageRequest(b *testing.B) {
 	options := PlanOptions{TrackSchemaUsageInfo: true}
 	first := &operationContext{content: usageQuery, name: op.Name, internalHash: 17, variables: vars[0]}
 	require.NoError(b, planner.plan(first, options))
-	cache.Wait()
 
 	batch := make([]*metrics.SchemaUsageInfo, 1024)
 	record := func(i int) {
@@ -174,7 +169,7 @@ func BenchmarkSchemaUsageRequest(b *testing.B) {
 }
 
 func TestPreparedSchemaUsage(t *testing.T) {
-	planner, cache := newUsagePlanner(t)
+	planner, _ := newUsagePlanner(t)
 	planRequest := func(name, json string, trace bool) *operationContext {
 		ctx := &operationContext{
 			name: "Lookup", content: usageQuery, internalHash: 1,
@@ -187,7 +182,6 @@ func TestPreparedSchemaUsage(t *testing.T) {
 	}
 
 	first := planRequest("userID", `{"userID":null}`, false)
-	cache.Wait()
 	require.NotNil(t, first.preparedPlan.staticUsage)
 	require.Len(t, first.GetTypeFieldUsageInfoMetrics(), 3)
 	require.Len(t, first.argumentUsageInfo, 2)
@@ -230,11 +224,10 @@ func TestSchemaUsageOfAPlannerWithoutTracking(t *testing.T) {
 }
 
 func TestPlanFieldMetricsSharedAcrossRequests(t *testing.T) {
-	planner, cache := newUsagePlanner(t)
+	planner, _ := newUsagePlanner(t)
 	first := &operationContext{name: "Lookup", content: usageQuery, internalHash: 1}
 	options := PlanOptions{TrackSchemaUsageInfo: true}
 	require.NoError(t, planner.plan(first, options))
-	cache.Wait()
 	fields := first.GetTypeFieldUsageInfoMetrics()
 	require.Len(t, fields, 3)
 	require.Equal(t, []string{"user", "name"}, fields[2].Path)

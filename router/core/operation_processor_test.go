@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/dgraph-io/ristretto/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/asttransform"
@@ -713,20 +713,14 @@ func TestSkipIncludeVariableNamesStableAfterKitReuse(t *testing.T) {
 // newValidationCacheProcessor builds an OperationProcessor whose operations are
 // validated against clientSchemaSDL and whose validation results are stored in
 // the returned cache, so cache behaviour can be asserted directly.
-func newValidationCacheProcessor(t *testing.T, clientSchemaSDL string) (*OperationProcessor, *ristretto.Cache[uint64, bool]) {
+func newValidationCacheProcessor(t *testing.T, clientSchemaSDL string) (*OperationProcessor, *sievecache.Cache[bool]) {
 	t.Helper()
 
 	clientSchema, report := astparser.ParseGraphqlDocumentString(clientSchemaSDL)
 	require.False(t, report.HasErrors(), "failed to parse client schema")
 	require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&clientSchema))
 
-	validationCache, err := ristretto.NewCache[uint64, bool](&ristretto.Config[uint64, bool]{
-		MaxCost:            1024,
-		NumCounters:        1024 * 10,
-		IgnoreInternalCost: true,
-		BufferItems:        64,
-	})
-	require.NoError(t, err)
+	validationCache := sievecache.New(sievecache.Config[bool]{MaxCost: 1024})
 	caches := NewOperationCaches()
 	caches.Validation = validationCache
 
@@ -778,13 +772,11 @@ func TestOperationProcessorValidationCache(t *testing.T) {
 	const clientSchemaSDL = `type Query { hello(name: String!): String greet(name: String!): String }`
 
 	t.Run("valid operation is cached as valid", func(t *testing.T) {
-		p, cache := newValidationCacheProcessor(t, clientSchemaSDL)
+		p, _ := newValidationCacheProcessor(t, clientSchemaSDL)
 
 		cacheHit, err := validateOperationBody(t, p, `{"query":"{ hello(name: \"world\") }"}`)
 		require.NoError(t, err)
 		require.False(t, cacheHit, "first validation of an operation must be a cache miss")
-
-		cache.Wait()
 
 		cacheHit, err = validateOperationBody(t, p, `{"query":"{ hello(name: \"world\") }"}`)
 		require.NoError(t, err)
@@ -792,15 +784,13 @@ func TestOperationProcessorValidationCache(t *testing.T) {
 	})
 
 	t.Run("invalid operation is cached as invalid", func(t *testing.T) {
-		p, cache := newValidationCacheProcessor(t, clientSchemaSDL)
+		p, _ := newValidationCacheProcessor(t, clientSchemaSDL)
 
 		// Unquoted enum literal for a String argument: rejected by schema validation.
 		cacheHit, err := validateOperationBody(t, p, `{"query":"{ hello(name: nope) }"}`)
 		require.Error(t, err)
 		require.False(t, cacheHit)
 		require.EqualError(t, err, "String cannot represent a non string value: nope")
-
-		cache.Wait()
 
 		cacheHit, err = validateOperationBody(t, p, `{"query":"{ hello(name: nope) }"}`)
 		require.Error(t, err, "an invalid operation must stay invalid on a cache hit")
@@ -809,15 +799,13 @@ func TestOperationProcessorValidationCache(t *testing.T) {
 	})
 
 	t.Run("cache key is independent of variable values", func(t *testing.T) {
-		p, cache := newValidationCacheProcessor(t, clientSchemaSDL)
+		p, _ := newValidationCacheProcessor(t, clientSchemaSDL)
 
 		const query = `query Q($n: String!) { hello(name: $n) }`
 
 		cacheHit, err := validateOperationBody(t, p, `{"query":"`+query+`","variables":{"n":"a"}}`)
 		require.NoError(t, err)
 		require.False(t, cacheHit)
-
-		cache.Wait()
 
 		// Same operation, different variable value: validity does not depend on the
 		// value, so this must hit the cache populated by the previous request.
@@ -827,13 +815,11 @@ func TestOperationProcessorValidationCache(t *testing.T) {
 	})
 
 	t.Run("distinct operations get distinct cache entries", func(t *testing.T) {
-		p, cache := newValidationCacheProcessor(t, clientSchemaSDL)
+		p, _ := newValidationCacheProcessor(t, clientSchemaSDL)
 
 		cacheHit, err := validateOperationBody(t, p, `{"query":"{ hello(name: \"a\") }"}`)
 		require.NoError(t, err)
 		require.False(t, cacheHit)
-
-		cache.Wait()
 
 		// A different field is a different operation and must not reuse the entry above.
 		cacheHit, err = validateOperationBody(t, p, `{"query":"{ greet(name: \"a\") }"}`)
@@ -1053,15 +1039,9 @@ func TestOperationProcessorDeferValidation(t *testing.T) {
 	}
 }
 
-func newTestRistrettoCache[V any](t testing.TB) *ristretto.Cache[uint64, V] {
+func newTestSieveCache[V any](t testing.TB) *sievecache.Cache[V] {
 	t.Helper()
-	cache, err := ristretto.NewCache[uint64, V](&ristretto.Config[uint64, V]{
-		MaxCost:            1024,
-		NumCounters:        1024 * 10,
-		IgnoreInternalCost: true,
-		BufferItems:        64,
-	})
-	require.NoError(t, err)
+	cache := sievecache.New(sievecache.Config[V]{MaxCost: 1024})
 	return cache
 }
 
@@ -1092,9 +1072,9 @@ func TestOperationProcessorParserLimitsOnCachedNormalizedOperation(t *testing.T)
 		require.NoError(t, asttransform.MergeDefinitionWithBaseSchema(&clientSchema))
 
 		caches := NewOperationCaches()
-		caches.Normalization = newTestRistrettoCache[NormalizationCacheEntry](t)
-		caches.VariablesNormalization = newTestRistrettoCache[VariablesNormalizationCacheEntry](t)
-		caches.RemapVariables = newTestRistrettoCache[RemapVariablesCacheEntry](t)
+		caches.Normalization = newTestSieveCache[NormalizationCacheEntry](t)
+		caches.VariablesNormalization = newTestSieveCache[VariablesNormalizationCacheEntry](t)
+		caches.RemapVariables = newTestSieveCache[RemapVariablesCacheEntry](t)
 
 		processor := newTestOperationProcessor(t, OperationProcessorOptions{
 			Executor:                &Executor{ClientSchema: &clientSchema},

@@ -46,7 +46,7 @@ func (c *usageBatchCapture) PublishAggregatedGraphQLMetrics(_ context.Context, r
 // All values of @skip and @include variables share one plan and one operation hash.
 func TestSchemaUsageCountsOnlyTheFieldsThatTheConditionsOfEachRequestSelect(t *testing.T) {
 	const query = "query Lookup($id: ID, $withName: Boolean!, $withoutID: Boolean!) { user(id: $id) { id @skip(if: $withoutID) name @include(if: $withName) } }"
-	planner, cache := newUsagePlanner(t)
+	planner, _ := newUsagePlanner(t)
 	planner.executor.PlanConfig.EnableConditionalPlanning = true
 
 	// Export all requests in one batch, when the exporters shut down.
@@ -74,7 +74,6 @@ func TestSchemaUsageCountsOnlyTheFieldsThatTheConditionsOfEachRequestSelect(t *t
 			clientInfo: &ClientInfo{Name: "web", Version: "1"}, variables: astjson.MustParse(variables),
 		}
 		require.NoError(t, planner.plan(ctx, PlanOptions{TrackSchemaUsageInfo: true}))
-		cache.Wait()
 		require.NoError(t, evaluatePlanConditions(ctx))
 		if i == 0 {
 			plan = ctx.preparedPlan

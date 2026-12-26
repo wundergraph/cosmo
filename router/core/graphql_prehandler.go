@@ -93,7 +93,6 @@ type PreHandler struct {
 	executor                               *Executor
 	metrics                                RouterMetrics
 	operationProcessor                     *OperationProcessor
-	preparedBodies                         []preparedBodySlot
 	planner                                *OperationPlanner
 	accessController                       *AccessController
 	operationBlocker                       *OperationBlocker
@@ -206,7 +205,6 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 		executor:                           opts.Executor,
 		metrics:                            opts.Metrics,
 		operationProcessor:                 opts.OperationProcessor,
-		preparedBodies:                     newPreparedBodyCache(opts.OperationProcessor),
 		planner:                            opts.Planner,
 		accessController:                   opts.AccessController,
 		operationBlocker:                   opts.OperationBlocker,
@@ -643,20 +641,16 @@ func (s *handlerScope) handleOperation() error {
 
 	}()
 
-	prepared, slot, variables := s.lookupPreparedBody()
+	lookup := s.lookupPreparedBody()
+	prepared, variables := lookup.body, lookup.variables
 	if err := s.unmarshalOperation(operationKit, prepared, variables); err != nil {
 		return err
 	}
 
 	var pending *preparedBody
 	req := &operationKit.parsedOperation.Request
-	if slot != nil && req.Extensions == nil && !s.h.shouldFetchPersistedOperation(operationKit) {
-		pending = &preparedBody{
-			body:          string(s.body),
-			query:         req.Query,
-			operationName: req.OperationName,
-			variables:     string(req.Variables),
-		}
+	if lookup.admit && !s.h.shouldFetchPersistedOperation(operationKit) {
+		pending = newPreparedBody(lookup.fields, req)
 	}
 
 	if err := s.setOperationSha256(operationKit); err != nil {
@@ -729,15 +723,10 @@ func (s *handlerScope) handleOperation() error {
 		if p := pending.operation; p != nil && !p.finish(operationKit, s.h.disableVariablesRemapping) {
 			pending.operation = nil
 		}
-		if prepared != nil {
-			s.upgradePreparedBody(prepared, pending)
-			return nil
+		if prepared == nil {
+			pending.retryOperation = pending.operation == nil && !s.canAdmitOperation()
 		}
-		pending.retryOperation = pending.operation == nil && !s.canAdmitOperation()
-		slot.entry.Store(pending)
-		if group, _, raw := s.envelopeSlot(); group != nil && string(raw) == pending.variables {
-			group.envelope.Store(slot)
-		}
+		s.h.operationProcessor.caches.PreparedBodies.keep(lookup.key, pending)
 	}
 	return nil
 }

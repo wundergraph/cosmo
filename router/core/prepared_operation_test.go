@@ -15,6 +15,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/astjson"
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/config"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/resolve"
@@ -30,9 +31,10 @@ func TestPreparedOperationSeparatesDocumentAndSelectedName(t *testing.T) {
 		kit.parsedOperation.Request = GraphQLRequest{Query: query, OperationName: name}
 		return kit.normalizationCacheKey(nil)
 	}
-	buf := binary.LittleEndian.AppendUint64([]byte{executionModeFingerprint(true, false)}, uint64(len(query)))
+	withoutComment := strings.TrimSuffix(query, "#")
+	buf := binary.LittleEndian.AppendUint64([]byte{executionModeFingerprint(true, false)}, uint64(len(withoutComment)))
 	buf = binary.LittleEndian.AppendUint64(buf, 2)
-	require.Equal(t, xxhash.Sum64(append(buf, query+"BA"...)), key(query, "BA"))
+	require.Equal(t, xxhash.Sum64(append(buf, withoutComment+"BA"...)), key(query, "BA"))
 	require.NotEqual(t, key(query, "BA"), key(query+"B", "A"))
 
 	server := newReplayServer(t, preparedSchema, true)
@@ -49,7 +51,7 @@ func TestPreparedOperationSeparatesDocumentAndSelectedName(t *testing.T) {
 	require.NotEqual(t, second.operation.Hash, first.operation.Hash)
 	// The selected operation was second in the document but is now the only
 	// definition. A remap miss must still be able to print it.
-	server.h.operationProcessor.caches.RemapVariables.Clear()
+	clearCache(server.h.operationProcessor.caches.RemapVariables)
 	again := run(query, "BA")
 	require.True(t, again.operation.NormalizationCacheHit)
 	require.True(t, again.operation.VariablesNormalizationCacheHit)
@@ -73,7 +75,7 @@ func operationBody(query, vars string) string {
 func preparedFor(t *testing.T, h *PreHandler, in replayInput) *preparedOperation {
 	t.Helper()
 	s := handlerScope{h: h, r: in.request(t), body: []byte(in.body)}
-	entry, _, _ := s.lookupPreparedBody()
+	entry := s.lookupPreparedBody().body
 	require.NotNil(t, entry)
 	return entry.operation
 }
@@ -197,7 +199,8 @@ func TestPreparedOperationEligibility(t *testing.T) {
 
 func TestPreparedOperationMixedEviction(t *testing.T) {
 	cached, ordinary := newReplayServer(t, preparedSchema, true), newReplayServer(t, preparedSchema, false)
-	cached.h.preparedBodies = cached.h.preparedBodies[:1]
+	// Room for about two bodies.
+	cached.h.operationProcessor.caches.PreparedBodies = newPreparedBodyCache(sievecache.New(sievecache.Config[*preparedBody]{MaxCost: 4096}))
 	var inputs []replayInput
 	for i, field := range []string{"id", "price", "name", "description"} {
 		for id := range 4 {
@@ -259,7 +262,8 @@ func TestPreparedOperationDecodesChangingInputsOnce(t *testing.T) {
 	require.NotNil(t, p)
 	in.body = operationBody(stockQuery, `{"id":"two"}`)
 	s := handlerScope{h: h, r: in.request(t), body: []byte(in.body), requestContext: &requestContext{operation: &operationContext{}}}
-	entry, _, raw := s.lookupPreparedBody()
+	lookup := s.lookupPreparedBody()
+	entry, raw := lookup.body, lookup.variables
 	func() {
 		kit := NewOperationKit(h.operationProcessor)
 		defer kit.Free()

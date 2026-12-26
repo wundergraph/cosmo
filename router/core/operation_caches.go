@@ -6,6 +6,7 @@ import (
 
 	"github.com/dgraph-io/ristretto/v2"
 
+	"github.com/wundergraph/cosmo/router/internal/sievecache"
 	"github.com/wundergraph/cosmo/router/pkg/slowplancache"
 )
 
@@ -14,15 +15,16 @@ import (
 // mux holds one reference until it shuts down, every operation holds one while
 // it is prepared, and whoever releases the last one closes them.
 type OperationCaches struct {
-	Plan                   *ristretto.Cache[uint64, *planWithMetaData]
+	Plan                   *sievecache.Cache[*planWithMetaData]
 	PlanFallback           *slowplancache.Cache[*planWithMetaData]
 	PersistedOperation     *ristretto.Cache[uint64, NormalizationCacheEntry]
-	Normalization          *ristretto.Cache[uint64, NormalizationCacheEntry]
-	VariablesNormalization *ristretto.Cache[uint64, VariablesNormalizationCacheEntry]
-	RemapVariables         *ristretto.Cache[uint64, RemapVariablesCacheEntry]
-	ComplexityCalculation  *ristretto.Cache[uint64, ComplexityCacheEntry]
-	Validation             *ristretto.Cache[uint64, bool]
-	OperationHash          *ristretto.Cache[uint64, string]
+	Normalization          *sievecache.Cache[NormalizationCacheEntry]
+	VariablesNormalization *sievecache.Cache[VariablesNormalizationCacheEntry]
+	RemapVariables         *sievecache.Cache[RemapVariablesCacheEntry]
+	ComplexityCalculation  *sievecache.Cache[ComplexityCacheEntry]
+	Validation             *sievecache.Cache[bool]
+	OperationHash          *sievecache.Cache[string]
+	PreparedBodies         *preparedBodyCache
 
 	refs   atomic.Int64
 	closed chan struct{} // closed once the caches have been closed
@@ -65,14 +67,7 @@ func (c *OperationCaches) Wait() {
 	release := c.Acquire()
 	defer release()
 
-	c.Plan.Wait()
 	c.PersistedOperation.Wait()
-	c.Normalization.Wait()
-	c.VariablesNormalization.Wait()
-	c.RemapVariables.Wait()
-	c.ComplexityCalculation.Wait()
-	c.Validation.Wait()
-	c.OperationHash.Wait()
 }
 
 // Close releases the reference the caches were created with. It must be called
@@ -92,6 +87,7 @@ func (c *OperationCaches) closeAll() {
 	c.ComplexityCalculation.Close()
 	c.Validation.Close()
 	c.OperationHash.Close()
+	c.PreparedBodies.Close()
 }
 
 // buildOperationCaches creates the caches that the configuration of srv enables.
@@ -115,33 +111,22 @@ func buildOperationCaches(srv *graphServer) (_ *OperationCaches, computeSha256 b
 
 	if srv.engineExecutionConfiguration.ExecutionPlanCacheSize > 0 || srv.engineExecutionConfiguration.ExecutionPlanCache.MaxBytes > 0 {
 		maxCost := srv.engineExecutionConfiguration.ExecutionPlanCacheSize
-		numCounters := srv.engineExecutionConfiguration.ExecutionPlanCacheSize * 10
 		if srv.engineExecutionConfiguration.ExecutionPlanCache.MaxBytes > 0 {
 			maxCost = srv.engineExecutionConfiguration.ExecutionPlanCache.MaxBytes
-			// Estimate entry capacity from the byte budget (~8 KiB/plan) so Ristretto's
-			// TinyLFU frequency sketch stays accurately sized without over-allocating.
-			estEntries := max(srv.engineExecutionConfiguration.ExecutionPlanCacheSize, maxCost/8192, 1024)
-			numCounters = min(estEntries*10, 10_000_000)
 		}
-		planCacheConfig := &ristretto.Config[uint64, *planWithMetaData]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            maxCost,
-			NumCounters:        numCounters,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
+		planCacheConfig := sievecache.Config[*planWithMetaData]{
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+			MaxCost: maxCost,
 		}
 		if srv.cacheWarmup != nil && srv.cacheWarmup.Enabled && srv.cacheWarmup.InMemoryFallback {
-			planCacheConfig.OnEvict = func(item *ristretto.Item[*planWithMetaData]) {
+			planCacheConfig.OnEvict = func(key uint64, plan *planWithMetaData) {
 				// This could be called before planFallback is set, but it's not a problem
 				// because there is a nil guard inside, as well as items should not really be evicted
 				// on startup
-				c.PlanFallback.Set(item.Key, item.Value, item.Value.planningDuration)
+				c.PlanFallback.Set(key, plan, plan.planningDuration)
 			}
 		}
-		c.Plan, err = ristretto.NewCache(planCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create planner cache: %w", err)
-		}
+		c.Plan = sievecache.New(planCacheConfig)
 	}
 
 	if srv.engineExecutionConfiguration.EnablePersistedOperationsCache || srv.automaticPersistedQueriesConfig.Enabled {
@@ -161,69 +146,40 @@ func buildOperationCaches(srv *graphServer) (_ *OperationCaches, computeSha256 b
 	}
 
 	if srv.engineExecutionConfiguration.EnableNormalizationCache && srv.engineExecutionConfiguration.NormalizationCacheSize > 0 {
-		normalizationCacheConfig := &ristretto.Config[uint64, NormalizationCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
+		normalizationCacheConfig := sievecache.Config[NormalizationCacheEntry]{
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+			MaxCost: srv.engineExecutionConfiguration.NormalizationCacheSize,
 		}
-		c.Normalization, err = ristretto.NewCache(normalizationCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create normalization cache: %w", err)
-		}
+		c.Normalization = sievecache.New(normalizationCacheConfig)
+		c.PreparedBodies = newPreparedBodyCache(srv.preparedBodies)
 
-		variablesNormalizationCacheConfig := &ristretto.Config[uint64, VariablesNormalizationCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
+		variablesNormalizationCacheConfig := sievecache.Config[VariablesNormalizationCacheEntry]{
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+			MaxCost: srv.engineExecutionConfiguration.NormalizationCacheSize,
 		}
-		c.VariablesNormalization, err = ristretto.NewCache(variablesNormalizationCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create variables normalization cache: %w", err)
-		}
+		c.VariablesNormalization = sievecache.New(variablesNormalizationCacheConfig)
 
-		remapVariablesCacheConfig := &ristretto.Config[uint64, RemapVariablesCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.NormalizationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.NormalizationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
+		remapVariablesCacheConfig := sievecache.Config[RemapVariablesCacheEntry]{
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+			MaxCost: srv.engineExecutionConfiguration.NormalizationCacheSize,
 		}
-		c.RemapVariables, err = ristretto.NewCache(remapVariablesCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create remap variables cache: %w", err)
-		}
+		c.RemapVariables = sievecache.New(remapVariablesCacheConfig)
 	}
 
 	if srv.engineExecutionConfiguration.EnableValidationCache && srv.engineExecutionConfiguration.ValidationCacheSize > 0 {
-		validationCacheConfig := &ristretto.Config[uint64, bool]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.engineExecutionConfiguration.ValidationCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.ValidationCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
+		validationCacheConfig := sievecache.Config[bool]{
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+			MaxCost: srv.engineExecutionConfiguration.ValidationCacheSize,
 		}
-		c.Validation, err = ristretto.NewCache(validationCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create validation cache: %w", err)
-		}
+		c.Validation = sievecache.New(validationCacheConfig)
 	}
 
 	if srv.securityConfiguration.ComplexityCalculationCache != nil && srv.securityConfiguration.ComplexityCalculationCache.Enabled && srv.securityConfiguration.ComplexityCalculationCache.CacheSize > 0 {
-		complexityCalculationCacheConfig := &ristretto.Config[uint64, ComplexityCacheEntry]{
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
-			MaxCost:            srv.securityConfiguration.ComplexityCalculationCache.CacheSize,
-			NumCounters:        srv.securityConfiguration.ComplexityCalculationCache.CacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
+		complexityCalculationCacheConfig := sievecache.Config[ComplexityCacheEntry]{
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+			MaxCost: srv.securityConfiguration.ComplexityCalculationCache.CacheSize,
 		}
-		c.ComplexityCalculation, err = ristretto.NewCache(complexityCalculationCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create query depth cache: %w", err)
-		}
+		c.ComplexityCalculation = sievecache.New(complexityCalculationCacheConfig)
 	}
 
 	// Currently, we only support custom attributes from the context for OTLP metrics
@@ -257,17 +213,11 @@ func buildOperationCaches(srv *graphServer) (_ *OperationCaches, computeSha256 b
 	}
 
 	if computeSha256 {
-		operationHashCacheConfig := &ristretto.Config[uint64, string]{
-			MaxCost:            srv.engineExecutionConfiguration.OperationHashCacheSize,
-			NumCounters:        srv.engineExecutionConfiguration.OperationHashCacheSize * 10,
-			IgnoreInternalCost: true,
-			BufferItems:        64,
-			Metrics:            srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
+		operationHashCacheConfig := sievecache.Config[string]{
+			MaxCost: srv.engineExecutionConfiguration.OperationHashCacheSize,
+			Metrics: srv.metricConfig.OpenTelemetry.GraphqlCache || srv.metricConfig.Prometheus.GraphqlCache,
 		}
-		c.OperationHash, err = ristretto.NewCache(operationHashCacheConfig)
-		if err != nil {
-			return nil, computeSha256, fmt.Errorf("failed to create operation hash cache: %w", err)
-		}
+		c.OperationHash = sievecache.New(operationHashCacheConfig)
 	}
 
 	return c, computeSha256, nil
