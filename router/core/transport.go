@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"time"
 
@@ -211,7 +213,7 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 		if key != routerWide {
 			fields = append(fields, zap.String("subgraph", key))
 		}
-		opts.Logger.Debug("Using standard HTTP transport for subgraph requests", fields...)
+		opts.Logger.Info("Using standard HTTP transport for subgraph requests", fields...)
 	}
 	if opts.EnableTraceClient {
 		logFallback(routerWide, s.traceClientSetting())
@@ -239,14 +241,19 @@ func (s *graphServer) directSubgraphTransports(opts *TransportOptions, subgraphL
 			logFallback(name, setting)
 			return
 		}
+		idleTimeout := base.IdleConnTimeout
+		if idleTimeout <= 0 {
+			idleTimeout = math.MaxInt64 // No limit, like in net/http.
+		}
 		pools[base] = httpclient.NewDirectHTTP1Transport(nil, httpclient.DirectHTTP1Config{
 			Dialer:                &net.Dialer{Timeout: settings.DialTimeout, KeepAlive: settings.KeepAliveProbeInterval},
-			IdleConnTimeout:       base.IdleConnTimeout,
+			IdleConnTimeout:       idleTimeout,
 			ResponseHeaderTimeout: base.ResponseHeaderTimeout,
 			MaxConnsPerHost:       base.MaxConnsPerHost,
 			MaxIdleConns:          base.MaxIdleConns,
 			MaxIdleConnsPerHost:   base.MaxIdleConnsPerHost,
 			Retry:                 retry,
+			Proxy:                 base.Proxy,
 			LocalhostFallback:     localhostFallback,
 			TLS:                   base.TLSClientConfig,
 			TLSHandshakeTimeout:   base.TLSHandshakeTimeout,
@@ -304,23 +311,18 @@ func (s *graphServer) traceClientSetting() string {
 }
 
 func (s *graphServer) directTransportBlocker(name string, base *http.Transport) string {
-	rule, configured := s.subgraphTransportRules[name]
-	setting := func(key string, overridden bool) string {
-		if name == "" || (configured && !overridden) {
-			return "traffic_shaping.all." + key
-		}
-		return "traffic_shaping.subgraphs." + name + "." + key
-	}
-
-	switch {
-	case base.Proxy != nil:
+	// Only the answer of the environment function is known to depend on nothing but the URL.
+	if base.Proxy != nil && reflect.ValueOf(base.Proxy).Pointer() != reflect.ValueOf(http.ProxyFromEnvironment).Pointer() {
 		return "proxy"
-	case base.IdleConnTimeout <= 0:
-		return setting("keep_alive_idle_timeout", rule.KeepAliveIdleTimeout != nil)
-	case base.MaxIdleConnsPerHost < 0:
-		return setting("max_idle_conns_per_host", rule.MaxIdleConnsPerHost != nil)
 	}
-	return ""
+	if base.MaxIdleConnsPerHost >= 0 {
+		return ""
+	}
+	rule, configured := s.subgraphTransportRules[name]
+	if name == "" || (configured && rule.MaxIdleConnsPerHost == nil) {
+		return "traffic_shaping.all.max_idle_conns_per_host"
+	}
+	return "traffic_shaping.subgraphs." + name + ".max_idle_conns_per_host"
 }
 
 type TransportFactory struct {

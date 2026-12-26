@@ -99,7 +99,7 @@ func TestDirectHTTP1Fallbacks(t *testing.T) {
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	for name, base := range map[string]*http.Transport{
-		"proxy":              {Proxy: http.ProxyFromEnvironment},
+		"proxy":              {Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.test"})},
 		"custom dialer":      {DialContext: new(net.Dialer).DialContext},
 		"legacy dialer":      {Dial: new(net.Dialer).Dial},
 		"disabled keepalive": {DisableKeepAlives: true},

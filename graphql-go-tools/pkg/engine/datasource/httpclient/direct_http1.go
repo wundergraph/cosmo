@@ -38,6 +38,10 @@ type DirectHTTP1Config struct {
 	// attempt, or false to keep the result. The body of the response must not be read.
 	Retry func(req *http.Request) func(resp *http.Response, err error) (time.Duration, bool)
 
+	// Proxy returns the proxy for a request, like in http.Transport. The fallback sends a request with a proxy,
+	// and one for which Proxy returns an error. Nil means the function of the base transport.
+	Proxy func(*http.Request) (*url.URL, error)
+
 	// LocalhostFallback declines a request when a local host refuses the
 	// connection, so that the fallback transport can try another host.
 	LocalhostFallback bool
@@ -99,8 +103,8 @@ const maxDirectBody = 64 << 10
 
 var directDialer = net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 
-// NewDirectHTTP1Transport uses cfg for a proxy-free fallback when supplied is nil.
-// A clone of http.DefaultTransport always falls back due to its proxy and dial hooks.
+// NewDirectHTTP1Transport uses cfg for the fallback when supplied is nil.
+// A clone of http.DefaultTransport always falls back due to its dial hook.
 func NewDirectHTTP1Transport(supplied *http.Transport, cfg DirectHTTP1Config) *DirectHTTP1Transport {
 	base := cmp.Or(supplied, &http.Transport{})
 	cfg.Dialer = cmp.Or(cfg.Dialer, &directDialer)
@@ -111,6 +115,9 @@ func NewDirectHTTP1Transport(supplied *http.Transport, cfg DirectHTTP1Config) *D
 	cfg.MaxConnsPerHost = cmp.Or(cfg.MaxConnsPerHost, base.MaxConnsPerHost)
 	cfg.MaxIdleConnsPerHost = cmp.Or(cfg.MaxIdleConnsPerHost, base.MaxIdleConnsPerHost, http.DefaultMaxIdleConnsPerHost)
 	cfg.MaxResponseHeaderBytes = cmp.Or(max(0, cfg.MaxResponseHeaderBytes), max(0, base.MaxResponseHeaderBytes), 10<<20)
+	if cfg.Proxy == nil {
+		cfg.Proxy = base.Proxy
+	}
 	config := &tls.Config{}
 	if c := cmp.Or(cfg.TLS, base.TLSClientConfig); c != nil {
 		config = c.Clone()
@@ -130,6 +137,7 @@ func NewDirectHTTP1Transport(supplied *http.Transport, cfg DirectHTTP1Config) *D
 		base.MaxResponseHeaderBytes = cfg.MaxResponseHeaderBytes
 		base.TLSHandshakeTimeout, base.ExpectContinueTimeout = cfg.TLSHandshakeTimeout, time.Second
 		base.DialContext, base.ForceAttemptHTTP2 = cfg.Dialer.DialContext, true
+		base.Proxy = cfg.Proxy
 	}
 	return &DirectHTTP1Transport{base: base, ownBase: supplied == nil, cfg: cfg, tls: config, hosts: make(map[hostKey]*hostPool), h2Hosts: make(map[hostKey]*h2Pool)}
 }
@@ -291,7 +299,7 @@ func (t *DirectHTTP1Transport) watch(p *hostPool, c *directConn) {
 
 // supported returns false if the base transport has settings that only net/http knows.
 func (t *DirectHTTP1Transport) supported() bool {
-	return t.base.Proxy == nil && (t.ownBase || t.base.DialContext == nil) && !t.base.DisableKeepAlives && t.base.DialTLSContext == nil &&
+	return (t.ownBase || t.base.DialContext == nil) && !t.base.DisableKeepAlives && t.base.DialTLSContext == nil &&
 		t.base.DialTLS == nil && //nolint:staticcheck // As below.
 		t.base.Dial == nil && //nolint:staticcheck // Legacy dial hooks must also run on the fallback path.
 		(t.base.Protocols == nil || (t.base.Protocols.HTTP1() && !t.base.Protocols.UnencryptedHTTP2()))
@@ -565,6 +573,12 @@ func (t *DirectHTTP1Transport) do(a *directAttempt, body []byte) (data []byte, r
 	req := a.req
 	if err := a.err(); err != nil {
 		return nil, nil, true, err
+	}
+	if t.cfg.Proxy != nil {
+		// Some networks allow connections only through the proxy, so never connect if it is unclear.
+		if proxy, err := t.cfg.Proxy(req); proxy != nil || err != nil {
+			return nil, nil, false, nil //nolint:nilerr // The fallback asks again and returns the error.
+		}
 	}
 	key := hostKey{https: req.URL.Scheme == "https"}
 	if key.https {

@@ -1794,7 +1794,7 @@ traffic_shaping:
     products: # Will only affect this subgraph, and override the options in "all" for that subgraph
       request_timeout: 60s
       dial_timeout: 30s
-      keep_alive_idle_timeout: 0s
+      keep_alive_idle_timeout: 90s
       keep_alive_probe_interval:
       tls_handshake_timeout: 10s
       response_header_timeout: 0s
@@ -2369,16 +2369,15 @@ Configure the GraphQL Execution Engine of the Router.
 
 ### Direct subgraph requests
 
-With `engine.enable_direct_http1_subgraphs`, which is on by default, the router sends requests to subgraphs over its own connections. They cost less than the standard transport. Tracing, metrics, access logs, retries, circuit breakers and custom modules work the same with both. It uses HTTP/2 if a subgraph offers it over TLS, and HTTP/1.1 otherwise. With HTTP/2, the router opens up to four connections to a subgraph, or `max_conns_per_host` if that is lower. When the subgraph accepts no further requests on them, it opens more, up to `max_conns_per_host` if that is set. `max_idle_conns` and `max_idle_conns_per_host` do not apply to HTTP/2. Set `engine.enable_direct_http1_subgraphs` to `false` to send all requests with the standard transport. If a setting needs the standard transport, the router logs it at startup with the level `debug`, once per affected transport. An empty `subgraph` field identifies the default transport, and no `subgraph` field means all transports.
+With `engine.enable_direct_http1_subgraphs`, which is on by default, the router sends requests to subgraphs over its own connections. They cost less than the standard transport. Tracing, metrics, access logs, retries, circuit breakers and custom modules work the same with both. It uses HTTP/2 if a subgraph offers it over TLS, and HTTP/1.1 otherwise. With HTTP/2, the router opens up to four connections to a subgraph, or `max_conns_per_host` if that is lower. When the subgraph accepts no further requests on them, it opens more, up to `max_conns_per_host` if that is set. `max_idle_conns` and `max_idle_conns_per_host` do not apply to HTTP/2. Set `engine.enable_direct_http1_subgraphs` to `false` to send all requests with the standard transport. If a setting needs the standard transport, the router logs it at startup with the level `info`, once per affected transport. An empty `subgraph` field identifies the default transport, and no `subgraph` field means all transports.
 
 Requests without tracing, metrics, subgraph access logs, circuit breakers and module origin handlers also skip the HTTP middleware of the router, which saves more time. The router logs with the level `debug` which setting needs the middleware.
 
 The router uses the standard transport in the following cases. Check both the global settings and any `traffic_shaping.subgraphs.<name>` overrides.
 
-- `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` is set. This also applies to subgraphs that `NO_PROXY` excludes from the proxy.
+- A proxy applies to the request, according to `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. Requests to subgraphs that `NO_PROXY` excludes use direct connections. A custom router with its own `core.WithProxy` function uses the standard transport for all requests.
 - `connection_stats` or `network.enabled` is set in `telemetry.metrics.otlp` or `telemetry.metrics.prometheus`, or there is an expression that uses the client trace of a subgraph request.
 - `traffic_shaping.all.max_idle_conns_per_host` is negative.
-- `traffic_shaping.all.keep_alive_idle_timeout` is `0s` or negative.
 
 Each graph mux, including each feature-flag mux, has its own direct connection pool per eligible transport. `max_conns_per_host`, `max_idle_conns` and `max_idle_conns_per_host` apply separately to each pool and to the standard transport, so a subgraph that gets requests from both can have more connections than one limit allows.
 

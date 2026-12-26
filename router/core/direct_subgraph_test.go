@@ -145,15 +145,16 @@ func requireDirectFallbackLog(t *testing.T, logs *observer.ObservedLogs, name, s
 	t.Helper()
 	require.Equal(t, 1, logs.Len())
 	entry := logs.All()[0]
-	require.Equal(t, zap.DebugLevel, entry.Level)
+	level := zap.InfoLevel
 	message, want := "Using standard HTTP transport for subgraph requests", map[string]any{"setting": setting, "subgraph": name}
 	switch name {
 	case "all":
 		delete(want, "subgraph")
 	case "*":
-		message = "Subgraph requests pass the HTTP middleware"
+		level, message = zap.DebugLevel, "Subgraph requests pass the HTTP middleware"
 		delete(want, "subgraph")
 	}
+	require.Equal(t, level, entry.Level)
 	require.Equal(t, message, entry.Message)
 	require.Equal(t, want, entry.ContextMap())
 }
@@ -198,8 +199,7 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		}},
 		{"pre handler", "*", "module origin handlers", func(_ *graphServer, o *TransportOptions) { o.PreHandlers = []TransportPreHandler{nil} }},
 		{"post handler", "*", "module origin handlers", func(_ *graphServer, o *TransportOptions) { o.PostHandlers = []TransportPostHandler{nil} }},
-		{"proxy", "", "proxy", func(s *graphServer, _ *TransportOptions) { s.baseTransport.Proxy = http.ProxyFromEnvironment }},
-		{"unlimited idle timeout", "", "traffic_shaping.all.keep_alive_idle_timeout", func(s *graphServer, _ *TransportOptions) { s.baseTransport.IdleConnTimeout = 0 }},
+		{"custom proxy function", "", "proxy", func(s *graphServer, _ *TransportOptions) { s.baseTransport.Proxy = http.ProxyURL(nil) }},
 		{"keep-alives disabled", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = -1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,7 +261,7 @@ func TestDirectHTTP1RouterWideFallbackAfterTransportFallback(t *testing.T) {
 	s, opts := directTestServer(t)
 	core, logs := observer.New(zap.DebugLevel)
 	opts.Logger = zap.New(core)
-	s.baseTransport.IdleConnTimeout = 0
+	s.baseTransport.MaxIdleConnsPerHost = -1
 
 	for range 2 {
 		s.directSubgraphTransports(opts, false)
@@ -272,7 +272,7 @@ func TestDirectHTTP1RouterWideFallbackAfterTransportFallback(t *testing.T) {
 
 	entries := logs.All()
 	require.Len(t, entries, 2)
-	require.Equal(t, map[string]any{"setting": "traffic_shaping.all.keep_alive_idle_timeout", "subgraph": ""}, entries[0].ContextMap())
+	require.Equal(t, map[string]any{"setting": "traffic_shaping.all.max_idle_conns_per_host", "subgraph": ""}, entries[0].ContextMap())
 	require.Equal(t, map[string]any{"setting": "module origin handlers"}, entries[1].ContextMap())
 }
 
@@ -464,6 +464,7 @@ func TestDirectHTTP1IdleConnections(t *testing.T) {
 		idle time.Duration
 	}{
 		{"mux shutdown closes the remaining socket", time.Hour},
+		{"without an idle timeout, mux shutdown closes the remaining socket", 0},
 		{"the configured idle timeout closes the remaining socket", 200 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -511,7 +512,7 @@ func TestDirectHTTP1IdleConnections(t *testing.T) {
 			close(release)
 			group.Wait()
 			wait(closed)
-			if tc.idle == time.Hour {
+			if tc.idle != 200*time.Millisecond {
 				require.Empty(t, closed)
 				require.NoError(t, mux.Shutdown(ctx))
 			}
@@ -566,4 +567,27 @@ func TestDirectHTTP1InterruptedResponse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDirectHTTP1WithProxyFromEnvironment(t *testing.T) {
+	s, opts := directTestServer(t)
+	s.baseTransport.Proxy = http.ProxyFromEnvironment
+	require.Len(t, s.directSubgraphTransports(opts, false), 1)
+}
+
+func TestDirectHTTP1WithoutIdleTimeoutKeepsConnections(t *testing.T) {
+	s, opts := directTestServer(t)
+	s.baseTransport.IdleConnTimeout = 0
+	client, _ := newDirectTestClient(t, s, opts)
+	var addresses []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		addresses = append(addresses, r.RemoteAddr)
+	}))
+	defer upstream.Close()
+	for range 2 {
+		_, err := httpclient.Do(client, t.Context(), nil, fmt.Appendf(nil, `{"url":%q}`, upstream.URL))
+		require.NoError(t, err)
+		time.Sleep(1200 * time.Millisecond) // An unused connection gets its deadline after a second.
+	}
+	require.Equal(t, []string{addresses[0], addresses[0]}, addresses)
 }

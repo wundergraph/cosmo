@@ -15,7 +15,7 @@ traffic_shaping:
     # Subgraph transport options
     request_timeout: 60s
     dial_timeout: 30s
-    keep_alive_idle_timeout: 0s
+    keep_alive_idle_timeout: 90s
     keep_alive_probe_interval: 30s
     tls_handshake_timeout: 10s
     response_header_timeout: 0s
@@ -24,7 +24,7 @@ traffic_shaping:
     products: # Will only affect this subgraph and override the default settings
       request_timeout: 60s
       dial_timeout: 30s
-      keep_alive_idle_timeout: 0s
+      keep_alive_idle_timeout: 90s
       keep_alive_probe_interval:
       tls_handshake_timeout: 10s
       response_header_timeout: 0s
@@ -35,7 +35,7 @@ traffic_shaping:
 
 * `dial_timeout`: The maximum amount of time a dial will wait for a connect to complete
 
-* `keep_alive_idle_timeout`: The maximum amount of time an idle (keep-alive) connection will remain idle before closing itself.
+* `keep_alive_idle_timeout`: The maximum amount of time an idle (keep-alive) connection will remain idle before closing itself. Zero means no limit.
 
 * `keep_alive_probe_interval`: Specifies the interval between keep-alive probes for an active network connection.
 
