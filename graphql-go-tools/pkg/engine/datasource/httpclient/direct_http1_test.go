@@ -199,7 +199,7 @@ func TestDirectHTTP1Settings(t *testing.T) {
 	want := DirectHTTP1Config{Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second, MaxConnsPerHost: 6, MaxIdleConnsPerHost: 5, IdleConnTimeout: 4 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 1234}
 	require.Equal(t, want, tr.cfg)
 	base.MaxIdleConnsPerHost = 512
-	require.Equal(t, 128, NewDirectHTTP1Transport(base, DirectHTTP1Config{}).cfg.MaxIdleConnsPerHost)
+	require.Equal(t, 512, NewDirectHTTP1Transport(base, DirectHTTP1Config{}).cfg.MaxIdleConnsPerHost)
 	cfg := DirectHTTP1Config{Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second, MaxConnsPerHost: 2, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: time.Second, MaxResponseHeaderBytes: 4096}
 	tr = NewDirectHTTP1Transport(base, cfg)
 	t.Cleanup(tr.CloseIdleConnections)
@@ -245,7 +245,7 @@ func TestDirectHTTP1FallbackSettings(t *testing.T) {
 			},
 		},
 		{
-			name: "overrides and idle cap",
+			name: "overrides",
 			cfg: DirectHTTP1Config{
 				IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 2 * time.Second,
 				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 512, MaxResponseHeaderBytes: 4096,
@@ -253,7 +253,7 @@ func TestDirectHTTP1FallbackSettings(t *testing.T) {
 			want: DirectHTTP1Config{
 				Dialer: &directDialer, TLSHandshakeTimeout: 10 * time.Second,
 				IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 2 * time.Second,
-				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 128, MaxResponseHeaderBytes: 4096,
+				MaxConnsPerHost: 200, MaxIdleConnsPerHost: 512, MaxResponseHeaderBytes: 4096,
 			},
 		},
 	} {

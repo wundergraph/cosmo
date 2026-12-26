@@ -2375,10 +2375,10 @@ Requests without tracing, metrics, subgraph access logs, circuit breakers and mo
 
 The router uses the standard transport in the following cases. Check both the global settings and any `traffic_shaping.subgraphs.<name>` overrides.
 
-- A proxy is configured for the requests.
+- `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` is set. This also applies to subgraphs that `NO_PROXY` excludes from the proxy.
 - `connection_stats` or `network.enabled` is set in `telemetry.metrics.otlp` or `telemetry.metrics.prometheus`, or there is an expression that uses the client trace of a subgraph request.
-- `traffic_shaping.all.max_idle_conns_per_host` is outside 0–128.
-- `traffic_shaping.all.keep_alive_idle_timeout` is nonpositive.
+- `traffic_shaping.all.max_idle_conns_per_host` is negative.
+- `traffic_shaping.all.keep_alive_idle_timeout` is `0s` or negative.
 
 Each graph mux, including each feature-flag mux, has its own direct connection pool per eligible transport. `max_conns_per_host`, `max_idle_conns` and `max_idle_conns_per_host` apply separately to each pool and to the standard transport, so a subgraph that gets requests from both can have more connections than one limit allows.
 

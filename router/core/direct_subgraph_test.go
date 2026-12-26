@@ -201,7 +201,6 @@ func TestDirectHTTP1Selection(t *testing.T) {
 		{"proxy", "", "proxy", func(s *graphServer, _ *TransportOptions) { s.baseTransport.Proxy = http.ProxyFromEnvironment }},
 		{"unlimited idle timeout", "", "traffic_shaping.all.keep_alive_idle_timeout", func(s *graphServer, _ *TransportOptions) { s.baseTransport.IdleConnTimeout = 0 }},
 		{"keep-alives disabled", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = -1 }},
-		{"idle limit exceeds engine capacity", "", "traffic_shaping.all.max_idle_conns_per_host", func(s *graphServer, _ *TransportOptions) { s.baseTransport.MaxIdleConnsPerHost = 129 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, opts := directTestServer(t)
@@ -284,7 +283,7 @@ func TestDirectHTTP1PerSubgraph(t *testing.T) {
 	for _, name := range []string{"employees", "products"} {
 		settings := *opts.SubgraphTransportOptions.TransportRequestOptions
 		if name == "products" {
-			settings.MaxIdleConnsPerHost = 129
+			settings.MaxIdleConnsPerHost = -1
 		}
 		opts.SubgraphTransportOptions.SubgraphMap[name] = &settings
 		s.subgraphTransports[name] = newHTTPTransport(&settings, nil, nil, name, nil)
