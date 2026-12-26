@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"time"
 
 	"go.uber.org/ratelimit"
@@ -182,7 +183,7 @@ func (w *cacheWarmup) run(ctx context.Context) (int, error) {
 					rl.Take()
 					item := items[idx]
 
-					res, err := w.processor.ProcessOperation(ctx, item)
+					res, err := w.processOperation(ctx, item)
 					if err != nil {
 						w.log.Warn("Failed to process operation, skipping",
 							zap.Error(err),
@@ -230,6 +231,17 @@ func (w *cacheWarmup) run(ctx context.Context) (int, error) {
 	}
 
 	return len(items), nil
+}
+
+// processOperation returns a panic as an error, because one operation must not stop the router.
+func (w *cacheWarmup) processOperation(ctx context.Context, item *nodev1.Operation) (res *CacheWarmupOperationPlanResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.log.Error("Panic in cache warmup", zap.Any("error", r), zap.ByteString("stack", debug.Stack()))
+			res, err = nil, fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return w.processor.ProcessOperation(ctx, item)
 }
 
 func (w *cacheWarmup) loadFromFallbackSource(ctx context.Context, mainErr error) ([]*nodev1.Operation, error) {

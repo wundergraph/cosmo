@@ -542,3 +542,43 @@ func TestCacheWarmupConfigValidate(t *testing.T) {
 		require.NoError(t, cfg.Validate())
 	})
 }
+
+type panickingProcessor struct{ CacheWarmupMockProcessor }
+
+func (p *panickingProcessor) ProcessOperation(ctx context.Context, item *nodev1.Operation) (*CacheWarmupOperationPlanResult, error) {
+	if item.Request.Query == "query { broken }" {
+		panic("cannot plan this")
+	}
+	return p.CacheWarmupMockProcessor.ProcessOperation(ctx, item)
+}
+
+func TestCacheWarmupSkipsAnOperationThatPanicsAndProcessesTheOthers(t *testing.T) {
+	t.Parallel()
+	core, logs := observer.New(zapcore.WarnLevel)
+	processor := &panickingProcessor{}
+	require.NoError(t, WarmupCaches(t.Context(), &CacheWarmupConfig{
+		Log: zap.New(core),
+		Source: &CacheWarmupMockSource{items: []*nodev1.Operation{
+			{Request: &nodev1.OperationRequest{Query: "query { foo }"}},
+			{Request: &nodev1.OperationRequest{Query: "query { broken }"}},
+			{Request: &nodev1.OperationRequest{Query: "query { bar }"}},
+		}},
+		Processor: processor,
+		Workers:   1,
+		Timeout:   time.Second,
+	}))
+
+	var processed []string
+	for _, item := range processor.processedItems {
+		processed = append(processed, item.Request.Query)
+	}
+	assert.Equal(t, []string{"query { foo }", "query { bar }"}, processed)
+	logged := map[string]any{}
+	for _, entry := range logs.All() {
+		logged[entry.Message] = entry.ContextMap()["error"]
+	}
+	assert.Equal(t, map[string]any{
+		"Panic in cache warmup":                 "cannot plan this",
+		"Failed to process operation, skipping": "panic: cannot plan this",
+	}, logged)
+}
