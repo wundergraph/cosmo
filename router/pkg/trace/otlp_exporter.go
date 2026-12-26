@@ -133,7 +133,7 @@ func (e *otlpEncoder) scope(scope instrumentation.Scope) {
 }
 
 func (e *otlpEncoder) span(s *spanData) {
-	spanContext, parent := s.spanContext, s.parent
+	spanContext, parent, optional := s.spanContext, s.parent, s.readOptional()
 	traceID, spanID := spanContext.TraceID(), spanContext.SpanID()
 	e.bytes(1, traceID[:])
 	e.bytes(2, spanID[:])
@@ -146,10 +146,10 @@ func (e *otlpEncoder) span(s *spanData) {
 	e.fixed64(7, s.start.UnixNano())
 	e.fixed64(8, s.end.UnixNano())
 	from := len(e.b)
-	e.attributes(9, s.attributes)
+	e.spanAttributes(s)
 	to := len(e.b)
-	e.count(10, s.droppedAttributes)
-	for _, event := range s.events {
+	e.count(10, optional.droppedAttributes)
+	for _, event := range optional.events {
 		start := e.begin(11)
 		e.fixed64(1, event.Time.UnixNano())
 		e.string(2, event.Name)
@@ -157,8 +157,8 @@ func (e *otlpEncoder) span(s *spanData) {
 		e.count(4, event.DroppedAttributeCount)
 		e.end(start)
 	}
-	e.count(12, s.droppedEvents)
-	for _, link := range s.links {
+	e.count(12, optional.droppedEvents)
+	for _, link := range optional.links {
 		traceID, spanID := link.SpanContext.TraceID(), link.SpanContext.SpanID()
 		start := e.begin(13)
 		e.bytes(1, traceID[:])
@@ -168,8 +168,8 @@ func (e *otlpEncoder) span(s *spanData) {
 		e.flags(6, link.SpanContext.TraceFlags(), link.SpanContext)
 		e.end(start)
 	}
-	e.count(14, s.droppedLinks)
-	status := s.status
+	e.count(14, optional.droppedLinks)
+	status := optional.status
 	start := e.begin(15)
 	e.string(2, status.Description)
 	switch status.Code {
@@ -328,7 +328,9 @@ func decodedAttributes(b []byte) []attribute.KeyValue {
 func dataOf(s sdktrace.ReadOnlySpan) *spanData {
 	return &spanData{
 		spanContext: s.SpanContext(), parent: s.Parent(), name: s.Name(), kind: s.SpanKind(), start: s.StartTime(), end: s.EndTime(),
-		attributes: s.Attributes(), events: s.Events(), links: s.Links(), status: s.Status(),
-		droppedAttributes: s.DroppedAttributes(), droppedEvents: s.DroppedEvents(), droppedLinks: s.DroppedLinks(),
+		attributes: s.Attributes(), optional: &optionalSpanData{
+			events: s.Events(), links: s.Links(), status: s.Status(),
+			droppedAttributes: s.DroppedAttributes(), droppedEvents: s.DroppedEvents(), droppedLinks: s.DroppedLinks(),
+		},
 	}
 }

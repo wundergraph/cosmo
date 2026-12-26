@@ -17,6 +17,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 	cachedirective "github.com/pquerna/cachecontrol/cacheobject"
 	"go.opentelemetry.io/otel/attribute"
+	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/wundergraph/astjson"
@@ -172,6 +173,8 @@ var metricAttrsPool = sync.Pool{
 type requestTelemetryAttributes struct {
 	// traceAttrs are the base attributes for traces only
 	traceAttrs []attribute.KeyValue
+	// sharedTraceAttrs has the encoded traceAttrs for the spans.
+	sharedTraceAttrs ctrace.SharedAttributes
 	// metricAttrs are the attributes for metrics only
 	metricAttrs []attribute.KeyValue
 	// metricSetAttrs is map to quickly check if a metric attribute is set and to what key it is remapped
@@ -247,7 +250,16 @@ func (r *requestTelemetryAttributes) addCommonTraceAttribute(vals ...attribute.K
 	if !r.traceEnabled {
 		return
 	}
+	if r.traceAttrs == nil {
+		// Most requests have about 14, which are added in several steps.
+		r.traceAttrs = make([]attribute.KeyValue, 0, max(16, len(vals)))
+	}
 	r.traceAttrs = append(r.traceAttrs, vals...)
+}
+
+// setTraceAttributes sets the base attributes for traces.
+func (r *requestTelemetryAttributes) setTraceAttributes(span oteltrace.Span) {
+	r.sharedTraceAttrs.SetOn(span, r.traceAttrs)
 }
 
 func (r *requestTelemetryAttributes) addMetricAttribute(vals ...attribute.KeyValue) {

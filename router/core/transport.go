@@ -423,7 +423,11 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 			if subgraph := reqContext.ActiveSubgraph(r); subgraph != nil {
 				attributes = append(attributes, otel.WgSubgraphID.String(subgraph.Id), otel.WgSubgraphName.String(subgraph.Name))
 			}
-			return append(attributes, reqContext.telemetry.traceAttrs...)
+			return attributes
+		},
+		SharedAttributes: func(r *http.Request) (*trace.SharedAttributes, []attribute.KeyValue) {
+			telemetry := getRequestContext(r.Context()).telemetry
+			return &telemetry.sharedTraceAttrs, telemetry.traceAttrs
 		},
 	}
 	tp := NewCustomTransport(

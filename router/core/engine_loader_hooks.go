@@ -335,7 +335,6 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 
 	traceAttrs := *reqContext.telemetry.AcquireAttributes()
 	defer reqContext.telemetry.ReleaseAttributes(&traceAttrs)
-	traceAttrs = append(traceAttrs, reqContext.telemetry.traceAttrs...)
 	traceAttrs = append(traceAttrs, rotel.WgComponentName.String("engine-loader"))
 	traceAttrs = append(traceAttrs, commonAttrs...)
 
@@ -468,6 +467,7 @@ func (f *engineLoaderHooks) OnFinished(ctx context.Context, ds resolve.DataSourc
 	f.metricStore.MeasureRequestCount(ctx, measureSliceAttrs, metricAddOpt)
 	f.metricStore.MeasureLatency(ctx, latency, measureSliceAttrs, metricAddOpt)
 
+	reqContext.telemetry.setTraceAttributes(span)
 	span.SetAttributes(traceAttrs...)
 }
 
