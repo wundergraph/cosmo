@@ -172,9 +172,11 @@ type FieldValue struct {
 	Path string
 
 	// Data holds the actual field value data.
+	// Only valid during the call of RenderFieldValue. Copy what you keep.
 	Data []byte
 
 	// ParsedData is the astjson.Value representation of the field value data.
+	// Only valid during the call of RenderFieldValue. Copy what you keep.
 	ParsedData *astjson.Value
 }
 
