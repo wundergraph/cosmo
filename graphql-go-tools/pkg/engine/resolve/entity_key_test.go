@@ -126,7 +126,7 @@ func TestEntityKeyDescriptor(t *testing.T) {
 			data = astjson.MustParse(tc.input)
 		}
 		scratch := bytes.Repeat([]byte{'!'}, 128)
-		got := plan.appendTo(scratch[:2], data)
+		got, _ := plan.appendTo(scratch[:2], data)
 		if tc.want == "" {
 			require.Nil(t, got, tc.input)
 			misses++
@@ -314,12 +314,12 @@ func TestEntityKeyScratch(t *testing.T) {
 	r := NewResolvable(nil, ResolvableOptions{})
 	plan := representationRenderer(productKey(), true).key
 	data := astjson.MustParse(`{"__typename":"Product","id":"a"}`)
-	buf := plan.appendTo(make([]byte, 0, maxRetainedResponseSize), data)
+	buf, _ := plan.appendTo(make([]byte, 0, maxRetainedResponseSize), data)
 	require.ErrorIs(t, r.writeVariable(failOnTokenWriter{token: string(buf), err: io.ErrShortWrite}, buf), io.ErrShortWrite)
 	require.Same(t, &buf[0], &r.marshalBuf[0])
 
 	var out bytes.Buffer
-	large := plan.appendTo(make([]byte, 0, maxRetainedResponseSize+1), data)
+	large, _ := plan.appendTo(make([]byte, 0, maxRetainedResponseSize+1), data)
 	require.NoError(t, r.writeVariable(&out, large))
 	require.Same(t, &buf[0], &r.marshalBuf[0])
 	clear(large)

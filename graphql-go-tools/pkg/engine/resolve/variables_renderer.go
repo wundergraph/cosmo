@@ -377,7 +377,7 @@ func (g *GraphQLVariableResolveRenderer) RenderVariableWithArena(ctx context.Con
 	if len(g.key.fields) > 0 {
 		switch out.(type) {
 		case *bytes.Buffer, *arena.Buffer:
-			if rendered := g.key.appendTo(r.marshalBuf[:0], data); rendered != nil {
+			if rendered, _ := g.key.appendTo(r.marshalBuf[:0], data); rendered != nil {
 				defer _graphQLVariableResolveRendererPool.Put(r)
 				return r.writeVariable(out, rendered)
 			}
