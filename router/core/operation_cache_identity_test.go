@@ -160,10 +160,11 @@ func TestTwoQueriesWithTheSameKeyTextHaveTheSameTokens(t *testing.T) {
 	parts := []string{" ", "\n", "\r", ",", "#", "\"", "\\", "a", "1", ".", "{", "\x00", "\t", "...", "-", "\"\"\"", "$", "b"}
 	pairs := 0
 	for range 300_000 {
-		q := ""
+		var text strings.Builder
 		for range 1 + r.IntN(7) {
-			q += parts[r.IntN(len(parts))]
+			text.WriteString(parts[r.IntN(len(parts))])
 		}
+		q := text.String()
 		key := string(appendQueryTokens(nil, q))
 		tok := tokens(q)
 		if old, ok := seen[key]; ok {

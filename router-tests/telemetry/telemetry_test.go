@@ -1972,6 +1972,13 @@ func TestFlakyOperationCacheTelemetry(t *testing.T) {
 
 			require.JSONEq(t, employeesTagData, res.Body)
 
+			// The full validation cache takes the new operation at its second use.
+			res = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Query: `query myQuery { employees { tag } }`,
+			})
+
+			require.JSONEq(t, employeesTagData, res.Body)
+
 			rm := metricdata.ResourceMetrics{}
 			err := metricReader.Collect(context.Background(), &rm)
 
@@ -2002,7 +2009,7 @@ func TestFlakyOperationCacheTelemetry(t *testing.T) {
 								attribute.String("cache_type", "plan"),
 								attribute.String("type", "hits"),
 							)...),
-							Value: 1,
+							Value: 2,
 						},
 						{
 							Attributes: attribute.NewSet(append(
@@ -2018,7 +2025,7 @@ func TestFlakyOperationCacheTelemetry(t *testing.T) {
 								attribute.String("cache_type", "query_normalization"),
 								attribute.String("type", "hits"),
 							)...),
-							Value: 1,
+							Value: 2,
 						},
 						{
 							Attributes: attribute.NewSet(append(
@@ -2034,7 +2041,7 @@ func TestFlakyOperationCacheTelemetry(t *testing.T) {
 								attribute.String("cache_type", "variables_normalization"),
 								attribute.String("type", "hits"),
 							)...),
-							Value: 1,
+							Value: 2,
 						},
 						{
 							Attributes: attribute.NewSet(append(
@@ -2050,7 +2057,7 @@ func TestFlakyOperationCacheTelemetry(t *testing.T) {
 								attribute.String("cache_type", "remap_variables"),
 								attribute.String("type", "hits"),
 							)...),
-							Value: 1,
+							Value: 2,
 						},
 						{
 							Attributes: attribute.NewSet(append(
@@ -2074,7 +2081,7 @@ func TestFlakyOperationCacheTelemetry(t *testing.T) {
 								attribute.String("cache_type", "validation"),
 								attribute.String("type", "misses"),
 							)...),
-							Value: 2,
+							Value: 3,
 						},
 						{
 							Attributes: attribute.NewSet(append(
