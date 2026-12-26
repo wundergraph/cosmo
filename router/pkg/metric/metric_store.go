@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -139,6 +140,12 @@ type (
 		baseAttributes     []attribute.KeyValue
 		baseAttributesOpt  otelmetric.MeasurementOption
 		requestCache       requestOptionCache
+		noExemplars        bool
+		labelFilterInSDK   bool
+		series             *requestSeriesStore
+		seriesCallbacks    []otelmetric.Registration
+		stopSeries         sync.Once
+		stopSeriesErr      error
 
 		// The cardinality limit is the hard limit on the number of metric streams that can be collected for a single instrument
 		//
@@ -233,10 +240,22 @@ func NewStore(otlpOpts MetricOpts, promOpts MetricOpts, opts ...Option) (Store, 
 
 	h.promRequestMetrics = promMetrics
 
+	h.labelFilterInSDK = promOpts.labelFilterInSDK
+	if h.noExemplars {
+		if err := h.startRequestSeries(otlpMetrics.(*OtlpMetricStore), promMetrics.(*PromMetricStore)); err != nil {
+			return nil, err
+		}
+	}
+
 	return h, nil
 }
 
 func (h *Metrics) MeasureInFlight(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) func() {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		e.add(counterInFlight, 1)
+		return e.inFlight
+	}
+
 	handlers := make([]func(), 0, 2)
 
 	opts := h.requestAddOptions(opt)
@@ -261,6 +280,11 @@ func (h *Metrics) MeasureInFlight(ctx context.Context, sliceAttr []attribute.Key
 }
 
 func (h *Metrics) MeasureRequestCount(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		e.add(counterRequests, 1)
+		return
+	}
+
 	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
@@ -313,6 +337,13 @@ func (h *Metrics) SetCircuitBreakerState(ctx context.Context, state bool, sliceA
 }
 
 func (h *Metrics) MeasureRequestSize(ctx context.Context, contentLength int64, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		if contentLength >= 0 {
+			e.add(counterRequestSize, contentLength)
+		}
+		return
+	}
+
 	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
@@ -329,6 +360,13 @@ func (h *Metrics) MeasureRequestSize(ctx context.Context, contentLength int64, s
 }
 
 func (h *Metrics) MeasureResponseSize(ctx context.Context, size int64, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		if size >= 0 {
+			e.add(counterResponseSize, size)
+		}
+		return
+	}
+
 	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
@@ -345,6 +383,11 @@ func (h *Metrics) MeasureResponseSize(ctx context.Context, size int64, sliceAttr
 }
 
 func (h *Metrics) MeasureLatency(ctx context.Context, latency time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		e.record(histogramLatency, latency)
+		return
+	}
+
 	opts := h.requestRecordOptions(opt)
 
 	// Use floating point division here for higher precision (instead of Millisecond method).
@@ -364,6 +407,11 @@ func (h *Metrics) MeasureLatency(ctx context.Context, latency time.Duration, sli
 }
 
 func (h *Metrics) MeasureRequestError(ctx context.Context, sliceAttr []attribute.KeyValue, opt otelmetric.AddOption) {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		e.add(counterErrors, 1)
+		return
+	}
+
 	opts := h.requestAddOptions(opt)
 
 	if len(sliceAttr) == 0 {
@@ -380,6 +428,11 @@ func (h *Metrics) MeasureRequestError(ctx context.Context, sliceAttr []attribute
 }
 
 func (h *Metrics) MeasureOperationPlanningTime(ctx context.Context, planningTime time.Duration, sliceAttr []attribute.KeyValue, opt otelmetric.RecordOption) {
+	if e := h.seriesOf(sliceAttr, opt); e != nil {
+		e.record(histogramPlanning, planningTime)
+		return
+	}
+
 	opts := h.requestRecordOptions(opt)
 
 	// Use floating point division here for higher precision (instead of Millisecond method).
@@ -486,7 +539,7 @@ func (h *Metrics) Flush(ctx context.Context) error {
 // providers are flushed once centrally during graph server shutdown to avoid
 // redundant ForceFlush calls that all compete for a single shutdown deadline.
 func (h *Metrics) Shutdown(_ context.Context) error {
-	var err error
+	err := h.stopRequestSeries()
 
 	if errProm := h.promRequestMetrics.Shutdown(); errProm != nil {
 		err = errors.Join(err, fmt.Errorf("failed to shutdown prom metrics: %w", errProm))

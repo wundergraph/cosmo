@@ -49,6 +49,11 @@ func AttributesOption(store Store, attrs []attribute.KeyValue) otelmetric.Measur
 	if !ok {
 		return otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
 	}
+	if h.series != nil {
+		if s := h.series.get(hash, attrs); s != nil {
+			return s
+		}
+	}
 	// Labels with the same slot must not replace each other for every request.
 	var free *atomic.Pointer[requestOption]
 	for i := range uint64(4) {
@@ -95,6 +100,9 @@ func (h *Metrics) newRequestOption(hash uint64, attrs []attribute.KeyValue) *req
 }
 
 func (h *Metrics) requestAddOptions(opt otelmetric.AddOption) []otelmetric.AddOption {
+	if s, ok := opt.(*requestSeries); ok {
+		opt = s.requestOption
+	}
 	if o, ok := opt.(*requestOption); ok && o.store == h {
 		// The callers append to it.
 		return slices.Clip(o.add)
@@ -103,6 +111,9 @@ func (h *Metrics) requestAddOptions(opt otelmetric.AddOption) []otelmetric.AddOp
 }
 
 func (h *Metrics) requestRecordOptions(opt otelmetric.RecordOption) []otelmetric.RecordOption {
+	if s, ok := opt.(*requestSeries); ok {
+		opt = s.requestOption
+	}
 	if o, ok := opt.(*requestOption); ok && o.store == h {
 		return slices.Clip(o.record)
 	}
