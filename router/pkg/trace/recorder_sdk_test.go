@@ -396,13 +396,14 @@ func TestExportersStopIfAnotherOneCannotBeCreated(t *testing.T) {
 		Enabled: true, Sampler: 1, Exporters: []*ExporterConfig{{Endpoint: url, Exporter: otelconfig.ExporterOTLPHTTP}, {Endpoint: url, Exporter: "unknown"}},
 	}})
 	require.Error(t, err)
+	// The exporters of an earlier test can still be counted in before and stop in the meantime.
 	for range 100 {
-		if running() == before {
+		if running() <= before {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	assert.Equal(t, before, running())
+	t.Fatalf("%d exporters still run, %d ran before", running(), before)
 }
 
 func TestStartSpanAcceptsWhatTheSDKAccepts(t *testing.T) {
