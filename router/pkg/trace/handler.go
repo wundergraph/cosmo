@@ -18,6 +18,8 @@ type TracingHandlerOpts struct {
 	CompositePropagator propagation.TextMapPropagator
 	TracerProvider      *sdktrace.TracerProvider
 	SpanNameFormatter   func(operation string, r *http.Request) string
+	// Provider is used instead of TracerProvider if it is set.
+	Provider *Provider
 }
 
 func NewTracingHandler(s TracingHandlerOpts) func(next http.Handler) http.Handler {
@@ -36,6 +38,11 @@ func NewTracingHandler(s TracingHandlerOpts) func(next http.Handler) http.Handle
 		spanStartOptions = append(spanStartOptions, oteltrace.WithNewRoot())
 	}
 
+	var provider oteltrace.TracerProvider = s.TracerProvider
+	if s.Provider != nil {
+		provider = s.Provider
+	}
+
 	middlewareOptions := []otelhttp.Option{
 		otelhttp.WithSpanOptions(spanStartOptions...),
 		otelhttp.WithFilter(CommonRequestFilter),
@@ -45,7 +52,7 @@ func NewTracingHandler(s TracingHandlerOpts) func(next http.Handler) http.Handle
 		// Disable built-in metricStore through NoopMeterProvider
 		otelhttp.WithMeterProvider(noop.NewMeterProvider()),
 		otelhttp.WithSpanNameFormatter(s.SpanNameFormatter),
-		otelhttp.WithTracerProvider(&FilteringTracerProvider{TracerProvider: s.TracerProvider}),
+		otelhttp.WithTracerProvider(&FilteringTracerProvider{TracerProvider: provider}),
 	}
 
 	if s.CompositePropagator != nil {

@@ -337,7 +337,7 @@ type TransportFactory struct {
 	connectionMetricStore         metric.ConnectionMetricStore
 	circuitBreaker                *circuit.Manager
 	logger                        *zap.Logger
-	tracerProvider                *sdktrace.TracerProvider
+	tracerProvider                otrace.TracerProvider
 	tracePropagators              propagation.TextMapPropagator
 	spanNameFormatter             SpanNameFormatterFunc
 	enableTraceClient             bool
@@ -359,9 +359,11 @@ type TransportOptions struct {
 	CircuitBreaker                *circuit.Manager
 	Logger                        *zap.Logger
 	TracerProvider                *sdktrace.TracerProvider
-	TracePropagators              propagation.TextMapPropagator
-	SpanNameFormatter             SpanNameFormatterFunc
-	EnableTraceClient             bool
+	// tracerProvider is used instead of TracerProvider if it is set.
+	tracerProvider    *trace.Provider
+	TracePropagators  propagation.TextMapPropagator
+	SpanNameFormatter SpanNameFormatterFunc
+	EnableTraceClient bool
 }
 
 type SubscriptionClientOptions struct {
@@ -374,6 +376,10 @@ type SubscriptionClientOptions struct {
 }
 
 func NewTransport(opts *TransportOptions) *TransportFactory {
+	var tracerProvider otrace.TracerProvider = opts.TracerProvider
+	if opts.tracerProvider != nil {
+		tracerProvider = opts.tracerProvider
+	}
 	spanNameFormatter := opts.SpanNameFormatter
 	if spanNameFormatter == nil {
 		spanNameFormatter = DefaultSpanNameFormatter
@@ -389,7 +395,7 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 		metricStore:                   opts.MetricStore,
 		connectionMetricStore:         opts.ConnectionMetricStore,
 		logger:                        opts.Logger,
-		tracerProvider:                opts.TracerProvider,
+		tracerProvider:                tracerProvider,
 		tracePropagators:              opts.TracePropagators,
 		spanNameFormatter:             spanNameFormatter,
 		circuitBreaker:                opts.CircuitBreaker,

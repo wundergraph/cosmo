@@ -51,9 +51,11 @@ type PreHandlerOptions struct {
 	OperationBlocker   *OperationBlocker
 	RouterPublicKey    *ecdsa.PublicKey
 	TracerProvider     *sdktrace.TracerProvider
-	ComplexityLimits   *config.ComplexityLimits
-	MaxUploadFiles     int
-	MaxUploadFileSize  int
+	// tracerProvider is used instead of TracerProvider if it is set.
+	tracerProvider    *rtrace.Provider
+	ComplexityLimits  *config.ComplexityLimits
+	MaxUploadFiles    int
+	MaxUploadFileSize int
 
 	FlushTelemetryAfterResponse            bool
 	FileUploadEnabled                      bool
@@ -104,7 +106,7 @@ type PreHandler struct {
 	queryPlansLoggingEnabled               bool // queryPlansLoggingEnabled is a flag to enable logging of query plans
 	routerPublicKey                        *ecdsa.PublicKey
 	enableRequestTracing                   bool
-	tracerProvider                         *sdktrace.TracerProvider
+	tracerProvider                         rtrace.TracerProvider
 	flushTelemetryAfterResponse            bool
 	tracer                                 trace.Tracer
 	traceExportVariables                   bool
@@ -190,6 +192,10 @@ const (
 )
 
 func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
+	var tracerProvider rtrace.TracerProvider = opts.TracerProvider
+	if opts.tracerProvider != nil {
+		tracerProvider = opts.tracerProvider
+	}
 	spanNameFormatter := opts.SpanNameFormatter
 	if spanNameFormatter == nil {
 		spanNameFormatter = DefaultSpanNameFormatter
@@ -209,9 +215,9 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 		enableRequestTracing:               opts.EnableRequestTracing,
 		forceUnauthenticatedRequestTracing: opts.ForceUnauthenticatedRequestTracing,
 		flushTelemetryAfterResponse:        opts.FlushTelemetryAfterResponse,
-		tracerProvider:                     opts.TracerProvider,
+		tracerProvider:                     tracerProvider,
 		traceExportVariables:               opts.TraceExportVariables,
-		tracer: opts.TracerProvider.Tracer(
+		tracer: tracerProvider.Tracer(
 			"wundergraph/cosmo/router/pre_handler",
 			trace.WithInstrumentationVersion("0.0.1"),
 		),
@@ -423,7 +429,7 @@ func (s *handlerScope) readRequestBody() error {
 		return nil
 	}
 
-	_, readOperationBodySpan := s.h.tracer.Start(s.r.Context(), "HTTP - Read Body", trace.WithSpanKind(trace.SpanKindInternal))
+	_, readOperationBodySpan := rtrace.StartSpan(s.r.Context(), s.h.tracer, "HTTP - Read Body", trace.SpanKindInternal, nil)
 	readOperationBodySpan.SetAttributes(s.requestContext.telemetry.traceAttrs...)
 	defer readOperationBodySpan.End()
 
@@ -438,10 +444,7 @@ func (s *handlerScope) readRequestBody() error {
 }
 
 func (s *handlerScope) readMultipartBody() error {
-	_, readMultiPartSpan := s.h.tracer.Start(s.r.Context(), "HTTP - Read Multipart",
-		trace.WithSpanKind(trace.SpanKindInternal),
-		trace.WithAttributes(s.requestContext.telemetry.traceAttrs...),
-	)
+	_, readMultiPartSpan := rtrace.StartSpan(s.r.Context(), s.h.tracer, "HTTP - Read Multipart", trace.SpanKindInternal, s.requestContext.telemetry.traceAttrs)
 	defer readMultiPartSpan.End()
 
 	multipartParser := NewMultipartParser(s.h.operationProcessor, s.h.maxUploadFiles, s.h.maxUploadFileSize)
@@ -487,10 +490,7 @@ func (s *handlerScope) authenticate() bool {
 		return true
 	}
 
-	_, authenticateSpan := s.h.tracer.Start(s.r.Context(), "Authenticate",
-		trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(s.requestContext.telemetry.traceAttrs...),
-	)
+	_, authenticateSpan := rtrace.StartSpan(s.r.Context(), s.h.tracer, "Authenticate", trace.SpanKindClient, s.requestContext.telemetry.traceAttrs)
 	defer authenticateSpan.End()
 
 	validatedReq, err := accessController.Access(s.ww, s.r)
@@ -771,11 +771,9 @@ type operationStage struct {
 
 // startStage starts a span for the stage and its trace timings, and starts measuring its
 // duration. The returned stage must be ended with end, or with recordDuration followed by
-// ending its span. spanOptions are added to the default options of the span.
-func (s *handlerScope) startStage(kind stageKind, spanOptions ...trace.SpanStartOption) operationStage {
-	spanOptions = append(spanOptions, trace.WithSpanKind(trace.SpanKindInternal))
-	ctx, span := s.h.tracer.Start(s.r.Context(), stageSpanNames[kind], spanOptions...)
-	// As a start option, the attributes would be copied once more.
+// ending its span. A processor of a module sees attributes already when the span starts.
+func (s *handlerScope) startStage(kind stageKind, attributes ...attribute.KeyValue) operationStage {
+	ctx, span := rtrace.StartSpan(s.r.Context(), s.h.tracer, stageSpanNames[kind], trace.SpanKindInternal, attributes)
 	span.SetAttributes(s.requestContext.telemetry.traceAttrs...)
 
 	// The trace timings are always recorded. Excluded stats are left out
@@ -986,10 +984,7 @@ func (s *handlerScope) loadPersistedOperation(operationKit *OperationKit) (skipP
 
 	requestContext := s.requestContext
 
-	ctx, span := s.h.tracer.Start(s.r.Context(), "Load Persisted Operation",
-		trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(requestContext.telemetry.traceAttrs...),
-	)
+	ctx, span := rtrace.StartSpan(s.r.Context(), s.h.tracer, "Load Persisted Operation", trace.SpanKindClient, requestContext.telemetry.traceAttrs)
 	defer span.End()
 
 	skipParse, isApq, err = operationKit.FetchPersistedOperation(ctx, requestContext.operation.clientInfo)
@@ -1458,9 +1453,7 @@ func (s *handlerScope) planOperation(operationKit *OperationKit) error {
 	// If the request has a query parameter wg_trace=true we skip the cache
 	// and always plan the operation
 	// this allows us to "write" to the plan
-	stage := s.startStage(stagePlan,
-		trace.WithAttributes(otel.WgEngineRequestTracingEnabled.Bool(requestContext.operation.traceOptions.Enable)),
-	)
+	stage := s.startStage(stagePlan, otel.WgEngineRequestTracingEnabled.Bool(requestContext.operation.traceOptions.Enable))
 
 	planOptions := PlanOptions{
 		ClientInfo:           requestContext.operation.clientInfo,

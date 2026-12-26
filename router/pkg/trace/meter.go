@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 
@@ -32,6 +33,9 @@ type (
 		SanitizeUTF8 *attributeprocessor.SanitizeUTF8Config
 		// MemoryExporter is used for testing purposes
 		MemoryExporter sdktrace.SpanExporter
+		// DiscardEndedAttributes is set if no module can read the attributes of a span after its end.
+		// Keeping them creates garbage for every request.
+		DiscardEndedAttributes bool
 	}
 )
 
@@ -91,7 +95,17 @@ func createExporter(log *zap.Logger, exp *ExporterConfig) (sdktrace.SpanExporter
 	return exporter, nil
 }
 
+// NewTracerProvider returns a provider with spans of the SDK. The router uses NewProvider.
 func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.TracerProvider, error) {
+	p, err := NewProvider(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	return p.TracerProvider, nil
+}
+
+// NewProvider returns a provider with spans that are encoded when they end.
+func NewProvider(ctx context.Context, config *ProviderConfig) (_ *Provider, err error) {
 	r, err := resource.New(ctx,
 		resource.WithAttributes(semconv.ServiceNameKey.String(config.Config.Name)),
 		resource.WithAttributes(semconv.ServiceVersionKey.String(config.Config.Version)),
@@ -106,45 +120,49 @@ func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.T
 		return nil, err
 	}
 
+	// The SDK also does this, but the spans of the router do not get their resource from it.
+	r, err = resource.Merge(resource.Environment(), r)
+	if err != nil {
+		otel.Handle(err)
+	}
+
+	limits := sdktrace.SpanLimits{
+		// Avoid misuse of attributes.
+		AttributeValueLengthLimit: 3 * 1024, // 3KB
+		// Based on the default values from the OpenTelemetry specification.
+		AttributeCountLimit:         sdktrace.DefaultAttributeCountLimit,
+		EventCountLimit:             sdktrace.DefaultEventCountLimit,
+		LinkCountLimit:              sdktrace.DefaultLinkCountLimit,
+		AttributePerEventCountLimit: sdktrace.DefaultEventCountLimit,
+		AttributePerLinkCountLimit:  sdktrace.DefaultAttributePerLinkCountLimit,
+	}
 	opts := []sdktrace.TracerProviderOption{
 		// Set the sampling rate based on the parent span to 100%
-		sdktrace.WithRawSpanLimits(sdktrace.SpanLimits{
-			// Avoid misuse of attributes.
-			AttributeValueLengthLimit: 3 * 1024, // 3KB
-			// Based on the default values from the OpenTelemetry specification.
-			AttributeCountLimit:         sdktrace.DefaultAttributeCountLimit,
-			EventCountLimit:             sdktrace.DefaultEventCountLimit,
-			LinkCountLimit:              sdktrace.DefaultLinkCountLimit,
-			AttributePerEventCountLimit: sdktrace.DefaultEventCountLimit,
-			AttributePerLinkCountLimit:  sdktrace.DefaultAttributePerLinkCountLimit,
-		}),
+		sdktrace.WithRawSpanLimits(limits),
 		// Record information about this application in a Resource.
 		sdktrace.WithResource(r),
 	}
 
 	samplingRate := headSamplingRate(config)
+	sampler := sdktrace.TraceIDRatioBased(samplingRate)
 	if config.Config.ParentBasedSampler {
-		opts = append(opts,
-			sdktrace.WithSampler(
-				sdktrace.ParentBased(
-					sdktrace.TraceIDRatioBased(samplingRate),
-					// By default, when the parent span is sampled, the child span will be sampled.
-				),
-			),
-		)
-	} else {
-		opts = append(opts,
-			sdktrace.WithSampler(
-				sdktrace.TraceIDRatioBased(samplingRate),
-			),
-		)
+		// By default, when the parent span is sampled, the child span will be sampled.
+		sampler = sdktrace.ParentBased(sampler)
 	}
+	opts = append(opts, sdktrace.WithSampler(sampler))
+	rec := &recorder{resource: r, sampler: sampler, limits: limits, discardEndedAttributes: config.DiscardEndedAttributes}
 
 	// Rename new semconv attribute keys (v1.40.0) back to old names (v1.17–v1.21)
 	// so downstream systems that query by old names continue to work.
 	// Must be registered before attribute transformers (e.g. IP redaction)
 	// because those match on old key names.
-	opts = append(opts, sdktrace.WithSpanProcessor(&semconvProcessor{}))
+	processors := routerProcessor{&semconvProcessor{}}
+	defer func() {
+		if err != nil {
+			// Exporters that were created before the error have goroutines and connections.
+			err = errors.Join(err, processors.Shutdown(ctx))
+		}
+	}()
 
 	// Build list of attribute transformers based on config
 	var transformers []attributeprocessor.AttributeTransformer
@@ -161,10 +179,13 @@ func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.T
 		transformers = append(transformers, attributeprocessor.SanitizeUTF8(config.SanitizeUTF8, config.Logger))
 	}
 
+	rec.transformers = transformers
 	if len(transformers) > 0 {
-		opts = append(opts, attributeprocessor.NewAttributeProcessorOption(transformers...))
+		processors = append(processors, attributeprocessor.NewAttributeProcessor(transformers...))
 	}
 
+	// unencoded is set if an exporter needs the spans of the SDK.
+	unencoded := false
 	if config.Config.Enabled {
 
 		// Either memory exporter or the configured exporters are used.
@@ -176,7 +197,9 @@ func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.T
 					handler: config.Config.TestErrorHandler,
 				}
 			}
-			opts = append(opts, sdktrace.WithSyncer(exporter))
+			processor := sdktrace.NewSimpleSpanProcessor(exporter)
+			processors = append(processors, processor)
+			rec.processors = append(rec.processors, processor)
 		} else {
 			for _, exp := range config.Config.Exporters {
 				if exp.Disabled {
@@ -195,7 +218,7 @@ func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.T
 				}
 
 				batchTimeout := exp.BatchTimeout
-				if batchTimeout == 0 {
+				if batchTimeout <= 0 {
 					batchTimeout = DefaultBatchTimeout
 				}
 
@@ -203,6 +226,20 @@ func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.T
 				if exportTimeout == 0 {
 					exportTimeout = DefaultExportTimeout
 				}
+
+				if exporter, ok := exporter.(*otlpExporter); ok {
+					// Exporters with a sampling rate only receive the recorded traces selected by it, including the
+					// traces recorded because an upstream service sampled them.
+					var sampler sdktrace.Sampler
+					if rate := ExporterSamplingRate(exp); rate < 1 {
+						sampler = sdktrace.TraceIDRatioBased(rate)
+					}
+					batcher := newOTLPBatcher(exporter, r, batchTimeout, exportTimeout, sampler)
+					rec.batchers = append(rec.batchers, batcher)
+					processors = append(processors, batcher)
+					continue
+				}
+				unencoded = true
 
 				// Always be sure to batch in production.
 				var processor sdktrace.SpanProcessor = sdktrace.NewBatchSpanProcessor(exporter,
@@ -218,18 +255,22 @@ func NewTracerProvider(ctx context.Context, config *ProviderConfig) (*sdktrace.T
 					processor = newTraceIDSamplingProcessor(processor, rate)
 				}
 
-				opts = append(opts, sdktrace.WithSpanProcessor(processor))
+				processors = append(processors, processor)
 			}
 		}
 
 	}
 
-	tp := sdktrace.NewTracerProvider(opts...)
+	opts = append(opts, sdktrace.WithSpanProcessor(processors))
+	tp := newProvider(sdktrace.NewTracerProvider(opts...), rec)
+	if unencoded {
+		tp.recorder = nil
+	}
 
 	// Don't set globals when we use the router in tests.
 	// In practice, setting them globally only makes sense for module development.
 	if config.MemoryExporter == nil {
-		otel.SetTracerProvider(tp)
+		otel.SetTracerProvider(tp.TracerProvider)
 	}
 
 	return tp, nil

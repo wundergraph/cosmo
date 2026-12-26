@@ -410,7 +410,7 @@ func newGraphServer(routerCtx context.Context, r *Router, response *routerconfig
 			ReadinessCheckPath:  s.readinessCheckPath,
 			LivenessCheckPath:   s.livenessCheckPath,
 			CompositePropagator: s.compositePropagator,
-			TracerProvider:      s.tracerProvider,
+			Provider:            s.tracerProvider,
 			SpanNameFormatter: func(_ string, r *http.Request) string {
 				return s.spanNameFormatter(r)
 			},
@@ -1380,7 +1380,7 @@ func (s *graphServer) buildGraphMux(
 			MetricStore:                   gm.metricStore,
 			ConnectionMetricStore:         baseConnMetricStore,
 			RetryOptions:                  *processedRetryOptions,
-			TracerProvider:                s.tracerProvider,
+			tracerProvider:                s.tracerProvider,
 			TracePropagators:              s.compositePropagator,
 			SpanNameFormatter:             s.spanNameFormatter,
 			LocalhostFallbackInsideDocker: s.localhostFallbackInsideDocker && docker.Inside(),
@@ -1652,7 +1652,7 @@ func (s *graphServer) buildGraphMux(
 	_, noMetrics := gm.metricStore.(*rmetric.NoopMetrics)
 	if s.traceConfig.Enabled || !noMetrics || subgraphAccessLogger != nil || s.headerPropagation.HasResponseRules() ||
 		s.responseCache != nil || s.circuitBreakerManager.HasCircuits() {
-		loaderHooks = NewEngineRequestHooks(
+		loaderHooks = newEngineRequestHooks(
 			gm.metricStore,
 			subgraphAccessLogger,
 			s.tracerProvider,
@@ -1761,7 +1761,7 @@ func (s *graphServer) buildGraphMux(
 		EnableRequestTracing:                   s.engineExecutionConfiguration.EnableRequestTracing,
 		ForceUnauthenticatedRequestTracing:     s.engineExecutionConfiguration.ForceUnauthenticatedRequestTracing,
 		DevelopmentMode:                        s.developmentMode,
-		TracerProvider:                         s.tracerProvider,
+		tracerProvider:                         s.tracerProvider,
 		FlushTelemetryAfterResponse:            s.awsLambda,
 		TraceExportVariables:                   s.traceConfig.ExportGraphQLVariables.Enabled,
 		FileUploadEnabled:                      s.fileUploadConfig.Enabled,

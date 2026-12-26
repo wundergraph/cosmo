@@ -92,6 +92,26 @@ func NewEngineRequestHooks(
 	responseCacheEnabled bool,
 	responseCacheMetrics metric.ResponseCacheMetricStore,
 ) resolve.LoaderHooks {
+	var provider trace.TracerProvider
+	if tracerProvider != nil {
+		provider = tracerProvider
+	}
+	return newEngineRequestHooks(metricStore, logger, provider, tracingAttributes, telemetryAttributes, metricAttributes,
+		storeSubgraphResponseBody, headerPropagation, responseCacheEnabled, responseCacheMetrics)
+}
+
+func newEngineRequestHooks(
+	metricStore metric.Store,
+	logger *requestlogger.SubgraphAccessLogger,
+	tracerProvider trace.TracerProvider,
+	tracingAttributes *attributeExpressions,
+	telemetryAttributes *attributeExpressions,
+	metricAttributes *attributeExpressions,
+	storeSubgraphResponseBody bool,
+	headerPropagation *HeaderPropagation,
+	responseCacheEnabled bool,
+	responseCacheMetrics metric.ResponseCacheMetricStore,
+) resolve.LoaderHooks {
 	var tracer trace.Tracer
 	if tracerProvider != nil {
 		tracer = tracerProvider.Tracer(
