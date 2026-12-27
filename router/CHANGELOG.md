@@ -4,6 +4,18 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.389.0](https://github.com/wundergraph/cosmo/compare/router@0.388.0...router@0.389.0) (2026-12-27)
+
+### Features
+
+* **router:** enforce [@policy](https://github.com/policy) with a custom module as the decision source ([#3517](https://github.com/wundergraph/cosmo/issues/3517)) ([340b310](https://github.com/wundergraph/cosmo/commit/340b31060cef6036dda0382236318697366b1d5c)) (@devsergiy)
+* write [@policy](https://github.com/policy) requirements into the router configuration ([#3630](https://github.com/wundergraph/cosmo/issues/3630)) ([38e1102](https://github.com/wundergraph/cosmo/commit/38e1102f4a2ae76eb6a37a96cc9ad84b809c472d)) (@devsergiy)
+
+### Bug Fixes
+
+* **composition:** validate nested scope lists in base graphs and contracts ([#3627](https://github.com/wundergraph/cosmo/issues/3627)) ([a1abccd](https://github.com/wundergraph/cosmo/commit/a1abccd0a4e904f49bc49674d3184ef0669a32b5)) (@devsergiy)
+* **router:** update normalization cache key handling ([#3800](https://github.com/wundergraph/cosmo/issues/3800)) ([48a0ee9](https://github.com/wundergraph/cosmo/commit/48a0ee99639e547463445043ed03dda65f62a006)) (@SkArchon)
+
 ## [0.388.0](https://github.com/wundergraph/cosmo/compare/router@0.387.0...router@0.388.0) (2026-12-21)
 
 ### Features

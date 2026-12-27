@@ -4,6 +4,16 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.171.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-connect@0.170.1...@wundergraph/cosmo-connect@0.171.0) (2026-12-27)
+
+### Features
+
+* write [@policy](https://github.com/policy) requirements into the router configuration ([#3630](https://github.com/wundergraph/cosmo/issues/3630)) ([38e1102](https://github.com/wundergraph/cosmo/commit/38e1102f4a2ae76eb6a37a96cc9ad84b809c472d)) (@devsergiy)
+
+### Bug Fixes
+
+* **composition:** validate nested scope lists in base graphs and contracts ([#3627](https://github.com/wundergraph/cosmo/issues/3627)) ([a1abccd](https://github.com/wundergraph/cosmo/commit/a1abccd0a4e904f49bc49674d3184ef0669a32b5)) (@devsergiy)
+
 ## [0.170.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-connect@0.170.0...@wundergraph/cosmo-connect@0.170.1) (2026-12-11)
 
 **Note:** Version bump only for package @wundergraph/cosmo-connect

@@ -4,6 +4,17 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.52.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.51.3...@wundergraph/cosmo-shared@0.52.0) (2026-12-27)
+
+### Features
+
+* **composition:** propagate authorization between matching interface and object fields ([#3631](https://github.com/wundergraph/cosmo/issues/3631)) ([df5b4ba](https://github.com/wundergraph/cosmo/commit/df5b4bad3b2a3ef82d583b0204fc1c8b4334b295)) (@devsergiy)
+* write [@policy](https://github.com/policy) requirements into the router configuration ([#3630](https://github.com/wundergraph/cosmo/issues/3630)) ([38e1102](https://github.com/wundergraph/cosmo/commit/38e1102f4a2ae76eb6a37a96cc9ad84b809c472d)) (@devsergiy)
+
+### Bug Fixes
+
+* **composition:** validate nested scope lists in base graphs and contracts ([#3627](https://github.com/wundergraph/cosmo/issues/3627)) ([a1abccd](https://github.com/wundergraph/cosmo/commit/a1abccd0a4e904f49bc49674d3184ef0669a32b5)) (@devsergiy)
+
 ## [0.51.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/cosmo-shared@0.51.2...@wundergraph/cosmo-shared@0.51.3) (2026-12-19)
 
 **Note:** Version bump only for package @wundergraph/cosmo-shared
