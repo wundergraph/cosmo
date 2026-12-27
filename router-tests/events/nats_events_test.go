@@ -144,14 +144,13 @@ func TestNatsEvents(t *testing.T) {
 		})
 	})
 
-	t.Run("subscribe async netPoll disabled", func(t *testing.T) {
+	t.Run("a subscription receives both updates after a mutation and a NATS publish", func(t *testing.T) {
 		t.Parallel()
 
 		testenv.Run(t, &testenv.Config{
 			RouterConfigJSONTemplate: testenv.ConfigWithEdfsNatsJSONTemplate,
 			EnableNats:               true,
 			ModifyEngineExecutionConfiguration: func(engineExecutionConfiguration *config.EngineExecutionConfiguration) {
-				engineExecutionConfiguration.EnableNetPoll = false
 				engineExecutionConfiguration.WebSocketServerReadTimeout = time.Second
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {

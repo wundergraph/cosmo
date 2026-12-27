@@ -22,11 +22,14 @@ type HttpDeferWriter struct {
 var _ resolve.DeferResponseWriter = (*HttpDeferWriter)(nil)
 
 const (
+	// CRLF comes before each boundary, the first one too:
+	// some readers find a boundary only after a CRLF.
 	// CRLF follows each boundary so readers can tell a part boundary from the close.
+	// CRLF also ends the close line: some readers need it to read the last part.
 	deferNextPartHeader  = "Content-Type: " + jsonContent + "\r\n\r\n"
-	deferFirstPartHeader = "--" + multipartBoundary + "\r\n" + deferNextPartHeader
+	deferFirstPartHeader = multipartStart + "\r\n" + deferNextPartHeader
 	deferPartBoundary    = multipartStart + "\r\n"
-	deferCloseLine       = "--" + multipartBoundary + "--"
+	deferCloseLine       = "--" + multipartBoundary + "--\r\n"
 )
 
 // Complete only satisfies resolve.DeferResponseWriter; Flush owns all output.

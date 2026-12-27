@@ -601,11 +601,13 @@ type ComplexityRoot struct {
 		InitPayloadValue            func(childComplexity int, key string) int
 		InitialPayload              func(childComplexity int) int
 		LongResponse                func(childComplexity int, artificialDelay int, bytes int) int
+		PolicySecret                func(childComplexity int) int
 		RootFieldWithInput          func(childComplexity int, arg model.InputArg) int
 		RootFieldWithListArg        func(childComplexity int, arg []string) int
 		RootFieldWithListOfEnumArg  func(childComplexity int, arg []model.EnumType) int
 		RootFieldWithListOfInputArg func(childComplexity int, arg []*model.InputType) int
 		RootFieldWithNestedListArg  func(childComplexity int, arg [][]string) int
+		ScopedPolicySecret          func(childComplexity int) int
 		Secret                      func(childComplexity int) int
 		SharedThings                func(childComplexity int, numOfA int, numOfB int) int
 		__resolve__service          func(childComplexity int) int
@@ -927,6 +929,8 @@ type QueryResolver interface {
 	FloatField(ctx context.Context, arg *float64) (*float64, error)
 	SharedThings(ctx context.Context, numOfA int, numOfB int) ([]*model.Thing, error)
 	Secret(ctx context.Context) (*model.Secret, error)
+	PolicySecret(ctx context.Context) (*model.Secret, error)
+	ScopedPolicySecret(ctx context.Context) (*model.Secret, error)
 }
 type SubscriptionResolver interface {
 	HeaderValue(ctx context.Context, name string, repeat *int) (<-chan *model.TimestampedString, error)
@@ -4364,6 +4368,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Query.LongResponse(childComplexity, args["artificialDelay"].(int), args["bytes"].(int)), true
 
+	case "Query.policySecret":
+		if e.complexity.Query.PolicySecret == nil {
+			break
+		}
+
+		return e.complexity.Query.PolicySecret(childComplexity), true
+
 	case "Query.rootFieldWithInput":
 		if e.complexity.Query.RootFieldWithInput == nil {
 			break
@@ -4423,6 +4434,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.RootFieldWithNestedListArg(childComplexity, args["arg"].([][]string)), true
+
+	case "Query.scopedPolicySecret":
+		if e.complexity.Query.ScopedPolicySecret == nil {
+			break
+		}
+
+		return e.complexity.Query.ScopedPolicySecret(childComplexity), true
 
 	case "Query.secret":
 		if e.complexity.Query.Secret == nil {
@@ -6342,7 +6360,7 @@ func (ec *executionContext) introspectType(name string) (*introspection.Type, er
 
 var sources = []*ast.Source{
 	{Name: "../schema.graphqls", Input: `extend schema
-@link(url: "https://specs.apollo.dev/federation/v2.5", import: ["@authenticated", "@composeDirective", "@external", "@extends", "@inaccessible", "@interfaceObject", "@override", "@provides", "@key", "@requires", "@requiresScopes", "@shareable", "@tag"])
+@link(url: "https://specs.apollo.dev/federation/v2.6", import: ["@authenticated", "@composeDirective", "@external", "@extends", "@inaccessible", "@interfaceObject", "@override", "@policy", "@provides", "@key", "@requires", "@requiresScopes", "@shareable", "@tag"])
 
 type Query {
     "Returns the value of the received HTTP header."
@@ -6375,6 +6393,10 @@ type Query {
     sharedThings(numOfA: Int! numOfB: Int!): [Thing!]! @shareable
 
     secret: Secret @requiresScopes(scopes: [["read:secret"]])
+    "Returns the secret to a caller with the secretReader policy."
+    policySecret: Secret @policy(policies: [["secretReader"]])
+    "Returns the secret to a caller with the read:secret scope and the secretReader policy."
+    scopedPolicySecret: Secret @requiresScopes(scopes: [["read:secret"]]) @policy(policies: [["secretReader"]])
 }
 
 type Secret {
@@ -29869,6 +29891,96 @@ func (ec *executionContext) fieldContext_Query_secret(_ context.Context, field g
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_policySecret(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_policySecret(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().PolicySecret(rctx)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.Secret)
+	fc.Result = res
+	return ec.marshalOSecret2ᚖgithubᚗcomᚋwundergraphᚋcosmoᚋdemoᚋpkgᚋsubgraphsᚋtest1ᚋsubgraphᚋmodelᚐSecret(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_policySecret(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "value":
+				return ec.fieldContext_Secret_value(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Secret", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_scopedPolicySecret(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_scopedPolicySecret(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().ScopedPolicySecret(rctx)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.Secret)
+	fc.Result = res
+	return ec.marshalOSecret2ᚖgithubᚗcomᚋwundergraphᚋcosmoᚋdemoᚋpkgᚋsubgraphsᚋtest1ᚋsubgraphᚋmodelᚐSecret(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_scopedPolicySecret(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "value":
+				return ec.fieldContext_Secret_value(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Secret", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query__entities(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query__entities(ctx, field)
 	if err != nil {
@@ -46970,6 +47082,44 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_secret(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "policySecret":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_policySecret(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "scopedPolicySecret":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_scopedPolicySecret(ctx, field)
 				return res
 			}
 

@@ -360,20 +360,5 @@ These rules enforce the arrangement of types, fields and so on in the schema.
     ```
   </Accordion>
 
-  <Accordion title="REQUIRE_DEPRECATION_DATE">
-    Requires providing a deletion date for the @deprecated directive.
-
-    ```js Violation
-    type User {
-      id: ID! @deprecated(reason: "No longer in use")
-    }
-    ```
-
-    ```js Correct
-    type User {
-      id: ID! @deprecated(reason: "No longer in use", date: "2023-01-01")
-    }
-    ```
-  </Accordion>
 </AccordionGroup>
 

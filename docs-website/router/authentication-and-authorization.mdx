@@ -175,9 +175,9 @@ Authentication information is also available to custom modules. See [Access Auth
 
 ### Pre-fetch field authorization
 
-By default, fields protected by [@authenticated](/federation/directives/authenticated) or [@requiresScopes](/federation/directives/requiresscopes) are authorized after the subgraph fetch and filtered out of the response. This means the router may fetch data the client is not authorized to see, only to remove it afterwards.
+By default, fields protected by [@authenticated](/federation/directives/authenticated), [@requiresScopes](/federation/directives/requiresscopes), or [@policy](/federation/directives/policy) are authorized after the subgraph fetch and filtered out of the response. This means the router may fetch data the client is not authorized to see, only to remove it afterwards.
 
-With pre-fetch field authorization enabled, the router authorizes all protected fields of an operation in a single batch before any subgraph fetch runs. Since the decisions are scope-based and independent of the returned data, the router can skip fetches for fields the client is not allowed to access instead of fetching and then filtering them.
+With pre-fetch field authorization enabled, the router authorizes all protected fields of an operation in a single batch before any subgraph fetch runs. Since the decisions do not depend on the returned data, the router can skip fetches for fields the client is not allowed to access instead of fetching and then filtering them.
 
 <CodeGroup>
   ```yaml config.yaml
@@ -186,7 +186,19 @@ With pre-fetch field authorization enabled, the router authorizes all protected 
   ```
 </CodeGroup>
 
-The authorization outcome is the same as the default behavior. Unauthorized fields are still nulled (or the operation is rejected when `reject_operation_if_unauthorized` is set), and the `missingScopes` response extension is unchanged.
+Unauthorized fields are still nulled (or the operation is rejected when `reject_operation_if_unauthorized` is set), and the `missingScopes` and `missingPolicies` response extensions keep their format.
+
+The outcome can differ for a field selected on an interface:
+
+- By default, the router checks each returned object against the requirements of its own type.
+- With pre-fetch field authorization, the router checks the interface field once against the combined requirements of its implementations.
+
+See [Authorization on interface fields](/federation/interface-field-authorization#implementation-to-interface).
+
+Both modes handle mutations the same way:
+
+- The router does not send a mutation to the subgraph when the client is not authorized for the mutation field itself.
+- A denied field inside the selection of a mutation does not stop it. The router runs the mutation and returns `null` with an error for that field. If the field is non-nullable, the `null` propagates to its parent, and the response can contain no data although the mutation ran.
 
 ### Forwarding authentication headers
 

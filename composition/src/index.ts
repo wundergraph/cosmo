@@ -63,5 +63,6 @@ export * from './v1/normalization/types/types';
 export * from './v1/normalization/walkers';
 export * from './v1/schema-building/type-merging';
 export * from './v1/subgraph/subgraph';
+export { newAuthorizationData, newFieldAuthorizationData } from './v1/utils/authorization';
 export * from './v1/utils/utils';
 export * from './v1/warnings/warnings';

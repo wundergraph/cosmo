@@ -916,7 +916,12 @@ export class CompositionService {
       const serializedRouterConfig = serializeRouterConfig(routerExecutionConfig);
 
       // Hash write stays in the sequential DB phase; only the upload + webhook is deferred to the parallel phase.
-      await this.saveRouterConfigHash(graph.id, featureFlagName, routerExecutionConfig, serializedRouterConfig);
+      await this.saveRouterConfigHash(
+        graph.id,
+        { name: featureFlagName, namespaceId: graph.namespaceId },
+        routerExecutionConfig,
+        serializedRouterConfig,
+      );
 
       uploadTasks.push(async () => {
         const { errors: uploadErrors } = await composer.composeAndUploadRouterConfig({
@@ -1090,21 +1095,13 @@ export class CompositionService {
       return;
     }
 
-    // First, we need to delete all the hashes from the database, so we can correctly update the mapper files
-    await this.db
-      .delete(schema.routerConfigHash)
-      .where(
-        and(
-          eq(schema.routerConfigHash.featureFlagId, featureFlag.id),
-          inArray(
-            schema.routerConfigHash.federatedGraphId,
-            federatedGraphs.map((graph) => graph.id),
-          ),
-        ),
-      )
-      .execute();
+    // Old publishes could save the hash under a flag from another namespace.
+    const flags = await this.getFeatureFlagsByName(featureFlag.name);
+    await this.deleteFeatureFlagHashes(
+      federatedGraphs.map((graph) => graph.id),
+      flags.map((flag) => flag.id),
+    );
 
-    // Then, we can proceed with deleting the router config for the feature flag and update the mapper files
     for (const graph of federatedGraphs) {
       this.mapperUpdater.schedule(graph);
       this.mapperUpdater.delete({
@@ -1597,7 +1594,11 @@ export class CompositionService {
         },
       });
 
-      await this.saveRouterConfigHash(graph.id, featureFlagName, routerExecutionConfig);
+      await this.saveRouterConfigHash(
+        graph.id,
+        { name: featureFlagName, namespaceId: graph.namespaceId },
+        routerExecutionConfig,
+      );
       result.deploymentErrors.push(
         ...uploadErrors
           .filter((e) => e instanceof AdmissionError || e instanceof RouterConfigUploadError)
@@ -1610,9 +1611,17 @@ export class CompositionService {
     }
   }
 
+  private getFeatureFlagsByName(name: string) {
+    return this.db
+      .select({ id: schema.featureFlags.id, namespaceId: schema.featureFlags.namespaceId })
+      .from(schema.featureFlags)
+      .where(and(eq(schema.featureFlags.organizationId, this.organizationId), eq(schema.featureFlags.name, name)))
+      .execute();
+  }
+
   private async saveRouterConfigHash(
     federatedGraphId: string,
-    featureFlagName: string | undefined,
+    featureFlag: Pick<FeatureFlagDTO, 'name' | 'namespaceId'> | undefined,
     routerConfig: RouterConfig,
     serializedRouterConfig?: Buffer,
   ): Promise<void> {
@@ -1620,30 +1629,45 @@ export class CompositionService {
       .update(serializedRouterConfig ?? serializeRouterConfig(routerConfig))
       .digest('hex');
 
-    let featureFlag: { id: string } | undefined;
-    if (featureFlagName) {
-      const results = await this.db
-        .select({ id: schema.featureFlags.id })
-        .from(schema.featureFlags)
-        .where(
-          and(
-            eq(schema.featureFlags.organizationId, this.organizationId),
-            eq(schema.featureFlags.name, featureFlagName),
-          ),
-        )
-        .limit(1)
-        .execute();
-
-      featureFlag = results[0];
+    let featureFlagId: string | null = null;
+    let otherNamespaceFlagIds: string[] = [];
+    if (featureFlag) {
+      const flags = await this.getFeatureFlagsByName(featureFlag.name);
+      const matches = flags.filter((flag) => flag.namespaceId === featureFlag.namespaceId);
+      if (matches.length !== 1) {
+        throw new Error(`Expected one feature flag "${featureFlag.name}" in namespace "${featureFlag.namespaceId}".`);
+      }
+      featureFlagId = matches[0].id;
+      otherNamespaceFlagIds = flags
+        .filter((flag) => flag.namespaceId !== featureFlag.namespaceId)
+        .map((flag) => flag.id);
     }
 
     await this.db
       .insert(schema.routerConfigHash)
-      .values({ federatedGraphId, featureFlagId: featureFlag?.id ?? null, hash })
+      .values({ federatedGraphId, featureFlagId, hash })
       .onConflictDoUpdate({
         target: [schema.routerConfigHash.federatedGraphId, schema.routerConfigHash.featureFlagId],
         set: { hash, updatedAt: new Date() },
       })
+      .execute();
+
+    // The mapper has only one entry per graph and flag name. A stale row can overwrite the new hash.
+    await this.deleteFeatureFlagHashes([federatedGraphId], otherNamespaceFlagIds);
+  }
+
+  private async deleteFeatureFlagHashes(graphIds: string[], flagIds: string[]) {
+    if (flagIds.length === 0) {
+      return;
+    }
+    await this.db
+      .delete(schema.routerConfigHash)
+      .where(
+        and(
+          inArray(schema.routerConfigHash.federatedGraphId, graphIds),
+          inArray(schema.routerConfigHash.featureFlagId, flagIds),
+        ),
+      )
       .execute();
   }
 }

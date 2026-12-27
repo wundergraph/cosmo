@@ -286,21 +286,18 @@ export type FieldAuthorizationData = {
   originalData: OriginalAuthorizationData;
 };
 
-export type InheritedAuthorizationData = {
-  requiredScopes: Array<Set<string>>;
-  requiredScopesByOR: Array<Set<string>>;
-  requiresAuthentication: boolean;
-};
+export type InheritedAuthorizationData = OriginalAuthorizationData;
 
 export type OriginalAuthorizationData = {
+  requiredPolicies: Array<Set<string>>;
   requiredScopes: Array<Set<string>>;
   requiresAuthentication: boolean;
 };
 
 export type AuthorizationData = {
   fieldAuthDataByFieldName: Map<FieldName, FieldAuthorizationData>;
+  requiredPolicies: Array<Set<string>>;
   requiredScopes: Array<Set<string>>;
-  requiredScopesByOR: Array<Set<string>>;
   requiresAuthentication: boolean;
   typeName: TypeName;
 };

@@ -355,7 +355,7 @@ func TestBatch(t *testing.T) {
 			},
 			func(t *testing.T, xEnv *testenv.Environment) {
 				token, err := authServer.Token(map[string]any{
-					"scope": "write:fact read:miscellaneous read:all",
+					"scope": "read:entity write:fact read:miscellaneous read:all",
 				})
 				require.NoError(t, err)
 				headers := map[string]string{"Authorization": "Bearer " + token}
@@ -723,7 +723,7 @@ func TestBatch(t *testing.T) {
 			},
 		}, func(t *testing.T, xEnv *testenv.Environment) {
 			token, err := authServer.Token(map[string]any{
-				"scope": "write:fact read:miscellaneous read:all",
+				"scope": "read:entity write:fact read:miscellaneous read:all",
 			})
 			require.NoError(t, err)
 

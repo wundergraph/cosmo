@@ -4,6 +4,43 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.388.0](https://github.com/wundergraph/cosmo/compare/router@0.387.0...router@0.388.0) (2026-12-21)
+
+### Features
+
+* **router:** add SetWildcardScope to bypass [@requires](https://github.com/requires)Scopes checks ([#2534](https://github.com/wundergraph/cosmo/issues/2534)) ([2edc11b](https://github.com/wundergraph/cosmo/commit/2edc11b4f28beb3e87afeacb4d3128f6a61618ec)) (@jensneuse)
+* **router:** issue cursors for kafka subscriptions ([#3459](https://github.com/wundergraph/cosmo/issues/3459)) ([b536120](https://github.com/wundergraph/cosmo/commit/b536120dd60818f11d0b11bb81d356df59f2cbfe)) (@dkorittki)
+
+### Bug Fixes
+
+* **router:** handle panics in websocket message processing ([#3806](https://github.com/wundergraph/cosmo/issues/3806)) ([fec9ee5](https://github.com/wundergraph/cosmo/commit/fec9ee5ea2efea18d2e546a9a922adb60a3d341d)) (@endigma)
+* **router:** remove the shared WebSocket polling loop ([#3743](https://github.com/wundergraph/cosmo/issues/3743)) ([dfc00eb](https://github.com/wundergraph/cosmo/commit/dfc00ebf3e0d875c75be307c6919ded844568c23)) (@fiam)
+* **router:** stop upload path mappings from leaking between operations ([#3813](https://github.com/wundergraph/cosmo/issues/3813)) ([6491bc3](https://github.com/wundergraph/cosmo/commit/6491bc317be8a4859484b9c489e1ed102ef4660e)) (@vdatcu)
+
+## [0.387.0](https://github.com/wundergraph/cosmo/compare/router@0.386.3...router@0.387.0) (2026-12-18)
+
+### Features
+
+* **router:** add cursor keyring config and client binding ([#3458](https://github.com/wundergraph/cosmo/issues/3458)) ([90b08d4](https://github.com/wundergraph/cosmo/commit/90b08d432d77f75ce12268154fa7b2d0160d30ea)) (@dkorittki)
+
+## [0.386.3](https://github.com/wundergraph/cosmo/compare/router@0.386.2...router@0.386.3) (2026-12-18)
+
+### Bug Fixes
+
+* start and end defer stream with newlines ([#3803](https://github.com/wundergraph/cosmo/issues/3803)) ([0d7372f](https://github.com/wundergraph/cosmo/commit/0d7372fcfc018ff415210e3f9474e2aa99c54835)) (@ysmolski)
+
+## [0.386.2](https://github.com/wundergraph/cosmo/compare/router@0.386.1...router@0.386.2) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** bump graphql-go-tools to v2.37.1 ([#3802](https://github.com/wundergraph/cosmo/issues/3802)) ([eb386c1](https://github.com/wundergraph/cosmo/commit/eb386c1132c07561540357520b2e39506c26f12c)) (@Noroth)
+
+## [0.386.1](https://github.com/wundergraph/cosmo/compare/router@0.386.0...router@0.386.1) (2026-12-17)
+
+### Bug Fixes
+
+* **router:** enforce limits on saturated costs ([#3719](https://github.com/wundergraph/cosmo/issues/3719)) ([d7e6ff1](https://github.com/wundergraph/cosmo/commit/d7e6ff1c571ed48b9b057b33c9c9b6b92c9b72ce)) (@fiam)
+
 ## [0.386.0](https://github.com/wundergraph/cosmo/compare/router@0.385.0...router@0.386.0) (2026-12-14)
 
 ### Features

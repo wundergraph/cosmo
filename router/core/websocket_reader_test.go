@@ -21,7 +21,7 @@ func websocketTestConnection(t *testing.T, ctx context.Context, timeout time.Dur
 	t.Helper()
 	server, client := net.Pipe()
 	t.Cleanup(func() { _ = client.Close() })
-	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second, false)
+	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second)
 	t.Cleanup(func() { _ = conn.Close() })
 	// A read that never returns would deadlock the bubble and abort the whole
 	// test binary. Close both ends after an hour of fake time so it fails this test instead.
@@ -183,48 +183,37 @@ func TestWebsocketFragmentedMessageWithSlowPing(t *testing.T) {
 }
 
 func TestWebsocketCloseInterruptsWriter(t *testing.T) {
-	cases := []struct {
-		name       string
-		useNetPoll bool
-	}{
-		{name: "goroutine", useNetPoll: false},
-		{name: "netpoll", useNetPoll: true},
+	server, client := net.Pipe()
+	conn := newWSConnectionWrapper(t.Context(), server, 0, 0)
+	t.Cleanup(func() {
+		_ = client.Close()
+		_ = conn.Close()
+	})
+
+	result := make(chan error, 1)
+	go func() {
+		result <- conn.WriteText("blocked")
+	}()
+
+	// Consume only the header so the writer stays blocked on its payload.
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Second)))
+	_, err := ws.ReadHeader(client)
+	require.NoError(t, err)
+
+	closed := make(chan error, 1)
+	go func() {
+		closed <- conn.Close()
+	}()
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		_ = conn.conn.Close()
+		<-closed
+		t.Fatal("Close blocked behind a writer without a timeout")
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			server, client := net.Pipe()
-			conn := newWSConnectionWrapper(t.Context(), server, 0, 0, tc.useNetPoll)
-			t.Cleanup(func() {
-				_ = client.Close()
-				_ = conn.Close()
-			})
 
-			result := make(chan error, 1)
-			go func() {
-				result <- conn.WriteText("blocked")
-			}()
-
-			// Consume only the header so the writer stays blocked on its payload.
-			require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Second)))
-			_, err := ws.ReadHeader(client)
-			require.NoError(t, err)
-
-			closed := make(chan error, 1)
-			go func() {
-				closed <- conn.Close()
-			}()
-			select {
-			case err := <-closed:
-				require.NoError(t, err)
-			case <-time.After(time.Second):
-				_ = conn.conn.Close()
-				<-closed
-				t.Fatal("Close blocked behind a writer without a timeout")
-			}
-
-			assert.Error(t, <-result)
-		})
-	}
+	assert.Error(t, <-result)
 }
 
 func TestWebsocketIdleAfterTraffic(t *testing.T) {
