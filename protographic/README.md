@@ -61,6 +61,23 @@ const protoOutput = compileGraphQLToProto(
 
 > **Warning**: Protographic generated wrapper types until now. If you regenerate an existing schema with the default, the wrapper fields change to proto3 `optional` fields. The two are not wire-compatible, so a service that was built from the old proto cannot read the new messages. To keep the wrapper types, set `useWrapperTypes: true` (`--legacy-wrapper-types` in the CLI).
 
+### Custom scalars in Cosmo Connect
+
+Pass a JSON object to `wgc grpc-service generate` or put the same object in a file and use `--custom-scalar-mapping-file scalars.json`.
+
+```bash
+wgc grpc-service generate -i schema.graphql -o out EventService \
+  --custom-scalar-mapping '{"DateTime":"google.protobuf.Timestamp","BigInt":"int64"}'
+```
+
+With the TypeScript API, pass the object as `customScalarMappings` to `compileGraphQLToProto`. Unmapped custom scalars default to `string`.
+
+SDL generation supports `string`, `bytes`, `bool`, `int32`, `int64`, `uint32`, `uint64`, `float`, `double` and the well-known messages `google.protobuf.Timestamp`, `Duration`, `Struct`, `Value` and `ListValue` (use the full `google.protobuf.` prefix). Message fields track presence without a wrapper. The router uses the protobuf JSON representation for these messages. For example, a timestamp accepts an RFC 3339 string and returns a UTC string.
+
+For exact decimals, map `Decimal` to `google.type.Decimal` and send GraphQL values as strings, for example `"19.9900"`. The router reads and writes the message's `value` field directly. Include [google/type/decimal.proto](https://github.com/googleapis/googleapis/blob/master/google/type/decimal.proto) in your service's Protobuf compiler import path.
+
+Changing an existing mapping can change the wire format. Deploy a router that supports the target type and coordinate regeneration of the service and router schema.
+
 ### Using proto.lock.json for Deterministic Field Ordering
 
 Protographic supports deterministic field ordering for Protocol Buffer files through a lock file mechanism. This ensures backward compatibility across schema changes:

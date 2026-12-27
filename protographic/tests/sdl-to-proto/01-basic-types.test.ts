@@ -864,3 +864,57 @@ describe('SDL to Proto - Basic Types', () => {
     `);
   });
 });
+
+describe('SDL custom scalar mappings', () => {
+  const schema = `
+    scalar BigInt
+    scalar DateTime
+    scalar Other
+    type Query {
+      count(min: BigInt!): BigInt
+      counts: [BigInt!]!
+      times: [[DateTime!]!]
+      other: Other
+    }
+  `;
+  const customScalarMappings = { BigInt: 'int64', DateTime: 'google.protobuf.Timestamp' };
+
+  test('Mapped scalars retain nullability in arguments, responses and nested lists', () => {
+    const { proto } = compileGraphQLToProto(schema, { customScalarMappings });
+    expect(proto).toContain('int64 min = 1;');
+    expect(proto).toContain('optional int64 count = 1;');
+    expect(proto).toContain('repeated int64 counts = 1;');
+    expect(proto).toContain('repeated google.protobuf.Timestamp items = 1;');
+    expect(proto).toContain('import "google/protobuf/timestamp.proto";');
+    expect(proto).toContain('optional string other = 1;');
+  });
+
+  test('Legacy wrappers follow the mapped primitive and leave well-known messages unwrapped', () => {
+    const { proto } = compileGraphQLToProto(schema, { customScalarMappings, useWrapperTypes: true });
+    expect(proto).toContain('google.protobuf.Int64Value count = 1;');
+    expect(proto).toContain('repeated google.protobuf.Timestamp items = 1;');
+    expect(proto).toContain('google.protobuf.StringValue other = 1;');
+  });
+
+  test('An unsupported scalar target identifies the scalar and the target', () => {
+    expect(() => compileGraphQLToProto(schema, { customScalarMappings: { BigInt: 'invalid' } })).toThrow(
+      'Unsupported protobuf type "invalid" for scalar "BigInt"',
+    );
+  });
+});
+
+test('Decimal fields and list elements share one Google Common Protos import in legacy wrapper mode', () => {
+  const { proto } = compileGraphQLToProto(
+    `
+      scalar Decimal
+      input PriceFilter { minimum: Decimal }
+      type Query { prices(filter: PriceFilter, maximum: Decimal!): [Decimal!]! }
+    `,
+    { customScalarMappings: { Decimal: 'google.type.Decimal' }, useWrapperTypes: true },
+  );
+  expect(proto.match(/import "google\/type\/decimal.proto";/g)).toHaveLength(1);
+  expect(proto).toContain('google.type.Decimal minimum = 1;');
+  expect(proto).toContain('google.type.Decimal maximum =');
+  expect(proto).toContain('repeated google.type.Decimal prices = 1;');
+  expect(proto).not.toContain('wrappers.proto');
+});

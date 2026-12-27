@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	// Register custom scalars before compiling gRPC subgraph schemas.
+	_ "github.com/wundergraph/cosmo/router/pkg/grpcconnector/customscalars"
 )
 
 type Connector struct {

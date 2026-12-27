@@ -131,6 +131,8 @@ export type ProtoFieldType = {
  * Options for mapping a GraphQL type to a protobuf type
  */
 export type ProtoTypeOptions = {
+  customScalarMappings?: Record<string, string>;
+  addImport?: (path: string) => void;
   /** Map nullable scalars to their plain protobuf type, e.g. for list items. */
   ignoreNullability?: boolean;
   /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */

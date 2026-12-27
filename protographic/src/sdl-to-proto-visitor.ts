@@ -3,15 +3,18 @@ import {
   ConstValueNode,
   DirectiveNode,
   getNamedType,
+  GraphQLArgument,
   GraphQLEnumType,
   GraphQLEnumValue,
   GraphQLField,
   GraphQLID,
   GraphQLInputField,
+  GraphQLInputFieldMap,
   GraphQLInputObjectType,
   GraphQLInterfaceType,
   GraphQLNamedType,
   GraphQLObjectType,
+  GraphQLScalarType,
   GraphQLSchema,
   GraphQLType,
   GraphQLUnionType,
@@ -50,7 +53,7 @@ import {
   RESULT,
 } from './string-constants.js';
 import { buildProtoOptions, type ProtoOptions } from './proto-options.js';
-import { ProtoFieldType, ProtoMessage, ProtoMessageField } from './types.js';
+import { ProtoTypeOptions, ProtoFieldType, ProtoMessage, ProtoMessageField } from './types.js';
 import {
   buildProtoMessage,
   createNestedListWrapper,
@@ -61,6 +64,21 @@ import {
   renderRPCMethod,
 } from './proto-utils.js';
 import { RequiredFieldsVisitor } from './required-fields-visitor.js';
+
+/**
+ * The mask of supplied fields. It joins an operation's arguments or an input
+ * type's fields as if the SDL declared it, so it is numbered, locked and
+ * printed like them.
+ */
+const INPUT_FIELD_MASK: GraphQLArgument & GraphQLInputField = {
+  name: 'inputFieldMask',
+  description: undefined,
+  type: new GraphQLScalarType({ name: 'FieldMask' }),
+  defaultValue: undefined,
+  deprecationReason: undefined,
+  extensions: {},
+  astNode: undefined,
+};
 
 /**
  * Generic structure for returning RPC and message definitions
@@ -82,6 +100,10 @@ export interface GraphQLToProtoTextVisitorOptions extends ProtoOptions {
   includeComments?: boolean;
   /** Use wrapper types instead of proto3 optional for nullable scalars. The default is false. */
   useWrapperTypes?: boolean;
+  /** Map GraphQL scalar names to protobuf primitives or supported message types. */
+  customScalarMappings?: Record<string, string>;
+  /** Add a google.protobuf.FieldMask to query and mutation request messages and input object messages. */
+  inputFieldMask?: boolean;
   /** Custom options printed as proto options */
   protoOptions?: ProtoOption[];
 }
@@ -160,8 +182,8 @@ export class GraphQLToProtoTextVisitor {
   /** Track whether wrapper types are used (for conditional import) */
   private usesWrapperTypes = false;
 
-  /** Use wrapper types instead of proto3 optional for nullable scalars */
-  private readonly useWrapperTypes: boolean;
+  private readonly typeOptions: ProtoTypeOptions;
+  private readonly inputFieldMask: boolean;
 
   /**
    * Map of message names to their field numbers for tracking deleted fields
@@ -182,6 +204,8 @@ export class GraphQLToProtoTextVisitor {
       lockData,
       includeComments = true,
       useWrapperTypes = false,
+      customScalarMappings,
+      inputFieldMask = false,
       protoOptions,
       ...languageOptions
     } = options;
@@ -191,7 +215,8 @@ export class GraphQLToProtoTextVisitor {
     this.packageName = packageName;
     this.lockManager = new ProtoLockManager(lockData);
     this.includeComments = includeComments;
-    this.useWrapperTypes = useWrapperTypes;
+    this.typeOptions = { useWrapperTypes, customScalarMappings, addImport: (path) => this.addImport(path) };
+    this.inputFieldMask = inputFieldMask;
 
     // If we have lock data, initialize the field numbers map
     if (lockData) {
@@ -663,7 +688,7 @@ export class GraphQLToProtoTextVisitor {
 
         // Create request and response messages for this key combination
         result.messageDefinitions.push(
-          ...this.createKeyRequestMessage(typeName, requestName, normalizedKeyString, responseName),
+          ...this.createKeyRequestMessage(type, requestName, normalizedKeyString, responseName),
         );
         result.messageDefinitions.push(...this.createKeyResponseMessage(typeName, responseName, requestName));
       }
@@ -729,7 +754,9 @@ export class GraphQLToProtoTextVisitor {
       result.rpcMethods.push(this.createRpcMethod(mappedName, requestName, responseName, field.description));
 
       // Create request and response messages
-      result.messageDefinitions.push(...this.createFieldRequestMessage(requestName, field));
+      result.messageDefinitions.push(
+        ...this.createFieldRequestMessage(requestName, this.withInputMask(requestName, field)),
+      );
       result.messageDefinitions.push(...this.createFieldResponseMessage(responseName, fieldName, field));
 
       // Queue the return type for message generation
@@ -787,12 +814,13 @@ export class GraphQLToProtoTextVisitor {
    * Creates a request message for entity lookup without adding to protoText
    */
   private createKeyRequestMessage(
-    typeName: string,
+    entity: GraphQLObjectType | GraphQLInterfaceType,
     requestName: string,
     keyString: string,
     responseName: string,
   ): string[] {
     const messageLines: string[] = [];
+    const typeName = entity.name;
     const keyMessageName = `${requestName}Key`;
     const lockData = this.lockManager.getLockData();
 
@@ -831,7 +859,14 @@ export class GraphQLToProtoTextVisitor {
         const keyFieldComment = `Key field for ${typeName} entity lookup.`;
         messageLines.push(...this.formatComment(keyFieldComment, 1)); // Field comment, indent 1 level
       }
-      messageLines.push(`  string ${protoKeyField} = ${keyFieldNumber};`);
+      // Preserve the existing string key format unless the scalar is explicitly mapped.
+      const keyType = getNamedType(entity.getFields()[keyField]?.type);
+      const protoType =
+        isScalarType(keyType) && this.typeOptions.customScalarMappings?.[keyType.name]
+          ? getProtoTypeFromGraphQL(this.includeComments, keyType, { ...this.typeOptions, ignoreNullability: true })
+              .typeName
+          : 'string';
+      messageLines.push(`  ${protoType} ${protoKeyField} = ${keyFieldNumber};`);
     }
 
     messageLines.push('}');
@@ -932,6 +967,34 @@ Example:
     this.lockManager.reconcileMessageFieldOrder(responseName, ['result']);
 
     return messageLines;
+  }
+
+  /**
+   * Whether a message built from these GraphQL arguments or input fields carries the mask
+   */
+  private hasInputMask(messageName: string, graphqlNames: string[]): boolean {
+    if (!this.inputFieldMask || graphqlNames.length === 0) {
+      return false;
+    }
+    const maskName = graphqlFieldToProtoField(INPUT_FIELD_MASK.name);
+    if (graphqlNames.some((name) => graphqlFieldToProtoField(name) === maskName)) {
+      throw new Error(`${messageName} already has a field named ${maskName}`);
+    }
+    return true;
+  }
+
+  private withInputMask(requestName: string, field: GraphQLField<any, any>): GraphQLField<any, any> {
+    const argumentNames = field.args.map((arg) => arg.name);
+    return this.hasInputMask(requestName, argumentNames)
+      ? { ...field, args: [...field.args, INPUT_FIELD_MASK] }
+      : field;
+  }
+
+  private inputFields(type: GraphQLInputObjectType): GraphQLInputFieldMap {
+    const fields = type.getFields();
+    return this.hasInputMask(type.name, Object.keys(fields))
+      ? { ...fields, [INPUT_FIELD_MASK.name]: INPUT_FIELD_MASK }
+      : fields;
   }
 
   /**
@@ -1168,9 +1231,7 @@ Example:
 
       for (const requiredField of requiredFields) {
         const fieldSet = this.getRequiredFieldSet(requiredField);
-        const visitor = new RequiredFieldsVisitor(this.schema, entity, requiredField, fieldSet, {
-          useWrapperTypes: this.useWrapperTypes,
-        });
+        const visitor = new RequiredFieldsVisitor(this.schema, entity, requiredField, fieldSet, this.typeOptions);
         visitor.visit();
 
         const rpcMethods = visitor.getRPCMethods();
@@ -1696,12 +1757,12 @@ Example:
     const lockData = this.lockManager.getLockData();
     if (lockData.messages[type.name]) {
       const originalFieldNames = Object.keys(lockData.messages[type.name].fields);
-      const currentFieldNames = Object.keys(type.getFields());
+      const currentFieldNames = Object.keys(this.inputFields(type));
       this.trackRemovedFields(type.name, originalFieldNames, currentFieldNames);
     }
 
     const messageLock = lockData.messages[type.name];
-    const fields = type.getFields();
+    const fields = this.inputFields(type);
 
     // Get field names and order them using the lock manager
     const fieldNames = Object.keys(fields);
@@ -1721,8 +1782,8 @@ Example:
       messageFields.push({
         fieldName: protoFieldName,
         typeName: fieldType.typeName,
-        // Get the appropriate field number, respecting the lock
-        fieldNumber: this.getFieldNumber(type.name, protoFieldName, this.getNextAvailableFieldNumber(type.name)),
+        // Use the reconciled number, so a number reserved by a removed field is never reused
+        fieldNumber: lockData.messages[type.name].fields[fieldName],
         isRepeated: fieldType.isRepeated,
         isOptional: fieldType.isOptional,
         description: field.description ?? undefined,
@@ -1972,9 +2033,12 @@ Example:
    * @returns The corresponding Protocol Buffer type name
    */
   private getProtoTypeFromGraphQL(graphqlType: GraphQLType): ProtoFieldType {
-    const protoFieldType = getProtoTypeFromGraphQL(this.includeComments, graphqlType, {
-      useWrapperTypes: this.useWrapperTypes,
-    });
+    if (graphqlType === INPUT_FIELD_MASK.type) {
+      this.addImport('google/protobuf/field_mask.proto');
+      return { typeName: 'google.protobuf.FieldMask', isWrapper: false, isRepeated: false };
+    }
+
+    const protoFieldType = getProtoTypeFromGraphQL(this.includeComments, graphqlType, this.typeOptions);
     if (protoFieldType.isWrapper) {
       this.usesWrapperTypes = true;
     }
@@ -1987,7 +2051,7 @@ Example:
           continue;
         }
 
-        const wrapperMessage = createNestedListWrapper(this.includeComments, i, listWrapper.baseType);
+        const wrapperMessage = createNestedListWrapper(this.includeComments, i, listWrapper.baseType, this.typeOptions);
         this.nestedListWrappers.set(wrapperName, wrapperMessage);
         this.processedTypes.add(wrapperName);
       }
