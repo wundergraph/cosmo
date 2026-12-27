@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,16 +13,21 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/wundergraph/cosmo/router/internal/wsproto"
 )
 
-// The tests below run in synctest bubbles: net.Pipe deadlines follow the bubble's
+const websocketTestReadLimit = 1024
+
+// The timeout tests run in synctest bubbles: net.Pipe deadlines follow the bubble's
 // fake clock, so timeouts are exact and cost no wall-clock time.
 
 func websocketTestConnection(t *testing.T, ctx context.Context, timeout time.Duration) (*wsConnectionWrapper, net.Conn) {
 	t.Helper()
 	server, client := net.Pipe()
 	t.Cleanup(func() { _ = client.Close() })
-	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second)
+	conn := newWSConnectionWrapper(ctx, server, timeout, time.Second, websocketTestReadLimit)
 	t.Cleanup(func() { _ = conn.Close() })
 	// A read that never returns would deadlock the bubble and abort the whole
 	// test binary. Close both ends after an hour of fake time so it fails this test instead.
@@ -35,6 +41,72 @@ func websocketTestConnection(t *testing.T, ctx context.Context, timeout time.Dur
 
 func clientFrame(op ws.OpCode, final bool, payload string) []byte {
 	return ws.MustCompileFrame(ws.MaskFrameInPlace(ws.NewFrame(op, final, []byte(payload))))
+}
+
+func readWebsocketMessage(ctx context.Context, frames []byte, limit int64) error {
+	server, client := net.Pipe()
+	conn := newWSConnectionWrapper(ctx, server, 0, 0, limit)
+	defer conn.Close()
+	go func() {
+		defer client.Close()
+		_, _ = client.Write(frames)
+	}()
+	return conn.ReadJSON(new(json.RawMessage))
+}
+
+func TestWebsocketMessageAtAndOneByteOverTheLimit(t *testing.T) {
+	t.Parallel()
+
+	const ping = `{"type":"ping"}`
+	const size = int64(len(ping))
+	cases := []struct {
+		name   string
+		frames []byte
+	}{
+		{"a single text frame", clientFrame(ws.OpText, true, ping)},
+		{"three fragments with an intervening control frame", slices.Concat(
+			clientFrame(ws.OpText, false, `{"type":`),
+			clientFrame(ws.OpContinuation, false, `"ping"`),
+			clientFrame(ws.OpPong, true, "heartbeat"),
+			clientFrame(ws.OpContinuation, true, `}`),
+		)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := readWebsocketMessage(t.Context(), tc.frames, size)
+			assert.NoError(t, err)
+
+			// The reader must reject the message before receiving the last byte.
+			err = readWebsocketMessage(t.Context(), tc.frames[:len(tc.frames)-1], size-1)
+			assert.Equal(t, ws.StatusMessageTooBig, wsproto.CloseKindOf(err).Code, "err=%v", err)
+		})
+	}
+}
+
+func TestWebsocketOversizedInitializationSendsCloseFrameFirst(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		conn, client := websocketTestConnection(t, t.Context(), time.Second)
+		protocol, err := wsproto.NewProtocol(wsproto.GraphQLWSSubprotocol, conn)
+		require.NoError(t, err)
+		handler := NewWebsocketConnectionHandler(t.Context(), WebSocketConnectionHandlerOptions{
+			Connection: conn, Protocol: protocol, Logger: zap.NewNop(),
+		})
+		server := WebsocketHandler{ctx: t.Context()}
+		go server.initializeConnection(handler)
+
+		require.NoError(t, ws.WriteHeader(client, ws.Header{
+			Fin: true, OpCode: ws.OpText, Masked: true, Length: websocketTestReadLimit + 1,
+		}))
+		frame, err := ws.ReadFrame(client)
+		require.NoError(t, err)
+		if assert.Equal(t, ws.OpClose, frame.Header.OpCode) {
+			code, _ := ws.ParseCloseFrameData(frame.Payload)
+			assert.Equal(t, ws.StatusMessageTooBig, code)
+		}
+	})
 }
 
 func TestWebsocketReadTimeoutStartsAtFirstByte(t *testing.T) {
@@ -183,8 +255,10 @@ func TestWebsocketFragmentedMessageWithSlowPing(t *testing.T) {
 }
 
 func TestWebsocketCloseInterruptsWriter(t *testing.T) {
+	t.Parallel()
+
 	server, client := net.Pipe()
-	conn := newWSConnectionWrapper(t.Context(), server, 0, 0)
+	conn := newWSConnectionWrapper(t.Context(), server, 0, 0, websocketTestReadLimit)
 	t.Cleanup(func() {
 		_ = client.Close()
 		_ = conn.Close()

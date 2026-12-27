@@ -138,6 +138,7 @@ type Config struct {
 	subgraphCircuitBreakerOptions   *SubgraphCircuitBreakerOptions
 	graphqlMetricsConfig            *GraphQLMetricsConfig
 	routerTrafficConfig             *config.RouterTrafficConfiguration
+	maxRequestBodyBytes             int64
 	batchingConfig                  *BatchingConfig
 	fileUploadConfig                *config.FileUpload
 	accessController                *AccessController

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -75,6 +76,14 @@ type BytesString uint64
 
 func (b BytesString) Uint64() uint64 {
 	return uint64(b)
+}
+
+// Int64 returns the byte count or an error if it exceeds math.MaxInt64.
+func (b BytesString) Int64() (int64, error) {
+	if b > math.MaxInt64 {
+		return 0, fmt.Errorf("%d bytes exceed the maximum int64 value", b)
+	}
+	return int64(b), nil
 }
 
 func (b *BytesString) UnmarshalText(value []byte) error {

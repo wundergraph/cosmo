@@ -46,6 +46,7 @@ type CloseKind struct {
 var (
 	CloseKindNormal             = CloseKind{Code: ws.StatusNormalClosure, Reason: "Normal closure"}
 	CloseKindGoingAway          = CloseKind{Code: ws.StatusGoingAway, Reason: "Going away"}
+	CloseKindMessageTooBig      = CloseKind{Code: ws.StatusMessageTooBig, Reason: "Message too big"}
 	CloseKindUnauthorized       = CloseKind{Code: 4401, Reason: "Unauthorized"}
 	CloseKindTooManyInits       = CloseKind{Code: 4429, Reason: "Too many initialisation requests"}
 	CloseKindInvalidMessageType = CloseKind{Code: 4400, Reason: "Invalid message type"}
