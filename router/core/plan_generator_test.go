@@ -1,6 +1,7 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -33,6 +34,32 @@ func TestPlanOperationReportOptions(t *testing.T) {
 		require.NotEmpty(t, planned.Plan)
 		require.NotNil(t, planned.Measurements)
 		assert.Equal(t, []string{"withDetails", "withSurname"}, planned.Measurements.SkipIncludeVariableNames)
+	})
+
+	t.Run("Planning with measuring returns a plan size bigger than the operation text", func(t *testing.T) {
+		planner, err := generator.GetPlanner()
+		require.NoError(t, err)
+		planned, err := planner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{Measure: true})
+		require.NoError(t, err)
+		require.NotNil(t, planned.Measurements)
+
+		operationText, err := os.ReadFile(operation)
+		require.NoError(t, err)
+		assert.Greater(t, planned.Measurements.PlanSizeBytes, uint64(len(operationText)))
+	})
+
+	t.Run("A planner created without a generator returns the same plan size as one created by the generator", func(t *testing.T) {
+		generatorPlanner, err := generator.GetPlanner()
+		require.NoError(t, err)
+		fromGenerator, err := generatorPlanner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{Measure: true})
+		require.NoError(t, err)
+
+		standalonePlanner, err := NewPlanner(generator.planConfiguration, generator.definition, generator.clientDefinition, generator.postprocessorOptions...)
+		require.NoError(t, err)
+		standalone, err := standalonePlanner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{Measure: true})
+		require.NoError(t, err)
+
+		assert.Equal(t, fromGenerator.Measurements.PlanSizeBytes, standalone.Measurements.PlanSizeBytes)
 	})
 }
 

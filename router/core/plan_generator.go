@@ -43,6 +43,9 @@ type PlanGenerator struct {
 	clientDefinition     *ast.Document
 	definition           *ast.Document
 	postprocessorOptions []postprocess.ProcessorOption
+	// planSizeEstimator is shared by the planners and built on first use, as building it
+	// walks the whole schema and plan configuration.
+	planSizeEstimator planSizeEstimator
 }
 
 type PlanGeneratorOptions struct {
@@ -56,6 +59,7 @@ type Planner struct {
 	clientDefinition     *ast.Document
 	operationValidator   *astvalidation.OperationValidator
 	postprocessorOptions []postprocess.ProcessorOption
+	planSizeEstimator    planSizeEstimator
 }
 
 type OperationTimes struct {
@@ -97,6 +101,7 @@ func NewPlanner(planConfiguration *plan.Configuration, definition *ast.Document,
 		definition:           definition,
 		clientDefinition:     clientDefinition,
 		postprocessorOptions: postprocessorOptions,
+		planSizeEstimator:    newPlanSizeEstimator(planConfiguration, definition, clientDefinition),
 	}, nil
 }
 
@@ -109,13 +114,6 @@ type PlannedOperation struct {
 	Measurements *OperationMeasurements
 }
 
-// OperationMeasurements describes the normalized operation used for batch planning.
-type OperationMeasurements struct {
-	Complexity ComplexityCacheEntry
-	// SkipIncludeVariableNames lists distinct variables in reachable @skip and @include directives.
-	SkipIncludeVariableNames []string
-}
-
 type PlanReportOptions struct {
 	// Measure enables report measurements.
 	Measure bool
@@ -123,84 +121,57 @@ type PlanReportOptions struct {
 
 // PlanOperation creates a query plan without collecting report measurements.
 func (pl *Planner) PlanOperation(operationFilePath string, outputFormat PlanOutputFormat) (string, OperationTimes, error) {
-	planned, err := pl.PlanOperationWithOptions(operationFilePath, outputFormat, PlanReportOptions{})
-	return planned.Plan, planned.Timings, err
-}
+	operation, timings, err := pl.ParseAndPrepareOperation(operationFilePath)
+	if err != nil {
+		return "", timings, err
+	}
 
-// PlanAndMeasureOperation also measures the prepared operation, including when planning fails.
-func (pl *Planner) PlanAndMeasureOperation(operationFilePath string, outputFormat PlanOutputFormat) (PlannedOperation, error) {
-	return pl.PlanOperationWithOptions(operationFilePath, outputFormat, PlanReportOptions{Measure: true})
+	rawPlan, err := pl.planForOutput(operation, &timings)
+	if err != nil {
+		return "", timings, err
+	}
+	output, err := rawPlan.format(outputFormat)
+	return output, timings, err
 }
 
 // PlanOperationWithOptions creates a query plan and collects the requested report measurements.
 func (pl *Planner) PlanOperationWithOptions(operationFilePath string, outputFormat PlanOutputFormat, options PlanReportOptions) (PlannedOperation, error) {
-	var planned PlannedOperation
-
-	start := time.Now()
-	operation, err := pl.parseOperation(operationFilePath)
-	planned.Timings.ParseTime = time.Since(start)
-	if err != nil {
-		return planned, &PlannerOperationValidationError{err: err}
-	}
-
-	var variableNames []string
 	if options.Measure {
-		// Preparation inlines fragments and can remove their directives.
-		variableNames = skipIncludeVariableNames(operation)
+		return pl.PlanAndMeasureOperation(operationFilePath, outputFormat)
 	}
 
-	operation, prepareTimes, err := pl.PrepareOperation(operation)
-	planned.Timings = planned.Timings.Merge(prepareTimes)
-	if err != nil {
-		return planned, err
-	}
+	output, timings, err := pl.PlanOperation(operationFilePath, outputFormat)
+	return PlannedOperation{Plan: output, Timings: timings}, err
+}
 
-	if options.Measure {
-		complexity, err := pl.estimateComplexity(operation)
-		if err != nil {
-			return planned, err
-		}
-		planned.Measurements = &OperationMeasurements{Complexity: complexity, SkipIncludeVariableNames: variableNames}
-	}
-
+func (pl *Planner) planForOutput(operation *ast.Document, timings *OperationTimes) (*PlanWrapper, error) {
 	rawPlan, planTimes, err := pl.PlanPreparedOperation(operation)
-	planned.Timings = planned.Timings.Merge(planTimes)
+	*timings = timings.Merge(planTimes)
 	if err != nil {
-		return planned, fmt.Errorf("failed to plan operation: %w", err)
+		return nil, fmt.Errorf("failed to plan operation: %w", err)
 	}
-
-	switch outputFormat {
-	case PlanOutputFormatText:
-		planned.Plan = rawPlan.PrettyPrint()
-		return planned, nil
-	case PlanOutputFormatJSON:
-		marshal, err := rawPlan.Marshal()
-		if err != nil {
-			return planned, fmt.Errorf("failed to marshal raw plan: %w", err)
-		}
-		planned.Plan = string(marshal)
-		return planned, nil
-	}
-
-	return planned, fmt.Errorf("invalid outputFormat specified: %q", outputFormat)
+	return rawPlan, nil
 }
 
 // ParseAndPrepareOperation parses, normalizes and validates the operation
 func (pl *Planner) ParseAndPrepareOperation(operationFilePath string) (*ast.Document, OperationTimes, error) {
+	operation, timings, err := pl.parseOperationFile(operationFilePath)
+	if err != nil {
+		return nil, timings, err
+	}
+
+	operation, prepareTimes, err := pl.PrepareOperation(operation)
+	return operation, timings.Merge(prepareTimes), err
+}
+
+func (pl *Planner) parseOperationFile(operationFilePath string) (*ast.Document, OperationTimes, error) {
 	start := time.Now()
 	operation, err := pl.parseOperation(operationFilePath)
-	parseTime := time.Since(start)
+	timings := OperationTimes{ParseTime: time.Since(start)}
 	if err != nil {
-		return nil, OperationTimes{ParseTime: parseTime}, &PlannerOperationValidationError{err: err}
+		return nil, timings, &PlannerOperationValidationError{err: err}
 	}
-
-	operation, opTimes, err := pl.PrepareOperation(operation)
-	opTimes.ParseTime = parseTime
-	if err != nil {
-		return nil, opTimes, err
-	}
-
-	return operation, opTimes, nil
+	return operation, timings, nil
 }
 
 // PrepareOperation normalizes and validates the operation
@@ -303,6 +274,21 @@ type PlanWrapper struct {
 	Plan plan.Plan
 }
 
+func (p *PlanWrapper) format(outputFormat PlanOutputFormat) (string, error) {
+	switch outputFormat {
+	case PlanOutputFormatText:
+		return p.PrettyPrint(), nil
+	case PlanOutputFormatJSON:
+		data, err := p.Marshal()
+		if err != nil {
+			return "", fmt.Errorf("failed to marshal raw plan: %w", err)
+		}
+		return string(data), nil
+	default:
+		return "", fmt.Errorf("invalid outputFormat specified: %q", outputFormat)
+	}
+}
+
 func (p *PlanWrapper) PrettyPrint() string {
 	switch p := p.Plan.(type) {
 	case *plan.SynchronousResponsePlan:
@@ -361,18 +347,6 @@ func (pl *Planner) PlanPreparedOperation(operation *ast.Document) (planNode *Pla
 	opTimes.PlanTime = time.Since(start)
 
 	return &PlanWrapper{preparedPlan}, opTimes, nil
-}
-
-// estimateComplexity measures a normalized and validated operation the way the router does
-// for security.complexity_limits, with ignore_introspection left at its default.
-func (pl *Planner) estimateComplexity(operation *ast.Document) (complexity ComplexityCacheEntry, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic during complexity estimation: %v", r)
-		}
-	}()
-
-	return estimateOperationComplexity(operation, pl.clientDefinition, false), nil
 }
 
 func (pl *Planner) validateOperation(operation *ast.Document) (err error) {
@@ -435,7 +409,12 @@ func NewPlanGeneratorFromConfig(config *nodev1.RouterConfig, logger *zap.Logger,
 }
 
 func (pg *PlanGenerator) GetPlanner() (*Planner, error) {
-	return NewPlanner(pg.planConfiguration, pg.definition, pg.clientDefinition, pg.postprocessorOptions...)
+	planner, err := NewPlanner(pg.planConfiguration, pg.definition, pg.clientDefinition, pg.postprocessorOptions...)
+	if err != nil {
+		return nil, err
+	}
+	planner.planSizeEstimator = pg.planSizeEstimator
+	return planner, nil
 }
 
 func (pg *PlanGenerator) buildRouterConfig(configFilePath string) (*nodev1.RouterConfig, error) {
@@ -574,6 +553,7 @@ func (pg *PlanGenerator) loadConfiguration(routerConfig *nodev1.RouterConfig, lo
 	pg.planConfiguration = planConfig
 	pg.definition = &definition
 	pg.clientDefinition = clientSchemaDefinition
+	pg.planSizeEstimator = newPlanSizeEstimator(pg.planConfiguration, pg.definition, pg.clientDefinition)
 	return nil
 }
 

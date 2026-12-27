@@ -55,6 +55,9 @@ type QueryPlanResult struct {
 	Complexity *QueryPlanComplexity `json:"complexity,omitempty"`
 	// VariationsCount is the number of Boolean assignments to distinct @skip and @include variables.
 	VariationsCount uint64 `json:"variations_count,omitempty"`
+	// PlanSizeBytes estimates the memory the plan takes in the router's plan cache. It is
+	// missing when the operation could not be planned.
+	PlanSizeBytes uint64 `json:"plan_size_bytes,omitempty"`
 }
 
 // QueryPlanComplexity measures field selections in the normalized operation supplied to the batch planner.
@@ -196,6 +199,7 @@ func PlanGenerator(ctx context.Context, cfg QueryPlanConfig) error {
 							RootFieldAliases: measurements.Complexity.RootFieldAliases,
 						}
 						res.VariationsCount = variationsCount(len(measurements.SkipIncludeVariableNames))
+						res.PlanSizeBytes = measurements.PlanSizeBytes
 					}
 					if err != nil {
 						if _, ok := err.(*core.PlannerOperationValidationError); ok {

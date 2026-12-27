@@ -485,6 +485,46 @@ func TestPlanGeneratorReportMeasurements(t *testing.T) {
 		assert.Equal(t, uint64(1), result.VariationsCount)
 	})
 
+	t.Run("An operation that is planned has a plan size", func(t *testing.T) {
+		result := resultsByFileName["aliased_root_field.graphql"]
+
+		require.NotEmpty(t, result.Plan)
+		assert.NotZero(t, result.PlanSizeBytes)
+	})
+
+	t.Run("An operation that selects more fields from more subgraphs has a bigger plan size", func(t *testing.T) {
+		// aliased_root_field.graphql selects 7 fields from one subgraph and
+		// skip_include_variables.graphql selects 9 fields from four subgraphs.
+		smaller := resultsByFileName["aliased_root_field.graphql"]
+		bigger := resultsByFileName["skip_include_variables.graphql"]
+
+		assert.Greater(t, bigger.PlanSizeBytes, smaller.PlanSizeBytes)
+	})
+
+	t.Run("Planning the same operations again gives the same plan sizes", func(t *testing.T) {
+		secondCfg := cfg
+		secondCfg.OutDir = t.TempDir()
+		require.NoError(t, PlanGenerator(context.Background(), secondCfg))
+
+		secondReport, err := os.ReadFile(path.Join(secondCfg.OutDir, ReportFileName))
+		require.NoError(t, err)
+		var secondResults QueryPlanResults
+		require.NoError(t, json.Unmarshal(secondReport, &secondResults))
+
+		require.Len(t, secondResults.Plans, len(results.Plans))
+		for i, result := range results.Plans {
+			assert.Equal(t, result.PlanSizeBytes, secondResults.Plans[i].PlanSizeBytes, result.FileName)
+		}
+	})
+
+	t.Run("An operation that fails validation has no plan size", func(t *testing.T) {
+		result := resultsByFileName["invalid.graphql"]
+
+		require.NotEmpty(t, result.Warning)
+		assert.Zero(t, result.PlanSizeBytes)
+		assert.NotContains(t, string(report), `"plan_size_bytes":0`)
+	})
+
 	t.Run("An operation that fails validation has no complexity and no variations count", func(t *testing.T) {
 		result := resultsByFileName["invalid.graphql"]
 
