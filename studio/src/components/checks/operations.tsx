@@ -306,7 +306,7 @@ export const CheckOperations = () => {
       <EmptyState
         icon={<CheckCircleIcon className="text-success" />}
         title="Operations Check Successful"
-        description="There are no operations that are affected by breaking changes"
+        description="There are no operations of this graph that are affected by breaking changes"
       />
     );
   }
