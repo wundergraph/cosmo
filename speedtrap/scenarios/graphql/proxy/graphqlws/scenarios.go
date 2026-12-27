@@ -19,6 +19,7 @@ var Scenarios = []speedtrap.Scenario{
 	StartDataCompleteRoundTrip,
 	MultipleDataMessagesBeforeComplete,
 	StopCancelsSubscription,
+	StopAfterServerCompleteIsIgnored,
 	ServerErrorInDataPayload,
 	MultipleConcurrentSubscriptions,
 	OneSubscriptionErrorDoesNotAffectAnother,

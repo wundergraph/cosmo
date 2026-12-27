@@ -14,7 +14,12 @@ The test harness must register a backend named `"subgraph-a"`.
 | Scenario | Asserts |
 |-|-|
 | `DuplicateConnectionInitClosesSocket` | A second `connection_init` after ack terminates the connection (close 4429 when a close frame is sent; TCP drop also accepted) |
-| `SubscribeBeforeAckClosesSocket` | Sending `subscribe` without a prior `connection_init` terminates the connection (close 4401 when a close frame is sent; TCP drop also accepted) |
+| `MissingConnectionInitClosesSocket` | A client that never sends `connection_init` is disconnected with 4408 and reason `"Connection initialisation timeout"`, with no message before the close frame |
+| `SubscribeBeforeAckClosesSocket` | Sending `subscribe` without a prior `connection_init` closes the connection with 4401 and reason `"Unauthorized"`, with no message before the close frame |
+| `NonJSONMessageClosesSocket` | A message that is not JSON closes the connection with 4400, with no message before the close frame |
+
+`MissingConnectionInitClosesSocket` needs a target whose initialisation timeout
+is shorter than `HarnessConfig.Timeout` (5 seconds by default).
 
 ## Ping/pong (`pingpong.go`)
 
@@ -32,5 +37,6 @@ The test harness must register a backend named `"subgraph-a"`.
 | `MultipleNextMessagesBeforeComplete` | Three `next` messages are forwarded in order before `complete` |
 | `DuplicateSubscriptionIDClosesSocket` | A second `subscribe` with an already-active ID closes the connection with 4409 and reason `"Subscriber for 1 already exists"` |
 | `ClientCompleteStopsSubscription` | Client-sent `complete` is forwarded to the backend with the remapped upstream ID |
+| `ClientCompleteAfterServerCompleteIsIgnored` | A client `complete` for an operation the server already completed gets no reply, and the connection stays usable |
 | `ServerErrorTerminatesOperation` | Backend `error` message is forwarded to the client with the original ID and payload |
 | `MultipleConcurrentSubscriptions` | Two subscriptions (IDs `"1"` and `"2"`) on one connection receive independent `next` and `complete` messages with correct ID mapping |

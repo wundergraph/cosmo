@@ -27,15 +27,9 @@ func TestWebSocketShutdownWithoutReadTimeout(t *testing.T) {
 		t.Helper()
 		require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
 
-		// Initialization may emit a protocol error before the close frame.
-		for {
-			_, _, err := conn.ReadMessage()
-			if err == nil {
-				continue
-			}
-			assert.True(t, websocket.IsCloseError(err, websocket.CloseGoingAway), "expected going-away close, got %v", err)
-			return
-		}
+		_, msg, err := conn.ReadMessage()
+		require.Error(t, err, "router sent a message before the close frame: %s", msg)
+		assert.True(t, websocket.IsCloseError(err, websocket.CloseGoingAway), "expected going-away close, got %v", err)
 	}
 
 	t.Run("before initialization", func(t *testing.T) {

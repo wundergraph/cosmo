@@ -49,6 +49,8 @@ var (
 	CloseKindUnauthorized       = CloseKind{Code: 4401, Reason: "Unauthorized"}
 	CloseKindTooManyInits       = CloseKind{Code: 4429, Reason: "Too many initialisation requests"}
 	CloseKindInvalidMessageType = CloseKind{Code: 4400, Reason: "Invalid message type"}
+	CloseKindInvalidMessage     = CloseKind{Code: 4400, Reason: "Invalid message received"}
+	CloseKindInitTimeout        = CloseKind{Code: 4408, Reason: "Connection initialisation timeout"}
 )
 
 // CloseError signals that the protocol layer (or a downstream handler) wants the
@@ -72,8 +74,7 @@ func (e *CloseError) Unwrap() error { return e.Err }
 
 // CloseKindOf returns the close kind to use when tearing down a connection
 // after err. Errors that wrap a *CloseError carry their own kind; everything
-// else (network read failure, JSON decode error, etc.) falls back to
-// CloseKindNormal.
+// else (network read failure, etc.) falls back to CloseKindNormal.
 func CloseKindOf(err error) CloseKind {
 	var ce *CloseError
 	if errors.As(err, &ce) {

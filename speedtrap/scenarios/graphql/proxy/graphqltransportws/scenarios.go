@@ -40,8 +40,10 @@ func backendHandshake(s *speedtrap.S) *speedtrap.ConnectionHandle {
 var Scenarios = []speedtrap.Scenario{
 	// Connection phase
 	DuplicateConnectionInitClosesSocket,
+	MissingConnectionInitClosesSocket,
 	SubscribeBeforeAckClosesSocket,
 	UnknownMessageTypeClosesSocket,
+	NonJSONMessageClosesSocket,
 
 	// Ping/pong
 	PingReceivesPongResponse,
@@ -53,6 +55,7 @@ var Scenarios = []speedtrap.Scenario{
 	MultipleNextMessagesBeforeComplete,
 	DuplicateSubscriptionIDClosesSocket,
 	ClientCompleteStopsSubscription,
+	ClientCompleteAfterServerCompleteIsIgnored,
 	ServerErrorTerminatesOperation,
 	IDReuseAfterOperationCompletes,
 	MultipleConcurrentSubscriptions,

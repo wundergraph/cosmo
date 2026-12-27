@@ -79,6 +79,40 @@ var ClientCompleteStopsSubscription = speedtrap.Scenario{
 	},
 }
 
+// ClientCompleteAfterServerCompleteIsIgnored verifies that the server ignores a
+// client complete for an operation it has already completed. Per the
+// graphql-transport-ws spec, the two complete messages can cross in flight, so
+// neither side may treat the late one as an error.
+var ClientCompleteAfterServerCompleteIsIgnored = speedtrap.Scenario{
+	Name: "client complete after server complete is ignored",
+	Run: func(s *speedtrap.S) {
+		ja := jsonassert.New(s)
+
+		c := clientHandshake(s)
+
+		require.NoError(s, c.Send(`{"id":"1","type":"subscribe","payload":{"query":"subscription($key: String){streamA(key: $key){key}}","variables":{"key":"late"}}}`))
+
+		b := backendHandshake(s)
+		msg, err := b.Read()
+		require.NoError(s, err)
+		subID := ExtractID(msg)
+
+		require.NoError(s, b.Send(fmt.Sprintf(`{"id":"%s","type":"complete"}`, subID)))
+		msg, err = c.Read()
+		require.NoError(s, err)
+		ja.Assertf(msg, `{"type":"complete","id":"1"}`)
+
+		require.NoError(s, c.Send(`{"id":"1","type":"complete"}`))
+
+		// The next message must be the pong, so the late complete got no reply
+		// and the connection is still usable
+		require.NoError(s, c.Send(`{"type":"ping"}`))
+		msg, err = c.Read()
+		require.NoError(s, err)
+		require.JSONEq(s, `{"type":"pong"}`, msg)
+	},
+}
+
 // ServerErrorTerminatesOperation verifies that when the backend sends an error
 // message, it is forwarded to the client and terminates the subscription
 // (no separate complete message follows the error).
