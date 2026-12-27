@@ -31,6 +31,7 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/schemaloader"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
+	"github.com/wundergraph/graphql-go-tools/v2/pkg/astparser"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/astprinter"
 )
 
@@ -87,6 +88,8 @@ type Options struct {
 	EnableArbitraryOperations bool
 	// ExposeSchema determines whether the GraphQL schema is exposed
 	ExposeSchema bool
+	// SplitArbitraryOperations determines whether queries and mutations get separate execute_graphql tools
+	SplitArbitraryOperations bool
 	// OmitToolNamePrefix removes the "execute_operation_" prefix from MCP tool names
 	OmitToolNamePrefix bool
 	// OmitToolTitlePrefix removes the "Execute operation " prefix from MCP tool titles.
@@ -145,6 +148,7 @@ type GraphQLSchemaServer struct {
 	routerGraphQLEndpoint     string
 	excludeMutations          bool
 	enableArbitraryOperations bool
+	splitArbitraryOperations  bool
 	exposeSchema              bool
 	omitToolNamePrefix        bool
 	omitToolTitlePrefix       bool
@@ -436,6 +440,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 		routerGraphQLEndpoint:     routerGraphQLEndpoint,
 		excludeMutations:          options.ExcludeMutations,
 		enableArbitraryOperations: options.EnableArbitraryOperations,
+		splitArbitraryOperations:  options.SplitArbitraryOperations,
 		exposeSchema:              options.ExposeSchema,
 		omitToolNamePrefix:        options.OmitToolNamePrefix,
 		omitToolTitlePrefix:       options.OmitToolTitlePrefix,
@@ -543,6 +548,13 @@ func WithEnableArbitraryOperations(enableArbitraryOperations bool) func(*Options
 	}
 }
 
+// WithSplitArbitraryOperations sets the split arbitrary operations option
+func WithSplitArbitraryOperations(splitArbitraryOperations bool) func(*Options) {
+	return func(o *Options) {
+		o.SplitArbitraryOperations = splitArbitraryOperations
+	}
+}
+
 // WithExposeSchema sets the expose schema option
 func WithExposeSchema(exposeSchema bool) func(*Options) {
 	return func(o *Options) {
@@ -640,6 +652,7 @@ func (s *GraphQLSchemaServer) registerRoutes(mux *http.ServeMux, middleware func
 		zap.String("graph_name", s.graphName),
 		zap.Bool("exclude_mutations", s.excludeMutations),
 		zap.Bool("enable_arbitrary_operations", s.enableArbitraryOperations),
+		zap.Bool("split_arbitrary_operations", s.splitArbitraryOperations),
 		zap.Bool("expose_schema", s.exposeSchema),
 	)
 }
@@ -775,21 +788,57 @@ func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager
 			"required":             []string{"query"},
 		}
 
-		destructiveHint := true
 		openWorldHint := true
-		tool := &mcp.Tool{
-			Name:        "execute_graphql",
-			Description: "Executes a GraphQL query or mutation.",
-			InputSchema: executeGraphQLSchema,
-			Annotations: &mcp.ToolAnnotations{
-				Title:           "Execute GraphQL Query",
-				DestructiveHint: &destructiveHint,
-				IdempotentHint:  false,
-				OpenWorldHint:   &openWorldHint,
-			},
-		}
+		if s.splitArbitraryOperations {
+			// Replace execute_graphql with a read-only query tool and a destructive mutation tool
+			queryDestructiveHint := false
+			queryTool := &mcp.Tool{
+				Name:        "execute_graphql_query",
+				Description: "Executes a GraphQL query. Does not run mutations or subscriptions.",
+				InputSchema: executeGraphQLSchema,
+				Annotations: &mcp.ToolAnnotations{
+					Title:           "Execute GraphQL Query",
+					ReadOnlyHint:    true,
+					DestructiveHint: &queryDestructiveHint,
+					IdempotentHint:  true,
+					OpenWorldHint:   &openWorldHint,
+				},
+			}
 
-		addTool(tool, s.handleExecuteGraphQL())
+			addTool(queryTool, s.handleExecuteGraphQLOperation(ast.OperationTypeQuery))
+
+			if !s.excludeMutations {
+				mutationDestructiveHint := true
+				mutationTool := &mcp.Tool{
+					Name:        "execute_graphql_mutation",
+					Description: "Executes a GraphQL mutation. Does not run queries or subscriptions.",
+					InputSchema: executeGraphQLSchema,
+					Annotations: &mcp.ToolAnnotations{
+						Title:           "Execute GraphQL Mutation",
+						DestructiveHint: &mutationDestructiveHint,
+						IdempotentHint:  false,
+						OpenWorldHint:   &openWorldHint,
+					},
+				}
+
+				addTool(mutationTool, s.handleExecuteGraphQLOperation(ast.OperationTypeMutation))
+			}
+		} else {
+			destructiveHint := true
+			tool := &mcp.Tool{
+				Name:        "execute_graphql",
+				Description: "Executes a GraphQL query or mutation.",
+				InputSchema: executeGraphQLSchema,
+				Annotations: &mcp.ToolAnnotations{
+					Title:           "Execute GraphQL Query",
+					DestructiveHint: &destructiveHint,
+					IdempotentHint:  false,
+					OpenWorldHint:   &openWorldHint,
+				},
+			}
+
+			addTool(tool, s.handleExecuteGraphQL())
+		}
 	}
 
 	if s.promptToQueryClient != nil {
@@ -1342,6 +1391,53 @@ func (s *GraphQLSchemaServer) handleExecuteGraphQL() func(ctx context.Context, r
 	}
 }
 
+// handleExecuteGraphQLOperation returns a handler for execute_graphql_query or execute_graphql_mutation.
+// The handler runs the document only if every operation in it is of the given type.
+func (s *GraphQLSchemaServer) handleExecuteGraphQLOperation(operationType ast.OperationType) func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var input ExecuteGraphQLInput
+		if err := json.Unmarshal(request.Params.Arguments, &input); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal input arguments: %w", err)
+		}
+
+		if input.Query == "" {
+			return nil, fmt.Errorf("input validation failed: query is required")
+		}
+
+		if err := s.checkOperationType(input.Query, operationType); err != nil {
+			return toolError(err.Error()), nil
+		}
+
+		return s.executeGraphQLQuery(ctx, input.Query, input.Variables)
+	}
+}
+
+// checkOperationType returns an error if the document fails to parse or has an operation
+// of a type other than operationType.
+func (s *GraphQLSchemaServer) checkOperationType(query string, operationType ast.OperationType) error {
+	doc, report := astparser.ParseGraphqlDocumentString(query)
+	if report.HasErrors() {
+		return fmt.Errorf("failed to parse the GraphQL document: %s", report.Error())
+	}
+
+	for _, operation := range doc.OperationDefinitions {
+		switch {
+		case operation.OperationType == operationType:
+			continue
+		case operation.OperationType == ast.OperationTypeSubscription:
+			return errors.New("subscriptions are not supported")
+		case operationType == ast.OperationTypeQuery && s.excludeMutations:
+			return errors.New("execute_graphql_query runs only queries, and mutations are not allowed")
+		case operationType == ast.OperationTypeQuery:
+			return errors.New("execute_graphql_query runs only queries, use execute_graphql_mutation for mutations")
+		default:
+			return errors.New("execute_graphql_mutation runs only mutations, use execute_graphql_query for queries")
+		}
+	}
+
+	return nil
+}
+
 // handleGetGraphQLSchema returns a handler function that returns the full GraphQL schema
 func (s *GraphQLSchemaServer) handleGetGraphQLSchema() func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1404,6 +1500,12 @@ func (s *GraphQLSchemaServer) handleProtectedResourceMetadata(w http.ResponseWri
 	}
 	if s.enableArbitraryOperations {
 		scopeLists = append(scopeLists, s.oauthConfig.Scopes.ExecuteGraphQL)
+		if s.splitArbitraryOperations {
+			scopeLists = append(scopeLists, s.oauthConfig.Scopes.ExecuteGraphQLQuery)
+			if !s.excludeMutations {
+				scopeLists = append(scopeLists, s.oauthConfig.Scopes.ExecuteGraphQLMutation)
+			}
+		}
 	}
 	if s.exposeSchema {
 		scopeLists = append(scopeLists, s.oauthConfig.Scopes.GetSchema)

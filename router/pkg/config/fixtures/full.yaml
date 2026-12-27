@@ -107,6 +107,7 @@ mcp:
   enabled: false
   expose_schema: false
   enable_arbitrary_operations: false
+  split_arbitrary_operations: false
   exclude_mutations: false
   omit_tool_name_prefix: false
   omit_tool_title_prefix: false

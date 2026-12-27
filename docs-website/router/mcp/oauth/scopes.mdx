@@ -52,7 +52,7 @@ When both `initialize` and method-level scopes are configured, the token must co
 
 ### Built-in Tool Scopes
 
-The MCP server provides three built-in tools: `execute_graphql`, `get_operation_info`, and `get_schema`. Each can have its own scope requirements:
+Each built-in tool, such as `execute_graphql`, `get_operation_info`, and `get_schema`, can have its own scope requirements:
 
 ```yaml
 oauth:
@@ -70,6 +70,17 @@ oauth:
 Built-in tool scopes are **additive** to `tools_call` - the token must satisfy both. If `tools_call` is empty, only the built-in tool scope is checked.
 
 Scopes for `execute_graphql` are only relevant when `enable_arbitrary_operations: true`, and scopes for `get_schema` are only relevant when `expose_schema: true`. When the corresponding feature is disabled, the tool is not registered and its scopes are excluded from the `scopes_supported` metadata.
+
+When [`split_arbitrary_operations`](/router/mcp/tools#separate-tools-for-reads-and-writes) is `true`, set `execute_graphql_query` and `execute_graphql_mutation` to require different scopes for reads and writes. A tool without its own scopes requires the scopes of `execute_graphql`:
+
+```yaml
+oauth:
+  scopes:
+    execute_graphql:
+      - 'mcp:graphql:execute'
+    execute_graphql_mutation:
+      - 'mcp:graphql:write' # execute_graphql_query still requires mcp:graphql:execute
+```
 
 ### Per-Tool Scopes (registered operations)
 
@@ -96,11 +107,13 @@ Per-tool scopes are computed at startup (and on config reload), so they are enfo
 
 When `enable_arbitrary_operations` is enabled, the `execute_graphql` tool allows AI models to craft custom GraphQL queries. Since the server cannot know which fields will be queried ahead of time, scope checking happens at request time by parsing the GraphQL query and extracting `@requiresScopes` requirements for the fields it references.
 
+The same check applies to `execute_graphql_query` and `execute_graphql_mutation` when arbitrary operations are split.
+
 This runtime check uses the same [OR-of-AND semantics](/federation/directives/requiresscopes) and smart challenge selection as per-tool scopes. If the token lacks required scopes, the server returns a `403 Forbidden` with an appropriate scope challenge before the query is executed.
 
 <Info>
-  If the GraphQL query cannot be parsed, the request is passed through to the GraphQL engine, which handles the error.
-  Scope checking is best-effort and does not block malformed queries.
+  If the GraphQL query cannot be parsed, `execute_graphql` passes it to the GraphQL engine, which handles the error.
+  Scope checking is best-effort and does not block malformed queries. After that check, the split tools return a tool error instead.
 </Info>
 
 ## Scope Discovery with `get_operation_info`
