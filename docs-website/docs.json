@@ -48,7 +48,8 @@
             "pages": [
               "getting-started/cosmo-cloud-onboarding",
               "getting-started/switch-from-apollo-to-cosmo",
-              "tutorial/mastering-local-development-for-graphql-federation"
+              "tutorial/mastering-local-development-for-graphql-federation",
+              "getting-started/docs-mcp"
             ]
           },
           {
