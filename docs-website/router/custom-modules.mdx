@@ -386,6 +386,19 @@ func (m *SetScopesModule) Middleware(core.RequestContext, next http.Handler) {
 
 The scopes will be available to subsequent custom modules, just like when using `SetScopes()`.
 
+To grant a request access to every field and type protected by [@requiresScopes](/federation/directives/requiresscopes) without listing the scopes, call `ctx.SetWildcardScope(true)`. The router then skips the scope comparison for that request. This also applies when `reject_operation_if_unauthorized` is enabled.
+
+The request must still be authenticated. The router rejects unauthenticated requests before it evaluates scopes, so the wildcard scope has no effect on them.
+
+```go
+func (m *SetWildcardScopeModule) Middleware(ctx core.RequestContext, next http.Handler) {
+	// Satisfy all @requiresScopes checks for this authenticated request
+	ctx.SetWildcardScope(true)
+
+	next.ServeHTTP(ctx.ResponseWriter(), ctx.Request())
+}
+```
+
 #### Do Changes Before Authentication Occurs
 
 In the previous section, the `Middleware` runs after the authentication of the request. However, sometimes you might want to run authentication related logic before the authentication actually happens. For example, let's say that your client sends the `Authorization` header without the `Bearer` part in the header and you want to add `Bearer` to the header, for this you can use the `RouterOnRequestHandler` hook.
