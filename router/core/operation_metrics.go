@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	rotel "github.com/wundergraph/cosmo/router/pkg/otel"
+	"github.com/wundergraph/cosmo/router/pkg/subgraphtime"
 )
 
 type OperationProtocol string
@@ -32,6 +33,7 @@ type OperationMetrics struct {
 	requestContentLength     int64
 	routerMetrics            RouterMetrics
 	operationStartTime       time.Time
+	subgraphTime             *subgraphtime.Tracker
 	inflightMetric           func()
 	routerConfigVersion      string
 	logger                   *zap.Logger
@@ -57,24 +59,32 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 
 	rm := m.routerMetrics.MetricStore()
 
-	latency := time.Since(m.operationStartTime)
+	var latency, overhead time.Duration
+	if m.subgraphTime != nil {
+		finishedAt := time.Now()
+		latency = finishedAt.Sub(m.operationStartTime)
+		overhead = max(latency-m.subgraphTime.Stop(finishedAt), 0)
+	} else {
+		latency = time.Since(m.operationStartTime)
+	}
 
 	o := otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
 
 	// Client disconnections are not server-side errors and should not inflate error metrics.
 	isError := reqContext.error != nil && !errors.Is(reqContext.error, context.Canceled)
 
+	requestOpt := o
 	if isError {
 		rm.MeasureRequestError(ctx, sliceAttrs, o)
 
 		attrs = append(attrs, rotel.WgRequestError.Bool(true))
-		attrOpt := otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
+		requestOpt = otelmetric.WithAttributeSet(attribute.NewSet(attrs...))
+	}
 
-		rm.MeasureRequestCount(ctx, sliceAttrs, attrOpt)
-		rm.MeasureLatency(ctx, latency, sliceAttrs, attrOpt)
-	} else {
-		rm.MeasureRequestCount(ctx, sliceAttrs, o)
-		rm.MeasureLatency(ctx, latency, sliceAttrs, o)
+	rm.MeasureRequestCount(ctx, sliceAttrs, requestOpt)
+	rm.MeasureLatency(ctx, latency, sliceAttrs, requestOpt)
+	if m.subgraphTime != nil {
+		rm.MeasureRouterOverhead(ctx, overhead, sliceAttrs, requestOpt)
 	}
 
 	rm.MeasureRequestSize(ctx, m.requestContentLength, sliceAttrs, o)
@@ -107,6 +117,12 @@ func (m *OperationMetrics) Finish(reqContext *requestContext, statusCode int, re
 			m.routerMetrics.ExportSchemaUsageInfoPrometheus(reqContext.operation, statusCode, isError, exportSynchronous)
 		}
 	}
+}
+
+// trackSubgraphTime starts tracking only for operations that report router overhead.
+func (m *OperationMetrics) trackSubgraphTime(ctx context.Context) context.Context {
+	m.subgraphTime = subgraphtime.NewTracker()
+	return subgraphtime.WithTracker(ctx, m.subgraphTime)
 }
 
 type OperationMetricsOptions struct {

@@ -227,6 +227,7 @@ telemetry:
       router_runtime: true
       graphql_cache: true
       response_cache: true
+      router_overhead: true
       connection_stats: true
       network:
         enabled: true
@@ -261,6 +262,7 @@ telemetry:
       listen_addr: '127.0.0.1:8088'
       graphql_cache: true
       response_cache: true
+      router_overhead: true
       connection_stats: true
       network:
         enabled: true

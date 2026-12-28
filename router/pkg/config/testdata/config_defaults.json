@@ -41,6 +41,7 @@
         "RouterRuntime": true,
         "GraphqlCache": false,
         "ResponseCache": false,
+        "RouterOverhead": false,
         "ConnectionStats": false,
         "Network": {
           "Enabled": false
@@ -73,6 +74,7 @@
         "ListenAddr": "127.0.0.1:8088",
         "GraphqlCache": false,
         "ResponseCache": false,
+        "RouterOverhead": false,
         "ConnectionStats": false,
         "Network": {
           "Enabled": false

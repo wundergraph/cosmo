@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/wundergraph/cosmo/router/pkg/grpcconnector"
+	"github.com/wundergraph/cosmo/router/pkg/subgraphtime"
 	"github.com/wundergraph/cosmo/router/pkg/trace"
 	"go.opentelemetry.io/otel/propagation"
 	"go.uber.org/zap"
@@ -32,17 +33,20 @@ type RemoteGRPCProviderConfig struct {
 	// UnaryInterceptors are additional unary client interceptors for outgoing gRPC calls,
 	// e.g. a circuit breaker. They run in the given order, before the trace context is injected.
 	UnaryInterceptors []grpc.UnaryClientInterceptor
+	// TrackRouterOverhead times remote unary calls for the router overhead histogram.
+	TrackRouterOverhead bool
 }
 
 // RemoteGRPCProvider is a client provider that manages a gRPC client connection to a standalone gRPC server.
 // It is used to connect to a standalone gRPC server that is not part of the cosmo cluster.
 // The provider maintains a single client connection and provides thread-safe access to it.
 type RemoteGRPCProvider struct {
-	logger            *zap.Logger
-	endpoint          string
-	tlsConfig         *tls.Config
-	propagator        propagation.TextMapPropagator
-	unaryInterceptors []grpc.UnaryClientInterceptor
+	logger              *zap.Logger
+	endpoint            string
+	tlsConfig           *tls.Config
+	propagator          propagation.TextMapPropagator
+	unaryInterceptors   []grpc.UnaryClientInterceptor
+	trackRouterOverhead bool
 
 	cc grpc.ClientConnInterface
 	mu sync.RWMutex
@@ -63,11 +67,12 @@ func NewRemoteGRPCProvider(config RemoteGRPCProviderConfig) (*RemoteGRPCProvider
 	}
 
 	return &RemoteGRPCProvider{
-		logger:            config.Logger,
-		endpoint:          config.Endpoint,
-		tlsConfig:         config.TLSConfig,
-		propagator:        config.Propagator,
-		unaryInterceptors: config.UnaryInterceptors,
+		logger:              config.Logger,
+		endpoint:            config.Endpoint,
+		tlsConfig:           config.TLSConfig,
+		propagator:          config.Propagator,
+		unaryInterceptors:   config.UnaryInterceptors,
+		trackRouterOverhead: config.TrackRouterOverhead,
 	}, nil
 }
 
@@ -107,6 +112,11 @@ func (g *RemoteGRPCProvider) Start(ctx context.Context) error {
 				grpc.WithChainUnaryInterceptor(traceUnaryClientInterceptor(g.propagator)),
 				grpc.WithChainStreamInterceptor(traceStreamClientInterceptor(g.propagator)),
 			)
+		}
+
+		if g.trackRouterOverhead {
+			// Chain last so time spent in the other client interceptors counts as router work.
+			opts = append(opts, grpc.WithChainUnaryInterceptor(subgraphTimeUnaryClientInterceptor()))
 		}
 
 		clientConn, err := grpc.NewClient(g.endpoint, opts...)
@@ -150,6 +160,15 @@ func traceStreamClientInterceptor(propagator propagation.TextMapPropagator) grpc
 	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
 		ctx = injectTraceContext(ctx, propagator)
 		return streamer(ctx, desc, cc, method, opts...)
+	}
+}
+
+// subgraphTimeUnaryClientInterceptor records unary calls on the request's subgraph time tracker.
+func subgraphTimeUnaryClientInterceptor() grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		end := subgraphtime.Begin(ctx)
+		defer end()
+		return invoker(ctx, method, req, reply, cc, opts...)
 	}
 }
 

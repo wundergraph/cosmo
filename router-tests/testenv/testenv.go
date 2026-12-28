@@ -312,6 +312,8 @@ type MetricOptions struct {
 	EnablePrometheusResolverMetrics       bool
 	EnablePrometheusCircuitBreakerMetrics bool
 	EnablePrometheusStreamMetrics         bool
+	EnableOTLPRouterOverhead              bool
+	EnablePrometheusRouterOverhead        bool
 	EnableOTLPResponseCacheMetrics        bool
 	EnablePrometheusResponseCacheMetrics  bool
 	LogExporter                           MetricsLogExporterOptions
@@ -1674,6 +1676,7 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 			TestRegistry:    testConfig.PrometheusRegistry,
 			GraphqlCache:    testConfig.MetricOptions.EnablePrometheusRouterCache,
 			ResponseCache:   testConfig.MetricOptions.EnablePrometheusResponseCacheMetrics,
+			RouterOverhead:  testConfig.MetricOptions.EnablePrometheusRouterOverhead,
 			ConnectionStats: testConfig.MetricOptions.EnablePrometheusConnectionMetrics,
 			NetworkStats:    testConfig.MetricOptions.EnablePrometheusNetworkMetrics,
 			ResolverStats:   testConfig.MetricOptions.EnablePrometheusResolverMetrics,
@@ -1706,6 +1709,7 @@ func configureRouter(ctx context.Context, listenerAddr string, testConfig *Confi
 					RouterRuntime:   testConfig.MetricOptions.EnableRuntimeMetrics,
 					GraphqlCache:    testConfig.MetricOptions.EnableOTLPRouterCache,
 					ResponseCache:   testConfig.MetricOptions.EnableOTLPResponseCacheMetrics,
+					RouterOverhead:  testConfig.MetricOptions.EnableOTLPRouterOverhead,
 					Streams:         testConfig.MetricOptions.EnableOTLPStreamMetrics,
 					ConnectionStats: testConfig.MetricOptions.EnableOTLPConnectionMetrics,
 					Network:         config.TelemetryCategory{Enabled: testConfig.MetricOptions.EnableOTLPNetworkMetrics},

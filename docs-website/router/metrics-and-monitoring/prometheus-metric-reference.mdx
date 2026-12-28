@@ -29,6 +29,8 @@ These metrics ensure efficient request handling, operation planning, and system 
 
   * **Backend Performance Issues:** Prolonged durations can signal bottlenecks in the application or database, requiring investigation and optimization.
 
+* [`router_overhead_duration_milliseconds`](#router_overhead_duration_milliseconds) tracks how much request time remains after excluding subgraph calls.
+
 * [`router_graphql_operation_planning_time`](/router/metrics-and-monitoring/prometheus-metric-reference#router_graphql_operation_planning_time): Tracks GraphQL query planning time to identify performance inefficiencies.
 
   * **Increased Query Latency:** High planning times can delay the execution of GraphQL queries, negatively affecting response times.
@@ -393,6 +395,41 @@ avg by(wg_operation_name) (
 * High latency requests.
 
 * Request duration anomalies.
+
+***
+
+## `router_overhead_duration_milliseconds`
+
+Set `telemetry.metrics.prometheus.router_overhead` to `true` or use `PROMETHEUS_ROUTER_OVERHEAD=true`. The default is `false`.
+
+This histogram measures [router overhead](/router/metrics-and-monitoring#router-overhead) in milliseconds. It excludes time spent on HTTP subgraph fetches and remote unary gRPC calls. The router accounts for overlapping calls before recording each request.
+
+### Average overhead by graph
+
+This query divides the total overhead by the request count across all router instances for each graph over the last five minutes.
+
+```promql
+sum by (wg_federated_graph_id) (
+  rate(router_overhead_duration_milliseconds_sum[5m])
+)
+/
+sum by (wg_federated_graph_id) (
+  rate(router_overhead_duration_milliseconds_count[5m])
+)
+```
+
+### 95th percentile overhead by graph
+
+```promql
+histogram_quantile(
+  0.95,
+  sum by (wg_federated_graph_id, le) (
+    rate(router_overhead_duration_milliseconds_bucket[5m])
+  )
+)
+```
+
+Compare this percentile with end-to-end request latency to investigate slow requests. When querying `router_http_request_duration_milliseconds_bucket`, use `{wg_subgraph_id=""}` to select incoming requests. The overhead histogram already contains only incoming requests.
 
 ***
 

@@ -1583,6 +1583,11 @@
                   "default": false,
                   "description": "Enable the collection of metrics for the response cache. This contains metrics related to lookups, writes and invalidations of the response cache store. The default value is false."
                 },
+                "router_overhead": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Record request duration in milliseconds excluding time spent on HTTP subgraph fetches and remote unary gRPC calls."
+                },
                 "circuit_breaker": {
                   "type": "boolean",
                   "default": false,
@@ -1773,6 +1778,11 @@
                   "type": "boolean",
                   "default": false,
                   "description": "Enable the collection of metrics for the response cache. This contains metrics related to lookups, writes and invalidations of the response cache store. The default value is false."
+                },
+                "router_overhead": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Record request duration in milliseconds excluding time spent on HTTP subgraph fetches and remote unary gRPC calls."
                 },
                 "circuit_breaker": {
                   "type": "boolean",

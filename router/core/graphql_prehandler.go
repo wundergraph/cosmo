@@ -65,6 +65,7 @@ type PreHandlerOptions struct {
 	QueryPlansEnabled                      bool
 	QueryPlansLoggingEnabled               bool
 	TrackSchemaUsageInfo                   bool
+	TrackRouterOverhead                    bool
 	ClientHeader                           config.ClientHeader
 	ComputeOperationSha256                 bool
 	ApolloCompatibilityFlags               *config.ApolloCompatibilityFlags
@@ -111,6 +112,7 @@ type PreHandler struct {
 	maxUploadFileSize                      int
 	complexityLimits                       *config.ComplexityLimits
 	trackSchemaUsageInfo                   bool
+	trackRouterOverhead                    bool
 	clientHeader                           config.ClientHeader
 	computeOperationSha256                 bool
 	apolloCompatibilityFlags               *config.ApolloCompatibilityFlags
@@ -221,6 +223,7 @@ func NewPreHandler(opts *PreHandlerOptions) *PreHandler {
 		queryPlansEnabled:                      opts.QueryPlansEnabled,
 		queryPlansLoggingEnabled:               opts.QueryPlansLoggingEnabled,
 		trackSchemaUsageInfo:                   opts.TrackSchemaUsageInfo,
+		trackRouterOverhead:                    opts.TrackRouterOverhead,
 		clientHeader:                           opts.ClientHeader,
 		computeOperationSha256:                 opts.ComputeOperationSha256,
 		apolloCompatibilityFlags:               opts.ApolloCompatibilityFlags,
@@ -338,6 +341,10 @@ func (s *handlerScope) startOperation() {
 	)
 
 	requestContext.telemetry.ReleaseAttributes(&startAttrs)
+
+	if s.h.trackRouterOverhead {
+		s.r = s.r.WithContext(s.operationMetrics.trackSubgraphTime(s.r.Context()))
+	}
 
 	s.routerSpan.SetAttributes(requestContext.telemetry.traceAttrs...)
 

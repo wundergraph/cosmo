@@ -21,6 +21,7 @@ import (
 
 	"github.com/wundergraph/cosmo/router/pkg/metric"
 	"github.com/wundergraph/cosmo/router/pkg/otel"
+	"github.com/wundergraph/cosmo/router/pkg/subgraphtime"
 	"github.com/wundergraph/cosmo/router/pkg/trace"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -196,6 +197,7 @@ type TransportFactory struct {
 	tracePropagators              propagation.TextMapPropagator
 	spanNameFormatter             SpanNameFormatterFunc
 	enableTraceClient             bool
+	trackRouterOverhead           bool
 }
 
 var _ ApiTransportFactory = TransportFactory{}
@@ -214,6 +216,7 @@ type TransportOptions struct {
 	TracePropagators              propagation.TextMapPropagator
 	SpanNameFormatter             SpanNameFormatterFunc
 	EnableTraceClient             bool
+	TrackRouterOverhead           bool
 }
 
 type SubscriptionClientOptions struct {
@@ -243,6 +246,7 @@ func NewTransport(opts *TransportOptions) *TransportFactory {
 		spanNameFormatter:             spanNameFormatter,
 		circuitBreaker:                opts.CircuitBreaker,
 		enableTraceClient:             opts.EnableTraceClient,
+		trackRouterOverhead:           opts.TrackRouterOverhead,
 	}
 }
 
@@ -261,6 +265,10 @@ func (t TransportFactory) RoundTripper(baseTransport http.RoundTripper) http.Rou
 
 	if t.tracePropagators != nil {
 		otelHttpOptions = append(otelHttpOptions, otelhttp.WithPropagators(t.tracePropagators))
+	}
+
+	if t.trackRouterOverhead {
+		baseTransport = subgraphtime.HTTPTransport{Base: baseTransport}
 	}
 
 	traceTransport := trace.NewTransport(

@@ -901,6 +901,9 @@ func (s *graphServer) buildGraphMux(
 	}
 
 	metricsEnabled := s.metricConfig.IsEnabled()
+	otlpRouterOverhead := s.metricConfig.OpenTelemetry.Enabled && s.metricConfig.OpenTelemetry.RouterOverhead
+	promRouterOverhead := s.metricConfig.Prometheus.Enabled && s.metricConfig.Prometheus.RouterOverhead
+	trackRouterOverhead := otlpRouterOverhead || promRouterOverhead
 
 	exprManager := expr.CreateNewExprManager()
 
@@ -944,11 +947,13 @@ func (s *graphServer) buildGraphMux(
 		// From a users perspective this is similar to engine metrics, etc
 		// but in this case we use the same metric store
 		otlpOpts := rmetric.MetricOpts{
+			RouterOverhead:       otlpRouterOverhead,
 			EnableCircuitBreaker: s.metricConfig.OpenTelemetry.Enabled,
 			ResolverStats:        s.metricConfig.OpenTelemetry.ResolverStats,
 			CostStats:            s.metricConfig.OpenTelemetry.CostStats,
 		}
 		promOpts := rmetric.MetricOpts{
+			RouterOverhead:       promRouterOverhead,
 			EnableCircuitBreaker: s.metricConfig.Prometheus.Enabled,
 			ResolverStats:        s.metricConfig.Prometheus.ResolverStats,
 			CostStats:            s.metricConfig.Prometheus.CostStats,
@@ -1309,6 +1314,7 @@ func (s *graphServer) buildGraphMux(
 	}
 
 	err = s.setupConnector(s.graphServerCtx, setupConnectorOpts{
+		trackRouterOverhead:           trackRouterOverhead,
 		config:                        opts.EngineConfig,
 		configSubgraphs:               opts.ConfigSubgraphs,
 		telemetryAttributeExpressions: telemetryAttExpressions,
@@ -1362,6 +1368,7 @@ func (s *graphServer) buildGraphMux(
 			LocalhostFallbackInsideDocker: s.localhostFallbackInsideDocker,
 			Logger:                        s.logger,
 			EnableTraceClient:             enableTraceClient,
+			TrackRouterOverhead:           trackRouterOverhead,
 			CircuitBreaker:                s.circuitBreakerManager,
 		},
 		subscriptionHooks: s.subscriptionHooks,
@@ -1749,6 +1756,7 @@ func (s *graphServer) buildGraphMux(
 		QueryPlansEnabled:                      s.queryPlansEnabled,
 		QueryPlansLoggingEnabled:               s.engineExecutionConfiguration.Debug.PrintQueryPlans,
 		TrackSchemaUsageInfo:                   s.graphqlMetricsConfig.Enabled || s.metricConfig.Prometheus.PromSchemaFieldUsage.Enabled,
+		TrackRouterOverhead:                    trackRouterOverhead,
 		ClientHeader:                           s.clientHeader,
 		ComputeOperationSha256:                 computeSha256,
 		ApolloCompatibilityFlags:               &s.apolloCompatibilityFlags,
@@ -1835,6 +1843,7 @@ func (s *graphServer) buildGraphMux(
 }
 
 type setupConnectorOpts struct {
+	trackRouterOverhead           bool
 	config                        *nodev1.EngineConfiguration
 	configSubgraphs               []*nodev1.Subgraph
 	telemetryAttributeExpressions *attributeExpressions
@@ -1882,11 +1891,12 @@ func (s *graphServer) setupConnector(ctx context.Context, opts setupConnectorOpt
 			}
 
 			remoteProvider, err := grpcremote.NewRemoteGRPCProvider(grpcremote.RemoteGRPCProviderConfig{
-				Logger:            s.logger,
-				Endpoint:          sg.RoutingUrl,
-				TLSConfig:         grpcTLS,
-				Propagator:        s.compositePropagator,
-				UnaryInterceptors: unaryInterceptors,
+				TrackRouterOverhead: opts.trackRouterOverhead,
+				Logger:              s.logger,
+				Endpoint:            sg.RoutingUrl,
+				TLSConfig:           grpcTLS,
+				Propagator:          s.compositePropagator,
+				UnaryInterceptors:   unaryInterceptors,
 			})
 			if err != nil {
 				return fmt.Errorf("failed to create standalone plugin for subgraph %s: %w", dsConfig.Id, err)
