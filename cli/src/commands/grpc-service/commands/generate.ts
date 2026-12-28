@@ -420,6 +420,7 @@ async function generateFromOperations(
  * @param languageOptions - Language-specific proto options
  * @param lockFile - Path to the proto lock file
  * @param useWrapperTypes - Use wrapper types instead of proto3 optional for nullable scalars
+ * @param customScalarMappings - Custom scalar type mappings
  * @returns Generation result with proto, mapping, and lock data
  */
 async function generateFromSDL(
@@ -430,6 +431,7 @@ async function generateFromSDL(
   languageOptions: ProtoOptions,
   lockFile: string,
   useWrapperTypes: boolean,
+  customScalarMappings?: Record<string, string>,
 ): Promise<GenerationResult> {
   spinner.text = 'Generating mapping and proto files...';
 
@@ -475,6 +477,7 @@ async function generateFromSDL(
     lockData,
     protoOptions,
     useWrapperTypes,
+    customScalarMappings,
   });
 
   return {
@@ -527,7 +530,16 @@ async function generateProtoAndMapping({
         maxDepth,
       );
     } else {
-      return generateFromSDL(schema, serviceName, spinner, packageName, languageOptions, lockFile, useWrapperTypes);
+      return generateFromSDL(
+        schema,
+        serviceName,
+        spinner,
+        packageName,
+        languageOptions,
+        lockFile,
+        useWrapperTypes,
+        customScalarMappings,
+      );
     }
   } catch (error) {
     program.error(error instanceof Error ? error.message : String(error));
