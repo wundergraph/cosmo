@@ -26,12 +26,13 @@ import { Loader } from '@/components/ui/loader';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableWrapper } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { TooltipPortal } from '@radix-ui/react-tooltip';
 import { useFeatureLimit } from '@/hooks/use-feature-limit';
 import { useUser } from '@/hooks/use-user';
-import { useChartData } from '@/lib/insights-helpers';
+import { formatMetric } from '@/lib/format-metric';
 import { NextPageWithLayout } from '@/lib/page';
 import {
   FieldMatch,
@@ -56,14 +57,20 @@ import {
 } from '@/lib/schema-helpers';
 import { cn } from '@/lib/utils';
 import { useQuery } from '@connectrpc/connect-query';
-import { ExclamationTriangleIcon, InformationCircleIcon, LockClosedIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { MagnifyingGlassIcon } from '@radix-ui/react-icons';
+import {
+  CheckCircleIcon,
+  ExclamationTriangleIcon,
+  InformationCircleIcon,
+  LockClosedIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
+import { MagnifyingGlassIcon, UpdateIcon } from '@radix-ui/react-icons';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import {
   getFederatedGraphSDLByName,
   getFeatureFlagsInLatestCompositionByFederatedGraph,
-  getFieldUsage,
+  getGraphFieldUsage,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform-PlatformService_connectquery';
 import { sentenceCase } from 'change-case';
 import { CommandLoading, useCommandState } from 'cmdk';
@@ -72,7 +79,6 @@ import { GraphQLSchema, buildASTSchema, parse } from 'graphql';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Dispatch, SetStateAction, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Line, LineChart, ResponsiveContainer } from 'recharts';
 import { useDebounce } from 'use-debounce';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { buildUrl } from '@/lib/build-url';
@@ -122,60 +128,90 @@ const TypeLink = ({ name, isHeading = false }: { name: string; isHeading?: boole
   );
 };
 
-const FieldUsageColumn = ({ fieldName, typename }: { typename: string; fieldName: string }) => {
+const GraphFieldUsageContext = createContext<{
+  counts?: Map<string, bigint>;
+  isLoading: boolean;
+  isError: boolean;
+}>({ isLoading: false, isError: false });
+
+const GraphFieldUsageProvider = ({ children }: { children: React.ReactNode }) => {
   const { range, dateRange } = useAnalyticsQueryState();
   const graph = useContext(GraphContext);
-  const [featureFlagName] = useQueryState('featureFlag');
-  const { ast } = useContext(ExplorerContext);
 
-  const category = getCategoryForType(ast, typename);
-  const isInput = category === 'inputs';
-
-  const { data: usageData } = useQuery(
-    getFieldUsage,
+  const { data, isLoading, isError } = useQuery(
+    getGraphFieldUsage,
     {
-      field: fieldName,
-      typename,
-      graphName: graph?.graph?.name,
+      federatedGraphName: graph?.graph?.name,
       namespace: graph?.graph?.namespace,
-      range: range,
-      dateRange: {
-        start: formatISO(dateRange.start),
-        end: formatISO(dateRange.end),
-      },
-      featureFlagName: featureFlagName ?? undefined,
-      isInput,
+      range,
+      dateRange: range ? undefined : { start: formatISO(dateRange.start), end: formatISO(dateRange.end) },
     },
     {
       enabled: !!graph?.graph?.name,
+      refetchOnWindowFocus: false,
     },
   );
 
-  const { data } = useChartData(range, usageData?.requestSeries ?? []);
-
-  if (!usageData) return null;
+  const counts = useMemo(() => {
+    if (data?.response?.code !== EnumStatusCode.OK) return undefined;
+    return new Map(data.fields.map((f) => [`${f.typeName}.${f.fieldName}`, f.requestCount]));
+  }, [data]);
 
   return (
-    <div className="h-8">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data}>
-          <Line
-            type="monotone"
-            dataKey="totalRequests"
-            animationDuration={300}
-            animateNewValues={false}
-            stroke="#0284C7"
-            dot={false}
-            strokeWidth={1.5}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
+    <GraphFieldUsageContext.Provider value={{ counts, isLoading, isError: isError || (!!data && !counts) }}>
+      {children}
+    </GraphFieldUsageContext.Provider>
+  );
+};
+
+const FieldUsageColumn = ({ fieldName, typename }: { typename: string; fieldName: string }) => {
+  const { counts, isLoading, isError } = useContext(GraphFieldUsageContext);
+  const { ast } = useContext(ExplorerContext);
+
+  const unavailable =
+    getCategoryForType(ast, typename) === 'enums'
+      ? "Usage isn't tracked for enum values"
+      : isError
+        ? 'Could not load usage'
+        : undefined;
+  if (unavailable) {
+    return (
+      <Tooltip delayDuration={200}>
+        <TooltipTrigger className="text-muted-foreground">-</TooltipTrigger>
+        <TooltipPortal>
+          <TooltipContent>{unavailable}</TooltipContent>
+        </TooltipPortal>
+      </Tooltip>
+    );
+  }
+  if (isLoading) return <Skeleton className="h-5 w-20" />;
+  if (!counts) return null;
+
+  const requests = counts.get(`${typename}.${fieldName}`);
+  if (requests === undefined) {
+    return (
+      <Badge variant="success">
+        <CheckCircleIcon className="mr-1 h-3 w-3 flex-shrink-0" />
+        No traffic
+      </Badge>
+    );
+  }
+
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger>
+        <Badge variant="secondary">{formatMetric(Number(requests))} requests</Badge>
+      </TooltipTrigger>
+      <TooltipPortal>
+        <TooltipContent>{Number(requests).toLocaleString()} requests in the selected range</TooltipContent>
+      </TooltipPortal>
+    </Tooltip>
   );
 };
 
 const Fields = (props: { typename: string; category: GraphQLTypeCategory; fields: ParsedGraphQLField[] }) => {
   const router = useRouter();
+  const { isLoading: isUsageLoading } = useContext(GraphFieldUsageContext);
 
   const openUsage = (fieldName: string) => {
     const query: Record<string, string> = {};
@@ -228,7 +264,14 @@ const Fields = (props: { typename: string; category: GraphQLTypeCategory; fields
             {(hasArgs || hasDetails) && (
               <TableHead className={cn('w-5/2', router.query.category !== 'deprecated' && 'w-6/12')}>Details</TableHead>
             )}
-            {router.query.category === 'deprecated' && <TableHead className="w-2/12">Requests</TableHead>}
+            {router.query.category === 'deprecated' && (
+              <TableHead className="w-2/12">
+                <span className="flex items-center gap-x-2">
+                  Requests
+                  {isUsageLoading && props.category !== 'enums' && <UpdateIcon className="h-3 w-3 animate-spin" />}
+                </span>
+              </TableHead>
+            )}
             {hasUsage && <TableHead />}
           </TableRow>
         </TableHeader>
@@ -332,7 +375,7 @@ const Fields = (props: { typename: string; category: GraphQLTypeCategory; fields
                   </TableCell>
                 )}
                 {router.query.category === 'deprecated' && (
-                  <TableCell className="w-2/12 flex-shrink-0">
+                  <TableCell className="my-1.5 w-2/12 flex-shrink-0 align-top">
                     <FieldUsageColumn fieldName={field.name} typename={props.typename} />
                   </TableCell>
                 )}
@@ -1066,11 +1109,13 @@ const TypesList = ({
 
 const DeprecatedTypes = ({ types }: { types: GraphQLTypeDefinition[] }) => {
   return (
-    <TypesList
-      types={types}
-      emptyTitle="No deprecated fields found"
-      emptyDescription="You can view all deprecated fields or fields with deprecated arguments here"
-    />
+    <GraphFieldUsageProvider>
+      <TypesList
+        types={types}
+        emptyTitle="No deprecated fields found"
+        emptyDescription="You can view all deprecated fields or fields with deprecated arguments here"
+      />
+    </GraphFieldUsageProvider>
   );
 };
 
