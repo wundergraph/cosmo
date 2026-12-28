@@ -1,9 +1,10 @@
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { pino } from 'pino';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { Client } from '@connectrpc/connect';
+import type Redlock from 'redlock';
 import {
   EnsureSchemaResponseSchema,
   PromptToQueryService as PtQService,
@@ -15,12 +16,18 @@ import {
 import { create } from '@bufbuild/protobuf';
 import { FederatedGraphRepository } from '../src/core/repositories/FederatedGraphRepository.js';
 import { OrganizationRepository } from '../src/core/repositories/OrganizationRepository.js';
+import { PromptToQueryAllotmentRepository } from '../src/core/repositories/PromptToQueryAllotmentRepository.js';
 import { PromptToQueryService } from '../src/core/services/PromptToQueryService.js';
-import type { FederatedGraphDTO } from '../src/types/index.js';
+import type { GraphKeyAuthContext } from '../src/core/services/GraphApiTokenAuthenticator.js';
+import type { AuthContext, FederatedGraphDTO } from '../src/types/index.js';
 import * as schema from '../src/db/schema.js';
 
 const schemaVersion = '00000000-0000-4000-8000-000000000001';
 const schemaId = `sha256:${'a'.repeat(64)}`;
+const routerAuthContext: GraphKeyAuthContext = {
+  organizationId: 'organization-id',
+  federatedGraphId: 'federated-graph-id',
+};
 
 const createMockService = (overrides: Partial<Client<typeof PtQService>> = {}) => {
   return new PromptToQueryService(
@@ -52,17 +59,31 @@ const createMockService = (overrides: Partial<Client<typeof PtQService>> = {}) =
       resolve: vi.fn(),
       ...overrides,
     } as unknown as Client<typeof PtQService>,
+    {} as Redlock,
     'organization-id',
     undefined,
   );
 };
+
+const reservation = { usages: [{ usageId: 'usage-id', windowStartedAt: new Date() }], remaining: 9 };
+
+const resolvedQuery = () =>
+  Promise.resolve(
+    create(ResolveResponseSchema, {
+      query: {
+        document: 'query ListEmployees { employees }',
+        operationName: 'ListEmployees',
+        operationType: OperationType.QUERY,
+      },
+    }),
+  );
 
 const schemaWithStatus = (status: SchemaStatus) => ({ schema: { schemaId, status, lastError: 'index build failed' } });
 
 const generateQueryWithFakeTimers = async (service: PromptToQueryService) => {
   vi.useFakeTimers();
   try {
-    const pending = service.generateQuery('federated-graph-id', schemaVersion, 'List all employees');
+    const pending = service.generateQuery('federated-graph-id', schemaVersion, 'List all employees', routerAuthContext);
     await vi.runAllTimersAsync();
     return await pending;
   } finally {
@@ -74,6 +95,13 @@ describe('PromptToQueryService', () => {
   const mockServer = setupServer();
 
   beforeAll(() => mockServer.listen({ onUnhandledRequest: 'error' }));
+  beforeEach(() => {
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'reserveRequest').mockResolvedValue({
+      ok: true,
+      reservation: undefined,
+    });
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'refundRequest').mockResolvedValue();
+  });
   afterEach(() => {
     mockServer.resetHandlers();
     vi.restoreAllMocks();
@@ -143,7 +171,12 @@ describe('PromptToQueryService', () => {
 
     vi.spyOn(OrganizationRepository.prototype, 'isFeatureTermsAccepted').mockResolvedValueOnce(true);
 
-    const response = await service.generateQuery('federated-graph-id', schemaVersion, 'List all employees');
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
 
     expect(requests).toEqual(['ensure', 'get', 'prompt']);
     expect(response.response?.code).toBe(EnumStatusCode.OK);
@@ -159,7 +192,12 @@ describe('PromptToQueryService', () => {
     });
 
     const service = createMockService();
-    const response = await service.generateQuery('federated-graph-id', schemaVersion, 'List all employees');
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
 
     expect(response.response?.code).toBe(EnumStatusCode.ERR_UPGRADE_PLAN);
   });
@@ -264,7 +302,12 @@ describe('PromptToQueryService', () => {
       resolve,
     });
 
-    const response = await service.generateQuery('federated-graph-id', schemaVersion, 'List all employees');
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
 
     expect(getSchema).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
@@ -285,6 +328,122 @@ describe('PromptToQueryService', () => {
 
     expect(getSchema).toHaveBeenCalledOnce();
     expect(resolve).not.toHaveBeenCalled();
+    expect(response.response?.details).toBe('Failed to generate query from the provided prompt');
+  });
+
+  test('returns the limit reached error without resolving the prompt when the allotment has no requests left', async () => {
+    mockEnabledOrganizationWithGraph();
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'reserveRequest').mockResolvedValue({
+      ok: false,
+      details: 'Prompt to Query limit of 10 requests reached. It resets at 2026-12-15T00:00:00.000Z.',
+    });
+
+    const resolve = vi.fn(resolvedQuery);
+    const service = createMockService({ resolve });
+
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
+
+    expect(resolve).not.toHaveBeenCalled();
+    expect(response.response?.code).toBe(EnumStatusCode.ERR_LIMIT_REACHED);
+    expect(response.response?.details).toBe(
+      'Prompt to Query limit of 10 requests reached. It resets at 2026-12-15T00:00:00.000Z.',
+    );
+  });
+
+  test('reserves a request of the organization limit when a router generates a query', async () => {
+    mockEnabledOrganizationWithGraph();
+    const service = createMockService({ resolve: vi.fn(resolvedQuery) });
+
+    await service.generateQuery('federated-graph-id', schemaVersion, 'List all employees', routerAuthContext);
+
+    expect(PromptToQueryAllotmentRepository.prototype.reserveRequest).toHaveBeenCalledWith(undefined);
+  });
+
+  test('reserves a request of the allotment of the authenticated user when a user generates a query', async () => {
+    mockEnabledOrganizationWithGraph();
+    const service = createMockService({ resolve: vi.fn(resolvedQuery) });
+
+    await service.generateQuery('federated-graph-id', schemaVersion, 'List all employees', {
+      auth: 'cookie',
+      organizationId: 'organization-id',
+      userId: 'user-id',
+    } as AuthContext);
+
+    expect(PromptToQueryAllotmentRepository.prototype.reserveRequest).toHaveBeenCalledWith('user-id');
+  });
+
+  test('does not reserve a request of the allotment when the schema version does not exist', async () => {
+    mockEnabledOrganizationWithGraph();
+    vi.spyOn(FederatedGraphRepository.prototype, 'getSdlBasedOnSchemaVersion').mockResolvedValue(undefined);
+    const service = createMockService();
+
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
+
+    expect(response.response?.code).toBe(EnumStatusCode.ERR_NOT_FOUND);
+    expect(PromptToQueryAllotmentRepository.prototype.reserveRequest).not.toHaveBeenCalled();
+  });
+
+  test('refunds the reserved request when the Prompt to Query service throws while resolving the prompt', async () => {
+    mockEnabledOrganizationWithGraph();
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'reserveRequest').mockResolvedValue({ ok: true, reservation });
+    const service = createMockService({ resolve: vi.fn(() => Promise.reject(new Error('unavailable'))) });
+
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
+
+    expect(response.response?.details).toBe('Failed to generate query from the provided prompt');
+    expect(PromptToQueryAllotmentRepository.prototype.refundRequest).toHaveBeenCalledWith(reservation);
+  });
+
+  test('keeps the reserved request when the Prompt to Query service answers without a query', async () => {
+    mockEnabledOrganizationWithGraph();
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'reserveRequest').mockResolvedValue({ ok: true, reservation });
+    const service = createMockService({
+      resolve: vi.fn(() =>
+        Promise.resolve(create(ResolveResponseSchema, { errors: [{ message: 'The prompt is ambiguous' }] })),
+      ),
+    });
+
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
+
+    expect(response.response?.code).toBe(EnumStatusCode.ERR);
+    expect(PromptToQueryAllotmentRepository.prototype.refundRequest).not.toHaveBeenCalled();
+  });
+
+  test('returns the generic failure when refunding the reserved request also fails after the service throws', async () => {
+    mockEnabledOrganizationWithGraph();
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'reserveRequest').mockResolvedValue({ ok: true, reservation });
+    vi.spyOn(PromptToQueryAllotmentRepository.prototype, 'refundRequest').mockRejectedValue(
+      new Error('lock unavailable'),
+    );
+    const service = createMockService({ resolve: vi.fn(() => Promise.reject(new Error('unavailable'))) });
+
+    const response = await service.generateQuery(
+      'federated-graph-id',
+      schemaVersion,
+      'List all employees',
+      routerAuthContext,
+    );
+
     expect(response.response?.details).toBe('Failed to generate query from the provided prompt');
   });
 });

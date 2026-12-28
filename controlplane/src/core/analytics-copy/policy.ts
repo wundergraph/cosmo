@@ -729,6 +729,22 @@ export const analyticsCopyPolicy = {
   },
   webhookGraphSchemaUpdate: { webhookId: 'copy', federatedGraphId: 'copy' },
   webhookProposalStateUpdate: { webhookId: 'copy', federatedGraphId: 'copy' },
+  promptToQueryAllotments: {
+    id: 'copy',
+    organizationId: 'copy',
+    organizationMemberId: 'copy',
+    limit: 'copy',
+    resetWindowSeconds: 'copy',
+    createdAt: 'copy',
+    updatedAt: 'copy',
+  },
+  promptToQueryUsages: {
+    id: 'copy',
+    organizationId: 'copy',
+    allotmentId: 'copy',
+    windowStartedAt: 'copy',
+    used: 'copy',
+  },
 } satisfies AnalyticsCopyPolicyDefinition;
 
 /** Translates the policy to database table and column names. */

@@ -119,6 +119,14 @@ export const featureRules = {
     otherNegative: 'as-is',
     disabledOverride: 'keeps-limit',
   },
+  'prompt-to-query': {
+    kind: 'limit',
+    unset: 'unlimited',
+    negativeOne: 0,
+    zero: 0,
+    otherNegative: 0,
+    disabledOverride: 'keeps-limit',
+  },
   ai: flag,
   'audit-log-streaming': flag,
   'cache-warmer': flag,
@@ -133,7 +141,6 @@ export const featureRules = {
   'subgraph-check-extensions': flag,
   support: flag,
   'split-config-loading': flag,
-  'prompt-to-query': flag,
 } as const satisfies { [K in FeatureIds]: FeatureRule };
 
 export const featureIds = Object.keys(featureRules) as FeatureIds[];

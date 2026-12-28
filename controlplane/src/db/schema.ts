@@ -3013,3 +3013,52 @@ export const batchPublishJobDetails = pgTable('batch_publish_job_details', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }),
 });
+
+export const promptToQueryAllotments = pgTable(
+  'prompt_to_query_allotments', // ptqa
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    organizationMemberId: uuid('organization_member_id')
+      .notNull()
+      .references(() => organizationsMembers.id, { onDelete: 'cascade' }),
+    limit: integer('limit').notNull(),
+    resetWindowSeconds: integer('reset_window_seconds').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
+  },
+  (t) => {
+    return {
+      organizationIdIndex: index('ptqa_organization_id_idx').on(t.organizationId),
+      uniqueMemberAllotment: uniqueIndex('ptqa_unique_member').on(t.organizationMemberId),
+      limitCheck: check('ptqa_limit_check', sql`${t.limit} >= 0`),
+      resetWindowCheck: check('ptqa_reset_window_check', sql`${t.resetWindowSeconds} > 0`),
+    };
+  },
+);
+
+export const promptToQueryUsages = pgTable(
+  'prompt_to_query_usages', // ptqu
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** `null` for the organization's limit. */
+    allotmentId: uuid('allotment_id').references(() => promptToQueryAllotments.id, { onDelete: 'cascade' }),
+    windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+    used: integer('used').notNull(),
+  },
+  (t) => {
+    return {
+      uniqueOrganizationUsage: uniqueIndex('ptqu_unique_organization')
+        .on(t.organizationId)
+        .where(sql`${t.allotmentId} IS NULL`),
+      uniqueAllotmentUsage: uniqueIndex('ptqu_unique_allotment')
+        .on(t.allotmentId)
+        .where(sql`${t.allotmentId} IS NOT NULL`),
+    };
+  },
+);
