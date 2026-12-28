@@ -4,7 +4,6 @@ import { OPTION_TYPES, SHARE_OPTIONS } from '@/lib/constants';
 import { buildStateToShare, createCompressedStateUrl } from '@/lib/playground-url-state-encoding';
 import { PlaygroundUrlState } from '@/components/playground/types';
 import { useCallback, useContext, useEffect, useState, useMemo } from 'react';
-import { useLocalStorage } from '@/hooks/use-local-storage';
 
 const MAX_URL_LENGTH = 2000;
 const WARNING_MESSAGES = {
@@ -37,21 +36,6 @@ export const useSharePlaygroundModal = (isOpen: boolean) => {
   const { tabsState } = useContext(PlaygroundContext);
   const currentActiveTab = useMemo(() => tabsState.tabs[tabsState.activeTabIndex] ?? {}, [tabsState]);
 
-  // Use useLocalStorage for scripts
-  const [scriptsTabState] = useLocalStorage<{
-    [key: string]: Record<string, any>;
-  }>('playground:script:tabState', {});
-  const [preFlightScript] = useLocalStorage<any>('playground:pre-flight:selected', null);
-
-  // Helper to check if a script is valid
-  const isValidScript = (script: any) =>
-    script &&
-    typeof script === 'object' &&
-    typeof script.id === 'string' &&
-    !!script.id &&
-    typeof script.content === 'string' &&
-    !!script.content;
-
   // Compute which options should be disabled based on available values
   const optionsWithDisabledState = useMemo(() => {
     return SHARE_OPTIONS.map((option) => {
@@ -70,23 +54,6 @@ export const useSharePlaygroundModal = (isOpen: boolean) => {
             isDisabled = !currentActiveTab.headers;
             break;
 
-          case OPTION_TYPES.PRE_FLIGHT: {
-            isDisabled = !isValidScript(preFlightScript);
-            break;
-          }
-
-          case OPTION_TYPES.PRE_OPERATION: {
-            const script = currentActiveTab.id ? scriptsTabState[currentActiveTab.id]?.['pre-operation'] : null;
-            isDisabled = !currentActiveTab.id || !isValidScript(script);
-            break;
-          }
-
-          case OPTION_TYPES.POST_OPERATION: {
-            const script = currentActiveTab.id ? scriptsTabState[currentActiveTab.id]?.['post-operation'] : null;
-            isDisabled = !currentActiveTab.id || !isValidScript(script);
-            break;
-          }
-
           default:
             break;
         }
@@ -97,7 +64,7 @@ export const useSharePlaygroundModal = (isOpen: boolean) => {
         isDisabled,
       };
     });
-  }, [currentActiveTab, scriptsTabState, preFlightScript]);
+  }, [currentActiveTab]);
 
   // Reset state when modal is opened
   useEffect(() => {
@@ -116,7 +83,6 @@ export const useSharePlaygroundModal = (isOpen: boolean) => {
         setShareableUrl(newUrl);
 
         if (newUrl.length > MAX_URL_LENGTH) {
-          // todo: add a button in error message to easily remove scripts
           setWarning({
             title: WARNING_MESSAGES.URL_TOO_LONG.title,
             description: WARNING_MESSAGES.URL_TOO_LONG.description,

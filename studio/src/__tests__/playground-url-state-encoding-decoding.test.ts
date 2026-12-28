@@ -22,9 +22,6 @@ describe('buildStateToShare', () => {
       operation: true,
       variables: false,
       headers: false,
-      preFlight: false,
-      preOperation: false,
-      postOperation: false,
     };
 
     const result = buildStateToShare(selected, tab);
@@ -39,9 +36,6 @@ describe('buildStateToShare', () => {
       operation: true,
       variables: true,
       headers: true,
-      preFlight: false,
-      preOperation: false,
-      postOperation: false,
     };
 
     const result = buildStateToShare(selected, tab);
@@ -56,9 +50,6 @@ describe('buildStateToShare', () => {
       operation: true,
       variables: true,
       headers: false,
-      preFlight: false,
-      preOperation: false,
-      postOperation: false,
     };
 
     const result = buildStateToShare(selected, tab);
@@ -121,6 +112,33 @@ describe('decompressState', () => {
 
     expect(result).toEqual(originalState);
   });
+
+  test.each(['preFlight', 'preOperation', 'postOperation'])(
+    'A shared playground link drops the %s script and keeps the operation, variables and headers',
+    (scriptKey) => {
+      const sharedState = {
+        operation: 'query { test }',
+        variables: '{ "foo": "bar" }',
+        headers: '{ "X-Test": "1" }',
+        [scriptKey]: {
+          enabled: true,
+          id: 'script-1',
+          title: 'Injected script',
+          type: 'pre-flight',
+          content: 'alert(document.domain)',
+        },
+      };
+
+      const compressed = compressToEncodedURIComponent(JSON.stringify(sharedState));
+      const result = decompressState(compressed);
+
+      expect(result).toEqual({
+        operation: 'query { test }',
+        variables: '{ "foo": "bar" }',
+        headers: '{ "X-Test": "1" }',
+      });
+    },
+  );
 
   test('throws error if decompressFromEncodedURIComponent fails', async () => {
     // ensure a fresh module state
