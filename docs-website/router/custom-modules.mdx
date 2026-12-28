@@ -10,6 +10,7 @@ The Cosmo Router can be easily extended by providing custom modules. Modules are
 - `core.RouterMiddlewareHandler` Implements a custom middleware on the router. The middleware is called for every client request. It allows you to modify the request before it is processed by the GraphQL engine. **Use case:** Logging, Caching, Early return, Request Validation, Header manipulation.
 - `core.EnginePreOriginHandler` Implements a custom handler that is executed before the request is sent to the subgraph. This handler is called for every subgraph request. **Use case:** Logging, Request signing, Short-circuiting with mock responses. For setting headers that affect request identity (e.g. tenant IDs), use `RouterOnRequestHandler` or `RouterMiddlewareHandler` instead — see [Request Deduplication](/router/request-deduplication).
 - `core.EnginePostOriginHandler` Implement a custom handler executed after the request to the subgraph but before the response is passed to the GraphQL engine. This handler is called for every subgraph response. **Use cases:** Logging, Caching.
+- `core.PolicyDecisionHandler` Decides which [@policy](/federation/directives/policy) policies to grant for an operation. **Use case:** Policy-based field authorization. See [Decide policy grants](#decide-policy-grants).
 - `core.Provisioner` Implements a Module lifecycle hook that is executed when the module is instantiated. Use it to prepare your module and validate the configuration.
 - `core.Cleaner` Implements a Module lifecycle hook that is executed after the server is shutdown. Use it to close connections gracefully or for any other cleanup.
 
@@ -401,6 +402,50 @@ func (m *SetScopesModule) RouterOnRequest(ctx core.RequestContext, next http.Han
     next.ServeHTTP(ctx.ResponseWriter(), ctx.Request())
 }
 ```
+
+### Decide policy grants
+
+Fields protected by [@policy](/federation/directives/policy) require a module that implements `core.PolicyDecisionHandler`:
+
+```go
+DecidePolicies(ctx core.RequestContext, required []string) ([]string, error)
+```
+
+- The router calls `DecidePolicies` once per operation with the sorted policy names the operation requires.
+- The module returns the policies it grants. The router checks each selected field against those grants.
+- A returned error rejects the operation as unauthorized.
+
+The following module grants the required policies that appear in its configured `granted` list:
+
+```go
+type PolicyModule struct {
+	Granted []string `mapstructure:"granted"`
+}
+
+func (m *PolicyModule) DecidePolicies(ctx core.RequestContext, required []string) ([]string, error) {
+	var granted []string
+	for _, policy := range required {
+		if slices.Contains(m.Granted, policy) {
+			granted = append(granted, policy)
+		}
+	}
+	return granted, nil
+}
+
+// Interface guard
+var _ core.PolicyDecisionHandler = (*PolicyModule)(nil)
+```
+
+Use `ctx.Authentication()` to base the decision on the claims of the request. Register the module with `core.RegisterModule` like any other module, and enable it as the decision source in the [authorization configuration](/router/configuration#authorization):
+
+```yaml config.yaml
+authorization:
+  policies:
+    module:
+      enabled: true
+```
+
+Without an enabled decision source, the router denies every field that requires a policy. The router does not start if `authorization.policies.module.enabled` is `true` and no module implements `core.PolicyDecisionHandler`.
 
 ### Return GraphQL conform errors
 

@@ -2131,6 +2131,7 @@ authentication:
 | REQUIRE_AUTHENTICATION               | require_authentication               | <Icon icon="square" /> | Set to true to disallow unauthenticated requests                                                                                                                                                                                     | false         |
 | REJECT_OPERATION_IF_UNAUTHORIZED     | reject_operation_if_unauthorized     | <Icon icon="square" /> | If enabled, the Router will return 401 with no response data when the evaluation of field-based permissions ([@authenticated](/federation/directives/authenticated), [@requiresScopes](/federation/directives/requiresscopes) or [@policy](/federation/directives/policy)) fails | false         |
 | ENABLE_PRE_FETCH_FIELD_AUTHORIZATION | enable_pre_fetch_field_authorization | <Icon icon="square" /> | If enabled, fields protected by [@authenticated](/federation/directives/authenticated), [@requiresScopes](/federation/directives/requiresscopes) or [@policy](/federation/directives/policy) are authorized in a single batch before any subgraph fetch runs, instead of filtering them from the response after the fetch. This avoids fetching data the client is not authorized to see. | false         |
+| AUTHORIZATION_POLICIES_MODULE_ENABLED | policies.module.enabled | <Icon icon="square" /> | Enable a custom module as the decision source for [@policy](/federation/directives/policy). The router asks the module once per operation for the granted policies. Without an enabled decision source, the router denies every field that requires a policy. The router does not start if this is true and no module implements `PolicyDecisionHandler`. See [Decide policy grants](/router/custom-modules#decide-policy-grants). | false         |
 
 ### Example YAML config:
 
@@ -2141,6 +2142,9 @@ authorization:
   require_authentication: false
   reject_operation_if_unauthorized: false
   enable_pre_fetch_field_authorization: false
+  policies:
+    module:
+      enabled: false
 ```
 
 ## CDN
