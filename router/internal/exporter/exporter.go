@@ -212,17 +212,23 @@ func (e *Exporter[T]) Record(item T, synchronous bool) (ok bool) {
 	if synchronous {
 		var batch []T
 		batch = append(batch, item)
-		_ = e.exportBatch(batch)
+		if err := e.exportBatch(batch); err != nil {
+			e.logger.Error("Failed to export item synchronously, dropping it", zap.Error(err))
+		}
 		return true
 	}
 	if !e.acceptTraffic() {
+		e.logger.Debug("Record: Exporter is shutting down, dropping item")
 		return false
 	}
 	select {
 	case e.queue <- item:
 		return true
 	default:
-		e.logger.Warn("Record: Queue is full, dropping item")
+		e.logger.Warn("Record: Queue is full, dropping item",
+			zap.Int("queue_size", e.settings.QueueSize),
+			zap.Int64("inflight_batches", e.inflightBatches.Load()),
+		)
 		return false
 	}
 }
@@ -263,7 +269,10 @@ func (e *Exporter[T]) prepareAndSendBatch(batch []T) {
 	// The context is only cancelled on forced shutdown, in which case exports would
 	// fail anyway: return the buffer to the pool and drop the batch.
 	if err := e.exportSema.Acquire(e.exportRequestContext, 1); err != nil {
-		e.logger.Debug("Skipping batch export, exporter is shutting down", zap.Error(err))
+		e.logger.Warn("Dropping batch, exporter is shutting down",
+			zap.Error(err),
+			zap.Int("batch_size", len(batch)),
+		)
 		e.putBatchBuffer(batch)
 		e.inflightBatches.Dec()
 		return
@@ -303,7 +312,7 @@ func (e *Exporter[T]) exportBatchWithRetry(batch []T) {
 	}
 
 	var retry int
-	var lastErr error
+	lastErr := err
 
 	for retry < e.settings.RetryOptions.MaxRetry {
 		retry++
@@ -311,9 +320,11 @@ func (e *Exporter[T]) exportBatchWithRetry(batch []T) {
 		// Wait for the specified backoff period
 		sleepDuration := b.Duration()
 
-		e.logger.Debug("Retrying export after backoff",
+		e.logger.Warn("Failed to export batch, retrying after backoff",
+			zap.Error(lastErr),
 			zap.Int("batch_size", len(batch)),
 			zap.Int("retry", retry),
+			zap.Int("max_retries", e.settings.RetryOptions.MaxRetry),
 			zap.Duration("sleep", sleepDuration),
 		)
 
@@ -321,7 +332,10 @@ func (e *Exporter[T]) exportBatchWithRetry(batch []T) {
 
 		err = e.exportBatch(batch)
 		if err == nil {
-			e.logger.Debug("Export succeeded after retry", zap.Int("retry", retry))
+			e.logger.Info("Export succeeded after retry",
+				zap.Int("batch_size", len(batch)),
+				zap.Int("retry", retry),
+			)
 			return
 		}
 
@@ -439,7 +453,11 @@ func (e *Exporter[T]) Shutdown(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			e.logger.Warn("Shutdown cancelled by context", zap.Error(ctx.Err()))
+			e.logger.Warn("Shutdown cancelled by context, unsent items are lost",
+				zap.Error(ctx.Err()),
+				zap.Int64("inflight_batches", e.inflightBatches.Load()),
+				zap.Int("queued_items", len(e.queue)),
+			)
 			return ctx.Err()
 		case <-ticker.C:
 			if e.inflightBatches.Load() == 0 {

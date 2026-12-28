@@ -23,15 +23,16 @@ func NewGraphQLMetricsExporter(
 	apiToken string,
 	settings *exporter.ExporterSettings,
 ) (*GraphQLMetricsExporter, error) {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+	logger = newExportLogger(logger)
+
 	sink := NewGraphQLMetricsSink(GraphQLMetricsSinkConfig{
 		Client:   client,
 		APIToken: apiToken,
 		Logger:   logger,
 	})
-
-	if logger == nil {
-		logger = zap.NewNop()
-	}
 
 	if settings == nil {
 		settings = exporter.NewDefaultExporterSettings()
