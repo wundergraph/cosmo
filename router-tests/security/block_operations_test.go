@@ -4,7 +4,10 @@ import (
 	"github.com/wundergraph/cosmo/router-tests/testutils"
 
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"github.com/wundergraph/cosmo/router-tests/testenv"
 	"github.com/wundergraph/cosmo/router/core"
 	"github.com/wundergraph/cosmo/router/pkg/config"
+	"go.uber.org/zap/zapcore"
 )
 
 func TestBlockOperations(t *testing.T) {
@@ -596,6 +600,123 @@ func TestBlockOperations(t *testing.T) {
 			})
 
 			require.ErrorContains(t, err, "line 1, column 15: type expr.Headers has no field Header")
+		})
+	})
+}
+
+// A client can send any query together with the query's own SHA256 hash as the persisted
+// operation ID. With log_unknown, such a request is logged and continues to execution,
+// so it must still be handled as a non-persisted operation.
+func TestBlockNonPersistedOperationsWithLogUnknown(t *testing.T) {
+	t.Parallel()
+
+	const (
+		publishedQuery   = "query Employees {\n employees {\n id\n }\n}"
+		unpublishedQuery = "query Unpublished { employees { id } }"
+		employees        = `{"data":{"employees":[{"id":1},{"id":2},{"id":3},{"id":4},{"id":5},{"id":7},{"id":8},{"id":10},{"id":11},{"id":12}]}}`
+		blocked          = `{"errors":[{"message":"non-persisted operation is blocked"}]}`
+		notFound         = `{"errors":[{"message":"PersistedQueryNotFound","extensions":{"code":"PERSISTED_QUERY_NOT_FOUND"}}]}`
+		unknownLog       = "Unknown persisted operation found"
+	)
+
+	persistedQueryExtension := func(query string) []byte {
+		sum := sha256.Sum256([]byte(query))
+		return fmt.Appendf(nil, `{"persistedQuery":{"version":1,"sha256Hash":%q}}`, hex.EncodeToString(sum[:]))
+	}
+
+	configWithCondition := func(condition string) *testenv.Config {
+		return &testenv.Config{
+			RouterOptions: []core.Option{
+				core.WithPersistedOperationsConfig(config.PersistedOperationsConfig{LogUnknown: true}),
+			},
+			ModifySecurityConfiguration: func(securityConfiguration *config.SecurityConfiguration) {
+				securityConfiguration.BlockNonPersistedOperations = config.BlockOperationConfiguration{
+					Enabled:   true,
+					Condition: condition,
+				}
+			},
+			LogObservation: testenv.LogObservationConfig{Enabled: true, LogLevel: zapcore.WarnLevel},
+		}
+	}
+
+	t.Run("an unpublished query sent over HTTP with its own SHA256 hash is logged and blocked", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, configWithCondition(""), func(t *testing.T, xEnv *testenv.Environment) {
+			header := http.Header{"Graphql-Client-Name": {"my-client"}}
+
+			for range 2 {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Header:     header,
+					Query:      unpublishedQuery,
+					Extensions: persistedQueryExtension(unpublishedQuery),
+				})
+				require.Equal(t, blocked, res.Body)
+			}
+			require.Len(t, xEnv.Observer().FilterMessageSnippet(unknownLog).All(), 2)
+
+			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Header:     header,
+				Extensions: persistedQueryExtension(unpublishedQuery),
+			})
+			require.Equal(t, notFound, res.Body)
+		})
+	})
+
+	t.Run("an unpublished query sent over WebSocket with its own SHA256 hash is logged and blocked", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, configWithCondition(""), func(t *testing.T, xEnv *testenv.Environment) {
+			conn := xEnv.InitGraphQLWebSocketConnection(nil, nil, []byte(`{"graphql-client-name": "my-client"}`))
+			defer func() { _ = conn.Close() }()
+
+			require.NoError(t, testenv.WSWriteJSON(t, conn, testenv.WebSocketMessage{
+				ID:      "1",
+				Type:    "subscribe",
+				Payload: fmt.Appendf(nil, `{"query":%q,"extensions":%s}`, unpublishedQuery, persistedQueryExtension(unpublishedQuery)),
+			}))
+
+			var msg testenv.WebSocketMessage
+			require.NoError(t, testenv.WSReadJSON(t, conn, &msg))
+			require.Equal(t, "error", msg.Type)
+			require.Equal(t, `[{"message":"non-persisted operation is blocked"}]`, string(msg.Payload))
+			require.Len(t, xEnv.Observer().FilterMessageSnippet(unknownLog).All(), 1)
+		})
+	})
+
+	t.Run("a published query sent with its SHA256 hash is executed without being logged", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, configWithCondition(""), func(t *testing.T, xEnv *testenv.Environment) {
+			// The second request is served from the persisted operation cache
+			for range 2 {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Header:     http.Header{"Graphql-Client-Name": {"my-client"}},
+					Query:      publishedQuery,
+					Extensions: persistedQueryExtension(publishedQuery),
+				})
+				require.Equal(t, employees, res.Body)
+			}
+			require.Empty(t, xEnv.Observer().FilterMessageSnippet(unknownLog).All())
+		})
+	})
+
+	t.Run("an unpublished query allowed by the block condition cannot be executed later by its SHA256 hash alone", func(t *testing.T) {
+		t.Parallel()
+
+		testenv.Run(t, configWithCondition("request.header.Get('X-Allow-Unpublished') != 'true'"), func(t *testing.T, xEnv *testenv.Environment) {
+			allowed := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Header:     http.Header{"Graphql-Client-Name": {"my-client"}, "X-Allow-Unpublished": {"true"}},
+				Query:      unpublishedQuery,
+				Extensions: persistedQueryExtension(unpublishedQuery),
+			})
+			require.Equal(t, employees, allowed.Body)
+
+			hashOnly := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+				Header:     http.Header{"Graphql-Client-Name": {"my-client"}},
+				Extensions: persistedQueryExtension(unpublishedQuery),
+			})
+			require.Equal(t, notFound, hashOnly.Body)
 		})
 	})
 }
