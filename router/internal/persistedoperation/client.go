@@ -102,8 +102,16 @@ func (c *Client) PersistedOperationWithManifest(
 ) ([]byte, bool, error) {
 	if c.APQEnabled() {
 		resp, apqErr := c.apqStore.Get(ctx, sha256Hash)
-		if len(resp) > 0 || apqErr != nil {
+		if apqErr != nil {
 			return resp, true, apqErr
+		}
+		if len(resp) > 0 {
+			// The APQ store is shared and may hold entries written elsewhere, so a
+			// stored body must still hash to its key before it is served.
+			if !c.allowMismatchedSHA256IDs && !OperationIDMatchesBody(sha256Hash, string(resp)) {
+				return nil, true, &OperationIDMismatchError{Sha256Hash: sha256Hash}
+			}
+			return resp, true, nil
 		}
 	}
 
@@ -155,6 +163,11 @@ func (c *Client) PersistedOperationWithManifest(
 
 func (c *Client) SaveOperation(ctx context.Context, sha256Hash, operationBody string) error {
 	if c.APQEnabled() {
+		// Never store a body that does not hash to its key: with a shared store it
+		// would otherwise be served to every client that looks up that key.
+		if !c.allowMismatchedSHA256IDs && !OperationIDMatchesBody(sha256Hash, operationBody) {
+			return &OperationIDMismatchError{Sha256Hash: sha256Hash}
+		}
 		// For in-memory APQ, skip saving operations the manifest already has —
 		// the manifest is the authoritative source and avoids redundant cache entries.
 		// For distributed APQ (Redis), always save so all router instances can resolve the operation.
