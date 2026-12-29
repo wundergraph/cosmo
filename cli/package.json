@@ -46,7 +46,7 @@
     "@connectrpc/connect-node": "catalog:",
     "@graphql-tools/utils": "catalog:",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@octokit/rest": "22.0.0",
+    "@octokit/rest": "22.0.1",
     "@wundergraph/composition": "workspace:*",
     "@wundergraph/cosmo-connect": "workspace:*",
     "@wundergraph/cosmo-shared": "workspace:*",
