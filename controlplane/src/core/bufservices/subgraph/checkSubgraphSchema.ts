@@ -27,7 +27,7 @@ import {
   limitCombinedArrays,
 } from '../../util.js';
 import { OrganizationWebhookService } from '../../webhooks/OrganizationWebhookService.js';
-import { maxRowLimitForChecks, defaultRetentionLimitInDays } from '../../constants.js';
+import { maxRowLimitForChecks } from '../../constants.js';
 
 export function checkSubgraphSchema(
   opts: RouterOptions,
@@ -169,13 +169,12 @@ export function checkSubgraphSchema(
     }
 
     const subgraphName = subgraph?.name || req.subgraphName;
-    const ignoreExternalKeys =
-      (
-        await orgRepo.getFeature({
-          organizationId: authContext.organizationId,
-          featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
-        })
-      )?.enabled ?? false;
+    const ignoreExternalKeys = (
+      await orgRepo.getEffectiveFeature({
+        organizationId: authContext.organizationId,
+        featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
+      })
+    ).enabled;
 
     const federatedGraphs = await fedGraphRepo.bySubgraphLabels({
       labels: subgraph ? subgraph.labels : req.labels,
@@ -244,12 +243,12 @@ export function checkSubgraphSchema(
       }
     }
 
-    const changeRetention = await orgRepo.getFeature({
+    const changeRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'breaking-change-retention',
     });
 
-    let limit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+    let limit = changeRetention.limit;
     limit = clamp(namespace?.checksTimeframeInDays ?? limit, 1, limit);
 
     // If req.limit is not provided, we return all rows
@@ -421,7 +420,7 @@ export function checkSubgraphSchema(
         };
       }
 
-      let targetLimit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+      let targetLimit = changeRetention.limit;
       targetLimit = clamp(targetNamespace?.checksTimeframeInDays ?? targetLimit, 1, targetLimit);
 
       let targetNewGraphQLSchema = newGraphQLSchema;

@@ -41,21 +41,15 @@ export default class Mailer {
     receiverEmail,
     inviteLink,
     organizationName,
-    invitedBy,
+    inviterEmail,
   }: {
     receiverEmail: string;
     inviteLink: string;
     organizationName: string;
-    invitedBy?: string;
+    inviterEmail: string;
   }) {
-    let inviteBody;
-    if (invitedBy) {
-      inviteBody = `Hello <strong>${receiverEmail}</strong>, you have been invited to the
-            <strong>${organizationName}</strong> organization by <strong>${invitedBy}</strong>.`;
-    } else {
-      inviteBody = `Hello <strong>${receiverEmail}</strong>, you have been invited to the
-            <strong>${organizationName}</strong> organization.`;
-    }
+    const inviteBody = `Hello <strong>${ejs.escapeXML(receiverEmail)}</strong>, you have been invited to the
+            <strong>${ejs.escapeXML(organizationName)}</strong> organization by <strong>${ejs.escapeXML(inviterEmail)}</strong>.`;
 
     const data: OrganizationInviteBody = {
       organizationName,

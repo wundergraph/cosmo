@@ -42,6 +42,25 @@ export class LoginMethodNotAllowedError extends AuthenticationError {
   }
 }
 
+/**
+ * Thrown when an API key's user has no member record in the organization, so their role there cannot be judged.
+ */
+export class NotOrganizationMemberError extends PublicError {
+  constructor() {
+    super(EnumStatusCode.ERR, 'User is not a part of this organization.');
+  }
+}
+
+/**
+ * Thrown when an organization admin switches a feature that the organization's plan does not include and that the
+ * organization has no value of its own for.
+ */
+export class FeatureNotInPlanError extends PublicError {
+  constructor() {
+    super(EnumStatusCode.ERR_UPGRADE_PLAN, "The organization's plan does not include this feature.");
+  }
+}
+
 export function isAuthenticationError(e: Error): e is AuthenticationError {
   return e instanceof AuthenticationError;
 }

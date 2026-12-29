@@ -2156,7 +2156,7 @@ export const auditLogs = pgTable(
 
     actorId: uuid('actor_id'), // e.g. id of the user. Can be null if the actor is a system or api_key
     actorDisplayName: text('actor_display_name'), // human-readable name of the actor e.g. user name, email
-    actorType: text('actor_type').$type<AuditActorType>(), // user, system, api_key
+    actorType: text('actor_type').$type<AuditActorType>(), // user, system, api_key, staff
 
     apiKeyName: text('api_key_name'), // the name of the api key used to perform the operation. Will only have a value when the actor type is api_key
 

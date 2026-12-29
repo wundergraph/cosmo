@@ -2,7 +2,7 @@ import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { InviteUsersRequest, InviteUsersResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PlainMessage } from '../../../types/index.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { UnauthorizedError } from '../../errors/errors.js';
@@ -49,6 +49,7 @@ export function inviteUsers(
         await service.inviteUser({
           organizationId: authContext.organizationId,
           inviterUserId: authContext.userId,
+          inviterEmail: authContext.userDisplayName,
           email,
           groups: req.groups,
         });
@@ -63,7 +64,7 @@ export function inviteUsers(
           auditableType: 'user',
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
-          actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+          actorType: auditActorType(authContext),
         });
       }),
     );

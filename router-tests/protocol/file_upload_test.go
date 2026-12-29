@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -139,6 +140,39 @@ func TestSingleFileUpload(t *testing.T) {
 				})
 				require.Equal(t, `{"data":{"singleUploadWithInput":true}}`, res.Body)
 			})
+		})
+	})
+
+	t.Run("upload path mappings of earlier operations do not affect later uploads", func(t *testing.T) {
+		testenv.Run(t, &testenv.Config{
+			ModifyEngineExecutionConfiguration: func(engineExecutionConfiguration *config.EngineExecutionConfiguration) {
+				// A single parse kit makes every request reuse the same variables normalizer.
+				engineExecutionConfiguration.ParseKitPoolSize = 1
+			},
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			fileContent := bytes.Repeat([]byte("a"), 1024)
+			upload := func(alias string) {
+				res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{
+					Query:     fmt.Sprintf("mutation ($file: Upload!){%s: singleUpload(file: $file)}", alias),
+					Variables: []byte(`{"file":null}`),
+					Files:     []testenv.FileUpload{{VariablesPath: "variables.file", FileContent: fileContent}},
+				})
+				require.JSONEq(t, fmt.Sprintf(`{"data":{"%s":true}}`, alias), res.Body)
+			}
+
+			upload("before")
+
+			// Requests without files whose normalization moves $file into an extracted variable.
+			// A fresh alias per request avoids the normalization cache.
+			for i := range 32 {
+				_, err := xEnv.MakeGraphQLRequest(testenv.GraphQLRequest{
+					Query:     fmt.Sprintf("mutation ($file: Upload!){a%d: singleUploadWithInput(arg: {nested: {file: $file}})}", i),
+					Variables: []byte(`{"file":null}`),
+				})
+				require.NoError(t, err)
+			}
+
+			upload("after")
 		})
 	})
 }

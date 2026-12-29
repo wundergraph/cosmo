@@ -12,7 +12,6 @@ import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepos
 import { MetricsRepository } from '../../repositories/analytics/MetricsRepository.js';
 import { getDateRange } from '../../repositories/analytics/util.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
-import { defaultRetentionLimitInDays } from '../../constants.js';
 import type { PlainMessage } from '../../../types/index.js';
 
 export function checkPersistedOperationTraffic(
@@ -65,11 +64,11 @@ export function checkPersistedOperationTraffic(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const changeRetention = await orgRepo.getFeature({
+    const changeRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'breaking-change-retention',
     });
-    const limit = changeRetention?.limit ?? defaultRetentionLimitInDays;
+    const limit = changeRetention.limit;
     const [start, end] = getDateRange({
       start: Date.now() - limit * 24 * 60 * 60 * 1000,
       end: Date.now(),

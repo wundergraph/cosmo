@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,6 +15,26 @@ import (
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
+
+func TestFinishRecordsTheEstimateButSkipsASaturatedActualCost(t *testing.T) {
+	t.Parallel()
+
+	store := &spyMetricStore{}
+	m := &OperationMetrics{
+		routerMetrics:  &spyRouterMetrics{store: store},
+		inflightMetric: func() {},
+	}
+	rc := newTestRequestContext(t)
+	rc.operation.costEstimated = 15
+	rc.operation.costEstimatedSet = true
+	rc.operation.costActual = math.MaxInt
+	rc.operation.costActualSet = true
+
+	m.Finish(rc, http.StatusOK, 100, false)
+
+	require.Equal(t, []int64{15}, store.estimatedCosts)
+	require.Empty(t, store.actualCosts)
+}
 
 func TestFinishSchemaUsageExport(t *testing.T) {
 	t.Parallel()
@@ -132,6 +153,16 @@ type spyMetricStore struct {
 	metric.NoopMetrics
 	requestErrorCalled    bool
 	requestErrorSliceAttr []attribute.KeyValue
+	estimatedCosts        []int64
+	actualCosts           []int64
+}
+
+func (m *spyMetricStore) MeasureOperationCostEstimated(_ context.Context, cost int64, _ []attribute.KeyValue, _ otelmetric.RecordOption) {
+	m.estimatedCosts = append(m.estimatedCosts, cost)
+}
+
+func (m *spyMetricStore) MeasureOperationCostActual(_ context.Context, cost int64, _ []attribute.KeyValue, _ otelmetric.RecordOption) {
+	m.actualCosts = append(m.actualCosts, cost)
 }
 
 func (m *spyMetricStore) MeasureRequestError(_ context.Context, sliceAttr []attribute.KeyValue, _ otelmetric.AddOption) {

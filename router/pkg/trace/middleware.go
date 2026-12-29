@@ -1,12 +1,13 @@
 package trace
 
 import (
+	"net/http"
+
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	semconv12 "go.opentelemetry.io/otel/semconv/v1.12.0"
 	semconv17 "go.opentelemetry.io/otel/semconv/v1.17.0"
 	"go.opentelemetry.io/otel/trace"
-	"net/http"
 )
 
 type MiddlewareOption func(h *Middleware)
@@ -52,6 +53,11 @@ func (h *Middleware) Handler(next http.Handler) http.Handler {
 
 		// Process request
 		next.ServeHTTP(w, r)
+
+		// Since v5.2.3 chi sets r.Pattern on the request.
+		// otelhttp renames the span if r.Pattern is set.
+		// To avoid this we clear the pattern.
+		r.Pattern = ""
 	})
 
 	mh := otelhttp.NewHandler(

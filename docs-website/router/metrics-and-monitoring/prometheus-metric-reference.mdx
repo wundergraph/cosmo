@@ -114,13 +114,13 @@ telemetry:
 
 #### Metrics
 
-* [`router_engine_connections`](#router-engine-connections): This contains the number of connections active from the client to the router.
+* [`router_engine_connections`](#router_engine_connections): This contains the number of connections active from the client to the router.
 
 * `router_engine_subscriptions`: The number of currently active subscriptions, this number will differ from `router_engine_connections` if the client reuses connections.
 
 * `router_engine_triggers`: The number of currently active triggers. Subscriptions from the router to the subgraphs are grouped by triggers, which includes query, headers, variables and such. If two subscriptions initiated contain the same parameters, it will utilize the same trigger, and as a result the same connection from the router to the subgraph.
 
-* [`router_engine_messages_sent_total`](#router-engine-messages-sent-total): The number of total messages for subscriptions sent over from the subgraph to the router.
+* [`router_engine_messages_sent_total`](#router_engine_messages_sent_total): The number of total messages for subscriptions sent over from the subgraph to the router.
 
 ### Resolver Metrics
 

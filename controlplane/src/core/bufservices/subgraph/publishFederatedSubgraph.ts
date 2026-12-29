@@ -10,7 +10,7 @@ import { PlainMessage } from '../../../types/index.js';
 import { buildSchema } from '../../composition/composition.js';
 import { maxRowLimitForChecks } from '../../constants.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -371,12 +371,11 @@ export function publishFederatedSubgraph(
 
       if (req.type === SubgraphType.GRPC_PLUGIN) {
         const count = await pluginRepo.count({ namespaceId: namespace.id });
-        const feature = await orgRepo.getFeature({
+        const feature = await orgRepo.getEffectiveFeature({
           organizationId: authContext.organizationId,
           featureId: 'plugins',
         });
-        const limit = feature?.limit === -1 ? 0 : (feature?.limit ?? 0);
-        if (count >= limit) {
+        if (count >= feature.limit) {
           return {
             response: {
               code: EnumStatusCode.ERR_LIMIT_REACHED,
@@ -430,7 +429,7 @@ export function publishFederatedSubgraph(
         auditableDisplayName: subgraph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
-        actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+        actorType: auditActorType(authContext),
         targetNamespaceId: subgraph.namespaceId,
         targetNamespaceDisplayName: subgraph.namespace,
       });
@@ -511,8 +510,6 @@ export function publishFederatedSubgraph(
       opts.chClient,
       opts.webhookProxyUrl,
       req.disableResolvabilityValidation,
-      opts.promptToQueryClient,
-      opts.billingDefaultPlanId,
       mapperUpdater,
     );
 
@@ -644,7 +641,7 @@ export function publishFederatedSubgraph(
       auditableDisplayName: subgraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: subgraph.namespaceId,
       targetNamespaceDisplayName: subgraph.namespace,
     });
@@ -666,12 +663,12 @@ export function publishFederatedSubgraph(
       // Best effort approach. This way of counting tokens is not accurate.
       subgraph.schemaSDL.length <= 10_000
     ) {
-      const feature = await orgRepo.getFeature({
+      const feature = await orgRepo.getEffectiveFeature({
         organizationId: authContext.organizationId,
         featureId: 'ai',
       });
 
-      if (feature?.enabled) {
+      if (feature.enabled) {
         try {
           await opts.queues.readmeQueue.addJob({
             organizationId: authContext.organizationId,

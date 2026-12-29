@@ -114,8 +114,8 @@ func (l *OperationLoader) LoadOperationsFromDirectory(dirPath string) ([]Operati
 
 // LoadOperationsFromManifest loads named MCP operations from a manifest, sorted by key.
 // Names come from the documents; anonymous and duplicate operations are logged and skipped.
-// A parsing or validation failure rejects the entire manifest.
-func (l *OperationLoader) LoadOperationsFromManifest(manifestOperations map[string]string) ([]Operation, error) {
+// An operation that fails parsing or validation is logged and skipped, as in a directory.
+func (l *OperationLoader) LoadOperationsFromManifest(manifestOperations map[string]string) []Operation {
 	validator := astvalidation.DefaultOperationValidator()
 
 	operations := make([]Operation, 0, len(manifestOperations))
@@ -123,7 +123,8 @@ func (l *OperationLoader) LoadOperationsFromManifest(manifestOperations map[stri
 	for _, key := range slices.Sorted(maps.Keys(manifestOperations)) {
 		op, err := l.loadOperation(validator, manifestOperations[key])
 		if err != nil {
-			return nil, fmt.Errorf("manifest operation %q: %w", key, err)
+			l.Logger.Error("Failed to load MCP operation", zap.String("manifest_key", key), zap.Error(err))
+			continue
 		}
 		if op.OperationType == "subscription" {
 			l.Logger.Error("Subscriptions in MCP are not supported yet", zap.String("manifest_key", key))
@@ -141,7 +142,7 @@ func (l *OperationLoader) LoadOperationsFromManifest(manifestOperations map[stri
 		operations = append(operations, op)
 	}
 
-	return operations, nil
+	return operations
 }
 
 // loadOperation parses an operation, strips executable descriptions, and validates it

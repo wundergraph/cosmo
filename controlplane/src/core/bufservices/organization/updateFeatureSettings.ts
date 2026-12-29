@@ -9,7 +9,15 @@ import { PlainMessage, FeatureIds } from '../../../types/index.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
-import { UnauthorizedError } from '../../errors/errors.js';
+import { FeatureNotInPlanError, UnauthorizedError } from '../../errors/errors.js';
+
+/** The features an organization admin can switch on and off, and whether each must be offered by the plan. */
+const switchableFeatures: Partial<Record<Feature, { id: FeatureIds; requiresPlan: boolean }>> = {
+  [Feature.rbac]: { id: 'rbac', requiresPlan: true },
+  [Feature.ai]: { id: 'ai', requiresPlan: false },
+  [Feature.scim]: { id: 'scim', requiresPlan: true },
+  [Feature.promptToQuery]: { id: 'prompt-to-query', requiresPlan: true },
+};
 
 export function updateFeatureSettings(
   opts: RouterOptions,
@@ -27,32 +35,24 @@ export function updateFeatureSettings(
       throw new UnauthorizedError();
     }
 
-    let featureId: FeatureIds;
-    switch (req.featureId) {
-      case Feature.rbac: {
-        featureId = 'rbac';
-        break;
-      }
-      case Feature.ai: {
-        featureId = 'ai';
-        break;
-      }
-      case Feature.scim: {
-        featureId = 'scim';
-        break;
-      }
-      case Feature.promptToQuery: {
-        featureId = 'prompt-to-query';
-        break;
-      }
-      default: {
-        throw new Error(`Feature doesnt exist`);
+    const feature = switchableFeatures[req.featureId];
+    if (!feature) {
+      throw new Error(`Feature doesnt exist`);
+    }
+
+    if (feature.requiresPlan && !authContext.isActingAsStaff) {
+      const { source } = await orgRepo.getEffectiveFeature({
+        organizationId: authContext.organizationId,
+        featureId: feature.id,
+      });
+      if (source !== 'plan' && source !== 'override') {
+        throw new FeatureNotInPlanError();
       }
     }
 
     await orgRepo.updateFeature({
       organizationId: authContext.organizationId,
-      id: featureId,
+      id: feature.id,
       enabled: req.enable,
     });
 

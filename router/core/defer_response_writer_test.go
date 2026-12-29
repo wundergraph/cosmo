@@ -32,7 +32,7 @@ func TestHttpDeferWriterEndsEachPartWithItsBoundary(t *testing.T) {
 	_, err := w.Write([]byte(`{"data":{"a":1},"hasNext":true}`))
 	require.NoError(t, err)
 	require.NoError(t, w.Flush(false))
-	assert.Equal(t, "--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"a\":1},\"hasNext\":true}\r\n--graphql\r\n", rec.Body.String())
+	assert.Equal(t, "\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"a\":1},\"hasNext\":true}\r\n--graphql\r\n", rec.Body.String())
 
 	// A reader can finish the first part before any later payload is written.
 	reader := multipart.NewReader(bytes.NewReader(rec.Body.Bytes()), multipartBoundary)
@@ -48,8 +48,24 @@ func TestHttpDeferWriterEndsEachPartWithItsBoundary(t *testing.T) {
 	w.Complete()
 
 	assert.Equal(t,
-		"--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"a\":1},\"hasNext\":true}\r\n--graphql\r\n"+
-			"Content-Type: application/json\r\n\r\n{\"incremental\":[{\"data\":{\"b\":2}}],\"hasNext\":false}\r\n--graphql--",
+		"\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"a\":1},\"hasNext\":true}\r\n--graphql\r\n"+
+			"Content-Type: application/json\r\n\r\n{\"incremental\":[{\"data\":{\"b\":2}}],\"hasNext\":false}\r\n--graphql--\r\n",
+		rec.Body.String())
+}
+
+// An initial result with no surviving defers is the only part of the stream.
+func TestHttpDeferWriterWritesWholeStreamWithOnlyAFinalPart(t *testing.T) {
+	t.Parallel()
+
+	w, rec := newTestDeferWriter(t)
+
+	_, err := w.Write([]byte(`{"data":{"a":1},"hasNext":false}`))
+	require.NoError(t, err)
+	require.NoError(t, w.Flush(true))
+	w.Complete()
+
+	assert.Equal(t,
+		"\r\n--graphql\r\nContent-Type: application/json\r\n\r\n{\"data\":{\"a\":1},\"hasNext\":false}\r\n--graphql--\r\n",
 		rec.Body.String())
 }
 

@@ -1,0 +1,25 @@
+query SkipIncludeVariables($withTag: Boolean!, $withoutDetails: Boolean!, $withNotes: Boolean = false) {
+    employees {
+        id
+        tag @include(if: $withTag)
+        ...EmployeeDetails @skip(if: $withoutDetails)
+        ... @include(if: $withTag) {
+            isAvailable
+        }
+        currentMood @include(if: true)
+    }
+}
+
+fragment EmployeeDetails on Employee {
+    details {
+        forename
+        surname @skip(if: $withoutDetails)
+    }
+    notes @include(if: $withNotes)
+}
+
+query OtherOperation($unrelated: Boolean!) {
+    employees {
+        id @skip(if: $unrelated)
+    }
+}

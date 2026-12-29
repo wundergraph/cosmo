@@ -4,6 +4,22 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.21.5](https://github.com/wundergraph/cosmo/compare/otelcollector@0.21.4...otelcollector@0.21.5) (2026-12-17)
+
+**Note:** Version bump only for package otelcollector
+
+## [0.21.4](https://github.com/wundergraph/cosmo/compare/otelcollector@0.21.3...otelcollector@0.21.4) (2026-12-11)
+
+**Note:** Version bump only for package otelcollector
+
+## [0.21.3](https://github.com/wundergraph/cosmo/compare/otelcollector@0.21.2...otelcollector@0.21.3) (2026-12-08)
+
+**Note:** Version bump only for package otelcollector
+
+## [0.21.2](https://github.com/wundergraph/cosmo/compare/otelcollector@0.21.1...otelcollector@0.21.2) (2026-12-02)
+
+**Note:** Version bump only for package otelcollector
+
 ## [0.21.1](https://github.com/wundergraph/cosmo/compare/otelcollector@0.21.0...otelcollector@0.21.1) (2026-11-12)
 
 ### Bug Fixes

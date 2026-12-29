@@ -55,7 +55,7 @@ export function getOperationDeprecatedFields(
       throw new UnauthorizedError();
     }
 
-    const analyticsRetention = await orgRepo.getFeature({
+    const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
     });
@@ -63,7 +63,7 @@ export function getOperationDeprecatedFields(
     // Use provided range/dateRange or fall back to default
     const inputRange = req.range ?? (req.dateRange ? undefined : 24);
     const { range, dateRange } = validateDateRanges({
-      limit: analyticsRetention?.limit ?? 7,
+      limit: analyticsRetention.limit,
       range: inputRange,
       dateRange: req.dateRange,
     });

@@ -1,12 +1,40 @@
 package core
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/engine/plan"
 )
+
+func TestPlanOperationReportOptions(t *testing.T) {
+	testData := filepath.Join("..", "pkg", "plan_generator", "testdata")
+	generator, err := NewPlanGenerator(filepath.Join(testData, "execution_config", "base.json"), nil, PlanGeneratorOptions{})
+	require.NoError(t, err)
+	operation := filepath.Join(testData, "queries", "measurements", "nested_includes.graphql")
+
+	t.Run("Planning without measuring returns the plan and no measurements", func(t *testing.T) {
+		planner, err := generator.GetPlanner()
+		require.NoError(t, err)
+		planned, err := planner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{})
+		require.NoError(t, err)
+		require.NotEmpty(t, planned.Plan)
+		assert.Nil(t, planned.Measurements)
+	})
+
+	t.Run("Planning with measuring returns the two variables used by the nested include directives", func(t *testing.T) {
+		planner, err := generator.GetPlanner()
+		require.NoError(t, err)
+		planned, err := planner.PlanOperationWithOptions(operation, PlanOutputFormatText, PlanReportOptions{Measure: true})
+		require.NoError(t, err)
+		require.NotEmpty(t, planned.Plan)
+		require.NotNil(t, planned.Measurements)
+		assert.Equal(t, []string{"withDetails", "withSurname"}, planned.Measurements.SkipIncludeVariableNames)
+	})
+}
 
 func TestPlanOperationPanic(t *testing.T) {
 	// Create a minimal plan configuration

@@ -88,7 +88,6 @@ func NewDefaultFactoryResolver(
 	subgraphTransports map[string]http.RoundTripper,
 	connector *grpcconnector.Connector,
 	log *zap.Logger,
-	enableNetPoll bool,
 	instanceData InstanceData,
 ) *DefaultFactoryResolver {
 	transportFactory := NewTransport(transportOptions)
@@ -541,6 +540,11 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 		subscriptionOnCreateFns[i] = NewPubSubSubscriptionOnCreateHook(fn)
 	}
 
+	cursors, err := newCursors(routerEngineConfig.Events.DeliveryGuarantees.CursorResume, l.logger)
+	if err != nil {
+		return nil, providers, err
+	}
+
 	factoryProviders, factoryDataSources, err := pubsub.BuildProvidersAndDataSources(
 		l.ctx,
 		routerEngineConfig.Events,
@@ -569,6 +573,7 @@ func (l *Loader) Load(engineConfig *nodev1.EngineConfiguration, subgraphs []*nod
 				Handlers: subscriptionOnCreateFns,
 			},
 		},
+		cursors,
 	)
 	if err != nil {
 		return nil, providers, err
@@ -753,7 +758,7 @@ func (l *Loader) fieldHasAuthorizationRule(fieldConfiguration *nodev1.FieldConfi
 	if fieldConfiguration.AuthorizationConfiguration.RequiresAuthentication {
 		return true
 	}
-	if len(fieldConfiguration.AuthorizationConfiguration.RequiredOrScopes) > 0 {
+	if len(fieldConfiguration.AuthorizationConfiguration.RequiredOrScopes) > 0 || len(fieldConfiguration.AuthorizationConfiguration.RequiredOrPolicies) > 0 {
 		return true
 	}
 	return false

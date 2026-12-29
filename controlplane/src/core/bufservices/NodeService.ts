@@ -45,13 +45,14 @@ export default function (opts: RouterOptions): Partial<ServiceImpl<typeof NodeSe
           };
         }
 
-        const features = await orgRepo.getOrganizationFeatures({
-          organizationID: authContext.organizationId,
+        const traceSamplingRate = await orgRepo.getEffectiveFeature({
+          organizationId: authContext.organizationId,
+          featureId: 'trace-sampling-rate',
         });
 
         const registrationInfo: PlainMessage<RegistrationInfo> = {
           accountLimits: {
-            traceSamplingRate: (features['trace-sampling-rate'] as number) ?? 0.1,
+            traceSamplingRate: traceSamplingRate.limit,
           },
           graphPublicKey: publicKey,
         };

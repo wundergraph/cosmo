@@ -35,11 +35,11 @@ export function getUserAccessiblePermissions(
     const permissions: Permission[] = [];
     for (const permission of apiKeyPermissions) {
       if (permission.value === 'scim') {
-        const feature = await organizationRepository.getFeature({
+        const feature = await organizationRepository.getEffectiveFeature({
           organizationId: authContext.organizationId,
           featureId: 'scim',
         });
-        if (feature?.enabled) {
+        if (feature.enabled) {
           permissions.push({
             displayName: permission.displayName,
             value: permission.value,

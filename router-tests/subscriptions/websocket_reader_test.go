@@ -12,13 +12,12 @@ import (
 	"github.com/wundergraph/cosmo/router/pkg/config"
 )
 
-func TestWebSocketGoroutineShutdownWithoutReadTimeout(t *testing.T) {
+func TestWebSocketShutdownWithoutReadTimeout(t *testing.T) {
 	t.Parallel()
 
 	newConfig := func() *testenv.Config {
 		return &testenv.Config{
 			ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-				cfg.EnableNetPoll = false
 				cfg.WebSocketServerReadTimeout = 0
 			},
 		}
@@ -85,10 +84,9 @@ func TestWebSocketGoroutineShutdownWithoutReadTimeout(t *testing.T) {
 	})
 }
 
-func TestWebSocketGoroutinePartialPongDoesNotStallSharedTrigger(t *testing.T) {
+func TestWebSocketPartialPongDoesNotStallSharedTrigger(t *testing.T) {
 	testenv.Run(t, &testenv.Config{
 		ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) {
-			cfg.EnableNetPoll = false
 			cfg.WebSocketServerReadTimeout = 0
 			cfg.WebSocketServerWriteTimeout = 100 * time.Millisecond
 		},
@@ -129,39 +127,22 @@ func TestWebSocketGoroutinePartialPongDoesNotStallSharedTrigger(t *testing.T) {
 	})
 }
 
-// Frames sent together must remain readable in both connection-handling paths.
-// A buffered reader accidentally enabled for netpoll could hide the next frame
-// from socket readiness notifications.
 func TestWebSocketPipelinedMessages(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name    string
-		netpoll bool
-	}{
-		{name: "netpoll", netpoll: true},
-		{name: "goroutine", netpoll: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			testenv.Run(t, &testenv.Config{
-				ModifyEngineExecutionConfiguration: func(cfg *config.EngineExecutionConfiguration) { cfg.EnableNetPoll = tc.netpoll },
-			}, func(t *testing.T, env *testenv.Environment) {
-				conn := env.InitGraphQLWebSocketConnection(nil, nil, nil)
-				var frames []byte
-				for range 3 {
-					frame := ws.MaskFrameInPlace(ws.NewTextFrame([]byte(`{"type":"ping"}`)))
-					frames = append(frames, ws.MustCompileFrame(frame)...)
-				}
-				require.NoError(t, conn.UnderlyingConn().SetWriteDeadline(time.Now().Add(time.Second)))
-				_, err := conn.UnderlyingConn().Write(frames)
-				require.NoError(t, err)
-				for range 3 {
-					var pong testenv.WebSocketMessage
-					require.NoError(t, testenv.WSReadJSON(t, conn, &pong))
-					assert.Equal(t, "pong", pong.Type)
-				}
-			})
-		})
-	}
+	testenv.Run(t, &testenv.Config{}, func(t *testing.T, env *testenv.Environment) {
+		conn := env.InitGraphQLWebSocketConnection(nil, nil, nil)
+		var frames []byte
+		for range 3 {
+			frame := ws.MaskFrameInPlace(ws.NewTextFrame([]byte(`{"type":"ping"}`)))
+			frames = append(frames, ws.MustCompileFrame(frame)...)
+		}
+		require.NoError(t, conn.UnderlyingConn().SetWriteDeadline(time.Now().Add(time.Second)))
+		_, err := conn.UnderlyingConn().Write(frames)
+		require.NoError(t, err)
+		for range 3 {
+			var pong testenv.WebSocketMessage
+			require.NoError(t, testenv.WSReadJSON(t, conn, &pong))
+			assert.Equal(t, "pong", pong.Type)
+		}
+	})
 }

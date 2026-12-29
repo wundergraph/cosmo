@@ -1,0 +1,50 @@
+---
+title: "Nullable Handling"
+description: "How nullable GraphQL types are mapped to Protobuf in Cosmo Connect"
+sidebarTitle: Nullable Handling
+icon: "circle-question"
+---
+
+## Nullable Scalar Types
+
+Nullable GraphQL scalars are generated as proto3 `optional` fields. This applies to fields, arguments and input fields.
+
+<CodeGroup>
+```graphql schema.graphql
+type Product {
+  id: ID!
+  description: String
+  stock: Int
+}
+```
+
+```protobuf service.proto
+message Product {
+  string id = 1;
+  optional string description = 2;
+  optional int32 stock = 3;
+}
+```
+</CodeGroup>
+
+The router maps an unset `optional` field to `null` and a set field to its value, including zero values such as `0` or `""`.
+
+In Go, an `optional` field is a pointer. Use the helpers from `google.golang.org/protobuf/proto` to set it, and compare against `nil` to check whether it is set.
+
+```go
+product := &productv1.Product{
+	Id:          "1",
+	Description: proto.String("A product"),
+	Stock:       nil, // resolves to null
+}
+
+if product.Stock != nil {
+	fmt.Println("stock:", *product.Stock)
+}
+```
+
+### Wrapper Types
+
+Earlier versions generated `google.protobuf` wrapper types, such as `google.protobuf.StringValue`, for nullable scalars. The router supports both. To keep generating wrapper types, pass `--legacy-wrapper-types` to [`wgc grpc-service generate`](/cli/grpc-service/generate), [`wgc router plugin generate`](/cli/router/plugin/generate) or [`wgc router plugin build`](/cli/router/plugin/build).
+
+`wgc grpc-service generate --with-operations` always generates wrapper types. Support for proto3 `optional` fields with `--with-operations` is planned for a future release.

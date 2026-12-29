@@ -205,6 +205,9 @@ const (
 	// PlatformServiceListOrganizationsProcedure is the fully-qualified name of the PlatformService's
 	// ListOrganizations RPC.
 	PlatformServiceListOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListOrganizations"
+	// PlatformServiceListAllOrganizationsProcedure is the fully-qualified name of the PlatformService's
+	// ListAllOrganizations RPC.
+	PlatformServiceListAllOrganizationsProcedure = "/wg.cosmo.platform.v1.PlatformService/ListAllOrganizations"
 	// PlatformServiceGetFederatedGraphsProcedure is the fully-qualified name of the PlatformService's
 	// GetFederatedGraphs RPC.
 	PlatformServiceGetFederatedGraphsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetFederatedGraphs"
@@ -583,6 +586,9 @@ const (
 	// PlatformServiceGetBillingPlansProcedure is the fully-qualified name of the PlatformService's
 	// GetBillingPlans RPC.
 	PlatformServiceGetBillingPlansProcedure = "/wg.cosmo.platform.v1.PlatformService/GetBillingPlans"
+	// PlatformServiceGetOrganizationBillingProcedure is the fully-qualified name of the
+	// PlatformService's GetOrganizationBilling RPC.
+	PlatformServiceGetOrganizationBillingProcedure = "/wg.cosmo.platform.v1.PlatformService/GetOrganizationBilling"
 	// PlatformServiceCreateCheckoutSessionProcedure is the fully-qualified name of the
 	// PlatformService's CreateCheckoutSession RPC.
 	PlatformServiceCreateCheckoutSessionProcedure = "/wg.cosmo.platform.v1.PlatformService/CreateCheckoutSession"
@@ -770,6 +776,8 @@ type PlatformServiceClient interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -1009,10 +1017,13 @@ type PlatformServiceClient interface {
 	DeleteCacheWarmerOperation(context.Context, *connect.Request[v1.DeleteCacheWarmerOperationRequest]) (*connect.Response[v1.DeleteCacheWarmerOperationResponse], error)
 	GetSubgraphCheckExtensionsConfig(context.Context, *connect.Request[v1.GetSubgraphCheckExtensionsConfigRequest]) (*connect.Response[v1.GetSubgraphCheckExtensionsConfigResponse], error)
 	ConfigureSubgraphCheckExtensions(context.Context, *connect.Request[v1.ConfigureSubgraphCheckExtensionsRequest]) (*connect.Response[v1.ConfigureSubgraphCheckExtensionsResponse], error)
+	//
 	// Billing
-	// -----------------------------------------------------------------------------------------------------------------------------
+	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -1425,6 +1436,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceListOrganizationsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+			connect.WithClientOptions(opts...),
+		),
+		listAllOrganizations: connect.NewClient[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse](
+			httpClient,
+			baseURL+PlatformServiceListAllOrganizationsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
 			connect.WithClientOptions(opts...),
 		),
 		getFederatedGraphs: connect.NewClient[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse](
@@ -2191,6 +2208,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
 			connect.WithClientOptions(opts...),
 		),
+		getOrganizationBilling: connect.NewClient[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse](
+			httpClient,
+			baseURL+PlatformServiceGetOrganizationBillingProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+			connect.WithClientOptions(opts...),
+		),
 		createCheckoutSession: connect.NewClient[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse](
 			httpClient,
 			baseURL+PlatformServiceCreateCheckoutSessionProcedure,
@@ -2433,6 +2456,7 @@ type platformServiceClient struct {
 	getAuditLogs                                       *connect.Client[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse]
 	initializeCosmoUser                                *connect.Client[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse]
 	listOrganizations                                  *connect.Client[v1.ListOrganizationsRequest, v1.ListOrganizationsResponse]
+	listAllOrganizations                               *connect.Client[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse]
 	getFederatedGraphs                                 *connect.Client[v1.GetFederatedGraphsRequest, v1.GetFederatedGraphsResponse]
 	getFederatedGraphsBySubgraphLabels                 *connect.Client[v1.GetFederatedGraphsBySubgraphLabelsRequest, v1.GetFederatedGraphsBySubgraphLabelsResponse]
 	getFederatedGraphByName                            *connect.Client[v1.GetFederatedGraphByNameRequest, v1.GetFederatedGraphByNameResponse]
@@ -2559,6 +2583,7 @@ type platformServiceClient struct {
 	getSubgraphCheckExtensionsConfig                   *connect.Client[v1.GetSubgraphCheckExtensionsConfigRequest, v1.GetSubgraphCheckExtensionsConfigResponse]
 	configureSubgraphCheckExtensions                   *connect.Client[v1.ConfigureSubgraphCheckExtensionsRequest, v1.ConfigureSubgraphCheckExtensionsResponse]
 	getBillingPlans                                    *connect.Client[v1.GetBillingPlansRequest, v1.GetBillingPlansResponse]
+	getOrganizationBilling                             *connect.Client[v1.GetOrganizationBillingRequest, v1.GetOrganizationBillingResponse]
 	createCheckoutSession                              *connect.Client[v1.CreateCheckoutSessionRequest, v1.CreateCheckoutSessionResponse]
 	createBillingPortalSession                         *connect.Client[v1.CreateBillingPortalSessionRequest, v1.CreateBillingPortalSessionResponse]
 	upgradePlan                                        *connect.Client[v1.UpgradePlanRequest, v1.UpgradePlanResponse]
@@ -2883,6 +2908,11 @@ func (c *platformServiceClient) InitializeCosmoUser(ctx context.Context, req *co
 // ListOrganizations calls wg.cosmo.platform.v1.PlatformService.ListOrganizations.
 func (c *platformServiceClient) ListOrganizations(ctx context.Context, req *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error) {
 	return c.listOrganizations.CallUnary(ctx, req)
+}
+
+// ListAllOrganizations calls wg.cosmo.platform.v1.PlatformService.ListAllOrganizations.
+func (c *platformServiceClient) ListAllOrganizations(ctx context.Context, req *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return c.listAllOrganizations.CallUnary(ctx, req)
 }
 
 // GetFederatedGraphs calls wg.cosmo.platform.v1.PlatformService.GetFederatedGraphs.
@@ -3546,6 +3576,11 @@ func (c *platformServiceClient) GetBillingPlans(ctx context.Context, req *connec
 	return c.getBillingPlans.CallUnary(ctx, req)
 }
 
+// GetOrganizationBilling calls wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling.
+func (c *platformServiceClient) GetOrganizationBilling(ctx context.Context, req *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return c.getOrganizationBilling.CallUnary(ctx, req)
+}
+
 // CreateCheckoutSession calls wg.cosmo.platform.v1.PlatformService.CreateCheckoutSession.
 func (c *platformServiceClient) CreateCheckoutSession(ctx context.Context, req *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {
 	return c.createCheckoutSession.CallUnary(ctx, req)
@@ -3800,6 +3835,8 @@ type PlatformServiceHandler interface {
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
 	ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error)
+	// ListAllOrganizations returns every organization, oldest first. Only WunderGraph staff may call it.
+	ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error)
 	// GetFederatedGraphs returns the list of federated graphs.
 	GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error)
 	// GetFederatedGraphsBySubgraphLabels returns the list of federated graphs based on the subgraph labels
@@ -4039,10 +4076,13 @@ type PlatformServiceHandler interface {
 	DeleteCacheWarmerOperation(context.Context, *connect.Request[v1.DeleteCacheWarmerOperationRequest]) (*connect.Response[v1.DeleteCacheWarmerOperationResponse], error)
 	GetSubgraphCheckExtensionsConfig(context.Context, *connect.Request[v1.GetSubgraphCheckExtensionsConfigRequest]) (*connect.Response[v1.GetSubgraphCheckExtensionsConfigResponse], error)
 	ConfigureSubgraphCheckExtensions(context.Context, *connect.Request[v1.ConfigureSubgraphCheckExtensionsRequest]) (*connect.Response[v1.ConfigureSubgraphCheckExtensionsResponse], error)
+	//
 	// Billing
-	// -----------------------------------------------------------------------------------------------------------------------------
+	//-----------------------------------------------------------------------------------------------------------------------------
 	// Return the available billing plans
 	GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error)
+	// Return the billing plan, subscription and effective feature limits of the organization the request is sent for
+	GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error)
 	// Create a Stripe checkout session
 	CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error)
 	// Create a Stripe billing portal session
@@ -4451,6 +4491,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceListOrganizationsProcedure,
 		svc.ListOrganizations,
 		connect.WithSchema(platformServiceMethods.ByName("ListOrganizations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceListAllOrganizationsHandler := connect.NewUnaryHandler(
+		PlatformServiceListAllOrganizationsProcedure,
+		svc.ListAllOrganizations,
+		connect.WithSchema(platformServiceMethods.ByName("ListAllOrganizations")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceGetFederatedGraphsHandler := connect.NewUnaryHandler(
@@ -5217,6 +5263,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		connect.WithSchema(platformServiceMethods.ByName("GetBillingPlans")),
 		connect.WithHandlerOptions(opts...),
 	)
+	platformServiceGetOrganizationBillingHandler := connect.NewUnaryHandler(
+		PlatformServiceGetOrganizationBillingProcedure,
+		svc.GetOrganizationBilling,
+		connect.WithSchema(platformServiceMethods.ByName("GetOrganizationBilling")),
+		connect.WithHandlerOptions(opts...),
+	)
 	platformServiceCreateCheckoutSessionHandler := connect.NewUnaryHandler(
 		PlatformServiceCreateCheckoutSessionProcedure,
 		svc.CreateCheckoutSession,
@@ -5513,6 +5565,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceInitializeCosmoUserHandler.ServeHTTP(w, r)
 		case PlatformServiceListOrganizationsProcedure:
 			platformServiceListOrganizationsHandler.ServeHTTP(w, r)
+		case PlatformServiceListAllOrganizationsProcedure:
+			platformServiceListAllOrganizationsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsProcedure:
 			platformServiceGetFederatedGraphsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetFederatedGraphsBySubgraphLabelsProcedure:
@@ -5765,6 +5819,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceConfigureSubgraphCheckExtensionsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetBillingPlansProcedure:
 			platformServiceGetBillingPlansHandler.ServeHTTP(w, r)
+		case PlatformServiceGetOrganizationBillingProcedure:
+			platformServiceGetOrganizationBillingHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateCheckoutSessionProcedure:
 			platformServiceCreateCheckoutSessionHandler.ServeHTTP(w, r)
 		case PlatformServiceCreateBillingPortalSessionProcedure:
@@ -6060,6 +6116,10 @@ func (UnimplementedPlatformServiceHandler) InitializeCosmoUser(context.Context, 
 
 func (UnimplementedPlatformServiceHandler) ListOrganizations(context.Context, *connect.Request[v1.ListOrganizationsRequest]) (*connect.Response[v1.ListOrganizationsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListOrganizations is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) ListAllOrganizations(context.Context, *connect.Request[v1.ListAllOrganizationsRequest]) (*connect.Response[v1.ListAllOrganizationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.ListAllOrganizations is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) GetFederatedGraphs(context.Context, *connect.Request[v1.GetFederatedGraphsRequest]) (*connect.Response[v1.GetFederatedGraphsResponse], error) {
@@ -6564,6 +6624,10 @@ func (UnimplementedPlatformServiceHandler) ConfigureSubgraphCheckExtensions(cont
 
 func (UnimplementedPlatformServiceHandler) GetBillingPlans(context.Context, *connect.Request[v1.GetBillingPlansRequest]) (*connect.Response[v1.GetBillingPlansResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetBillingPlans is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetOrganizationBilling(context.Context, *connect.Request[v1.GetOrganizationBillingRequest]) (*connect.Response[v1.GetOrganizationBillingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetOrganizationBilling is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) CreateCheckoutSession(context.Context, *connect.Request[v1.CreateCheckoutSessionRequest]) (*connect.Response[v1.CreateCheckoutSessionResponse], error) {

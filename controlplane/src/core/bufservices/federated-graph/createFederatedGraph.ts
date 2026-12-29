@@ -8,7 +8,7 @@ import {
 import { isValidUrl } from '@wundergraph/cosmo-shared';
 import { PlainMessage } from '../../../types/index.js';
 import { UnauthorizedError } from '../../errors/errors.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace, NamespaceRepository } from '../../repositories/NamespaceRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
@@ -128,13 +128,12 @@ export function createFederatedGraph(
     }
 
     const count = await fedGraphRepo.count();
-    const feature = await orgRepo.getFeature({
+    const { limit: federatedGraphLimit } = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'federated-graphs',
     });
 
-    const limit = feature?.limit === -1 ? undefined : feature?.limit;
-    if (limit && count >= limit) {
+    if (federatedGraphLimit !== undefined && count >= federatedGraphLimit) {
       return {
         response: {
           code: EnumStatusCode.ERR_LIMIT_REACHED,
@@ -185,7 +184,7 @@ export function createFederatedGraph(
       auditableDisplayName: federatedGraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       targetNamespaceId: federatedGraph.namespaceId,
       targetNamespaceDisplayName: federatedGraph.namespace,
     });
@@ -226,8 +225,6 @@ export function createFederatedGraph(
         opts.chClient,
         opts.webhookProxyUrl,
         req.disableResolvabilityValidation,
-        opts.promptToQueryClient,
-        opts.billingDefaultPlanId,
         mapperUpdater,
       );
 

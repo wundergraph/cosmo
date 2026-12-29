@@ -12,6 +12,8 @@ pnpx tsx ../cli/src/index.ts router compose -i ../demo/graph.yaml -o ../router-t
 
 pnpx tsx ../cli/src/index.ts router compose -i ../router-tests/testdata/schemas/nats-subscription-filter/graph.yaml -o ../router-tests/testenv/testdata/natsSubscriptionFilter.json
 
+pnpx tsx ../cli/src/index.ts router compose -i ../router-tests/testdata/schemas/authorization/graph.yaml -o ../router-tests/testenv/testdata/authorization.json
+
 ## using npm package
 
 #npx --verbose --yes wgc@latest router compose -i ../demo/graph.yaml -o ../router-tests/testenv/testdata/config.json
@@ -24,3 +26,6 @@ mv ../router-tests/testenv/testdata/configWithEdfs.json.tmp ../router-tests/test
 
 jq . ../router-tests/testenv/testdata/natsSubscriptionFilter.json > ../router-tests/testenv/testdata/natsSubscriptionFilter.json.tmp
 mv ../router-tests/testenv/testdata/natsSubscriptionFilter.json.tmp ../router-tests/testenv/testdata/natsSubscriptionFilter.json
+
+jq . ../router-tests/testenv/testdata/authorization.json > ../router-tests/testenv/testdata/authorization.json.tmp
+mv ../router-tests/testenv/testdata/authorization.json.tmp ../router-tests/testenv/testdata/authorization.json

@@ -57,6 +57,19 @@ const createMockService = (overrides: Partial<Client<typeof PtQService>> = {}) =
   );
 };
 
+const schemaWithStatus = (status: SchemaStatus) => ({ schema: { schemaId, status, lastError: 'index build failed' } });
+
+const generateQueryWithFakeTimers = async (service: PromptToQueryService) => {
+  vi.useFakeTimers();
+  try {
+    const pending = service.generateQuery('federated-graph-id', schemaVersion, 'List all employees');
+    await vi.runAllTimersAsync();
+    return await pending;
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
 describe('PromptToQueryService', () => {
   const mockServer = setupServer();
 
@@ -114,9 +127,11 @@ describe('PromptToQueryService', () => {
       },
     });
 
-    vi.spyOn(OrganizationRepository.prototype, 'getFeature').mockResolvedValue({
+    vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature').mockResolvedValue({
       id: 'prompt-to-query',
       enabled: true,
+      limit: undefined,
+      source: 'override',
     });
     vi.spyOn(FederatedGraphRepository.prototype, 'byId').mockResolvedValue({
       targetId: 'target-id',
@@ -136,9 +151,11 @@ describe('PromptToQueryService', () => {
   });
 
   test('does not call the service when the organization feature is disabled', async () => {
-    vi.spyOn(OrganizationRepository.prototype, 'getFeature').mockResolvedValue({
+    vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature').mockResolvedValue({
       id: 'prompt-to-query',
       enabled: false,
+      limit: undefined,
+      source: 'override',
     });
 
     const service = createMockService();
@@ -147,33 +164,127 @@ describe('PromptToQueryService', () => {
     expect(response.response?.code).toBe(EnumStatusCode.ERR_UPGRADE_PLAN);
   });
 
-  test('indexes composed schemas only when the organization feature is enabled', async () => {
-    let ensureIndexRequests = 0;
+  const schemaSDL = 'type Query { employees: [String!]! }';
+
+  const mockEnabledOrganizationWithGraph = () => {
+    vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature').mockResolvedValue({
+      id: 'prompt-to-query',
+      enabled: true,
+      limit: undefined,
+      source: 'override',
+    });
+    vi.spyOn(OrganizationRepository.prototype, 'isFeatureTermsAccepted').mockResolvedValue(true);
+    vi.spyOn(FederatedGraphRepository.prototype, 'byId').mockResolvedValue({
+      targetId: 'target-id',
+    } as FederatedGraphDTO);
+    vi.spyOn(FederatedGraphRepository.prototype, 'getSdlBasedOnSchemaVersion').mockResolvedValue({
+      sdl: schemaSDL,
+      clientSchema: schemaSDL,
+    });
+  };
+
+  test('waits for indexing to finish when the schema is still indexing on the first status check', async () => {
+    mockEnabledOrganizationWithGraph();
+    const statuses = [SchemaStatus.INDEXING, SchemaStatus.INDEXING, SchemaStatus.READY];
+    const getSchema = vi.fn(() =>
+      Promise.resolve(create(GetSchemaResponseSchema, schemaWithStatus(statuses.shift()!))),
+    );
+    const resolve = vi.fn(() =>
+      Promise.resolve(
+        create(ResolveResponseSchema, {
+          query: {
+            document: 'query ListEmployees { employees }',
+            operationName: 'ListEmployees',
+            operationType: OperationType.QUERY,
+          },
+        }),
+      ),
+    );
     const service = createMockService({
-      ensureSchema() {
-        ensureIndexRequests++;
-        return Promise.resolve(
-          create(EnsureSchemaResponseSchema, {
-            schema: {
-              schemaId,
-              status: SchemaStatus.INDEXING,
-            },
-          }),
-        );
-      },
+      ensureSchema: () => Promise.resolve(create(EnsureSchemaResponseSchema, schemaWithStatus(SchemaStatus.INDEXING))),
+      getSchema,
+      resolve,
     });
 
-    const feature = vi.spyOn(OrganizationRepository.prototype, 'getFeature');
-    feature.mockResolvedValueOnce({ id: 'prompt-to-query', enabled: false });
+    const response = await generateQueryWithFakeTimers(service);
 
-    const isFeatureTermsAccepted = vi.spyOn(OrganizationRepository.prototype, 'isFeatureTermsAccepted');
-    isFeatureTermsAccepted.mockResolvedValueOnce(true);
+    expect(getSchema).toHaveBeenCalledTimes(3);
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(response.response?.code).toBe(EnumStatusCode.OK);
+    expect(response.query?.operationName).toBe('ListEmployees');
+  });
 
-    await service.indexSchema('type Query { disabled: Boolean! }');
-    expect(ensureIndexRequests).toBe(0);
+  test('returns "Schema is being indexed" when indexing does not finish within 5 status checks', async () => {
+    mockEnabledOrganizationWithGraph();
+    const getSchema = vi.fn(() =>
+      Promise.resolve(create(GetSchemaResponseSchema, schemaWithStatus(SchemaStatus.INDEXING))),
+    );
+    const resolve = vi.fn();
+    const service = createMockService({
+      ensureSchema: () => Promise.resolve(create(EnsureSchemaResponseSchema, schemaWithStatus(SchemaStatus.INDEXING))),
+      getSchema,
+      resolve,
+    });
 
-    feature.mockResolvedValueOnce({ id: 'prompt-to-query', enabled: true });
-    await service.indexSchema('type Query { enabled: Boolean! }');
-    await vi.waitFor(() => expect(ensureIndexRequests).toBe(1));
+    const response = await generateQueryWithFakeTimers(service);
+
+    expect(getSchema).toHaveBeenCalledTimes(5);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(response.response?.code).toBe(EnumStatusCode.ERR);
+    expect(response.response?.details).toBe('Schema is being indexed');
+  });
+
+  test('returns an index failure without resolving the prompt when indexing the schema failed', async () => {
+    mockEnabledOrganizationWithGraph();
+    const getSchema = vi.fn(() =>
+      Promise.resolve(create(GetSchemaResponseSchema, schemaWithStatus(SchemaStatus.FAILED))),
+    );
+    const resolve = vi.fn();
+    const service = createMockService({
+      ensureSchema: () => Promise.resolve(create(EnsureSchemaResponseSchema, schemaWithStatus(SchemaStatus.INDEXING))),
+      getSchema,
+      resolve,
+    });
+
+    const response = await generateQueryWithFakeTimers(service);
+
+    expect(getSchema).toHaveBeenCalledOnce();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(response.response?.code).toBe(EnumStatusCode.ERR);
+    expect(response.response?.details).toBe('Prompt to Query could not index the schema');
+  });
+
+  test('returns an index failure without resolving the prompt when the existing index of the schema failed', async () => {
+    mockEnabledOrganizationWithGraph();
+    const getSchema = vi.fn();
+    const resolve = vi.fn();
+    const service = createMockService({
+      ensureSchema: () => Promise.resolve(create(EnsureSchemaResponseSchema, schemaWithStatus(SchemaStatus.FAILED))),
+      getSchema,
+      resolve,
+    });
+
+    const response = await service.generateQuery('federated-graph-id', schemaVersion, 'List all employees');
+
+    expect(getSchema).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(response.response?.details).toBe('Prompt to Query could not index the schema');
+  });
+
+  test('returns the generic failure without retrying when checking the index status throws an unexpected error', async () => {
+    mockEnabledOrganizationWithGraph();
+    const getSchema = vi.fn(() => Promise.reject(new TypeError('unexpected')));
+    const resolve = vi.fn();
+    const service = createMockService({
+      ensureSchema: () => Promise.resolve(create(EnsureSchemaResponseSchema, schemaWithStatus(SchemaStatus.INDEXING))),
+      getSchema,
+      resolve,
+    });
+
+    const response = await generateQueryWithFakeTimers(service);
+
+    expect(getSchema).toHaveBeenCalledOnce();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(response.response?.details).toBe('Failed to generate query from the provided prompt');
   });
 });

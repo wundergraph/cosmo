@@ -4,6 +4,39 @@ Binaries are attached to the github release otherwise all images can be found [h
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.70.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.2...@wundergraph/composition@0.70.0) (2026-12-27)
+
+### Features
+
+* **composition:** derive interface scopes from the implementations ([#3628](https://github.com/wundergraph/cosmo/issues/3628)) ([584ab90](https://github.com/wundergraph/cosmo/commit/584ab90775eaa93d16efacecf6b4345df63bd323)) (@devsergiy)
+* **composition:** propagate authorization between matching interface and object fields ([#3631](https://github.com/wundergraph/cosmo/issues/3631)) ([df5b4ba](https://github.com/wundergraph/cosmo/commit/df5b4bad3b2a3ef82d583b0204fc1c8b4334b295)) (@devsergiy)
+* **composition:** validate and compose [@policy](https://github.com/policy) ([#3629](https://github.com/wundergraph/cosmo/issues/3629)) ([0ebeb53](https://github.com/wundergraph/cosmo/commit/0ebeb536b6722c9f55f99025d33f60a68d795fc7)) (@devsergiy)
+* write [@policy](https://github.com/policy) requirements into the router configuration ([#3630](https://github.com/wundergraph/cosmo/issues/3630)) ([38e1102](https://github.com/wundergraph/cosmo/commit/38e1102f4a2ae76eb6a37a96cc9ad84b809c472d)) (@devsergiy)
+
+### Bug Fixes
+
+* **composition:** validate nested scope lists in base graphs and contracts ([#3627](https://github.com/wundergraph/cosmo/issues/3627)) ([a1abccd](https://github.com/wundergraph/cosmo/commit/a1abccd0a4e904f49bc49674d3184ef0669a32b5)) (@devsergiy)
+
+## [0.69.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.1...@wundergraph/composition@0.69.2) (2026-12-19)
+
+### Bug Fixes
+
+* __typename is a valid selection on [@requires](https://github.com/requires) that returns Union ([#3823](https://github.com/wundergraph/cosmo/issues/3823)) ([2368d96](https://github.com/wundergraph/cosmo/commit/2368d962c28f0b588e0ba16ce1f61a7b3665bf59)) (@Aenimus)
+
+## [0.69.1](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.69.0...@wundergraph/composition@0.69.1) (2026-12-11)
+
+**Note:** Version bump only for package @wundergraph/composition
+
+## [0.69.0](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.3...@wundergraph/composition@0.69.0) (2026-12-08)
+
+### Features
+
+* **composition:** support cacheTag on entities ([#3341](https://github.com/wundergraph/cosmo/issues/3341)) ([581a0e7](https://github.com/wundergraph/cosmo/commit/581a0e7cf4af675455b1d67d6d8444de09e563b9)) (@ysmolski)
+
+## [0.68.3](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.2...@wundergraph/composition@0.68.3) (2026-12-02)
+
+**Note:** Version bump only for package @wundergraph/composition
+
 ## [0.68.2](https://github.com/wundergraph/cosmo/compare/@wundergraph/composition@0.68.1...@wundergraph/composition@0.68.2) (2026-11-18)
 
 ### Bug Fixes

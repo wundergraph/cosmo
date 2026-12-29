@@ -27,8 +27,8 @@ export function updateOrganizationGroup(
     const orgRepo = new OrganizationRepository(logger, opts.db);
     const orgGroupRepo = new OrganizationGroupRepository(opts.db);
 
-    const rbac = await orgRepo.getFeature({ organizationId: authContext.organizationId, featureId: 'rbac' });
-    if (!rbac?.enabled) {
+    const rbac = await orgRepo.getEffectiveFeature({ organizationId: authContext.organizationId, featureId: 'rbac' });
+    if (!rbac.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,

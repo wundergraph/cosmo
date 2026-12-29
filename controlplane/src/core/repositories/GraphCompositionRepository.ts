@@ -528,8 +528,8 @@ export class GraphCompositionRepository {
       triggeredBySubgraphName: string;
     })[] = [];
 
-    const splitConfigFeature = await orgRepo.getFeature({ organizationId, featureId: 'split-config-loading' });
-    const splitConfigLoadingEnabled = !!splitConfigFeature?.enabled;
+    const splitConfigFeature = await orgRepo.getEffectiveFeature({ organizationId, featureId: 'split-config-loading' });
+    const splitConfigLoadingEnabled = splitConfigFeature.enabled;
 
     for (const r of resp) {
       const compositionSubgraphs = await this.getCompositionSubgraphs({

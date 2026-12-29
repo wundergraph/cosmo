@@ -101,7 +101,7 @@ export function checkFederatedGraph(
       type: convertToSubgraphType(s.type),
     }));
 
-    const ignoreExternalKeysFeature = await orgRepo.getFeature({
+    const ignoreExternalKeysFeature = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: COMPOSITION_IGNORE_EXTERNAL_KEYS_FEATURE_ID,
     });
@@ -119,7 +119,7 @@ export function checkFederatedGraph(
       tagOptionsByContractName: [],
       compositionOptions: {
         disableResolvabilityValidation: req.disableResolvabilityValidation,
-        ignoreExternalKeys: ignoreExternalKeysFeature?.enabled ?? false,
+        ignoreExternalKeys: ignoreExternalKeysFeature.enabled,
       },
       skipRouterConfig: true,
     });

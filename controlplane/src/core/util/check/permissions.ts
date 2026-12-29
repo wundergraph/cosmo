@@ -6,9 +6,9 @@ import type { AuthContext, FederatedGraphDTO, PlainMessage } from '../../../type
 
 /**
  * Returns `undefined` when the check does not belong to the federated graph, and throws an `UnauthorizedError` when
- * the user may not approve it.
+ * the user may not override its changes or force it to succeed.
  */
-export async function findCheckToApprove({
+export async function findCheckToOverride({
   subgraphRepo,
   schemaCheckRepo,
   authContext,
@@ -31,7 +31,7 @@ export async function findCheckToApprove({
   }
 
   const checkedSubgraphs = await schemaCheckRepo.getCheckedSubgraphTargets({ checkId: check.id });
-  if (!authContext.rbac.canApproveCheck(graph, checkedSubgraphs)) {
+  if (!authContext.rbac.canOverrideCheckChanges(graph, checkedSubgraphs)) {
     throw new UnauthorizedError();
   }
 
@@ -39,8 +39,8 @@ export async function findCheckToApprove({
 }
 
 /**
- * Overrides are stored per namespace, so a check approver may only override the changes that the given check
- * reports for the given operation.
+ * Overrides are stored per namespace, so a check approver who is not granted the graph's whole namespace may only
+ * override the changes that the given check reports for the given operation.
  */
 export async function canOverrideOperationChanges({
   subgraphRepo,
@@ -59,7 +59,7 @@ export async function canOverrideOperationChanges({
   operationHash: string;
   changes: PlainMessage<OverrideChange>[];
 }) {
-  if (authContext.rbac.hasFederatedGraphWriteAccess(graph)) {
+  if (authContext.rbac.canManageOverrides(graph)) {
     return true;
   }
 
@@ -67,7 +67,7 @@ export async function canOverrideOperationChanges({
     return false;
   }
 
-  const check = await findCheckToApprove({ subgraphRepo, schemaCheckRepo, authContext, graph, checkId });
+  const check = await findCheckToOverride({ subgraphRepo, schemaCheckRepo, authContext, graph, checkId });
   if (!check) {
     return false;
   }

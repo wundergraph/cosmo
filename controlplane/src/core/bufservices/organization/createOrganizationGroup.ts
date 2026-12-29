@@ -8,7 +8,7 @@ import type { RouterOptions } from '../../routes.js';
 import { enrichLogger, getLogger, handleError } from '../../util.js';
 import { OrganizationGroupRepository } from '../../repositories/OrganizationGroupRepository.js';
 import { PlainMessage, OrganizationGroupDTO } from '../../../types/index.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { OrganizationRepository } from '../../repositories/OrganizationRepository.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 
@@ -46,8 +46,8 @@ export function createOrganizationGroup(
       };
     }
 
-    const rbac = await orgRepo.getFeature({ organizationId: authContext.organizationId, featureId: 'rbac' });
-    if (!rbac?.enabled) {
+    const rbac = await orgRepo.getEffectiveFeature({ organizationId: authContext.organizationId, featureId: 'rbac' });
+    if (!rbac.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,
@@ -123,7 +123,7 @@ export function createOrganizationGroup(
       auditableType: 'group',
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
     });
 
     return {

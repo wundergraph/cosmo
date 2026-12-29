@@ -1,0 +1,7 @@
+query MutuallyExclusiveFields($showTag: Boolean!) {
+    employees {
+        id
+        tag @include(if: $showTag)
+        notes @skip(if: $showTag)
+    }
+}

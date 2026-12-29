@@ -1561,13 +1561,13 @@ export class FeatureFlagRepository {
     federatedGraphTargetId: string;
   }) {
     const orgRepo = new OrganizationRepository(this.logger, this.db);
-    const splitConfigFeature = await orgRepo.getFeature({
+    const splitConfigFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'split-config-loading',
     });
 
     let baseLinkageCondition;
-    if (splitConfigFeature?.enabled) {
+    if (splitConfigFeature.enabled) {
       // Flag compositions are decoupled from the base composition, so the base schema version is irrelevant here.
       baseLinkageCondition = and(
         isNull(federatedGraphsToFeatureFlagSchemaVersions.baseCompositionSchemaVersionId),
@@ -1619,7 +1619,7 @@ export class FeatureFlagRepository {
       return;
     }
 
-    if (!splitConfigFeature?.enabled) {
+    if (!splitConfigFeature.enabled) {
       return validSchemaVersions.map((version) => ({
         ...version,
         hasFailedLatestComposition: false,
@@ -1709,7 +1709,7 @@ export class FeatureFlagRepository {
     featureFlagId: string;
   }) {
     const orgRepo = new OrganizationRepository(this.logger, this.db);
-    const splitConfigFeature = await orgRepo.getFeature({
+    const splitConfigFeature = await orgRepo.getEffectiveFeature({
       organizationId: this.organizationId,
       featureId: 'split-config-loading',
     });
@@ -1731,7 +1731,7 @@ export class FeatureFlagRepository {
          * succeeded, otherwise a failed latest composition resolves to a null SDL and the caller 404s instead of
          * serving the last valid schema.
          */
-        splitConfigFeature?.enabled
+        splitConfigFeature.enabled
           ? and(
               isNull(federatedGraphsToFeatureFlagSchemaVersions.baseCompositionSchemaVersionId),
               eq(federatedGraphsToFeatureFlagSchemaVersions.featureFlagId, featureFlagId),

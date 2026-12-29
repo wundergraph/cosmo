@@ -55,7 +55,7 @@ export function getOperationOverrides(
     });
 
     return {
-      canManageOverrides: authContext.rbac.hasFederatedGraphWriteAccess(graph),
+      canManageOverrides: authContext.rbac.canManageOverrides(graph),
       response: {
         code: EnumStatusCode.OK,
       },

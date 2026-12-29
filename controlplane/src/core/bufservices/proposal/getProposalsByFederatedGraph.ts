@@ -75,13 +75,13 @@ export function getProposalsByFederatedGraph(
       throw new UnauthorizedError();
     }
 
-    const breakingChangeRetention = await orgRepo.getFeature({
+    const breakingChangeRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'breaking-change-retention',
     });
 
     const { dateRange } = validateDateRanges({
-      limit: breakingChangeRetention?.limit ?? 7,
+      limit: breakingChangeRetention.limit,
       dateRange: {
         start: req.startDate,
         end: req.endDate,

@@ -1,0 +1,12 @@
+query AliasedRootField {
+    employees {
+        id
+        details {
+            forename
+            surname
+        }
+    }
+    staff: employees {
+        id
+    }
+}

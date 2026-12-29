@@ -4,9 +4,9 @@ import {
   CreateFederatedGraphTokenRequest,
   CreateFederatedGraphTokenResponse,
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import { PlainMessage, GraphApiKeyJwtPayload } from '../../../types/index.js';
-import { audiences, signJwtHS256 } from '../../crypto/jwt.js';
-import { AuditLogRepository } from '../../repositories/AuditLogRepository.js';
+import { PlainMessage } from '../../../types/index.js';
+import { signGraphApiToken } from '../../crypto/graph-api-token.js';
+import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { FederatedGraphRepository } from '../../repositories/FederatedGraphRepository.js';
 import { DefaultNamespace } from '../../repositories/NamespaceRepository.js';
 import type { RouterOptions } from '../../routes.js';
@@ -72,18 +72,10 @@ export function createFederatedGraphToken(
     }
 
     const orgRepo = new OrganizationRepository(logger, opts.db, opts.billingDefaultPlanId);
-    const features = await orgRepo.getOrganizationGraphTokenFeatures(authContext.organizationId);
-
-    const tokenValue = await signJwtHS256<GraphApiKeyJwtPayload>({
-      secret: opts.jwtSecret,
-      token: {
-        iss: authContext.userId,
-        federated_graph_id: graph.id,
-        aud: audiences.cosmoGraphKey, // to distinguish from other tokens
-        organization_id: authContext.organizationId,
-        features: features.length > 0 ? features : undefined,
-      },
-    });
+    const tokenValue = await signGraphApiToken(
+      { orgRepo, jwtSecret: opts.jwtSecret },
+      { userId: authContext.userId, organizationId: authContext.organizationId, federatedGraphId: graph.id },
+    );
 
     const token = await fedGraphRepo.createToken({
       token: tokenValue,
@@ -104,7 +96,7 @@ export function createFederatedGraphToken(
       targetType: 'federated_graph',
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
-      actorType: authContext.auth === 'api_key' ? 'api_key' : 'user',
+      actorType: auditActorType(authContext),
       auditableDisplayName: token.name,
       auditableType: 'graph_token',
       targetNamespaceId: graph.namespaceId,

@@ -1,5 +1,5 @@
 extend schema
-@link(url: "https://specs.apollo.dev/federation/v2.5", import: ["@authenticated", "@composeDirective", "@external", "@extends", "@inaccessible", "@interfaceObject", "@override", "@provides", "@key", "@requires", "@requiresScopes", "@shareable", "@tag"])
+@link(url: "https://specs.apollo.dev/federation/v2.6", import: ["@authenticated", "@composeDirective", "@external", "@extends", "@inaccessible", "@interfaceObject", "@override", "@policy", "@provides", "@key", "@requires", "@requiresScopes", "@shareable", "@tag"])
 
 type Query {
     "Returns the value of the received HTTP header."
@@ -32,6 +32,10 @@ type Query {
     sharedThings(numOfA: Int! numOfB: Int!): [Thing!]! @shareable
 
     secret: Secret @requiresScopes(scopes: [["read:secret"]])
+    "Returns the secret to a caller with the secretReader policy."
+    policySecret: Secret @policy(policies: [["secretReader"]])
+    "Returns the secret to a caller with the read:secret scope and the secretReader policy."
+    scopedPolicySecret: Secret @requiresScopes(scopes: [["read:secret"]]) @policy(policies: [["secretReader"]])
 }
 
 type Secret {

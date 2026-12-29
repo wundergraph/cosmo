@@ -31,7 +31,7 @@ export const ChangesTable = ({
   operationHash,
   operationName,
   hasIgnoreAll,
-  canApproveChecks,
+  canOverrideCheckChanges,
 }: {
   changes: SchemaChange[];
   caption?: React.ReactNode;
@@ -40,7 +40,7 @@ export const ChangesTable = ({
   operationHash?: string;
   operationName?: string;
   hasIgnoreAll?: boolean;
-  canApproveChecks: boolean;
+  canOverrideCheckChanges: boolean;
 }) => {
   const openUsage = useOpenUsage({ trafficCheckDays, createdAt });
   const { checkId, slug } = useCheckParams();
@@ -64,7 +64,7 @@ export const ChangesTable = ({
               key={i}
               {...c}
               hasIgnoreAll={hasIgnoreAll}
-              canApproveChecks={canApproveChecks}
+              canOverrideCheckChanges={canOverrideCheckChanges}
               operationHash={operationHash}
               operationName={operationName}
               openUsage={openUsage}
@@ -97,7 +97,7 @@ const Row = ({
   offset,
   checkId,
   slug,
-  canApproveChecks,
+  canOverrideCheckChanges,
 }: {
   changeType: string;
   message: string;
@@ -112,7 +112,7 @@ const Row = ({
   offset: number;
   checkId: string;
   slug: string;
-  canApproveChecks: boolean;
+  canOverrideCheckChanges: boolean;
   openUsage: (changeType: string, path?: string) => void;
 }) => {
   const { toast } = useToast();
@@ -197,7 +197,7 @@ const Row = ({
               <div>
                 <Switch
                   checked={hasOverride}
-                  disabled={!canApproveChecks || creatingOverrides || removingOverrides}
+                  disabled={!canOverrideCheckChanges || creatingOverrides || removingOverrides}
                   onCheckedChange={() =>
                     hasOverride
                       ? removeOverrides({

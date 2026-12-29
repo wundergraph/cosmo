@@ -18,6 +18,9 @@ export function PosthogConsentSync() {
       // Track rejected/default opt-out users anonymously (no cookies); switch to
       // full tracking only once the user opts in via Osano consent.
       cookieless_mode: 'on_reject',
+      // Disable the session recording until we get a notification from Osano, so we don't start before
+      // the user opts in.
+      disable_session_recording: true,
       loaded: (ph) => {
         if (process.env.NODE_ENV === 'development') ph.debug();
       },
@@ -39,6 +42,7 @@ export function PosthogConsentSync() {
 
     if (hasTrackingConsent(consent)) {
       posthog.opt_in_capturing();
+      posthog.startSessionRecording();
 
       // Both transitions reset PostHog's flag state (opting out additionally
       // disables persistence, so rejecting users hold no cached flags at all).

@@ -42,11 +42,11 @@ export function enableGraphPruning(
       throw new UnauthorizedError();
     }
 
-    const fieldPruningGracePeriod = await organizationRepo.getFeature({
+    const fieldPruningGracePeriod = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'field-pruning-grace-period',
     });
-    if (!fieldPruningGracePeriod || !fieldPruningGracePeriod.limit) {
+    if (fieldPruningGracePeriod.limit === 0) {
       return {
         response: {
           code: EnumStatusCode.ERR,

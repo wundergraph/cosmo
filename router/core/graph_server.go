@@ -1444,10 +1444,8 @@ func (s *graphServer) buildGraphMux(
 	operationPlanner := NewOperationPlanner(executor, gm.caches.Plan, gm.caches.PlanFallback, s.planningDurationOverride)
 
 	// We support the MCP only on the base graph. Feature flags are not supported yet.
-	if opts.IsBaseGraph() && s.mcpServer != nil {
-		if mErr := s.mcpServer.Reload(executor.ClientSchema, opts.EngineConfig.FieldConfigurations, opts.RouterConfigVersion); mErr != nil {
-			return nil, fmt.Errorf("failed to reload MCP server: %w", mErr)
-		}
+	if opts.IsBaseGraph() && s.mcpHost != nil {
+		s.mcpHost.Reload(executor.ClientSchema, opts.EngineConfig.FieldConfigurations, opts.RouterConfigVersion)
 	}
 
 	if s.cacheWarmup != nil && s.cacheWarmup.Enabled {
@@ -1616,6 +1614,19 @@ func (s *graphServer) buildGraphMux(
 	if s.authorization != nil {
 		authorizerOptions.RejectOperationIfUnauthorized = s.authorization.RejectOperationIfUnauthorized
 		authorizerOptions.EnablePreFetchFieldAuthorization = s.authorization.EnablePreFetchFieldAuthorization
+		authorizerOptions.PolicyDecider = s.policyDecider
+	}
+	// The schema of each graph mux can add policy fields, so the check runs per mux and not at the router start.
+	if authorizerOptions.PolicyDecider == nil {
+		for _, field := range opts.EngineConfig.FieldConfigurations {
+			if len(field.GetAuthorizationConfiguration().GetRequiredOrPolicies()) == 0 {
+				continue
+			}
+			s.logger.Warn("Schema contains policy fields without a policy decider; all policies are denied",
+				zap.String("field", field.GetTypeName()+"."+field.GetFieldName()),
+				zap.String("feature_flag", opts.FeatureFlagName))
+			break
+		}
 	}
 
 	loaderHooks := NewEngineRequestHooks(
@@ -1643,6 +1654,7 @@ func (s *graphServer) buildGraphMux(
 		Authorizer:                      NewCosmoAuthorizer(authorizerOptions),
 		SubgraphErrorPropagation:        s.subgraphErrorPropagation,
 		EngineLoaderHooks:               loaderHooks,
+		SubscriptionOnEndHandlers:       s.subscriptionHooks.onEnd.handlers,
 		HeaderPropagation:               s.headerPropagation,
 		SSEServerWriteTimeout:           s.engineExecutionConfiguration.SSEServerWriteTimeout,
 	}
@@ -1768,9 +1780,6 @@ func (s *graphServer) buildGraphMux(
 			Stats:                     s.engineStats,
 			ReadTimeout:               s.engineExecutionConfiguration.WebSocketServerReadTimeout,
 			WriteTimeout:              s.engineExecutionConfiguration.WebSocketServerWriteTimeout,
-			EnableNetPoll:             s.engineExecutionConfiguration.EnableNetPoll,
-			NetPollTimeout:            s.engineExecutionConfiguration.WebSocketServerPollTimeout,
-			NetPollConnBufferSize:     s.engineExecutionConfiguration.WebSocketServerConnBufferSize,
 			WebSocketConfiguration:    s.webSocketConfiguration,
 			ClientHeader:              s.clientHeader,
 			DisableVariablesRemapping: s.engineExecutionConfiguration.DisableVariablesRemapping,

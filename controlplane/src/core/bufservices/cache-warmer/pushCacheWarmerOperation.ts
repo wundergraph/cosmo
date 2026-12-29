@@ -36,11 +36,11 @@ export function pushCacheWarmerOperation(
       throw new UnauthorizedError();
     }
 
-    const cacheWarmerFeature = await organizationRepo.getFeature({
+    const cacheWarmerFeature = await organizationRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'cache-warmer',
     });
-    if (!cacheWarmerFeature?.enabled) {
+    if (!cacheWarmerFeature.enabled) {
       return {
         response: {
           code: EnumStatusCode.ERR_UPGRADE_PLAN,

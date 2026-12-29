@@ -181,6 +181,16 @@ func (r *queryResolver) Secret(ctx context.Context) (*model.Secret, error) {
 	}, nil
 }
 
+// PolicySecret is the resolver for the policySecret field.
+func (r *queryResolver) PolicySecret(ctx context.Context) (*model.Secret, error) {
+	return r.Secret(ctx)
+}
+
+// ScopedPolicySecret is the resolver for the scopedPolicySecret field.
+func (r *queryResolver) ScopedPolicySecret(ctx context.Context) (*model.Secret, error) {
+	return r.Secret(ctx)
+}
+
 // HeaderValue is the resolver for the headerValue field.
 func (r *subscriptionResolver) HeaderValue(ctx context.Context, name string, repeat *int) (<-chan *model.TimestampedString, error) {
 	header := injector.Header(ctx)

@@ -354,6 +354,10 @@ The environment variables corresponding to the config options above:
 Those metrics use the exact same attribute set as other router request-level metrics
 (like `router.http.requests`, `router.http.request.duration_milliseconds`).
 
+When a cost exceeds the integer range, the corresponding response header reports the maximum integer.
+The router omits that cost from its histogram to prevent the sum from overflowing.
+Enforce mode rejects operations with a saturated estimate even at the largest configured limit.
+
 <Info>
     Cost metrics require both Cost Control to be enabled (`security.cost_control.enabled: true`) and the
     corresponding `cost_stats` toggle to be set. The actual metrics additionally require execution

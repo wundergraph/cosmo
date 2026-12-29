@@ -137,6 +137,12 @@ type RequestContext interface {
 	// If Authentication is not set, it will be initialized with the scopes
 	SetAuthenticationScopes(scopes []string)
 
+	// SetWildcardScope marks this request as having a wildcard scope that
+	// satisfies all @requiresScopes checks. The request must still be
+	// authenticated; unauthenticated requests are rejected before scope
+	// checks are evaluated.
+	SetWildcardScope(wildcard bool)
+
 	// SetCustomFieldValueRenderer overrides the default field value rendering behavior
 	// This can be used, e.g. to obfuscate sensitive data in the response.
 	// A renderer set on a WebSocket upgrade is shared by concurrent operations on that connection.
@@ -604,6 +610,21 @@ func (c *requestContext) SetAuthenticationScopes(scopes []string) {
 	auth.SetScopes(scopes)
 }
 
+type wildcardScopeKey struct{}
+
+func withWildcardScope(ctx context.Context, wildcard bool) context.Context {
+	return context.WithValue(ctx, wildcardScopeKey{}, wildcard)
+}
+
+func hasWildcardScope(ctx context.Context) bool {
+	v, ok := ctx.Value(wildcardScopeKey{}).(bool)
+	return ok && v
+}
+
+func (c *requestContext) SetWildcardScope(wildcard bool) {
+	c.request = c.request.WithContext(withWildcardScope(c.request.Context(), wildcard))
+}
+
 func (c *requestContext) SetForceSha256Compute() {
 	c.forceSha256Compute = true
 }
@@ -641,6 +662,10 @@ type OperationContext interface {
 	// if called too early in request chain, it may be inaccurate for modules, using
 	// in Middleware is recommended
 	Timings() OperationTimings
+
+	// Complexity returns the measurements from query complexity validation.
+	// The second result is false until validation measures the operation.
+	Complexity() (OperationComplexity, bool)
 
 	// Cost returns cost results for the operation.
 	// This should be called after planning is complete; using in Middleware is recommended.
@@ -696,6 +721,8 @@ type operationContext struct {
 	normalizationCacheHit          bool
 	variablesNormalizationCacheHit bool
 	variablesRemappingCacheHit     bool
+
+	complexity complexityResult
 
 	// Costs related fields used as a cache through the lifetime of operation.
 	costEstimated    int  // populated after planning
@@ -786,6 +813,30 @@ type OperationTimings struct {
 	ValidationTime    time.Duration
 	PlanningTime      time.Duration
 	NormalizationTime time.Duration
+}
+
+// OperationComplexity holds the measurements used by the router's complexity limits.
+type OperationComplexity struct {
+	Depth       int
+	TotalFields int
+	// RootFields counts root fields without an alias.
+	RootFields int
+	// RootFieldAliases counts aliased root fields.
+	RootFieldAliases int
+}
+
+// complexityResult is the outcome of query complexity validation for one operation.
+// The zero value means validation has not measured the operation.
+type complexityResult struct {
+	value    OperationComplexity
+	measured bool
+}
+
+func (o *operationContext) Complexity() (OperationComplexity, bool) {
+	if o == nil {
+		return OperationComplexity{}, false
+	}
+	return o.complexity.value, o.complexity.measured
 }
 
 type QueryPlanStats struct {

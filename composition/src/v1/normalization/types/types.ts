@@ -12,10 +12,10 @@ import {
   type InputValueDefinitionNode,
   type IntValueNode,
   type Kind,
+  type ListValueNode,
   type Location,
   type NameNode,
   type StringValueNode,
-  type ValueNode,
 } from 'graphql';
 import { type RequiredFieldConfiguration } from '../../../router-configuration/types';
 import {
@@ -80,10 +80,10 @@ export type HandleOverrideDirectiveParams = {
   targetSubgraphName: SubgraphName;
 };
 
-export type HandleRequiresScopesDirectiveParams = {
+export type ExtractAuthorizationRequirementsParams = {
   directiveCoords: string;
-  orScopes: ReadonlyArray<ValueNode>;
-  requiredScopes: Array<Set<string>>;
+  directiveName: DirectiveName;
+  requirementNodes: ReadonlyArray<ListValueNode>;
 };
 
 export type HandleSemanticNonNullDirectiveParams = {

@@ -53,7 +53,15 @@ jobs:
           fi
 
           formula=$(curl -fsSL https://raw.githubusercontent.com/wundergraph/homebrew-cosmo/main/Formula/wgc.rb)
-          tap_version=$(grep -oE 'wgc-[0-9]+\.[0-9]+\.[0-9]+\.tgz' <<< "$formula" | head -n1 | sed -E 's/^wgc-(.*)\.tgz$/\1/')
+          # The npm formula only has a version in its tarball URL. Support both during rollout.
+          tap_version=$(sed -nE '
+            s/^  version "([0-9.]+)"$/\1/p
+            s|^  url ".*/wgc-([0-9.]+)\.tgz"$|\1|p
+          ' <<< "$formula")
+          if [[ ! "$tap_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Could not determine the tap version" >&2
+            exit 1
+          fi
 
           echo "target=$target tap=$tap_version"
 

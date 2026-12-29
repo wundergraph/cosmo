@@ -13,6 +13,7 @@ const isSentryEnabled = process.env.NEXT_PUBLIC_SENTRY_ENABLED === 'true';
 const isSentryFeatureReplayEnabled = isSentryEnabled && process.env.NEXT_PUBLIC_SENTRY_REPLAY_ENABLED === 'true';
 const clientTracesSampleRate = parseFloat(process.env.NEXT_PUBLIC_SENTRY_CLIENT_TRACES_SAMPLE_RATE || '0');
 const serverSampleRate = parseFloat(process.env.SENTRY_SERVER_SAMPLE_RATE || '0');
+const isHubSpotEnabled = !!process.env.NEXT_PUBLIC_HUBSPOT_SCRIPT_ID;
 
 const isSentryTracesEnabled = clientTracesSampleRate > 0 || serverSampleRate > 0;
 
@@ -50,7 +51,7 @@ const lightweightCspHeader = `
   };
   img-src 'self' https://wundergraph.com ${
     isPreview || isProduction ? ' https://vercel.live/ https://vercel.com *.pusher.com data: blob:' : ''
-  } *.ads.linkedin.com *.google.com;
+  } *.ads.linkedin.com *.google.com${isHubSpotEnabled ? ' *.hubspot.com' : ''};
    script-src 'report-sample' 'self' 'unsafe-inline' ${
      allowUnsafeEval ? "'unsafe-eval'" : ''
    } https://*.wundergraph.com https://js.stripe.com https://maps.googleapis.com https://plausible.io https://wundergraph.com https://static.reo.dev${
@@ -65,7 +66,7 @@ const lightweightCspHeader = `
            'https://*.clarity.ms',
          ].join(' ')
        : ''
-   };
+   }${isHubSpotEnabled ? ' *.hs-scripts.com *.hs-analytics.net *.hs-banner.com' : ''};
     manifest-src 'self';
     media-src 'self';
     worker-src 'self'${isSentryFeatureReplayEnabled ? ' blob:' : ''};

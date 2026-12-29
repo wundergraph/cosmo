@@ -29,6 +29,8 @@ storage_providers:
 | Option                         | Description                                                                                                                                                                                                                                                                                                                                                                                   | Default          |
 |--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------|
 | `enabled`                      | Enable or disable the MCP server                                                                                                                                                                                                                                                                                                                                                              | `false`          |
+| `servers`                      | A map of MCP servers by name. Each server has its own path, operations, and OAuth configuration. See [Multiple MCP Servers](#multiple-mcp-servers).                                                                                                                                                                                                                                           | -                |
+| `servers_only`                 | Serve only the servers in `servers`. The router then serves nothing on `/mcp`.                                                                                                                                                                                                                                                                                                                | `false`          |
 | `server.listen_addr`           | The address and port where the MCP server will listen for requests                                                                                                                                                                                                                                                                                                                            | `localhost:5025` |
 | `server.base_url`              | The public base URL of the MCP server. **Required when OAuth is enabled.** Used for the RFC 9728 metadata endpoint and `resource_metadata` in `WWW-Authenticate` headers. Set this to your externally-reachable URL when behind a reverse proxy or load balancer.                                                                                                                             | -                |
 | `server.version`               | The version reported to MCP clients as the server version in `serverInfo`, alongside the server name derived from `graph_name`. Use this to expose your own API version to AI agents.                                                                                                                                                                                                         | Router version   |
@@ -70,6 +72,7 @@ All MCP options can also be set via environment variables:
 | `MCP_SESSION_STATELESS`            | `mcp.session.stateless`            |
 | `MCP_GRAPH_NAME`                   | `mcp.graph_name`                   |
 | `MCP_EXCLUDE_MUTATIONS`            | `mcp.exclude_mutations`            |
+| `MCP_SERVERS_ONLY`                 | `mcp.servers_only`                 |
 | `MCP_ENABLE_ARBITRARY_OPERATIONS`  | `mcp.enable_arbitrary_operations`  |
 | `MCP_EXPOSE_SCHEMA`                | `mcp.expose_schema`                |
 | `MCP_OMIT_TOOL_NAME_PREFIX`        | `mcp.omit_tool_name_prefix`        |
@@ -139,11 +142,11 @@ storage_providers:
 Keep these points in mind:
 
 - Change the `revision` on every edit. If the revision stays the same, the router ignores the edit.
-- At startup, the router does not start if it cannot read, parse, or prepare the manifest's MCP operations.
+- At startup, the router does not start if it cannot read or parse the manifest.
 - If the router cannot read or parse a new manifest, it logs a warning and keeps the previous tools.
-- If an operation fails GraphQL parsing or validation, input-schema building or compilation, or scope computation (for example, exceeding `max_scope_combinations`), the entire candidate manifest is rejected. The router logs an error and keeps the last accepted tools and authorization requirements. A later valid revision can replace them.
-- Graph-config reloads revalidate the last accepted manifest against the new schema, not a newer rejected candidate. An incompatible schema causes the MCP reload to fail.
-- Anonymous operations, duplicate operation names, normalized tool-name collisions, unsupported subscriptions, and mutations excluded by configuration are still skipped rather than registered.
+- If an operation fails GraphQL parsing or validation, input-schema building or compilation, or scope computation (for example, exceeding `max_scope_combinations`), the router logs an error and skips that operation. The other operations in the manifest still become tools. This is the same rule as for a directory of operations.
+- A graph-config reload checks the current manifest against the new schema. If an operation is not valid for the new schema, the router logs an error and removes its tool.
+- Anonymous operations, duplicate operation names, normalized tool-name collisions, unsupported subscriptions, and mutations excluded by configuration are also skipped.
 - Stateless MCP sessions see tool changes on their next `tools/list` request.
 - On S3, the router sends `If-None-Match` with the last ETag, so it only downloads a changed manifest. S3-compatible stores that do not support `If-None-Match` still work, but the router then downloads the manifest on every poll.
 
@@ -178,6 +181,72 @@ To configure sticky sessions:
 3. Your load balancer or reverse proxy must route requests with the same `Mcp-Session-Id` to the same instance
 
 For details, see your load balancer or reverse proxy documentation (e.g., [F5 NGINX Plus - MCP Session Affinity](https://community.f5.com/kb/technicalarticles/mcp-session-affinity-with-f5-nginx-plus/341961)).
+
+## Multiple MCP Servers
+
+One router can serve more than one MCP server. Each server has its own operations and its own OAuth configuration. Use this to give different agents different tool sets from one router deployment. All servers execute their operations against the same federated graph.
+
+Declare the additional servers in the `servers` map. The key is the name of the server. The router serves each server on the path `/mcp/<name>`. A name can contain letters, digits, `-`, and `_`.
+
+```yaml
+mcp:
+  enabled: true
+  server:
+    listen_addr: localhost:5025
+    base_url: https://mcp.example.com
+  servers:
+    support:
+      storage:
+        provider_id: support-ops
+    billing:
+      storage:
+        provider_id: billing-ops
+        object_path: mcp/manifest.json
+      oauth:
+        enabled: true
+        authorization_server_urls:
+          - https://auth.example.com
+        jwks:
+          - url: https://auth.example.com/.well-known/jwks.json
+            audiences:
+              - https://mcp.example.com/mcp/billing
+
+storage_providers:
+  file_system:
+    - id: support-ops
+      path: operations/support
+    - id: billing-ops
+      path: operations/billing
+```
+
+This config serves the `support` server on `http://localhost:5025/mcp/support` and the `billing` server on `http://localhost:5025/mcp/billing`. The server of the top-level options stays on `http://localhost:5025/mcp`.
+
+### Server options
+
+A server sets two options for itself: `storage` and `oauth`. Each option has the same meaning as in the [Configuration Options](#configuration-options) table. The top-level value of these two options applies only to the server on `/mcp`, with two exceptions: a server that does not set `storage.poll_interval` or `oauth.max_scope_combinations` uses the top-level value. A server that does not set `oauth` has no OAuth.
+
+A server takes all other options from the top-level `mcp` options, for example `exclude_mutations` and `session`. The name of the server replaces `graph_name`. Like `graph_name`, it is converted to kebab-case, so the MCP server name is `wundergraph-cosmo-<kebab-case-name>`. For example, `billing_ops` becomes `wundergraph-cosmo-billing-ops`. The path of the server uses the name as written: `/mcp/billing_ops`.
+
+### Rules
+
+- The server of the top-level options stays on `/mcp`. The servers in `servers` are additions to it.
+- To serve only the servers in `servers`, set `servers_only: true`. The router then serves nothing on `/mcp`. The router does not start if `servers_only` is set and `servers` has no entries.
+- Environment variables cannot set the options of a server in `servers`. Use the YAML config.
+- The router does not start if a storage provider of a server does not exist.
+- A load balancer in front of the router can change the host. It must keep the path, because the router selects the server by the path.
+- A graph reload applies to all servers. An operation that is not valid for the new schema loses its tool. The other tools stay available. The router builds them again from the new schema, so their input schema, output schema and required scopes can change.
+
+### OAuth with multiple servers
+
+Each server with OAuth enabled and at least one authorization server publishes its own [Protected Resource Metadata](/router/mcp/oauth/configuration#rfc-9728-protected-resource-metadata). The router builds the metadata path and the resource identifier from the path of the server:
+
+| Server path    | Resource identifier                    | Metadata endpoint                                         |
+|----------------|----------------------------------------|-----------------------------------------------------------|
+| `/mcp/billing` | `https://mcp.example.com/mcp/billing`  | `/.well-known/oauth-protected-resource/mcp/billing`       |
+
+<Warning>
+  Set `oauth.jwks[].audiences` of each server to its own resource identifier. Without this, the router accepts a token for one server on all servers that trust the same keys.
+</Warning>
 
 ## CORS
 

@@ -28,7 +28,6 @@ import (
 	"github.com/wundergraph/cosmo/router/internal/headers"
 	"github.com/wundergraph/cosmo/router/pkg/authentication"
 	"github.com/wundergraph/cosmo/router/pkg/config"
-	"github.com/wundergraph/cosmo/router/pkg/cors"
 	"github.com/wundergraph/cosmo/router/pkg/schemaloader"
 
 	"github.com/wundergraph/graphql-go-tools/v2/pkg/ast"
@@ -74,8 +73,8 @@ type Options struct {
 	GraphName string
 	// OperationsDir is the directory where GraphQL operations are stored
 	OperationsDir string
-	// ListenAddr is the address where the server should listen to
-	ListenAddr string
+	// Path is the path where a Host mounts the server. Defaults to DefaultPath.
+	Path string
 	// Enabled determines whether the MCP server should be started
 	Enabled bool
 	// Logger is the logger to be used
@@ -101,8 +100,6 @@ type Options struct {
 	OutputSchemaEnabled bool
 	// Stateless determines whether the MCP server should be stateless
 	Stateless bool
-	// CorsConfig is the CORS configuration for the MCP server
-	CorsConfig cors.Config
 	// OAuthConfig is the OAuth/JWKS configuration for authentication
 	OAuthConfig *config.MCPOAuthConfiguration
 	// ServerBaseURL is the base URL of this MCP server (for resource metadata)
@@ -141,12 +138,11 @@ type GraphQLSchemaServer struct {
 	graphName                 string
 	operationsDir             string
 	manifestOperations        func() map[string]string
-	listenAddr                string
+	path                      string
 	logger                    *zap.Logger
 	httpClient                *http.Client
 	requestTimeout            time.Duration
 	routerGraphQLEndpoint     string
-	httpServer                *http.Server
 	excludeMutations          bool
 	enableArbitraryOperations bool
 	exposeSchema              bool
@@ -156,7 +152,7 @@ type GraphQLSchemaServer struct {
 	stateless                 bool
 	operationsManager         atomic.Pointer[OperationsManager]
 	schemaCompiler            *SchemaCompiler
-	corsConfig                cors.Config
+	ctx                       context.Context
 	cancel                    context.CancelFunc
 	oauthConfig               *config.MCPOAuthConfiguration
 	serverBaseURL             string
@@ -172,8 +168,6 @@ type GraphQLSchemaServer struct {
 	fieldConfigs    []*nodev1.FieldConfiguration
 	registeredTools []string
 	toolScopes      map[string][][]string
-	// The generic manifest store may contain a candidate rejected by MCP.
-	acceptedManifest map[string]string
 }
 
 type graphqlRequest struct {
@@ -330,7 +324,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 	options := &Options{
 		GraphName:      "graph",
 		OperationsDir:  "operations",
-		ListenAddr:     "0.0.0.0:5025",
+		Path:           DefaultPath,
 		Enabled:        false,
 		Logger:         zap.NewNop(),
 		RequestTimeout: 30 * time.Second,
@@ -388,11 +382,8 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 			return nil, fmt.Errorf("failed to create token decoder: %w", err)
 		}
 
-		// Build resource metadata URL for WWW-Authenticate header
-		resourceMetadataURL := ""
-		if options.ServerBaseURL != "" {
-			resourceMetadataURL = fmt.Sprintf("%s/.well-known/oauth-protected-resource/mcp", options.ServerBaseURL)
-		}
+		// The WWW-Authenticate challenge points to the metadata of this server.
+		resourceMetadataURL := resourceURL(options.ServerBaseURL, metadataPath(options.Path))
 
 		authMiddleware, err = NewMCPAuthMiddleware(tokenDecoder, resourceMetadataURL, options.OAuthConfig.Scopes, options.OAuthConfig.ScopeChallengeIncludeTokenScopes, options.Logger)
 		if err != nil {
@@ -438,7 +429,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 		graphName:                 options.GraphName,
 		operationsDir:             options.OperationsDir,
 		manifestOperations:        options.ManifestOperations,
-		listenAddr:                options.ListenAddr,
+		path:                      options.Path,
 		logger:                    options.Logger,
 		httpClient:                httpClient,
 		requestTimeout:            options.RequestTimeout,
@@ -451,7 +442,7 @@ func NewGraphQLSchemaServer(ctx context.Context, routerGraphQLEndpoint string, o
 		outputSchemaEnabled:       options.OutputSchemaEnabled,
 		stateless:                 options.Stateless,
 		schemaCompiler:            NewSchemaCompiler(options.Logger),
-		corsConfig:                options.CorsConfig,
+		ctx:                       ctx,
 		cancel:                    cancel,
 		oauthConfig:               options.OAuthConfig,
 		serverBaseURL:             options.ServerBaseURL,
@@ -525,10 +516,10 @@ func WithManifestOperations(manifestOperations func() map[string]string) func(*O
 	}
 }
 
-// WithListenAddr sets the listen address
-func WithListenAddr(listenAddr string) func(*Options) {
+// WithPath sets the path where a Host mounts the server
+func WithPath(path string) func(*Options) {
 	return func(o *Options) {
-		o.ListenAddr = listenAddr
+		o.Path = path
 	}
 }
 
@@ -588,20 +579,6 @@ func WithOutputSchemaEnabled(outputSchemaEnabled bool) func(*Options) {
 	}
 }
 
-func WithCORS(corsCfg cors.Config) func(*Options) {
-	return func(o *Options) {
-		// Force specific CORS settings for MCP server
-		corsCfg.AllowOrigins = []string{"*"}
-		corsCfg.AllowMethods = []string{"GET", "PUT", "POST", "DELETE", "OPTIONS"}
-		corsCfg.AllowHeaders = append(corsCfg.AllowHeaders, "Content-Type", "Accept", "Authorization", "Last-Event-ID", "Mcp-Protocol-Version", "Mcp-Session-Id")
-		corsCfg.ExposeHeaders = append(corsCfg.ExposeHeaders, "Mcp-Session-Id", "WWW-Authenticate")
-		if corsCfg.MaxAge <= 0 {
-			corsCfg.MaxAge = 24 * time.Hour
-		}
-		o.CorsConfig = corsCfg
-	}
-}
-
 // WithOAuth sets the OAuth configuration
 func WithOAuth(oauthCfg *config.MCPOAuthConfiguration) func(*Options) {
 	return func(o *Options) {
@@ -623,18 +600,9 @@ func WithResourceDocumentation(url string) func(*Options) {
 	}
 }
 
-// Serve starts the server with the configured options and returns the HTTP server.
-func (s *GraphQLSchemaServer) Serve() (*http.Server, error) {
-	// Create custom HTTP server
-	httpServer := &http.Server{
-		Addr:         s.listenAddr,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
-	}
-
-	// Create MCP streamable HTTP handler
-	// The getServer function returns our MCP server instance for each request
+// registerRoutes mounts the MCP endpoint and, when OAuth is on, its metadata
+// endpoint on the mux of a Host.
+func (s *GraphQLSchemaServer) registerRoutes(mux *http.ServeMux, middleware func(http.Handler) http.Handler) {
 	// Disable the SDK's built-in cross-origin protection (Sec-Fetch-Site check)
 	// because the router already applies its own CORS middleware around the handler.
 	cop := http.NewCrossOriginProtection()
@@ -650,63 +618,30 @@ func (s *GraphQLSchemaServer) Serve() (*http.Server, error) {
 		},
 	)
 
-	middleware := cors.New(s.corsConfig)
-
-	mux := http.NewServeMux()
-
 	// OAuth 2.0 Protected Resource Metadata (RFC 9728) — public discovery endpoint
 	if s.oauthConfig != nil && s.oauthConfig.Enabled && len(s.oauthConfig.AuthorizationServers()) > 0 {
-		mux.Handle("/.well-known/oauth-protected-resource/mcp", middleware(http.HandlerFunc(s.handleProtectedResourceMetadata)))
+		mux.Handle(metadataPath(s.path), middleware(http.HandlerFunc(s.handleProtectedResourceMetadata)))
 	}
 
 	// Inject request headers into context so tool handlers can forward them
 	// to the GraphQL engine via headersFromContext.
-	mcpHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var mcpHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(requestHeadersFromRequest(r.Context(), r))
 		streamableHTTPHandler.ServeHTTP(w, r)
 	})
 	if s.authMiddleware != nil {
-		mux.Handle("/mcp", middleware(s.authMiddleware.HTTPMiddleware(mcpHandler)))
-	} else {
-		mux.Handle("/mcp", middleware(mcpHandler))
+		mcpHandler = s.authMiddleware.HTTPMiddleware(mcpHandler)
 	}
+	mux.Handle(s.path, middleware(mcpHandler))
 
-	httpServer.Handler = mux
-
-	logger := []zap.Field{
-		zap.String("listen_addr", s.listenAddr),
-		zap.String("path", "/mcp"),
+	s.logger.Info("MCP server mounted",
+		zap.String("path", s.path),
 		zap.String("operations_dir", s.operationsDir),
 		zap.String("graph_name", s.graphName),
 		zap.Bool("exclude_mutations", s.excludeMutations),
 		zap.Bool("enable_arbitrary_operations", s.enableArbitraryOperations),
 		zap.Bool("expose_schema", s.exposeSchema),
-	}
-
-	s.logger.Info("MCP server started", logger...)
-
-	go func() {
-		defer s.logger.Info("MCP server stopped")
-
-		err := httpServer.ListenAndServe()
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			s.logger.Error("failed to start HTTP server", zap.Error(err))
-		}
-	}()
-
-	return httpServer, nil
-}
-
-// Start loads operations and starts the server
-func (s *GraphQLSchemaServer) Start() error {
-	ss, err := s.Serve()
-	if err != nil {
-		return fmt.Errorf("failed to create HTTP server: %w", err)
-	}
-
-	s.httpServer = ss
-
-	return nil
+	)
 }
 
 // Reload reloads the operations and schema, and computes per-tool scope
@@ -719,11 +654,7 @@ func (s *GraphQLSchemaServer) Reload(schema *ast.Document, fieldConfigs []*nodev
 	s.rebuildMu.Lock()
 	defer s.rebuildMu.Unlock()
 
-	manifest := s.acceptedManifest
-	if s.manifestOperations != nil && s.operationsManager.Load() == nil {
-		manifest = maps.Clone(s.manifestOperations())
-	}
-	if err := s.rebuild(schema, fieldConfigs, manifest); err != nil {
+	if err := s.rebuild(schema, fieldConfigs); err != nil {
 		return err
 	}
 	s.schema = schema
@@ -734,13 +665,11 @@ func (s *GraphQLSchemaServer) Reload(schema *ast.Document, fieldConfigs []*nodev
 
 // rebuild prepares all fallible work before publishing replacement MCP state.
 // The caller must hold rebuildMu.
-func (s *GraphQLSchemaServer) rebuild(schema *ast.Document, fieldConfigs []*nodev1.FieldConfiguration, manifest map[string]string) error {
+func (s *GraphQLSchemaServer) rebuild(schema *ast.Document, fieldConfigs []*nodev1.FieldConfiguration) error {
 	operationsManager := NewOperationsManager(schema, s.logger, s.excludeMutations)
 
 	if s.manifestOperations != nil {
-		if err := operationsManager.LoadOperationsFromManifest(manifest); err != nil {
-			return fmt.Errorf("failed to load manifest operations: %w", err)
-		}
+		operationsManager.LoadOperationsFromManifest(s.manifestOperations())
 	} else if s.operationsDir != "" {
 		if err := operationsManager.LoadOperationsFromDirectory(s.operationsDir); err != nil {
 			return fmt.Errorf("failed to load operations: %w", err)
@@ -753,21 +682,15 @@ func (s *GraphQLSchemaServer) rebuild(schema *ast.Document, fieldConfigs []*node
 	var scopeExtractor *ScopeExtractor
 	if s.oauthConfig != nil && len(fieldConfigs) > 0 {
 		maxScopeCombinations := s.oauthConfig.MaxScopeCombinations
-		if err := operationsManager.ComputeToolScopes(fieldConfigs, maxScopeCombinations); err != nil {
-			return err
-		}
+		operationsManager.ComputeToolScopes(fieldConfigs, maxScopeCombinations)
 		scopeExtractor = NewScopeExtractor(fieldConfigs, schema, maxScopeCombinations)
 	}
 
-	if err := s.registerTools(operationsManager, scopeExtractor); err != nil {
-		return fmt.Errorf("failed to register tools: %w", err)
-	}
-	s.acceptedManifest = manifest
+	s.registerTools(operationsManager, scopeExtractor)
 	return nil
 }
 
-// ManifestUpdated rebuilds the tools from the current manifest operations. It only logs
-// errors, so a bad manifest does not affect graph reloads.
+// ManifestUpdated rebuilds the tools from the current manifest operations.
 func (s *GraphQLSchemaServer) ManifestUpdated() {
 	s.rebuildMu.Lock()
 	defer s.rebuildMu.Unlock()
@@ -777,40 +700,28 @@ func (s *GraphQLSchemaServer) ManifestUpdated() {
 		return
 	}
 
-	if err := s.rebuild(s.schema, s.fieldConfigs, maps.Clone(s.manifestOperations())); err != nil {
+	if err := s.rebuild(s.schema, s.fieldConfigs); err != nil {
 		s.logger.Error("Failed to rebuild MCP tools after manifest update", zap.Error(err))
 	}
 }
 
-// Stop gracefully shuts down the MCP server
-func (s *GraphQLSchemaServer) Stop(ctx context.Context) error {
-	if s.httpServer == nil {
-		return fmt.Errorf("server is not started")
-	}
+// Context returns the context of the server. close cancels it.
+func (s *GraphQLSchemaServer) Context() context.Context {
+	return s.ctx
+}
 
-	s.logger.Debug("shutting down MCP server")
-
-	// Cancel the server's context to stop background operations (e.g., JWKS key refresh)
+// close stops the background work of the server, for example the JWKS key refresh.
+func (s *GraphQLSchemaServer) close() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-
-	// Create a shutdown context with timeout
-	shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("failed to gracefully shutdown MCP server: %w", err)
-	}
-
-	return nil
 }
 
 // registerTools prepares and publishes tools for the candidate operations manager.
 // Tools that keep their name are replaced in place and tools that disappeared are removed afterwards,
 // so clients never see a missing tool for an operation that stays. The caller must hold
 // rebuildMu.
-func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager, scopeExtractor *ScopeExtractor) error {
+func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager, scopeExtractor *ScopeExtractor) {
 	type toolRegistration struct {
 		tool    *mcp.Tool
 		handler mcp.ToolHandler
@@ -929,9 +840,6 @@ func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager
 			schemaName := fmt.Sprintf("schema-%s.json", op.Name)
 			compiledSchema, err = s.schemaCompiler.CompileJSONSchema(op.JSONSchema, schemaName)
 			if err != nil {
-				if operationsManager.fromManifest {
-					return fmt.Errorf("failed to compile input schema for operation %q: %w", op.Name, err)
-				}
 				s.logger.Error("failed to compile schema for operation",
 					zap.String("operation", op.Name),
 					zap.Error(err))
@@ -1064,8 +972,6 @@ func (s *GraphQLSchemaServer) registerTools(operationsManager *OperationsManager
 	if s.authMiddleware != nil {
 		s.authMiddleware.SetToolScopes(toolScopes)
 	}
-
-	return nil
 }
 
 // transitionToolScopes returns the scopes to enforce until a tool swap completes. A call
@@ -1485,17 +1391,6 @@ func (s *GraphQLSchemaServer) handleProtectedResourceMetadata(w http.ResponseWri
 		return
 	}
 
-	// Determine the resource URL (this MCP server's base URL)
-	resourceURL := s.serverBaseURL
-	if resourceURL == "" {
-		// Fallback: construct from request if not configured
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		resourceURL = fmt.Sprintf("%s://%s", scheme, r.Host)
-	}
-
 	// Build scopes_supported from all configured scopes (union across all levels)
 	// plus all scopes extracted from @requiresScopes directives on operations
 	scopesSet := make(map[string]bool)
@@ -1544,10 +1439,8 @@ func (s *GraphQLSchemaServer) handleProtectedResourceMetadata(w http.ResponseWri
 		scopes = []string{} // Ensure non-nil for JSON encoding
 	}
 
-	mcpResourceURL := strings.TrimRight(resourceURL, "/") + "/mcp"
-
 	metadata := ProtectedResourceMetadata{
-		Resource:               mcpResourceURL,
+		Resource:               resourceURL(s.serverBaseURL, s.path),
 		AuthorizationServers:   s.oauthConfig.AuthorizationServers(),
 		BearerMethodsSupported: []string{"header"},
 		ResourceDocumentation:  s.resourceDocumentation,
@@ -1565,12 +1458,4 @@ func (s *GraphQLSchemaServer) handleProtectedResourceMetadata(w http.ResponseWri
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
-}
-
-// GetResourceMetadataURL returns the URL for the OAuth 2.0 Protected Resource Metadata endpoint
-func (s *GraphQLSchemaServer) GetResourceMetadataURL() string {
-	if s.serverBaseURL != "" {
-		return fmt.Sprintf("%s/.well-known/oauth-protected-resource/mcp", s.serverBaseURL)
-	}
-	return ""
 }

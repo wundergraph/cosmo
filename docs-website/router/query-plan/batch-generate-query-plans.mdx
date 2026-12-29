@@ -82,7 +82,14 @@ You can use the `-print-report` option to generate a report in addition to the i
                 "NormalizeTime":1000,
                 "ValidateTime":1000,
                 "PlanTime":1000
-            }
+            },
+            "complexity":{
+                "depth":3,
+                "total_fields":9,
+                "root_fields":1,
+                "root_field_aliases":0
+            },
+            "variations_count":8
         },
         {
             "file_name": "[...]",
@@ -97,6 +104,12 @@ If you only need the report, you can add the following option to the command `-p
 The `error` field on the first level will contain a value only if there is an error that is not directly related to a single plan (eg: timeout error, missing or corrupted router config).
 
 The fields inside `timings`, added since router version `0.265.0`, contains the time taken (in nanoseconds) for each phase of the query planning process. If you use the values to track performance over time, make sure to run the command in similar conditions to get comparable results and to allow some variance in the data.
+
+The `complexity` object gives the depth, total field count, root field count and root field alias count of the normalized operation passed to the batch planner. It uses the router's [complexity limit measurements](/router/configuration#security) with introspection included. Batch planning keeps conditional selections together. If one field uses `@include(if: $show)` and another uses `@skip(if: $show)`, the report counts both fields. Each request selects only one of them.
+
+`variations_count` counts Boolean value combinations for the distinct variables used by `@skip` and `@include` in the selected operation and its reachable fragments. Three variables give 8 combinations. Zero variables give 1. Reusing a variable adds no combinations. With 64 or more variables the max int is reached.
+
+Operations that fail validation omit these measurements.
 
 ### Fail on planning error
 

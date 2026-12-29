@@ -18,6 +18,7 @@ func TestHandleProtectedResourceMetadata(t *testing.T) {
 	newServer := func(oauthConfig *config.MCPOAuthConfiguration) *GraphQLSchemaServer {
 		return &GraphQLSchemaServer{
 			logger:        zap.NewNop(),
+			path:          DefaultPath,
 			serverBaseURL: "https://router.example.com",
 			oauthConfig:   oauthConfig,
 		}

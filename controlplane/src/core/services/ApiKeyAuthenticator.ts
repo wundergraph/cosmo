@@ -19,6 +19,8 @@ export type ApiKeyAuthContext = {
   apiKeyName: string;
   rbac: RBACEvaluator;
   loginMethod: LoginMethod;
+  hasStaffAccess: false;
+  isActingAsStaff: false;
 };
 
 @traced
@@ -88,6 +90,8 @@ export default class ApiKeyAuthenticator {
       organizationDeactivated,
       rbac,
       loginMethod: { type: 'api-key' },
+      hasStaffAccess: false,
+      isActingAsStaff: false,
     };
   }
 }

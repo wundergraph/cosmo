@@ -24,11 +24,8 @@ func (a *websocketInitialPayloadAuthenticator) Authenticate(ctx context.Context,
 	initialPayload := WebsocketInitialPayloadFromContext(ctx)
 	var errs error
 	if initialPayload == nil {
-		if a.ignoreInvalidCredentials {
-			return nil, nil
-		}
-		errs = errors.Join(errs, fmt.Errorf("could not validate token, initial payload is empty"))
-		return nil, errs
+		// No initial payload means no credentials from this source, as on every HTTP request.
+		return nil, nil
 	}
 
 	var initialPayloadMap map[string]any
@@ -72,7 +69,7 @@ type WebsocketInitialPayloadAuthenticatorOptions struct {
 	// HeaderValuePrefixes are the prefixes to use for retrieving the token. It defaults to
 	// Bearer
 	HeaderValuePrefixes []string
-	// IgnoreInvalidCredentials treats missing credentials and invalid tokens as absent credentials.
+	// IgnoreInvalidCredentials treats invalid tokens as absent credentials.
 	// Malformed payloads and non-string credentials still return errors.
 	IgnoreInvalidCredentials bool
 }

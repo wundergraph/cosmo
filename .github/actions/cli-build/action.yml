@@ -2,11 +2,8 @@ name: 'CLI Build'
 description: 'Build and upload CLI binary'
 
 inputs:
-  target:
-    description: 'Target platform for the build (e.g., bun-linux-x64, bun-darwin-arm64)'
-    required: true
-  github-sha:
-    description: 'GitHub SHA for versioning'
+  platform:
+    description: 'Platform to build for (e.g., linux-x64, darwin-arm64). The binary is named wgc-<platform>'
     required: true
 
 outputs:
@@ -28,7 +25,7 @@ runs:
     - name: Generate outfile name
       id: outfile
       shell: bash
-      run: echo "name=wgc-experimental-${{ inputs.github-sha }}-${{ inputs.target }}${{contains(inputs.target, 'windows') && '.exe' || ''}}" >> $GITHUB_OUTPUT
+      run: echo "name=wgc-${{ inputs.platform }}${{ contains(inputs.platform, 'windows') && '.exe' || '' }}" >> "$GITHUB_OUTPUT"
 
     - name: Install dependencies
       shell: bash
@@ -47,7 +44,7 @@ runs:
 
     - name: 'Build wgc binary'
       shell: bash
-      run: bun build --compile --minify --sourcemap --target ${{ inputs.target }} src/index.ts --outfile out/${{ steps.outfile.outputs.name }}
+      run: bun build --compile --minify --sourcemap --target bun-${{ inputs.platform }} src/index.ts --outfile out/${{ steps.outfile.outputs.name }}
       working-directory: cli
 
     - name: Chmod the build artifact
