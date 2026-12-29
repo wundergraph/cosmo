@@ -1,0 +1,158 @@
+//! Sets of subgraphs as bits. The contracts only say what is in a set: `specs.has set number`.
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+use core::marker::Model;
+
+pub fn insert(set: &mut [u64], number: u32)
+    ensures length { length set.new ≡ length set.old }
+    ensures value { (other : ℕ) → specs.has set.new other ≡ (eqb other number || specs.has set.old other) }
+{
+    let word = number as usize / 64;
+    let added = set[word] | 1 << (number % 64);
+    set[word] = added;
+}
+
+pub fn intersects(first: &[u64], second: &[u64]) -> bool
+    ensures some { result ≡ true → (number : ℕ) × (specs.has first.now number ≡ true) × (specs.has second.now number ≡ true) }
+    ensures none { result ≡ false → (number : ℕ) → specs.has first.now number ≡ true → specs.has second.now number ≡ false }
+{
+    assert!(first.len() == second.len());
+    let mut word = 0;
+    while word < first.len() {
+        let common = first[word] & second[word];
+        if common != 0 {
+            return true;
+        }
+        word += 1;
+    }
+    false
+}
+
+pub fn is_empty(set: &[u64]) -> bool
+    ensures some { result ≡ false → (number : ℕ) × (specs.has set.now number ≡ true) }
+    ensures none { result ≡ true → (number : ℕ) → specs.has set.now number ≡ false }
+{
+    !intersects(set, set)
+}
+
+pub fn contains(set: &[u64], number: u32) -> bool
+    ensures { result ≡ specs.has set.now number }
+{
+    set[number as usize / 64] >> (number % 64) & 1 == 1
+}
+
+pub fn is_subset(inner: &[u64], outer: &[u64]) -> bool
+    ensures { result ≡ true → specs.Within inner.now outer.now }
+{
+    assert!(inner.len() == outer.len());
+    let mut word = 0;
+    while word < inner.len() {
+        if inner[word] & outer[word] != inner[word] {
+            return false;
+        }
+        word += 1;
+    }
+    true
+}
+
+pub fn clear(set: &mut [u64])
+    ensures length { length set.new ≡ length set.old }
+    ensures value { (number : ℕ) → specs.has set.new number ≡ false }
+{
+    let mut word = 0;
+    while word < set.len() {
+        set[word] = 0;
+        word += 1;
+    }
+}
+
+pub fn unite(target: &mut [u64], other: &[u64])
+    ensures length { length target.new ≡ length target.old }
+    ensures value { (number : ℕ) → specs.has target.new number ≡ (specs.has target.old number || specs.has other.now number) }
+{
+    assert!(target.len() == other.len());
+    let mut word = 0;
+    while word < target.len() {
+        let both = target[word] | other[word];
+        target[word] = both;
+        word += 1;
+    }
+}
+
+/// `target` becomes what `first` and `second` have in common.
+pub fn intersect(target: &mut [u64], first: &[u64], second: &[u64])
+    ensures length { length target.new ≡ length target.old }
+    ensures value { (number : ℕ) → specs.has target.new number ≡ (specs.has first.now number && specs.has second.now number) }
+{
+    assert!(target.len() == first.len() && first.len() == second.len());
+    let mut word = 0;
+    while word < target.len() {
+        let common = first[word] & second[word];
+        target[word] = common;
+        word += 1;
+    }
+}
+
+/// Where a set begins in `Sets`.
+pub type SetId = u32;
+
+/// Many sets of one width, in one vector. The contracts see it as `specs.Store`.
+pub struct Sets {
+    width: usize,
+    words: Vec<u64>,
+}
+
+impl Model for Sets {
+    ghost Value = { specs.Store };
+    ghost Sets = { λ width words. specs.store width words };
+}
+
+impl Sets {
+    /// For sets of numbers below `count`.
+    pub fn new(count: usize) -> Sets {
+        Sets { width: count.div_ceil(64).max(1), words: Vec::new() }
+    }
+
+    pub fn empty(&self) -> Vec<u64>
+        ensures { (number : ℕ) → specs.has result number ≡ false }
+    {
+        vec![0; self.width]
+    }
+
+    pub fn get(&self, set: SetId) -> &[u64]
+        ensures known { specs.Known self.now set }
+        ensures value { specs.Same (specs.has result.now) (self.now.at set) }
+    {
+        let start = set as usize;
+        &self.words[start..start + self.width]
+    }
+
+    pub fn add(&mut self, set: &[u64]) -> SetId
+        ensures known { specs.Known self.new result }
+        ensures value { specs.Same (self.new.at result) (specs.has set.now) }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        let start = self.words.len();
+        assert!(set.len() == self.width && start <= u32::MAX as usize);
+        self.words.extend_from_slice(set);
+        start as u32
+    }
+
+    /// Adds a set, or reuses an equal one among `candidates`.
+    pub fn add_among(&mut self, set: &[u64], candidates: &mut Vec<SetId>) -> SetId
+        ensures known { specs.Known self.new result }
+        ensures value { specs.Same (self.new.at result) (specs.has set.now) }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        for candidate in candidates.iter() {
+            let other = self.get(*candidate);
+            if is_subset(other, set) && is_subset(set, other) {
+                return *candidate;
+            }
+        }
+        let added = self.add(set);
+        candidates.push(added);
+        added
+    }
+}

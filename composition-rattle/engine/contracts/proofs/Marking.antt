@@ -1,0 +1,59 @@
+-- How a list is marked, one position after the other.
+mod Marking where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.contracts.specs use AreHidden, AreMarked
+from Rattle.contracts.types use Child
+from native.Decide use dec_lt, ℕ_discrete
+from native.List use get_or, get_or-set-ne, get_or-set_same, length, length-set, set
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+pub record IsMarking {A : Type 0} (IsMarkedAs : A → A → Type 0) (before now : List A) (count : ℕ) : Type 0 where
+  pub same_length : length now ≡ length before
+  pub marked : (position : ℕ) (default : A) → position < count → IsMarkedAs (get_or before position default) (get_or now position default)
+  pub rest : (position : ℕ) (default : A) → count ≤ position → get_or now position default ≡ get_or before position default
+
+pub nothing_marked : {A : Type 0} {IsMarkedAs : A → A → Type 0} {before : List A} → IsMarking IsMarkedAs before before 0
+nothing_marked = record {
+  same_length = refl;
+  marked = λ position default nothing. absurd (grind (nothing));
+  rest = λ position default later. refl;
+}
+
+mod _ {A : Type 0} {IsMarkedAs : A → A → Type 0} {before now : List A} {count : ℕ} (so_far : IsMarking IsMarkedAs before now count)
+    (fits : count < length now) (first after : A) (is_first : (default : A) → get_or now count default ≡ first) (is_marked : IsMarkedAs first after) where
+  pub one_marked : IsMarking IsMarkedAs before (set now count after) (count + 1)
+  one_marked = record {
+    same_length = grind (length-set) ∙ so_far.same_length;
+    marked = λ position default earlier. elim (ℕ_discrete position count) [
+        yes same ↦ transport (λ i. IsMarkedAs (get_or before (sym same i) default) (get_or (set now count after) (sym same i) default))
+          (transport (λ i. IsMarkedAs ((sym (is_first default) ∙ so_far.rest count default (grind)) i) (sym (get_or-set_same now count after default fits) i))
+            is_marked)
+      | no different ↦ transport (λ i. IsMarkedAs (get_or before position default)
+            (sym (get_or-set-ne now count position after default (λ same. different (sym same))) i))
+          (so_far.marked position default (grind (earlier, different))) ];
+    rest = λ position default later.
+        get_or-set-ne now count position after default (λ same. grind (same, later)) ∙ so_far.rest position default (grind (later));
+  }
+
+pub all_marked : {A : Type 0} {IsMarkedAs : A → A → Type 0} {before now : List A} {count : ℕ} → length now ≤ count
+    → IsMarking IsMarkedAs before now count → AreMarked IsMarkedAs before now
+all_marked is_end so_far = record {
+  same_length = so_far.same_length;
+  each = λ position default fits. so_far.marked position default (grind (so_far.same_length, is_end, fits));
+}
+
+-- Whether the children up to a position are hidden.
+abbrev pub AreHiddenUntil : ℕ → List Child → Type 0
+AreHiddenUntil count children = (position : ℕ) (default : Child) → position < count → (get_or children position default).part.is_hidden ≡ true
+
+pub one_hidden : (children : List Child) (count : ℕ) (after : Child) → count < length children → after.part.is_hidden ≡ true
+    → AreHiddenUntil count children → AreHiddenUntil (count + 1) (set children count after)
+one_hidden children count after fits is_hidden so_far position default earlier = elim (ℕ_discrete position count) [
+    yes same ↦ ap (λ position. (get_or (set children count after) position default).part.is_hidden) same
+      ∙ ap (λ child. child.part.is_hidden) (get_or-set_same children count after default fits) ∙ is_hidden
+  | no different ↦ ap (λ child. child.part.is_hidden) (get_or-set-ne children count position after default (λ same. different (sym same)))
+      ∙ so_far position default (grind (earlier, different)) ]

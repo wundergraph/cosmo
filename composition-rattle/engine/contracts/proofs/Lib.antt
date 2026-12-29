@@ -1,0 +1,61 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌<◌
+from Rattle.contracts.crate.needs use
+    exclude-loop-position-preserved-goal, exclude_arguments-loop-position-preserved-goal,
+    include-loop-position-preserved-goal
+from Rattle.contracts.crate.proofs.Marking use AreHiddenUntil, IsMarking, one_hidden, one_marked
+from Rattle.contracts.specs use IsChildExcluded, IsExcluded, IsIncluded
+from native.List use length, set
+from std.Bool use false≢true
+from std.Logic use inl, inr
+from std.Path use sym, transport, ◌∙◌, ◌≡◌
+
+pub mod Marking
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+
+pub include-loop-position-preserved {𝓁} : include-loop-position-preserved-goal {𝓁}
+include-loop-position-preserved known =
+    ( transport (λ i. IsMarking IsIncluded known.args.children.old (sym children i) (sym position i))
+        (one_marked known.loop-position.invariant.0 fits known.element-value.value known.borrow-include_child.new (λ default. grind (default_tactic))
+          known.include_child-is_left.ensures.marks)
+    , λ none. elim known.after-if-is_any_left.branch [
+        inl way ↦ absurd (false≢true (sym none ∙ way.value-is))
+      | inr way ↦ transport (λ i. AreHiddenUntil (sym position i) (sym children i))
+          (one_hidden known.loop-position.children known.loop-position.position known.borrow-include_child.new fits
+            (known.include_child-is_left.ensures.rest way.if-is_left.is) (known.loop-position.invariant.1 way.if-is_any_left.is)) ] )
+  where
+    children : known.borrow-deref_mut.new ≡ set known.loop-position.children known.loop-position.position known.borrow-include_child.new
+    children = grind
+    position : known.position.result ≡ known.loop-position.position + 1
+    position = known.position.is
+    fits : known.loop-position.position < length known.loop-position.children
+    fits = grind
+
+pub exclude-loop-position-preserved {𝓁} : exclude-loop-position-preserved-goal {𝓁}
+exclude-loop-position-preserved known =
+    ( transport (λ i. IsMarking IsChildExcluded known.args.children.old (sym children i) (sym position i))
+        (one_marked known.loop-position.invariant.0 fits known.element-value.value known.borrow-exclude_child.new (λ default. grind (default_tactic))
+          known.exclude_child-is_left.ensures.marks)
+    , λ none. elim known.after-if-is_any_left.branch [
+        inl way ↦ absurd (false≢true (sym none ∙ way.value-is))
+      | inr way ↦ transport (λ i. AreHiddenUntil (sym position i) (sym children i))
+          (one_hidden known.loop-position.children known.loop-position.position known.borrow-exclude_child.new fits
+            (known.exclude_child-is_left.ensures.rest way.if-is_left.is) (known.loop-position.invariant.1 way.if-is_any_left.is)) ] )
+  where
+    children : known.borrow-deref_mut.new ≡ set known.loop-position.children known.loop-position.position known.borrow-exclude_child.new
+    children = grind
+    position : known.position.result ≡ known.loop-position.position + 1
+    position = known.position.is
+    fits : known.loop-position.position < length known.loop-position.children
+    fits = grind
+
+pub exclude_arguments-loop-position-preserved {𝓁} : exclude_arguments-loop-position-preserved-goal {𝓁}
+exclude_arguments-loop-position-preserved known =
+    transport (λ i. IsMarking IsExcluded known.args.arguments.old (sym arguments i) (sym known.position.is i))
+      (one_marked known.loop-position.invariant (grind) known.element-value.value known.borrow-exclude_argument.new (λ default. grind (default_tactic))
+        known.exclude_argument.ensures.value)
+  where
+    arguments : known.borrow-deref_mut.new ≡ set known.loop-position.arguments known.loop-position.position known.borrow-exclude_argument.new
+    arguments = grind

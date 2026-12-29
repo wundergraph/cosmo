@@ -1,0 +1,65 @@
+-- What is among the elements of a list.
+mod Members where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.lists.specs use Among, among_either, among_last, among_left, among_right
+from Rattle.reachability.specs use all_returns
+from Rattle.reachability.types use Field, Way
+from native.Decide use ℕ_discrete
+from native.List use drop, get_elem?, get_or, get_or-set-ne, get_or-set_same, length, set
+from std.List use List, cons≢nil, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use refl, sym, transport, ◌∙◌, ◌≡◌
+
+pub among_returns : (fields : List Field) {field : Field} {way : Way} → Among field fields → Among way field.returns
+    → Among way (all_returns fields)
+among_returns [] is_field is_way = absurd is_field
+among_returns (first ∷ rest) {field} {way} (inl same) is_way =
+    among_left first.returns (all_returns rest) (transport (λ i. Among way (same i).returns) is_way)
+among_returns (first ∷ rest) (inr later) is_way = among_right first.returns (all_returns rest) (among_returns rest later is_way)
+
+pub field_of_return : (fields : List Field) {way : Way} → Among way (all_returns fields)
+    → (field : Field) × Among field fields × Among way field.returns
+field_of_return [] there = absurd there
+field_of_return (first ∷ rest) there = elim (among_either first.returns (all_returns rest) there) [
+    inl is_way ↦ (first , inl refl , is_way)
+  | inr later ↦ let (field , is_field , is_way) = field_of_return rest later in (field , inr is_field , is_way) ]
+
+-- Where a list goes on from a position.
+pub at_position : {A : Type 0} (list : List A) (position : ℕ) {first : A} {rest : List A} → drop position list ≡ first ∷ rest
+    → (get_elem? list position ≡ some first) × (drop (suc position) list ≡ rest)
+at_position [] zero is = absurd (cons≢nil (sym is))
+at_position [] (suc position) is = absurd (cons≢nil (sym is))
+at_position (x ∷ list) zero {first} {rest} is = (grind , grind)
+at_position (x ∷ list) (suc position) is = at_position list position is
+
+-- Lists by position, after a number was added to one of them.
+mod _ (lists : List (List ℕ)) (at : ℕ) (fits : at < length lists) (added : ℕ) where
+  abbrev pub after : List (List ℕ)
+  after = set lists at (get_or lists at [] ++ [ added ])
+
+  longer : get_or after at [] ≡ get_or lists at [] ++ [ added ]
+  longer = get_or-set_same lists at _ [] fits
+
+  unchanged : (other : ℕ) → other ≢ at → get_or after other [] ≡ get_or lists other []
+  unchanged other different = get_or-set-ne lists at other _ [] (λ same. different (sym same))
+
+  pub still_among : (other x : ℕ) → Among x (get_or lists other []) → Among x (get_or after other [])
+  still_among other x there = elim (ℕ_discrete other at) [
+      yes same ↦ transport (λ i. Among x (get_or after (sym same i) []))
+        (transport (λ i. Among x (sym longer i))
+          (among_left (get_or lists at []) [ added ] (transport (λ i. Among x (get_or lists (same i) [])) there)))
+    | no different ↦ transport (λ i. Among x (sym (unchanged other different) i)) there ]
+
+  pub now_among : Among added (get_or after at [])
+  now_among = transport (λ i. Among added (sym longer i)) (among_right (get_or lists at []) [ added ] (inl refl))
+
+  pub before_or_added : (other x : ℕ) → Among x (get_or after other [])
+      → Among x (get_or lists other []) ⊎ ((other ≡ at) × (x ≡ added))
+  before_or_added other x there = elim (ℕ_discrete other at) [
+      yes same ↦ elim (among_last (get_or lists at []) added
+          (transport (λ i. Among x (longer i)) (transport (λ i. Among x (get_or after (same i) [])) there))) [
+          inl before ↦ inl (transport (λ i. Among x (get_or lists (sym same i) [])) before)
+        | inr is ↦ inr (same , is) ]
+    | no different ↦ inl (transport (λ i. Among x (unchanged other different i)) there) ]

@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "reprint",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "@rattle//library/std",
+    ],
+)

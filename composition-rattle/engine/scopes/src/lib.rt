@@ -1,0 +1,83 @@
+//! `@requiresScopes`: alternatives of scope sets, kept free of redundant alternatives.
+//! The contracts say who gets access, for every set of scopes that someone may hold.
+#![targets("x86_64-linux")]
+
+/// The number of a scope's name.
+pub type Scope = u32;
+
+/// More alternatives than this on one field are an error.
+pub const MAX_ALTERNATIVES: usize = 16;
+
+/// Scopes that are required together, in the order they were written.
+pub type AllOf = Vec<Scope>;
+
+/// Whether `narrow` asks for nothing that `wide` doesn't.
+fn is_subset(narrow: &[Scope], wide: &[Scope]) -> bool
+    ensures { result ≡ true → specs.Implies wide.now narrow.now }
+{
+    for scope in narrow {
+        if !wide.contains(scope) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Adds an alternative, unless an existing one already grants everything it would.
+/// Alternatives that it makes redundant are removed.
+pub fn add_alternative(alternatives: &mut Vec<AllOf>, scopes: AllOf)
+    ensures { specs.IsEither alternatives.old [ scopes ] alternatives.new }
+{
+    let mut at = alternatives.len();
+    while at > 0 {
+        at -= 1;
+        if is_subset(&alternatives[at], &scopes) {
+            return;
+        }
+        if is_subset(&scopes, &alternatives[at]) {
+            alternatives.remove(at);
+        }
+    }
+    alternatives.push(scopes);
+}
+
+/// Either of the two requirements is enough. Returns false if there are too many alternatives.
+pub fn merge_by_or(target: &mut Vec<AllOf>, source: &[AllOf]) -> bool
+    ensures { specs.IsEither target.old source.now target.new }
+{
+    for scopes in source {
+        add_alternative(target, scopes.clone());
+    }
+    target.len() <= MAX_ALTERNATIVES
+}
+
+/// The scopes of both, without duplicates.
+fn joined(first: &[Scope], second: &[Scope]) -> AllOf
+    ensures { specs.IsJoined first.now second.now result }
+{
+    let mut scopes = first.to_vec();
+    for scope in second {
+        if !scopes.contains(scope) {
+            scopes.push(*scope);
+        }
+    }
+    scopes
+}
+
+/// Both requirements must be met. One without alternatives asks for nothing.
+pub fn merge_by_and(target: &mut Vec<AllOf>, source: &[AllOf])
+    ensures either { target.old ≡ [] ⊎ source.now ≡ [] → target.new ≡ target.old ++ source.now }
+    ensures both { target.old ≢ [] → source.now ≢ [] → specs.IsBoth source.now target.old target.new }
+{
+    if target.is_empty() || source.is_empty() {
+        target.extend_from_slice(source);
+        return;
+    }
+    let mut merged: Vec<AllOf> = Vec::new();
+    for first in source {
+        for second in target.as_slice() {
+            add_alternative(&mut merged, joined(first, second));
+        }
+    }
+    *target = merged;
+}

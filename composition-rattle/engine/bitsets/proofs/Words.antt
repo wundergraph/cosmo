@@ -1,0 +1,129 @@
+-- What words say about the sets that they stand for.
+mod Words where
+
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.bitsets.specs use Keeps, Same, Within, has, store
+from native.Bits use
+    bit_and-one, test_bit, test_bit_def, test_bit-bit_and, test_bit-bit_or, test_bit-suc, test_bit-two-pow,
+    test_bit-zero, zero-test_bit
+from native.Bool use eqb
+from native.Decide use ℕ_discrete
+from native.List use
+    drop, drop-append_of_le, drop-take, drop_left, get_or, get_or-eq_default, get_or-replicate, get_or-set-ne,
+    get_or-set_same, length, length-append, length-drop, length-replicate, replicate, set, take, take-append_of_le,
+    take-length
+from std.Bool use false, true, ◌&&◌, ◌||◌
+from std.List use List, ◌++◌
+from std.Logic use ◌≢◌
+from std.Path use ap, sym, transport, ◌≡◌, ◌∙◌
+
+pub same_number : (a b : ℕ) → a / 64 ≡ b / 64 → a % 64 ≡ b % 64 → a ≡ b
+same_number a b same_word same_bit = omega
+
+pub inserted : (words : List ℕ) (number other : ℕ) → number / 64 < length words
+    → has (set words (number / 64) (bit_or (get_or words (number / 64) 0) (2 ^ (number % 64)))) other
+      ≡ (eqb other number || has words other)
+inserted words number other fits = grind only (get_or-set_same, get_or-set-ne, test_bit-bit_or, test_bit-two-pow, same_number, fits)
+
+pub in_both : (first second : List ℕ) (number : ℕ)
+    → (has first number && has second number)
+      ≡ test_bit (bit_and (get_or first (number / 64) 0) (get_or second (number / 64) 0)) (number % 64)
+in_both first second number = grind only (test_bit-bit_and)
+
+pub in_either : (first second : List ℕ) (number : ℕ)
+    → (has first number || has second number)
+      ≡ test_bit (bit_or (get_or first (number / 64) 0) (get_or second (number / 64) 0)) (number % 64)
+in_either first second number = grind only (test_bit-bit_or)
+
+-- A word that isn't zero has a bit.
+pub some_bit : (bits word : ℕ) → word < 2 ^ bits → word ≢ 0 → (bit : ℕ) × (bit < bits) × (test_bit word bit ≡ true)
+some_bit zero word small is_some = grind
+some_bit (suc bits) word small is_some = odd_or_even (some_bit bits (word / 2)) (ℕ_discrete (word % 2) 1)
+  where
+    odd_or_even : (word / 2 < 2 ^ bits → word / 2 ≢ 0 → (bit : ℕ) × (bit < bits) × (test_bit (word / 2) bit ≡ true))
+        → Dec (word % 2 ≡ 1) → (bit : ℕ) × (bit < suc bits) × (test_bit word bit ≡ true)
+    odd_or_even below (yes odd) = (zero , omega , grind only (test_bit-zero, odd))
+    odd_or_even below (no even) =
+        let (bit , fits , there) = below (grind only (small)) (grind only (even, is_some)) in
+        (suc bit , omega , test_bit-suc word bit ∙ there)
+
+-- What holds for each word up to `word` still does after writing the next one.
+pub one_more : (Good : ℕ → ℕ → Type 0) (words : List ℕ) (word value : ℕ) → word < length words
+    → ((other : ℕ) → other < word → Good other (get_or words other 0)) → Good word value
+    → (other : ℕ) → other < word + 1 → Good other (get_or (set words word value) other 0)
+one_more Good words word value fits before good other small = at_or_before (ℕ_discrete other word)
+  where
+    at_or_before : Dec (other ≡ word) → Good other (get_or (set words word value) other 0)
+    at_or_before (yes same) = transport (λ i. Good (sym same i) (sym written i)) good
+      where
+        written : get_or (set words word value) other 0 ≡ value
+        written = grind only (get_or-set_same, same, fits)
+    at_or_before (no different) = transport (λ i. Good other (sym kept i)) (before other omega)
+      where
+        kept : get_or (set words word value) other 0 ≡ get_or words other 0
+        kept = grind only (get_or-set-ne, different)
+
+pub number_of : (word bit : ℕ) → bit < 64 → ((word * 64 + bit) / 64 ≡ word) × ((word * 64 + bit) % 64 ≡ bit)
+number_of word bit small = (omega , omega)
+
+mod _ {first second : List ℕ} (same_length : length first ≡ length second) where
+
+  pub common_number : (word : ℕ) → bit_and (get_or first word 0) (get_or second word 0) ≢ 0
+      → bit_and (get_or first word 0) (get_or second word 0) < 2 ^ 64
+      → (number : ℕ) × (has first number ≡ true) × (has second number ≡ true)
+  common_number word is_some small =
+      let (bit , fits , there) = some_bit 64 _ small is_some in
+      let (same_word , same_bit) = number_of word bit fits in
+      (word * 64 + bit , grind (in_both first second (word * 64 + bit)) , grind (in_both first second (word * 64 + bit)))
+
+  pub nothing_common : ((word : ℕ) → word < length first → bit_and (get_or first word 0) (get_or second word 0) ≡ 0)
+      → (number : ℕ) → has first number ≡ true → has second number ≡ false
+  nothing_common none number there = grind (in_both first second number, none (number / 64), get_or-eq_default, zero-test_bit)
+
+  pub all_within : ((word : ℕ) → word < length first → bit_and (get_or first word 0) (get_or second word 0) ≡ get_or first word 0)
+      → Within first second
+  all_within same number there = grind (in_both first second number, same (number / 64), get_or-eq_default, zero-test_bit)
+
+  pub all_either : (both : List ℕ) → length both ≡ length first
+      → ((word : ℕ) → word < length first → get_or both word 0 ≡ bit_or (get_or first word 0) (get_or second word 0))
+      → (number : ℕ) → has both number ≡ (has first number || has second number)
+  all_either both same each number = grind (in_either first second number, each (number / 64), get_or-eq_default, zero-test_bit)
+
+  pub all_both : (both : List ℕ) → length both ≡ length first
+      → ((word : ℕ) → word < length first → get_or both word 0 ≡ bit_and (get_or first word 0) (get_or second word 0))
+      → (number : ℕ) → has both number ≡ (has first number && has second number)
+  all_both both same each number = grind (in_both first second number, each (number / 64), get_or-eq_default, zero-test_bit)
+
+pub nothing : (words : List ℕ) → ((word : ℕ) → word < length words → get_or words word 0 ≡ 0) → (number : ℕ) → has words number ≡ false
+nothing words each number = grind (each (number / 64), get_or-eq_default, zero-test_bit)
+
+pub one_bit : (word bit : ℕ) → eqb (bit_and (word / 2 ^ bit) 1) 1 ≡ test_bit word bit
+one_bit word bit = grind (bit_and-one, test_bit-zero, test_bit_def)
+
+pub no_words : (count : ℕ) (number : ℕ) → has (replicate count 0) number ≡ false
+no_words count = nothing (replicate count 0) (λ word small. get_or-replicate 0 0 count (grind (length-replicate)))
+
+pub added_there : (words set : List ℕ) → take (length set) (drop (length words) (words ++ set)) ≡ set
+added_there words set = ap (take (length set)) (drop_left words set) ∙ take-length set
+
+pub others_kept : (words set : List ℕ) (start width : ℕ) → start + width ≤ length words
+    → take width (drop start (words ++ set)) ≡ take width (drop start words)
+others_kept words set start width fits =
+    ap (take width) (drop-append_of_le start words set (grind))
+      ∙ take-append_of_le width (drop start words) set (grind (length-drop))
+
+pub last_set : (words set : List ℕ) (width : ℕ) → length set ≡ width
+    → Same ((store width (words ++ set)).at (length words)) (has set)
+last_set words set width same number =
+    ap (λ width. (store width (words ++ set)).at (length words) number) (sym same)
+      ∙ ap (λ found. has found number) (added_there words set)
+
+pub still_known : (words set : List ℕ) (width : ℕ) → Keeps (store width words) (store width (words ++ set))
+still_known words set width other is_known =
+    (grind (length-append) , λ number. ap (λ found. has found number) (others_kept words set other width is_known))
+
+pub part_of : (words : List ℕ) (start width : ℕ) → drop start (take (start + width) words) ≡ take width (drop start words)
+part_of words start width = drop-take start (start + width) words ∙ ap (λ size. take size (drop start words)) omega
+
+pub within_both : {first second : List ℕ} → Within first second → Within second first → Same (has first) (has second)
+within_both there back number = grind (there number, back number)

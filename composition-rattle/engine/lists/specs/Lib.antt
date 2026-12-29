@@ -1,0 +1,29 @@
+-- What is among the elements of a list.
+mod specs where
+
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub Among : {A : Type 0} → A → List A → Type 0
+Among x [] = ⊥
+Among x (y ∷ rest) = (x ≡ y) ⊎ Among x rest
+
+mod _ {A : Type 0} where
+  pub among_left : {x : A} (xs ys : List A) → Among x xs → Among x (xs ++ ys)
+  among_left [] ys there = absurd there
+  among_left (y ∷ xs) ys (inl same) = inl same
+  among_left (y ∷ xs) ys (inr there) = inr (among_left xs ys there)
+
+  pub among_right : {x : A} (xs ys : List A) → Among x ys → Among x (xs ++ ys)
+  among_right [] ys there = there
+  among_right (y ∷ xs) ys there = inr (among_right xs ys there)
+
+  pub among_either : {x : A} (xs ys : List A) → Among x (xs ++ ys) → Among x xs ⊎ Among x ys
+  among_either [] ys there = inr there
+  among_either (y ∷ xs) ys (inl same) = inl (inl same)
+  among_either (y ∷ xs) ys (inr there) = elim (among_either xs ys there) [ inl before ↦ inl (inr before) | inr after ↦ inr after ]
+
+  pub among_last : {x : A} (xs : List A) (last : A) → Among x (xs ++ [ last ]) → Among x xs ⊎ (x ≡ last)
+  among_last xs last there =
+      elim (among_either xs [ last ] there) [ inl before ↦ inl before | inr (inl same) ↦ inr same | inr (inr nothing) ↦ absurd nothing ]

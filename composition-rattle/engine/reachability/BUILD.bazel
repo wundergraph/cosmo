@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "reachability",
+    const_eval = True,
+    deps = [
+        "//bitsets",
+        "//lists",
+        "@rattle//library/std",
+    ],
+)

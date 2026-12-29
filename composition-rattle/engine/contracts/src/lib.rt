@@ -1,0 +1,144 @@
+//! Contracts: variants of a graph that hide what has certain tags, or what lacks them.
+//! Types are marked one by one, since what a type hides doesn't depend on others.
+//! `specs` says what may stay visible and what may be hidden, and the proofs that this is so.
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+/// What a contract has to know about a type, field, enum value, input field or argument.
+#[derive(Clone, Copy)]
+pub struct Part {
+    /// Clients don't see it.
+    pub is_hidden: bool,
+    /// It has tags, of whatever name.
+    pub has_tags: bool,
+    /// It has a tag that the contract includes.
+    pub is_included: bool,
+    /// It has a tag that the contract excludes.
+    pub is_excluded: bool,
+}
+
+/// A field, enum value or input field.
+pub struct Child {
+    pub part: Part,
+    /// Only fields have them.
+    pub arguments: Vec<Part>,
+}
+
+/// A type of the graph.
+pub struct Item {
+    pub part: Part,
+    pub children: Vec<Child>,
+}
+
+/// Whether one of them has a tag.
+fn are_tagged(parts: &[Part]) -> bool {
+    for part in parts {
+        if part.has_tags {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a child or an argument of it has a tag.
+fn has_tagged(children: &[Child]) -> bool
+    ensures { result ≡ false → specs.Each specs.IsChildNotIncluded children.now }
+{
+    for child in children {
+        if child.part.has_tags || child.part.is_included || are_tagged(&child.arguments) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Hides a child that isn't included. Returns whether it is left.
+fn include_child(child: &mut Child) -> bool
+    ensures marks { specs.IsIncluded child.old child.new }
+    ensures rest { result ≡ false → child.new.part.is_hidden ≡ true }
+{
+    child.part.is_hidden = child.part.is_hidden || !child.part.is_included;
+    !child.part.is_hidden
+}
+
+/// Returns whether any child is left.
+fn include(children: &mut Vec<Child>) -> bool
+    ensures marks { specs.AreMarked specs.IsIncluded children.old children.new }
+    ensures rest { result ≡ false → specs.AreHidden children.new }
+{
+    let mut is_any_left = false;
+    let mut position = 0;
+    while position < children.len() {
+        let is_left = include_child(&mut children[position]);
+        is_any_left = is_any_left || is_left;
+        position += 1;
+    }
+    is_any_left
+}
+
+fn exclude_argument(argument: &mut Part)
+    ensures { specs.IsExcluded argument.old argument.new }
+{
+    argument.is_hidden = argument.is_hidden || argument.is_excluded;
+}
+
+fn exclude_arguments(arguments: &mut Vec<Part>)
+    ensures { specs.AreMarked specs.IsExcluded arguments.old arguments.new }
+{
+    let mut position = 0;
+    while position < arguments.len() {
+        exclude_argument(&mut arguments[position]);
+        position += 1;
+    }
+}
+
+/// Hides a child or arguments of it that are excluded.
+/// Returns whether it is left. A child without tags counts even if it was hidden before.
+fn exclude_child(child: &mut Child) -> bool
+    ensures marks { specs.IsChildExcluded child.old child.new }
+    ensures rest { result ≡ false → child.new.part.is_hidden ≡ true }
+{
+    let is_tagged = child.part.has_tags || are_tagged(&child.arguments);
+    child.part.is_hidden = child.part.is_hidden || child.part.is_excluded;
+    if child.part.is_hidden {
+        return !is_tagged;
+    }
+    exclude_arguments(&mut child.arguments);
+    true
+}
+
+/// Returns whether any child is left.
+fn exclude(children: &mut Vec<Child>) -> bool
+    ensures marks { specs.AreMarked specs.IsChildExcluded children.old children.new }
+    ensures rest { result ≡ false → specs.AreHidden children.new }
+{
+    let mut is_any_left = false;
+    let mut position = 0;
+    while position < children.len() {
+        let is_left = exclude_child(&mut children[position]);
+        is_any_left = is_any_left || is_left;
+        position += 1;
+    }
+    is_any_left
+}
+
+/// Marks what a contract hides. Includes come first, then excludes, and either can be missing.
+pub fn mark(item: &mut Item, includes: bool, excludes: bool)
+    ensures { specs.IsMarked includes excludes item.old item.new }
+{
+    if item.part.is_hidden {
+        return;
+    }
+    if includes && !item.part.is_included {
+        if !has_tagged(&item.children) || !include(&mut item.children) {
+            item.part.is_hidden = true;
+            return;
+        }
+    }
+    if !excludes {
+        return;
+    }
+    if item.part.is_excluded || (!exclude(&mut item.children) && !item.children.is_empty()) {
+        item.part.is_hidden = true;
+    }
+}

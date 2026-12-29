@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "messages",
+    const_eval = True,
+    deps = [
+        "@rattle//library/std",
+    ],
+)

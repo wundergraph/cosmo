@@ -1,0 +1,60 @@
+-- Who may see what.
+mod specs where
+
+from Prim.Native.Nat use ℕ
+from Rattle.authorization.types use Link, Requirement
+from Rattle.lists.specs use Among
+from Rattle.scopes.specs use suffices
+from native.List use get_or
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Someone who asks for data.
+pub record Viewer : Type 0 where
+  pub is_authenticated : Bool
+  pub holds : ℕ → Bool
+
+-- No alternatives mean that no scopes are required.
+abbrev pub allows : (ℕ → Bool) → List (List ℕ) → Bool
+allows holds [] = true
+allows holds (scopes ∷ rest) = suffices holds (scopes ∷ rest)
+
+abbrev pub admits : Viewer → Requirement → Bool
+admits viewer requirement =
+    (not requirement.needs_authentication || viewer.is_authenticated) && allows viewer.holds requirement.scopes
+
+abbrev pub nothing : Requirement
+nothing = record { needs_authentication = false; scopes = []; any = [] }
+
+abbrev pub at : List Requirement → ℕ → Requirement
+at requirements place = get_or requirements place nothing
+
+-- The viewer meets everything that is linked to the place.
+abbrev pub MeetsAll : Viewer → (sources : List Requirement) → List Link → (place : ℕ) → Type 0
+MeetsAll viewer sources links place = (link : Link) → Among link links → link.target ≡ place → admits viewer (at sources link.source) ≡ true
+
+-- Each place lets in exactly those whom it let in before and who meet everything that is linked to it.
+abbrev pub AreAdded : (sources : List Requirement) → List Link → (before after : List Requirement) → Type 0
+AreAdded sources links before after = (viewer : Viewer) (place : ℕ)
+    → (admits viewer (at after place) ≡ true) ↔ ((admits viewer (at before place) ≡ true) × MeetsAll viewer sources links place)
+
+-- Each place lets in exactly those who meet everything that a subgraph defines there.
+abbrev pub AreMerged : (defined : List Requirement) → List Link → (merged : List Requirement) → Type 0
+AreMerged defined links merged = (viewer : Viewer) (place : ℕ)
+    → (admits viewer (at merged place) ≡ true) ↔ MeetsAll viewer defined links place
+
+-- Which definitions count at a place. They are numbered as in the list of everything that the subgraphs define.
+abbrev pub IsLinked : List Link → (place definition : ℕ) → Type 0
+IsLinked links place definition = (link : Link) × Among link links × (link.target ≡ place) × (link.source ≡ definition)
+
+-- Those of the place itself, and those of the interface objects' fields that were copied to it.
+abbrev pub IsOwn : (links copies : List Link) → (place definition : ℕ) → Type 0
+IsOwn links copies place definition = IsLinked links place definition
+    ⊎ ((copy : Link) × Among copy copies × (copy.target ≡ place) × IsLinked links copy.source definition)
+
+-- Also those of every type that a field returns.
+abbrev pub IsRequired : (links copies returns : List Link) → (place definition : ℕ) → Type 0
+IsRequired links copies returns place definition = IsOwn links copies place definition
+    ⊎ ((returned : Link) × Among returned returns × (returned.target ≡ place) × IsOwn links copies returned.source definition)

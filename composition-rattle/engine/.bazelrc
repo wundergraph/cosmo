@@ -1,0 +1,5 @@
+build --incompatible_strict_action_env
+build --sandbox_default_allow_network=false
+build --keep_going
+# These options are for the proofs' memory and processors.
+try-import %workspace%/user.bazelrc

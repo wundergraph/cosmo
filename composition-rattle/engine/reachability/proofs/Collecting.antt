@@ -1,0 +1,130 @@
+-- How ways are made of facts.
+mod Collecting where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Keeps, Same, Store
+from Rattle.lists.specs use among_last, among_left, among_right
+from Rattle.reachability.specs use Among, AreCollected, AreDistinct, IsGathered, Known, LeadsTo
+from Rattle.reachability.types use Fact, Way
+from native.Bool use eqb
+from native.Decide use ℕ_discrete
+from std.Bool use Bool, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+abbrev pub at_node : ℕ → ℕ → Fact
+at_node node subgraph = record { node = node; subgraph = subgraph }
+
+pub record IsGathering (facts left : List Fact) (node : ℕ) (holders : ℕ → Bool) : Type 0 where
+  pub known : (fact : Fact) → Among fact left → Among fact facts
+  pub sound : (subgraph : ℕ) → holders subgraph ≡ true → Among (at_node node subgraph) facts
+  pub complete : (subgraph : ℕ) → Among (at_node node subgraph) facts
+      → Among (at_node node subgraph) left ⊎ (holders subgraph ≡ true)
+
+pub nothing_gathered : {facts : List Fact} {node : ℕ} {holders : ℕ → Bool} → ((subgraph : ℕ) → holders subgraph ≡ true → ⊥)
+    → IsGathering facts facts node holders
+nothing_gathered none = record {
+  known = λ fact there. there;
+  sound = λ subgraph there. absurd (none subgraph there);
+  complete = λ subgraph there. inl there;
+}
+
+mod _ {facts rest : List Fact} {node : ℕ} {holders : ℕ → Bool} (fact : Fact) (so_far : IsGathering facts (fact ∷ rest) node holders) where
+  pub fact_gathered : fact.node ≡ node → (after : ℕ → Bool)
+      → ((subgraph : ℕ) → after subgraph ≡ (eqb subgraph fact.subgraph || holders subgraph)) → IsGathering facts rest node after
+  fact_gathered same after added = record {
+    known = λ other later. so_far.known other (inr later);
+    sound = λ subgraph there. either subgraph (ℕ_discrete subgraph fact.subgraph) there;
+    complete = λ subgraph there. elim (so_far.complete subgraph there) [
+        inl (inl is) ↦ inr (grind (added subgraph, ap (λ fact. fact.subgraph) is))
+      | inl (inr later) ↦ inl later
+      | inr before ↦ inr (grind (added subgraph, before)) ];
+  }
+    where
+      either : (subgraph : ℕ) → Dec (subgraph ≡ fact.subgraph) → after subgraph ≡ true → Among (at_node node subgraph) facts
+      either subgraph (yes is) there = so_far.known (at_node node subgraph) (inl λ i. at_node (sym same i) (is i))
+      either subgraph (no different) there = so_far.sound subgraph (grind (added subgraph, there, different))
+
+  pub fact_skipped : fact.node ≢ node → IsGathering facts rest node holders
+  fact_skipped different = record {
+    known = λ other later. so_far.known other (inr later);
+    sound = so_far.sound;
+    complete = λ subgraph there. elim (so_far.complete subgraph there) [
+        inl (inl is) ↦ absurd (different (sym (ap (λ fact. fact.node) is)))
+      | inl (inr later) ↦ inl later
+      | inr before ↦ inr before ];
+  }
+
+pub all_gathered : {facts : List Fact} {node : ℕ} {holders : ℕ → Bool} → IsGathering facts [] node holders → IsGathered facts node holders
+all_gathered so_far subgraph =
+    (so_far.sound subgraph , λ there. elim (so_far.complete subgraph there) [ inl nothing ↦ absurd nothing | inr is ↦ is ])
+
+distinct_after : (ways : List Way) (last : Way) → AreDistinct ways → (LeadsTo ways last.node → ⊥) → AreDistinct (ways ++ [ last ])
+distinct_after [] last distinct new = ((λ (way , there , same). there) , tt)
+distinct_after (way ∷ rest) last (first , distinct) new =
+    ( (λ (other , there , same). elim (among_last rest last there) [
+          inl before ↦ first (other , before , same)
+        | inr is ↦ new (way , inl refl , sym same ∙ ap (λ way. way.node) is) ])
+    , distinct_after rest last distinct (λ (other , there , same). new (other , inr there , same)) )
+
+pub record IsCollecting (sets : Store) (facts left : List Fact) (ways : List Way) : Type 0 where
+  pub distinct : AreDistinct ways
+  pub is_known : (way : Way) → Among way ways → Known sets way.holders
+  pub exact : (way : Way) → Among way ways → IsGathered facts way.node (sets.at way.holders)
+  pub known : (fact : Fact) → Among fact left → Among fact facts
+  pub complete : (fact : Fact) → Among fact facts → Among fact left ⊎ LeadsTo ways fact.node
+
+pub nothing_collected : {sets : Store} {facts : List Fact} → IsCollecting sets facts facts []
+nothing_collected = record {
+  distinct = tt;
+  is_known = λ way nothing. absurd nothing;
+  exact = λ way nothing. absurd nothing;
+  known = λ fact there. there;
+  complete = λ fact there. inl there;
+}
+
+mod _ {sets : Store} {facts rest : List Fact} {ways : List Way} (fact : Fact) (so_far : IsCollecting sets facts (fact ∷ rest) ways) where
+  pub already_led : LeadsTo ways fact.node → IsCollecting sets facts rest ways
+  already_led leads = record {
+    distinct = so_far.distinct;
+    is_known = so_far.is_known;
+    exact = so_far.exact;
+    known = λ other later. so_far.known other (inr later);
+    complete = λ other there. elim (so_far.complete other there) [
+        inl (inl same) ↦ inr (transport (λ i. LeadsTo ways (sym same i).node) leads)
+      | inl (inr later) ↦ inl later
+      | inr before ↦ inr before ];
+  }
+
+  pub way_added : (LeadsTo ways fact.node → ⊥) → {after : Store} → Keeps sets after → (holders : ℕ) → Known after holders
+      → (gathered : ℕ → Bool) → IsGathered facts fact.node gathered → Same (after.at holders) gathered
+      → IsCollecting after facts rest (ways ++ [ record { node = fact.node; holders = holders } ])
+  way_added new {after} keeps holders is_known gathered is_gathered same = record {
+    distinct = distinct_after ways added so_far.distinct new;
+    is_known = λ way there. elim (among_last ways added there) [
+        inl before ↦ (keeps way.holders (so_far.is_known way before)).0
+      | inr is ↦ transport (λ i. Known after (sym is i).holders) is_known ];
+    exact = λ way there. elim (among_last ways added there) [
+        inl before ↦ same_gathered (λ subgraph. (keeps way.holders (so_far.is_known way before)).1 subgraph) (so_far.exact way before)
+      | inr is ↦ transport (λ i. IsGathered facts (sym is i).node (after.at (sym is i).holders)) (same_gathered same is_gathered) ];
+    known = λ other later. so_far.known other (inr later);
+    complete = λ other there. elim (so_far.complete other there) [
+        inl (inl same) ↦ inr (added , among_right ways [ added ] (inl refl) , sym (ap (λ fact. fact.node) same))
+      | inl (inr later) ↦ inl later
+      | inr (way , before , leads) ↦ inr (way , among_left ways [ added ] before , leads) ];
+  }
+    where
+      added : Way
+      added = record { node = fact.node; holders = holders }
+      same_gathered : {node : ℕ} {first second : ℕ → Bool} → Same second first → IsGathered facts node first → IsGathered facts node second
+      same_gathered same gathered subgraph =
+          ((λ there. (gathered subgraph).0 (sym (same subgraph) ∙ there)) , λ there. same subgraph ∙ (gathered subgraph).1 there)
+
+pub all_collected : {sets : Store} {facts : List Fact} {ways : List Way} → IsCollecting sets facts [] ways → AreCollected sets facts ways
+all_collected so_far = record {
+  distinct = so_far.distinct;
+  known = so_far.is_known;
+  exact = so_far.exact;
+  complete = λ fact there. elim (so_far.complete fact there) [ inl nothing ↦ absurd nothing | inr leads ↦ leads ];
+}

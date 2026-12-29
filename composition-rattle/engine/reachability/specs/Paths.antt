@@ -1,0 +1,92 @@
+-- When a graph is resolvable.
+--
+-- A query goes down from a root field, one step at a time. A step leads from a type to one that a field of it returns,
+-- or from an interface or union to an object behind it. Only subgraphs that return an object at the end of a path
+-- hold it, and those that can be entered from a holder by the keys of its type can resolve its fields.
+mod Paths where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Store, has
+from Rattle.lists.specs use Among
+from Rattle.reachability.types use Abstract, Field, FieldPlace, Graph, Key, Leaf, Node, Object, Way
+from native.List use get_elem?, get_or
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- Which subgraphs can be entered, starting from `from`, by any number of keys.
+pub data Enters (sets : Store) (keys : List Key) (from : ℕ) : ℕ → Type 0 where
+  stays : Enters sets keys from from
+  by_key : {source target : ℕ} (key : Key) → Enters sets keys from source → Among key keys
+      → sets.at key.sources source ≡ true → sets.at key.targets target ≡ true → Enters sets keys from target
+
+abbrev pub IsClosure : Store → List Key → (before after : List ℕ) → Type 0
+IsClosure sets keys before after = (subgraph : ℕ)
+    → (has after subgraph ≡ true) ↔ ((from : ℕ) × (has before from ≡ true) × Enters sets keys from subgraph)
+
+abbrev pub all_returns : List Field → List Way
+all_returns [] = []
+all_returns (field ∷ rest) = field.returns ++ all_returns rest
+
+abbrev pub fields_of : Node → List Field
+fields_of Leaf = []
+fields_of (Abstract ways) = []
+fields_of (Object fields keys) = fields
+
+abbrev pub keys_of : Node → List Key
+keys_of Leaf = []
+keys_of (Abstract ways) = []
+keys_of (Object fields keys) = keys
+
+abbrev pub ways_of : Node → List Way
+ways_of Leaf = []
+ways_of (Abstract ways) = ways
+ways_of (Object fields keys) = all_returns fields
+
+mod _ (graph : Graph) where
+  abbrev pub node_at : ℕ → Node
+  node_at position = get_or graph.nodes position Leaf
+
+  abbrev pub CanEnter : (node from to : ℕ) → Type 0
+  CanEnter node = Enters graph.sets (keys_of (node_at node))
+
+  -- The steps of a query, the last one first. `starts` are the steps that root fields make.
+  abbrev pub IsPath : (starts path : List Way) → Type 0
+  IsPath starts [] = ⊥
+  IsPath starts (way ∷ []) = Among way starts
+  IsPath starts (way ∷ (above ∷ rest)) = Among way (ways_of (node_at above.node)) × IsPath starts (above ∷ rest)
+
+  -- Whether a subgraph returns the object at the end of a path.
+  abbrev pub Holds : (path : List Way) → (subgraph : ℕ) → Type 0
+  Holds [] subgraph = ⊥
+  Holds (way ∷ []) subgraph = graph.sets.at way.holders subgraph ≡ true
+  Holds (way ∷ (above ∷ rest)) subgraph =
+      (graph.sets.at way.holders subgraph ≡ true)
+      × ((from : ℕ) × Holds (above ∷ rest) from × CanEnter above.node from subgraph)
+
+  -- Whether some subgraph that can be entered at the end of a path resolves a field there.
+  abbrev pub IsResolved : (way : Way) (above : List Way) → Field → Type 0
+  IsResolved way above field =
+      (from resolver : ℕ) × Holds (way ∷ above) from × CanEnter way.node from resolver
+        × (graph.sets.at field.resolvers resolver ≡ true)
+
+  -- Every field is resolved at each path where any subgraph returns an object.
+  abbrev pub Resolvable : (starts : List Way) → Type 0
+  Resolvable starts = (way : Way) (above : List Way) (holder : ℕ)
+      → IsPath starts (way ∷ above) → Holds (way ∷ above) holder
+      → (field : Field) → Among field (fields_of (node_at way.node)) → IsResolved way above field
+
+  -- A path with a field that isn't.
+  abbrev pub Unresolvable : (starts : List Way) → Type 0
+  Unresolvable starts =
+      (way : Way) × (above : List Way) × (holder : ℕ) × IsPath starts (way ∷ above) × Holds (way ∷ above) holder
+        × ((field : Field) × Among field (fields_of (node_at way.node)) × (IsResolved way above field → ⊥))
+
+  -- The answer of the search: that all fields below the roots are resolved, or where one isn't.
+  abbrev pub IsAnswer : (roots : List ℕ) → Option FieldPlace → Type 0
+  IsAnswer roots none = (root : ℕ) → Among root roots
+      → (field : Field) → Among field (fields_of (node_at root)) → Resolvable field.returns
+  IsAnswer roots (some place) = Among place.node roots
+      × ((field : Field) × (get_elem? (fields_of (node_at place.node)) place.field ≡ some field) × Unresolvable field.returns)

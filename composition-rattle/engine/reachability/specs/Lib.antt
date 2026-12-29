@@ -1,0 +1,14 @@
+mod specs where
+
+pub mod Collecting
+pub mod Paths
+pub mod Searching
+pub from Rattle.bitsets.specs use Keeps, Known, has
+pub from Rattle.lists.specs use Among
+pub from Collecting use
+    AreAdded, AreCollected, AreDistinct, AreObjects, IsCommon, IsGathered, LeadsTo, Returns, ReturnsAmong
+pub from Paths use
+    CanEnter, Enters, Holds, IsAnswer, IsClosure, IsPath, IsResolved, Resolvable, Unresolvable,
+    all_returns, by_key, fields_of, keys_of, node_at, stays, ways_of
+pub from Searching use
+    AreCovered, Covers, Grows, IsAtHand, IsBelow, IsDone, IsFine, IsNext, IsPlace, IsStuck, IsValid, visited_at

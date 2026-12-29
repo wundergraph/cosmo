@@ -1,0 +1,113 @@
+[
+  {
+    "subgraphs": 50,
+    "resolvability": false,
+    "engine": {
+      "cpu": 0.015602999999999999,
+      "wall": 0.017893929000820208,
+      "memory": 8.7578125
+    },
+    "typescript": {
+      "cpu": 0.934245,
+      "wall": 0.552926202,
+      "memory": 283.28125
+    }
+  },
+  {
+    "subgraphs": 50,
+    "resolvability": true,
+    "engine": {
+      "cpu": 0.016307000000000002,
+      "wall": 0.019024406999960775,
+      "memory": 9.00390625
+    },
+    "typescript": {
+      "cpu": 5.997681,
+      "wall": 4.209734365,
+      "memory": 696.75
+    }
+  },
+  {
+    "subgraphs": 100,
+    "resolvability": false,
+    "engine": {
+      "cpu": 0.02923,
+      "wall": 0.0319794910001292,
+      "memory": 15.12109375
+    },
+    "typescript": {
+      "cpu": 1.797068,
+      "wall": 1.021089735,
+      "memory": 368.81640625
+    }
+  },
+  {
+    "subgraphs": 100,
+    "resolvability": true,
+    "engine": {
+      "cpu": 0.032091,
+      "wall": 0.033949978000237024,
+      "memory": 15.5
+    },
+    "typescript": {
+      "cpu": 33.97649,
+      "wall": 26.780057185999997,
+      "memory": 2985.71875
+    }
+  },
+  {
+    "subgraphs": 200,
+    "resolvability": false,
+    "engine": {
+      "cpu": 0.058612,
+      "wall": 0.06035129599968059,
+      "memory": 25.96484375
+    },
+    "typescript": {
+      "cpu": 3.054536,
+      "wall": 1.788991045,
+      "memory": 541.36328125
+    }
+  },
+  {
+    "subgraphs": 200,
+    "resolvability": true,
+    "engine": {
+      "cpu": 0.067936,
+      "wall": 0.06964296900059708,
+      "memory": 26.71875
+    },
+    "typescript": {
+      "cpu": 238.144271,
+      "wall": 204.208342507,
+      "memory": 16607.390625
+    }
+  },
+  {
+    "subgraphs": 500,
+    "resolvability": false,
+    "engine": {
+      "cpu": 0.14529699999999998,
+      "wall": 0.1469927349999125,
+      "memory": 50.390625
+    },
+    "typescript": {
+      "cpu": 7.764101,
+      "wall": 4.489092611,
+      "memory": 1041.17578125
+    }
+  },
+  {
+    "subgraphs": 500,
+    "resolvability": true,
+    "engine": {
+      "cpu": 0.224988,
+      "wall": 0.22612504399967293,
+      "memory": 56.80078125
+    },
+    "typescript_unfinished": {
+      "stopped_after": 600.0076040450003,
+      "memory": 36746.5
+    }
+  }
+]

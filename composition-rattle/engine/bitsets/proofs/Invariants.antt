@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌<◌, ◌≤◌
+from Rattle.bitsets.crate.given use clear-given, intersect-given, intersects-given, is_subset-given, unite-given
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub intersects {𝓁} : intersects-given {𝓁, _}
+intersects = record {
+  loop-word = λ now. (other : ℕ) → other < now.word → bit_and (get_or now.first.now other 0) (get_or now.second.now other 0) ≡ 0;
+}
+
+abbrev pub is_subset {𝓁} : is_subset-given {𝓁, _}
+is_subset = record {
+  loop-word = λ now. (other : ℕ) → other < now.word
+    → bit_and (get_or now.inner.now other 0) (get_or now.outer.now other 0) ≡ get_or now.inner.now other 0;
+}
+
+abbrev pub clear {𝓁} : clear-given {𝓁, _}
+clear = record {
+  loop-word = λ now. (length now.set.old ≡ length now.args.set.old)
+    × ((other : ℕ) → other < now.word → get_or now.set.old other 0 ≡ 0);
+}
+
+abbrev pub unite {𝓁} : unite-given {𝓁, _}
+unite = record {
+  loop-word = λ now. (length now.target.old ≡ length now.args.target.old)
+    × ((other : ℕ) → other < now.word
+        → get_or now.target.old other 0 ≡ bit_or (get_or now.args.target.old other 0) (get_or now.other.now other 0))
+    × ((other : ℕ) → now.word ≤ other → get_or now.target.old other 0 ≡ get_or now.args.target.old other 0);
+}
+
+abbrev pub intersect {𝓁} : intersect-given {𝓁, _}
+intersect = record {
+  loop-word = λ now. (length now.target.old ≡ length now.args.target.old)
+    × ((other : ℕ) → other < now.word
+        → get_or now.target.old other 0 ≡ bit_and (get_or now.first.now other 0) (get_or now.second.now other 0));
+}

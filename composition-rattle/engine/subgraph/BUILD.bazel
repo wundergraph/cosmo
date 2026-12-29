@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "subgraph",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "//scopes",
+        "@rattle//library/std",
+    ],
+)

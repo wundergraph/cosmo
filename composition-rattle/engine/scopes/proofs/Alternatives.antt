@@ -1,0 +1,200 @@
+-- What adding, removing and joining alternatives does to who gets access.
+mod Alternatives where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Sequences.Search use HasAny
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.scopes.specs use Implies, grants, suffices
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌, So, false≢true
+from native.List use drop, take
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use none-ne-some, some-injective
+from std.Path use ◌≡◌, refl, ap, subst, sym, ◌∙◌
+
+or_assoc : (a b c : Bool) → ((a || b) || c) ≡ (a || (b || c))
+or_assoc true b c = refl
+or_assoc false b c = refl
+
+pub suffices-++ : (held : ℕ → Bool) (xs ys : List (List ℕ)) → suffices held (xs ++ ys) ≡ (suffices held xs || suffices held ys)
+suffices-++ held [] ys = refl
+suffices-++ held (x ∷ xs) ys = ap (grants held x ||◌) (suffices-++ held xs ys) ∙ sym (or_assoc (grants held x) (suffices held xs) (suffices held ys))
+
+and_assoc : (a b c : Bool) → ((a && b) && c) ≡ (a && (b && c))
+and_assoc true b c = refl
+and_assoc false b c = refl
+
+pub grants-++ : (held : ℕ → Bool) (xs ys : List ℕ) → grants held (xs ++ ys) ≡ (grants held xs && grants held ys)
+grants-++ held [] ys = refl
+grants-++ held (x ∷ xs) ys = ap (held x &&◌) (grants-++ held xs ys) ∙ sym (and_assoc (held x) (grants held xs) (grants held ys))
+
+absorbed : (a b rest : Bool) → (So a → So b) → ((a || rest) || b) ≡ (rest || b)
+absorbed true true true h = refl
+absorbed true true false h = refl
+absorbed true false rest h = elim (false≢true (h refl)) [ ]
+absorbed false b rest h = refl
+
+-- A redundant alternative can go once `added` joins.
+pub without_redundant :
+    (held : ℕ → Bool) (before after : List (List ℕ)) (redundant added : List ℕ)
+    → Implies redundant added
+    → (suffices held (before ++ redundant ∷ after) || grants held added) ≡ (suffices held (before ++ after) || grants held added)
+without_redundant held [] after redundant added h = absorbed (grants held redundant) (grants held added) (suffices held after) (h held)
+without_redundant held (x ∷ before) after redundant added h =
+    or_assoc (grants held x) (suffices held (before ++ redundant ∷ after)) (grants held added)
+    ∙ ap (grants held x ||◌) (without_redundant held before after redundant added h)
+    ∙ sym (or_assoc (grants held x) (suffices held (before ++ after)) (grants held added))
+
+already : (a b rest : Bool) → (So b → So a) → ((a || rest) || b) ≡ (a || rest)
+already true b rest h = refl
+already false true rest h = elim (false≢true (h refl)) [ ]
+already false false true h = refl
+already false false false h = refl
+
+-- An alternative adds nothing if one that demands less is already there.
+pub with_covered :
+    (held : ℕ → Bool) (before after : List (List ℕ)) (existing added : List ℕ)
+    → Implies added existing
+    → (suffices held (before ++ existing ∷ after) || grants held added) ≡ suffices held (before ++ existing ∷ after)
+with_covered held [] after existing added h = already (grants held existing) (grants held added) (suffices held after) (h held)
+with_covered held (x ∷ before) after existing added h =
+    or_assoc (grants held x) (suffices held (before ++ existing ∷ after)) (grants held added)
+    ∙ ap (grants held x ||◌) (with_covered held before after existing added h)
+
+and_comm : (a b : Bool) → (a && b) ≡ (b && a)
+and_comm true true = refl
+and_comm true false = refl
+and_comm false true = refl
+and_comm false false = refl
+
+-- One more alternative on the left of a conjunction.
+and_or : (a b c : Bool) → ((a || b) && c) ≡ ((a && c) || (b && c))
+and_or true true true = refl
+and_or true true false = refl
+and_or true false true = refl
+and_or true false false = refl
+and_or false b c = refl
+
+and_or_right : (a b c : Bool) → (a && (b || c)) ≡ ((a && b) || (a && c))
+and_or_right true b c = refl
+and_or_right false b c = refl
+
+-- What joining `scopes` with each of some alternatives adds up to.
+abbrev pub with_each : (ℕ → Bool) → List ℕ → List (List ℕ) → Bool
+with_each held scopes alternatives = grants held scopes && suffices held alternatives
+
+pub with_each-∷ :
+    (held : ℕ → Bool) (scopes first : List ℕ) (rest : List (List ℕ))
+    → with_each held scopes (first ∷ rest) ≡ ((grants held scopes && grants held first) || with_each held scopes rest)
+with_each-∷ held scopes first rest = and_or_right (grants held scopes) (grants held first) (suffices held rest)
+
+-- The alternatives of two requirements that both have to be met.
+pub both-∷ :
+    (held : ℕ → Bool) (first : List ℕ) (rest target : List (List ℕ))
+    → (suffices held (first ∷ rest) && suffices held target) ≡ (with_each held first target || (suffices held rest && suffices held target))
+both-∷ held first rest target = and_or (grants held first) (suffices held rest) (suffices held target)
+
+or_false : (a : Bool) → (a || false) ≡ a
+or_false true = refl
+or_false false = refl
+
+first_of_both : (a b : Bool) → So (a && b) → So a
+first_of_both true b _ = refl
+first_of_both false b never = never
+
+rest_of_both : (a b : Bool) → So (a && b) → So b
+rest_of_both true b both = both
+rest_of_both false b never = elim (false≢true never) [ ]
+
+-- Whoever has all of some scopes has each of them.
+pub each_granted : (held : ℕ → Bool) (scopes : List ℕ) (index : ℕ) (scope : ℕ)
+    → HasAt scopes index scope → So (grants held scopes) → So (held scope)
+each_granted held [] _ scope missing _ = absurd (none-ne-some _ missing)
+each_granted held (x ∷ rest) zero scope found all =
+    subst (λ it. So (held it)) (some-injective x scope found) (first_of_both (held x) (grants held rest) all)
+each_granted held (x ∷ rest) (suc index) scope found all =
+    each_granted held rest index scope found (rest_of_both (held x) (grants held rest) all)
+
+-- `is_scope` is the comparison that the code uses.
+pub contained : (held : ℕ → Bool) (scopes : List ℕ) (scope : ℕ)
+    (is_scope : ℕ → Bool) (exact : (x : ℕ) → is_scope x ≡ true → x ≡ scope)
+    → HasAny is_scope scopes → So (grants held scopes) → So (held scope)
+contained held scopes scope is_scope exact (index, x, found, same) all =
+    subst (λ it. So (held it)) (exact x same) (each_granted held scopes index x found all)
+
+suc_is : (n : ℕ) → suc n ≡ n + 1
+suc_is _ = omega
+
+around : {A : Type 0} (list : List A) (index : ℕ) (x : A)
+    → HasAt list index x → list ≡ take index list ++ x ∷ drop (suc index) list
+around [] _ x missing = absurd (none-ne-some _ missing)
+around (y ∷ rest) zero x found = ap (◌∷ rest) (some-injective y x found)
+around (y ∷ rest) (suc index) x found = ap (y ∷◌) (around rest index x found)
+
+-- The list around one of its elements.
+pub parts : {A : Type 0} (list : List A) (index : ℕ) (x : A)
+    → HasAt list index x → list ≡ take index list ++ x ∷ drop (index + 1) list
+parts list index x found =
+    subst (λ next. list ≡ take index list ++ x ∷ drop next list) (suc_is index) (around list index x found)
+
+pub both : (a b : Bool) → So a → So b → So (a && b)
+both true b _ second = second
+both false b never _ = elim (false≢true never) [ ]
+
+-- ---- The steps of `add_alternative`, where `rest` is what the loop has left of `old`
+
+mod _ (held : ℕ → Bool) (old rest : List (List ℕ)) (scopes : List ℕ)
+    (kept : (suffices held rest || grants held scopes) ≡ (suffices held old || grants held scopes)) where
+
+  ending : (suffices held old || grants held scopes) ≡ (suffices held old || suffices held [ scopes ])
+  ending = ap (suffices held old ||◌) (sym (or_false (grants held scopes)))
+
+  pub returns_covered : (index : ℕ) (existing : List ℕ)
+      → HasAt rest index existing → Implies scopes existing
+      → suffices held rest ≡ (suffices held old || suffices held [ scopes ])
+  returns_covered index existing found covers =
+      let around = parts rest index existing found in
+      sym (subst (λ it. (suffices held it || grants held scopes) ≡ suffices held it) (sym around)
+        (with_covered held (take index rest) (drop (index + 1) rest) existing scopes covers))
+      ∙ kept ∙ ending
+
+  pub keeps_without : (index : ℕ) (redundant : List ℕ)
+      → HasAt rest index redundant → Implies redundant scopes
+      → (suffices held (take index rest ++ drop (index + 1) rest) || grants held scopes)
+        ≡ (suffices held old || grants held scopes)
+  keeps_without index redundant found covers =
+      sym (without_redundant held (take index rest) (drop (index + 1) rest) redundant scopes covers)
+      ∙ ap (λ it. suffices held it || grants held scopes) (sym (parts rest index redundant found))
+      ∙ kept
+
+  pub returns_added : suffices held (rest ++ [ scopes ]) ≡ (suffices held old || suffices held [ scopes ])
+  returns_added =
+      suffices-++ held rest [ scopes ] ∙ ap (suffices held rest ||◌) (or_false (grants held scopes)) ∙ kept ∙ ending
+
+-- ---- The steps of `joined`
+
+implied : (a b rest : Bool) → (So a → So b) → (a && rest) ≡ (a && (b && rest))
+implied true true rest h = refl
+implied true false rest h = elim (false≢true (h refl)) [ ]
+implied false b rest h = refl
+
+pub joins_contained : (held : ℕ → Bool) (scopes : List ℕ) (scope : ℕ) (rest : List ℕ)
+    (is_scope : ℕ → Bool) (exact : (x : ℕ) → is_scope x ≡ true → x ≡ scope)
+    → HasAny is_scope scopes
+    → (grants held scopes && grants held rest) ≡ (grants held scopes && grants held (scope ∷ rest))
+joins_contained held scopes scope rest is_scope exact found =
+    implied (grants held scopes) (held scope) (grants held rest) (contained held scopes scope is_scope exact found)
+
+and_true : (a : Bool) → (a && true) ≡ a
+and_true true = refl
+and_true false = refl
+
+pub joins_added : (held : ℕ → Bool) (scopes : List ℕ) (scope : ℕ) (rest : List ℕ)
+    → (grants held (scopes ++ [ scope ]) && grants held rest) ≡ (grants held scopes && grants held (scope ∷ rest))
+joins_added held scopes scope rest =
+    ap (◌&& grants held rest) (grants-++ held scopes [ scope ] ∙ ap (grants held scopes &&◌) (and_true (held scope)))
+    ∙ and_assoc (grants held scopes) (held scope) (grants held rest)
+
+-- The same for lists that are equal to these.
+pub implies : {wide wide_too narrow narrow_too : List ℕ}
+    → wide ≡ wide_too → narrow ≡ narrow_too → Implies wide narrow → Implies wide_too narrow_too
+implies same_wide same_narrow covers = subst (λ it. Implies it _) same_wide (subst (Implies _) same_narrow covers)

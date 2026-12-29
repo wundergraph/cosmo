@@ -1,0 +1,81 @@
+-- What the functions of the search promise each other.
+mod Searching where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Known, Same, Store
+from Rattle.lists.specs use Among
+from Rattle.reachability.specs.Paths use CanEnter, fields_of, node_at, ways_of
+from Rattle.reachability.types use Field, Graph, Place, Search, Way
+from native.List use get_or
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, []
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub visited_at : Search → ℕ → List ℕ
+visited_at search node = get_or search.visited node []
+
+pub record IsValid (search : Search) : Type 0 where
+  pub known : (node set : ℕ) → Among set (visited_at search node) → Known search.reached set
+  pub waits : (place : Place) → Among place search.pending → Among place.set (visited_at search place.node)
+
+-- Each of the subgraphs is in a visited set that has no others.
+abbrev pub Covers : Search → ℕ → (ℕ → Type 0) → Type 0
+Covers search node IsHolder = (subgraph : ℕ) → IsHolder subgraph
+    → (set : ℕ) × Among set (visited_at search node) × (search.reached.at set subgraph ≡ true)
+      × ((other : ℕ) → search.reached.at set other ≡ true → IsHolder other)
+
+-- What one step of the search does. `IsNew` says which places it may add.
+pub record Grows (IsNew : ℕ → (ℕ → Bool) → Type 0) (before after : Search) : Type 0 where
+  pub valid : IsValid after
+  pub keeps : (node set : ℕ) → Among set (visited_at before node)
+      → Among set (visited_at after node) × (after.reached.at set ≡ before.reached.at set)
+  pub waits : (place : Place) → Among place before.pending → Among place after.pending
+  pub adds : (node set : ℕ) → Among set (visited_at after node)
+      → Among set (visited_at before node) ⊎ Among (record { node = node; set = set }) after.pending
+  pub new : (place : Place) → Among place after.pending
+      → Among place before.pending ⊎ IsNew place.node (after.reached.at place.set)
+
+abbrev pub IsPlace : ℕ → (ℕ → Bool) → ℕ → (ℕ → Bool) → Type 0
+IsPlace node holders other_node other_holders = (other_node ≡ node) × Same other_holders holders
+
+-- A place that a step leads to. `at_hand` are the subgraphs that can take steps.
+abbrev pub IsNext : Store → List Way → (at_hand : ℕ → Bool) → ℕ → (ℕ → Bool) → Type 0
+IsNext sets ways at_hand node holders =
+    (way : Way) × Among way ways × (node ≡ way.node)
+      × Same holders (λ subgraph. at_hand subgraph && sets.at way.holders subgraph)
+      × ((subgraph : ℕ) × (holders subgraph ≡ true))
+
+abbrev pub AreCovered : Search → Store → List Way → (at_hand : ℕ → Bool) → Type 0
+AreCovered search sets ways at_hand = (way : Way) → Among way ways
+    → Covers search way.node (λ subgraph. (at_hand subgraph ≡ true) × (sets.at way.holders subgraph ≡ true))
+
+mod _ (graph : Graph) where
+  -- Whether a subgraph can be entered at a place.
+  abbrev pub IsAtHand : (node : ℕ) → (holders : ℕ → Bool) → ℕ → Type 0
+  IsAtHand node holders subgraph = (from : ℕ) × (holders from ≡ true) × CanEnter graph node from subgraph
+
+  abbrev pub IsBelow : (node : ℕ) → (holders : ℕ → Bool) → ℕ → (ℕ → Bool) → Type 0
+  IsBelow node holders next_node next_holders =
+      (way : Way) × Among way (ways_of (node_at graph node)) × (next_node ≡ way.node)
+        × ((subgraph : ℕ) → (next_holders subgraph ≡ true)
+            ↔ ((graph.sets.at way.holders subgraph ≡ true) × IsAtHand node holders subgraph))
+        × ((subgraph : ℕ) × (next_holders subgraph ≡ true))
+
+  -- All fields of a place are resolved, and the places below it are covered.
+  pub record IsFine (search : Search) (node : ℕ) (holders : ℕ → Bool) : Type 0 where
+    pub resolved : (field : Field) → Among field (fields_of (node_at graph node))
+        → (subgraph : ℕ) × IsAtHand node holders subgraph × (graph.sets.at field.resolvers subgraph ≡ true)
+    pub covered : (way : Way) → Among way (ways_of (node_at graph node))
+        → Covers search way.node (λ subgraph. (graph.sets.at way.holders subgraph ≡ true) × IsAtHand node holders subgraph)
+
+  -- A field of a place has no resolver.
+  abbrev pub IsStuck : (node : ℕ) → (holders : ℕ → Bool) → Type 0
+  IsStuck node holders = (field : Field) × Among field (fields_of (node_at graph node))
+      × ((subgraph : ℕ) → IsAtHand node holders subgraph → graph.sets.at field.resolvers subgraph ≡ true → ⊥)
+
+  -- Nothing is pending, and everything that was visited is fine.
+  pub record IsDone (search : Search) : Type 0 where
+    pub valid : IsValid search
+    pub nothing_waits : search.pending ≡ []
+    pub fine : (node set : ℕ) → Among set (visited_at search node) → IsFine search node (search.reached.at set)

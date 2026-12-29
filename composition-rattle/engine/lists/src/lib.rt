@@ -1,0 +1,3 @@
+//! What specifications say about the elements of lists. There is no code in here.
+#![targets("x86_64-linux")]
+#![dialect(Rust)]

@@ -1,0 +1,21 @@
+-- How far closing a set has come.
+mod Progress where
+
+from Prim.Native.Nat use ℕ
+from Rattle.bitsets.specs use Store, has
+from Rattle.reachability.specs use Enters
+from Rattle.reachability.types use Key
+from std.Bool use true
+from std.List use List
+from std.Path use ◌≡◌
+
+-- The set so far.
+pub record Between (sets : Store) (keys : List Key) (before now : List ℕ) : Type 0 where
+  pub sound : (subgraph : ℕ) → has now subgraph ≡ true
+      → (from : ℕ) × (has before from ≡ true) × Enters sets keys from subgraph
+  pub keeps : (subgraph : ℕ) → has before subgraph ≡ true → has now subgraph ≡ true
+
+-- Nothing more can be entered by a key.
+abbrev pub Settled : Store → List ℕ → Key → Type 0
+Settled sets now key = (source target : ℕ) → has now source ≡ true
+    → sets.at key.sources source ≡ true → sets.at key.targets target ≡ true → has now target ≡ true

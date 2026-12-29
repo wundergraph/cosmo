@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "interchange",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "//scopes",
+        "//subgraph",
+        "//supergraph",
+        "@rattle//library/std",
+    ],
+)

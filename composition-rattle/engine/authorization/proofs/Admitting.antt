@@ -1,0 +1,59 @@
+-- What merging requirements means for a viewer.
+mod Admitting where
+
+from Prim.Native.Nat use ℕ
+from Rattle.authorization.specs use allows
+from Rattle.scopes.specs use IsBoth, grants, suffices
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌, not
+from std.List use List, cons≢nil, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev everything : ℕ → Bool
+everything scope = true
+
+grants_everything : (scopes : List ℕ) → grants everything scopes ≡ true
+grants_everything [] = refl
+grants_everything (scope ∷ rest) = grants_everything rest
+
+suffices_everything : (scopes : List ℕ) (rest : List (List ℕ)) → suffices everything (scopes ∷ rest) ≡ true
+suffices_everything scopes rest = ap (λ first. first || suffices everything rest) (grants_everything scopes)
+
+and_comm : (first second : Bool) → (first && second) ≡ (second && first)
+and_comm true true = refl
+and_comm true false = refl
+and_comm false true = refl
+and_comm false false = refl
+
+and_true : (first : Bool) → (first && true) ≡ first
+and_true true = refl
+and_true false = refl
+
+no_more : (list : List (List ℕ)) → list ++ [] ≡ list
+no_more [] = refl
+no_more (x ∷ xs) = ap (λ rest. x ∷ rest) (no_more xs)
+
+pub allows_both : (holds : ℕ → Bool) (before source after : List (List ℕ))
+    → (before ≡ [] ⊎ source ≡ [] → after ≡ before ++ source)
+    → (before ≢ [] → source ≢ [] → IsBoth source before after)
+    → allows holds after ≡ (allows holds before && allows holds source)
+allows_both holds [] source after either both = ap (allows holds) (either (inl refl))
+allows_both holds (x ∷ xs) [] after either both =
+    ap (allows holds) (either (inr refl) ∙ no_more (x ∷ xs)) ∙ sym (and_true _)
+allows_both holds (x ∷ xs) (y ∷ ys) [] either both =
+    absurd (false≢true (both cons≢nil cons≢nil everything
+      ∙ (λ i. suffices_everything y ys i && suffices_everything x xs i)))
+allows_both holds (x ∷ xs) (y ∷ ys) (z ∷ zs) either both = both cons≢nil cons≢nil holds ∙ and_comm (suffices holds (y ∷ ys)) (suffices holds (x ∷ xs))
+
+pub admits_both : (is_authenticated before source first second : Bool)
+    → ((not (before || source) || is_authenticated) && (first && second))
+      ≡ (((not before || is_authenticated) && first) && ((not source || is_authenticated) && second))
+admits_both true true true first second = refl
+admits_both true true false first second = refl
+admits_both true false true first second = refl
+admits_both true false false first second = refl
+admits_both false true true first second = refl
+admits_both false true false first second = refl
+admits_both false false false first second = refl
+admits_both false false true true second = refl
+admits_both false false true false second = refl

@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "merge",
+    const_eval = True,
+    deps = [
+        "//syntax",
+        "//scopes",
+        "//authorization",
+        "//messages",
+        "//merging",
+        "//subgraph",
+        "@rattle//library/std",
+    ],
+)

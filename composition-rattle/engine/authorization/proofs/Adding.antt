@@ -1,0 +1,79 @@
+-- How requirements are added to places, one link at a time.
+mod Adding where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.authorization.specs use AreAdded, MeetsAll, Viewer, admits, at, nothing
+from Rattle.authorization.types use Link, Requirement
+from Rattle.lists.specs use Among
+from native.Decide use ℕ_discrete
+from native.List use get_or-set-ne, get_or-set_same, length, set
+from std.Bool use false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, transport, ◌∙◌, ◌≡◌
+
+-- The links that are in `left` were not read yet.
+pub record IsAdding (sources : List Requirement) (links left : List Link) (before now : List Requirement) : Type 0 where
+  pub known : (link : Link) → Among link left → Among link links
+  pub keeps : (viewer : Viewer) (place : ℕ) → admits viewer (at now place) ≡ true → admits viewer (at before place) ≡ true
+  pub sound : (viewer : Viewer) (place : ℕ) → admits viewer (at now place) ≡ true
+      → (link : Link) → Among link links → link.target ≡ place → Among link left ⊎ (admits viewer (at sources link.source) ≡ true)
+  pub complete : (viewer : Viewer) (place : ℕ) → admits viewer (at before place) ≡ true → MeetsAll viewer sources links place
+      → admits viewer (at now place) ≡ true
+
+pub nothing_added : {sources : List Requirement} {links : List Link} {before : List Requirement} → IsAdding sources links links before before
+nothing_added = record {
+  known = λ link there. there;
+  keeps = λ viewer place is. is;
+  sound = λ viewer place is link there at_place. inl there;
+  complete = λ viewer place is all. is;
+}
+
+first_of : {first second : _} → (first && second) ≡ true → first ≡ true
+first_of {first = true} is = refl
+first_of {first = false} is = absurd (false≢true is)
+
+second_of : {first second : _} → (first && second) ≡ true → second ≡ true
+second_of {first = true} is = is
+second_of {first = false} is = absurd (false≢true is)
+
+mod _ {sources : List Requirement} {links rest : List Link} {before now : List Requirement} (link : Link)
+    (so_far : IsAdding sources links (link ∷ rest) before now) (after : Requirement) (fits : link.target < length now)
+    (is_both : (viewer : Viewer) → admits viewer after ≡ (admits viewer (at now link.target) && admits viewer (at sources link.source))) where
+  abbrev pub next : List Requirement
+  next = set now link.target after
+
+  here : (viewer : Viewer) → admits viewer (at next link.target) ≡ (admits viewer (at now link.target) && admits viewer (at sources link.source))
+  here viewer = ap (admits viewer) (get_or-set_same now link.target after nothing fits) ∙ is_both viewer
+
+  elsewhere : (viewer : Viewer) (place : ℕ) → (place ≡ link.target → ⊥) → admits viewer (at next place) ≡ admits viewer (at now place)
+  elsewhere viewer place different = ap (admits viewer) (get_or-set-ne now link.target place after nothing (λ same. different (sym same)))
+
+  narrower : (viewer : Viewer) (place : ℕ) → admits viewer (at next place) ≡ true → admits viewer (at now place) ≡ true
+  narrower viewer place is = elim (ℕ_discrete place link.target) [
+      yes same ↦ transport (λ i. admits viewer (at now (sym same i)) ≡ true)
+        (first_of (sym (here viewer) ∙ transport (λ i. admits viewer (at next (same i)) ≡ true) is))
+    | no different ↦ sym (elsewhere viewer place different) ∙ is ]
+
+  pub link_added : IsAdding sources links rest before next
+  link_added = record {
+    known = λ other later. so_far.known other (inr later);
+    keeps = λ viewer place is. so_far.keeps viewer place (narrower viewer place is);
+    sound = λ viewer place is other there at_place. elim (so_far.sound viewer place (narrower viewer place is) other there at_place) [
+        inl (inl same) ↦ inr (transport (λ i. admits viewer (at sources (sym same i).source) ≡ true)
+          (second_of (sym (here viewer) ∙ transport (λ i. admits viewer (at next ((sym at_place ∙ ap (λ link. link.target) same) i)) ≡ true) is)))
+      | inl (inr later) ↦ inl later
+      | inr met ↦ inr met ];
+    complete = λ viewer place is all. elim (ℕ_discrete place link.target) [
+        yes same ↦ transport (λ i. admits viewer (at next (sym same i)) ≡ true)
+          (here viewer ∙ (λ i. transport (λ j. admits viewer (at now (same j)) ≡ true) (so_far.complete viewer place is all) i
+            && all link (so_far.known link (inl refl)) (sym same) i))
+      | no different ↦ elsewhere viewer place different ∙ so_far.complete viewer place is all ];
+  }
+
+pub all_added : {sources : List Requirement} {links : List Link} {before now : List Requirement} → IsAdding sources links [] before now
+    → AreAdded sources links before now
+all_added so_far viewer place =
+    ( (λ is. ( so_far.keeps viewer place is
+      , λ link there at_place. elim (so_far.sound viewer place is link there at_place) [ inl nothing ↦ absurd nothing | inr met ↦ met ]))
+    , λ (is , all). so_far.complete viewer place is all )
