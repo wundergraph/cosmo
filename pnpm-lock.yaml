@@ -448,8 +448,8 @@ importers:
         specifier: 7.7.1
         version: 7.7.1
       tar:
-        specifier: 8.0.2
-        version: 8.0.2
+        specifier: 8.1.5
+        version: 8.1.5
       trieve-ts-sdk:
         specifier: 0.0.80
         version: 0.0.80
@@ -13832,8 +13832,8 @@ packages:
     resolution: {integrity: sha512-XdhtCvlMywwxpCW8YEq3lOXBJpUPTR2OHHcwLPO3HwsJqOHa2Ok/oJ7ruGzp+JrKoRPVCzJwAdEjqLW/vNRPHA==}
     engines: {node: '>=18'}
 
-  tar@8.0.2:
-    resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
+  tar@8.1.5:
+    resolution: {integrity: sha512-59kJNNa8gqGzB/R+qFijxZx6HY0ItDoEutkEG9BY00b4vbJ9F3QdP4jLg9LkP6sG0fPSBL9wVSCrEhFRHEbjaA==}
     engines: {node: '>=22'}
 
   tdigest@0.1.2:
@@ -29467,7 +29467,7 @@ snapshots:
       minizlib: 3.1.0
       yallist: 5.0.0
 
-  tar@8.0.2: {}
+  tar@8.1.5: {}
 
   tdigest@0.1.2:
     dependencies:
