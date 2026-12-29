@@ -43,6 +43,25 @@ func waitForRedis(t *testing.T, xEnv *testenv.Environment, connections int) {
 	}, 30*time.Second, 100*time.Millisecond)
 }
 
+// sendAPQ registers query through the APQ protocol and reports whether it reached redis.
+func sendAPQ(t *testing.T, xEnv *testenv.Environment, apq config.AutomaticPersistedQueriesConfig, query string) bool {
+	t.Helper()
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(query)))
+	extensions := []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + hash + `"}}`)
+	res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Extensions: extensions})
+	require.Contains(t, res.Body, "PERSISTED_QUERY_NOT_FOUND")
+	res = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query, Extensions: extensions})
+	require.Contains(t, res.Body, `"data"`)
+
+	client := redis.NewClient(&redis.Options{Addr: responseCacheRedisAddr})
+	key := apq.Storage.ObjectPrefix + hash
+	t.Cleanup(func() {
+		client.Del(context.Background(), key)
+		_ = client.Close()
+	})
+	return client.Exists(t.Context(), key).Val() == 1
+}
+
 func TestStartWithoutRedis(t *testing.T) {
 	t.Parallel()
 
@@ -80,32 +99,38 @@ func TestStartWithoutRedis(t *testing.T) {
 		t.Parallel()
 		proxy := testenv.NewToggleableProxy(t, responseCacheRedisAddr)
 		apq := apqConfig()
-		client := redis.NewClient(&redis.Options{Addr: responseCacheRedisAddr})
-		t.Cleanup(func() { _ = client.Close() })
-
-		sendAPQ := func(xEnv *testenv.Environment, query string) bool {
-			hash := fmt.Sprintf("%x", sha256.Sum256([]byte(query)))
-			extensions := []byte(`{"persistedQuery": {"version": 1, "sha256Hash": "` + hash + `"}}`)
-			res := xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Extensions: extensions})
-			require.Contains(t, res.Body, "PERSISTED_QUERY_NOT_FOUND")
-			res = xEnv.MakeGraphQLRequestOK(testenv.GraphQLRequest{Query: query, Extensions: extensions})
-			require.Contains(t, res.Body, `"data"`)
-			key := apq.Storage.ObjectPrefix + hash
-			t.Cleanup(func() { client.Del(context.Background(), key) })
-			return client.Exists(t.Context(), key).Val() == 1
-		}
 
 		testenv.Run(t, &testenv.Config{
 			RouterOptions:  []core.Option{redisProvider("redis://"+proxy.Addr(), false)},
 			ApqConfig:      apq,
 			LogObservation: logs,
 		}, func(t *testing.T, xEnv *testenv.Environment) {
-			require.False(t, sendAPQ(xEnv, `{__typename}`))
+			require.False(t, sendAPQ(t, xEnv, apq, `{__typename}`))
 
 			proxy.SetReachable(true)
 			waitForRedis(t, xEnv, 1)
 
-			require.True(t, sendAPQ(xEnv, `query { employees { id } }`))
+			require.True(t, sendAPQ(t, xEnv, apq, `query { employees { id } }`))
+		})
+	})
+
+	t.Run("APQ asks for the query when redis goes down", func(t *testing.T) {
+		t.Parallel()
+		proxy := testenv.NewToggleableProxy(t, responseCacheRedisAddr)
+		proxy.SetReachable(true)
+		apq := apqConfig()
+
+		testenv.Run(t, &testenv.Config{
+			RouterOptions:  []core.Option{redisProvider("redis://"+proxy.Addr(), false)},
+			ApqConfig:      apq,
+			LogObservation: logs,
+		}, func(t *testing.T, xEnv *testenv.Environment) {
+			waitForRedis(t, xEnv, 1)
+			require.True(t, sendAPQ(t, xEnv, apq, `{__typename}`))
+
+			proxy.SetReachable(false)
+
+			require.False(t, sendAPQ(t, xEnv, apq, `query { employees { id } }`))
 		})
 	})
 

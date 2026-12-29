@@ -37,6 +37,24 @@ func TestRedisStore(t *testing.T) {
 		require.Equal(t, 5*time.Minute, server.TTL(operationHash))
 	})
 
+	t.Run("a redis that went down is a miss instead of an error", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
+		t.Cleanup(func() { _ = client.Close() })
+		store := NewRedisStore(&RedisOptions{Client: client, TTL: time.Minute, Logger: zap.NewNop()})
+
+		require.NoError(t, store.Set(t.Context(), "hash", []byte("query")))
+		server.Close()
+
+		body, err := store.Get(t.Context(), "hash")
+		require.NoError(t, err)
+		require.Nil(t, body)
+		require.NoError(t, store.Set(t.Context(), "other", []byte("query")))
+		require.NoError(t, store.Renew(t.Context(), "hash"))
+	})
+
 	t.Run("does not reach redis until connected", func(t *testing.T) {
 		t.Parallel()
 

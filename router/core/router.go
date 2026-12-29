@@ -1764,6 +1764,7 @@ func (r *Router) buildAPQStore(ctx context.Context, registry *ProviderRegistry) 
 			Connection: conn,
 			Prefix:     r.automaticPersistedQueriesConfig.Storage.ObjectPrefix,
 			TTL:        ttl,
+			Logger:     r.logger.With(zap.String("provider_id", provider.ID)),
 		})
 		r.logger.Info(
 			"Use redis as storage provider for automatic persisted operations",
