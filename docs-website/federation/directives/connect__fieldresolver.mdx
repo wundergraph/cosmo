@@ -18,7 +18,7 @@ directive @connect__fieldResolver(context: connect__FieldSet!) on FIELD_DEFINITI
 
 ## Overview
 
-`@connect__fieldResolver` is part of the [Cosmo Connect](/connect/intro) gRPC integration.
+`@connect__fieldResolver` is part of the [Cosmo Connect](/connect/overview) gRPC integration.
 It marks a field so that the router resolves it through a separate RPC call
 instead of including it in the parent type's response.
 
@@ -103,4 +103,4 @@ an `Args` message and `field_args` field are added to the request.
 
 - [Field Resolvers guide](/router/gRPC/field-resolvers) for implementation details and batching behavior.
 - [`@requires`](/federation/directives/requires) for declaring cross-subgraph field dependencies.
-- [Cosmo Connect](/connect/intro) for the full gRPC integration overview.
+- [Cosmo Connect](/connect/overview) for the full gRPC integration overview.

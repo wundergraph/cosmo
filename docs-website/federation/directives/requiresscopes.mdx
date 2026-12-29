@@ -465,7 +465,7 @@ type Query {
 
 In the event that an agent without relevant permissions selects a **_non-nullable_** field that is declared with
 `@requiresScopes`, an authorization error will be returned, and the **_entire_** data will be null
-(see [Non-nullable authenticated data requested among unauthenticated data](/federation/directives/requiresscopes#non-nullable-authenticated-data-requested-among-unauthenticated-data)).
+(see [Non-nullable data requiring scopes requested among data not requiring scopes](/federation/directives/requiresscopes#non-nullable-data-requiring-scopes-requested-among-data-not-requiring-scopes)).
 
 ```json
 {
@@ -479,7 +479,7 @@ In the event that an agent without relevant permissions selects a **_non-nullabl
 
 In the event that an agent without relevant permissions selects a **_nullable_** field that is declared with
 `@requiresScopes`, an authorization error will be returned, and the **_specific field_** will be null
-(see [Partial data](/federation/directives/requiresscopes#partial-data-nullable-authenticated-data)):
+(see [Partial data](/federation/directives/requiresscopes#partial-data-nullable-data-requiring-permissions)):
 
 ```json
 {
