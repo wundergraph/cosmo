@@ -1406,28 +1406,16 @@ func (r *Router) setupRedisResponseCache(ctx context.Context) error {
 		return fmt.Errorf("response cache references unknown redis storage provider %q", providerID)
 	}
 
-	client, err := rd.NewRedisCloser(&rd.RedisCloserOptions{
-		URLs:           provider.URLs,
-		ClusterEnabled: provider.ClusterEnabled,
-		Logger:         r.logger,
-	})
+	client, conn, err := r.newRedisClient(ctx, provider, "response cache")
 	if err != nil {
 		return fmt.Errorf("failed to create redis client for response cache: %w", err)
 	}
 
-	cache, err := rediscache.NewRedisCache(ctx, client, r.responseCacheConfig.KeyPrefix)
-	if err != nil {
-		// Ownership of the client only passes to the cache once there is a cache,
-		// so on this path it is still ours and has to be closed here or it leaks
-		// along with its connection pool.
-		if closeErr := client.Close(); closeErr != nil {
-			r.logger.Error("failed to close redis client after response cache setup failed", zap.Error(closeErr))
-		}
-		return fmt.Errorf("failed to create response cache: %w", err)
+	// The cache owns the client.
+	var cache responsecaching.Store = rediscache.NewUncheckedRedisCache(client, r.responseCacheConfig.KeyPrefix)
+	if conn != nil {
+		cache = responsecaching.WhenConnected(cache, conn)
 	}
-
-	// The cache owns the client from here on and closes it with itself, and
-	// Shutdown closes the cache.
 	r.responseCache = cache
 
 	r.logger.Info(
@@ -1616,7 +1604,7 @@ func (r *Router) buildMCPManifestStore(ctx context.Context, cfg config.MCPStorag
 }
 
 // buildClients initializes the storage clients for persisted operations and router config.
-func (r *Router) buildClients(ctx context.Context) error {
+func (r *Router) buildClients(ctx context.Context) (err error) {
 	registry := r.providerRegistry
 
 	pClient, err := r.buildPersistedOpsClient(registry)
@@ -1624,10 +1612,15 @@ func (r *Router) buildClients(ctx context.Context) error {
 		return err
 	}
 
-	apqStore, err := r.buildAPQStore(registry)
+	apqStore, err := r.buildAPQStore(ctx, registry)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil && apqStore != nil && r.persistedOperationClient == nil {
+			_ = apqStore.Close()
+		}
+	}()
 
 	pqlStore, err := r.buildManifestStore(ctx, registry)
 	if err != nil {
@@ -1755,22 +1748,23 @@ func (r *Router) buildPersistedOpsClient(registry *ProviderRegistry) (persistedo
 }
 
 // buildAPQStore creates the automatic persisted queries store.
-func (r *Router) buildAPQStore(registry *ProviderRegistry) (apq.Store, error) {
+func (r *Router) buildAPQStore(ctx context.Context, registry *ProviderRegistry) (apq.Store, error) {
 	if !r.automaticPersistedQueriesConfig.Enabled {
 		return nil, nil
 	}
 
 	ttl := time.Duration(r.automaticPersistedQueriesConfig.Cache.TTL) * time.Second
 	if provider, ok := registry.Redis(r.automaticPersistedQueriesConfig.Storage.ProviderID); ok {
-		store, err := apq.NewRedisStore(&apq.RedisOptions{
-			Logger:        r.logger,
-			StorageConfig: &provider,
-			Prefix:        r.automaticPersistedQueriesConfig.Storage.ObjectPrefix,
-			TTL:           ttl,
-		})
+		client, conn, err := r.newRedisClient(ctx, provider, "automatic persisted queries")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to create redis client for automatic persisted queries: %w", err)
 		}
+		store := apq.NewRedisStore(&apq.RedisOptions{
+			Client:     client,
+			Connection: conn,
+			Prefix:     r.automaticPersistedQueriesConfig.Storage.ObjectPrefix,
+			TTL:        ttl,
+		})
 		r.logger.Info(
 			"Use redis as storage provider for automatic persisted operations",
 			zap.String("provider_id", provider.ID),
@@ -1782,6 +1776,43 @@ func (r *Router) buildAPQStore(registry *ProviderRegistry) (apq.Store, error) {
 		int64(r.automaticPersistedQueriesConfig.Cache.Size.Uint64()),
 		ttl,
 	)
+}
+
+// redisFirstAttemptTimeout is how long the start waits for a redis that is not required to start.
+const redisFirstAttemptTimeout = 5 * time.Second
+
+// newRedisClient connects to a redis storage provider. Unless it is required to start, an unreachable
+// redis does not stop the router, and conn keeps connecting in the background. conn is nil otherwise.
+func (r *Router) newRedisClient(ctx context.Context, provider config.RedisStorageProvider, user string) (rd.RDCloser, *rd.Connection, error) {
+	logger := r.logger.With(zap.String("provider_id", provider.ID), zap.String("used_by", user))
+	opts := &rd.RedisCloserOptions{
+		URLs:           provider.URLs,
+		ClusterEnabled: provider.ClusterEnabled,
+		Logger:         logger,
+	}
+	if provider.RequiredToStart {
+		client, err := rd.NewRedisCloser(opts)
+		if err != nil {
+			if client != nil {
+				_ = client.Close()
+			}
+			return nil, nil, err
+		}
+		return client, nil, nil
+	}
+
+	client, conn, err := rd.NewUnconnectedRedisCloser(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, redisFirstAttemptTimeout)
+	defer cancel()
+	select {
+	case <-conn.Connected():
+	case <-waitCtx.Done():
+		logger.Error("Redis is not reachable, starting without it and connecting in the background")
+	}
+	return client, conn, nil
 }
 
 // buildManifestStore sets up the PQL manifest store and its background poller.

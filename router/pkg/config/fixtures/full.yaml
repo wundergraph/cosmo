@@ -573,6 +573,7 @@ storage_providers:
   redis:
     - id: 'my_redis'
       cluster_enabled: false
+      required_to_start: true
       urls:
         - 'test@localhost:8000'
         - 'test2@localhost:8001'

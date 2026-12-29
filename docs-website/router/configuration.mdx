@@ -1405,6 +1405,7 @@ Used for distributed caching like automatic persisted queries.
 | STORAGE_PROVIDER_REDIS_\{n\}_ID              | id              | <Icon icon="square-check" iconType="solid" /> | The ID of the provider to reference in other configurations                                               |               |
 | STORAGE_PROVIDER_REDIS_\{n\}_URLS            | urls            | <Icon icon="square-check" iconType="solid" /> | List of Redis URLs to connect to. If cluster_enabled is true, these are the seeds to discover the cluster. Connection and pool settings go in the URL query string, see [Redis Connection URLs](/router/configuration#redis-connection-urls) |               |
 | STORAGE_PROVIDER_REDIS_\{n\}_CLUSTER_ENABLED | cluster_enabled | <Icon icon="square" />                        | Whether to use the Redis Cluster client                                                                   | false         |
+| STORAGE_PROVIDER_REDIS_\{n\}_REQUIRED_TO_START | required_to_start | <Icon icon="square" />                    | Fail startup while Redis is unreachable. When `false`, the router waits up to 5 seconds per provider, then starts and connects in the background. Until then, automatic persisted queries and the response cache behave as on a miss. A malformed URL fails startup either way. | false         |
 
 #### File System Storage Provider
 

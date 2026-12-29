@@ -60,6 +60,9 @@ Users can supply a list of URLs for their redis storage provider.
 
 URLs can be supplied with redis configuration options embedded in the query string, including connection pool settings. See [Redis Connection URLs](/router/configuration#redis-connection-urls) for the full list.
 </Info>
+
+Redis does not have to be reachable at startup. Until the router connects, a hash it does not know answers `PersistedQueryNotFound`, so the client sends the query along, and the router executes it without storing it in Redis. Set `required_to_start: true` on the storage provider to fail startup instead.
+
 <Note>
 Prior to [router@v0.169.0](https://github.com/wundergraph/cosmo/releases/tag/router%400.168.1), the redis configuration looks like:
 

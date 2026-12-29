@@ -74,6 +74,11 @@
                 "type": "boolean",
                 "description": "Whether to use the Redis Cluster client.",
                 "default": false
+              },
+              "required_to_start": {
+                "type": "boolean",
+                "description": "Whether the router fails to start while Redis is unreachable. When false, the router waits up to 5 seconds, then starts and connects in the background; until then, APQ and the response cache behave as on a miss. A malformed URL fails startup either way.",
+                "default": false
               }
             }
           }

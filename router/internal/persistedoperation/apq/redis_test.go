@@ -7,6 +7,9 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	rd "github.com/wundergraph/cosmo/router/internal/rediscloser"
 )
 
 func TestRedisStore(t *testing.T) {
@@ -32,5 +35,32 @@ func TestRedisStore(t *testing.T) {
 
 		require.True(t, server.Exists(operationHash))
 		require.Equal(t, 5*time.Minute, server.TTL(operationHash))
+	})
+
+	t.Run("does not reach redis until connected", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		addr := server.Addr()
+		require.NoError(t, redis.NewClient(&redis.Options{Addr: addr}).Set(t.Context(), "hash", "query", 0).Err())
+		server.Close()
+
+		client, conn, err := rd.NewUnconnectedRedisCloser(&rd.RedisCloserOptions{Logger: zap.NewNop(), URLs: []string{"redis://" + addr}})
+		require.NoError(t, err)
+		store := NewRedisStore(&RedisOptions{Client: client, Connection: conn, TTL: time.Minute})
+		t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+		body, err := store.Get(t.Context(), "hash")
+		require.NoError(t, err)
+		require.Nil(t, body)
+		require.NoError(t, store.Set(t.Context(), "other", []byte("query")))
+		require.NoError(t, store.Renew(t.Context(), "hash"))
+
+		require.NoError(t, server.Restart())
+		require.Eventually(t, conn.IsConnected, 5*time.Second, 10*time.Millisecond)
+		require.False(t, server.Exists("other"))
+		body, err = store.Get(t.Context(), "hash")
+		require.NoError(t, err)
+		require.Equal(t, []byte("query"), body)
 	})
 }
