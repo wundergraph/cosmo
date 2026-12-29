@@ -62,8 +62,8 @@
   "devDependencies": {
     "@bufbuild/buf": "^1.34.0",
     "@bufbuild/protoc-gen-es": "catalog:",
-    "@commitlint/cli": "19.8.0",
-    "@commitlint/config-conventional": "19.8.0",
+    "@commitlint/cli": "19.8.1",
+    "@commitlint/config-conventional": "19.8.1",
     "@connectrpc/connect-query": "catalog:",
     "@connectrpc/protoc-gen-connect-query": "catalog:",
     "@lerna-lite/cli": "4.11.4",
