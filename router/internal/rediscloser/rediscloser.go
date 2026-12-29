@@ -29,6 +29,28 @@ type RedisCloserOptions struct {
 }
 
 func NewRedisCloser(opts *RedisCloserOptions) (RDCloser, error) {
+	rdb, err := newClient(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	if !opts.ClusterEnabled && isClusterClient(rdb) {
+		opts.Logger.Warn("Detected that redis is running in cluster mode. You may encounter issues as a result")
+	}
+
+	pingCtx := opts.Context
+	if pingCtx == nil {
+		pingCtx = context.Background()
+	}
+	if isFunctioning, err := IsFunctioningClient(pingCtx, rdb); !isFunctioning {
+		return rdb, fmt.Errorf("failed to create a functioning redis client with the provided URLs: %w", err)
+	}
+
+	return rdb, nil
+}
+
+// newClient builds a client from opts without connecting.
+func newClient(opts *RedisCloserOptions) (RDCloser, error) {
 	if len(opts.URLs) == 0 {
 		return nil, fmt.Errorf("no redis URLs provided")
 	}
@@ -72,18 +94,6 @@ func NewRedisCloser(opts *RedisCloserOptions) (RDCloser, error) {
 			urlEncodedOpts.Password = opts.Password
 		}
 		rdb = redis.NewClient(urlEncodedOpts)
-
-		if isClusterClient(rdb) {
-			opts.Logger.Warn("Detected that redis is running in cluster mode. You may encounter issues as a result")
-		}
-	}
-
-	pingCtx := opts.Context
-	if pingCtx == nil {
-		pingCtx = context.Background()
-	}
-	if isFunctioning, err := IsFunctioningClient(pingCtx, rdb); !isFunctioning {
-		return rdb, fmt.Errorf("failed to create a functioning redis client with the provided URLs: %w", err)
 	}
 
 	return rdb, nil

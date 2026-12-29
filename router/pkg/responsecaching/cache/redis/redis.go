@@ -60,11 +60,16 @@ func NewRedisCache(ctx context.Context, client redis.UniversalClient, prefix str
 		return nil, fmt.Errorf("unable to connect to redis: %w", err)
 	}
 
+	return NewUncheckedRedisCache(client, prefix), nil
+}
+
+// NewUncheckedRedisCache is NewRedisCache without checking that redis answers.
+func NewUncheckedRedisCache(client redis.UniversalClient, prefix string) *RedisCache {
 	return &RedisCache{
 		client: client,
 		prefix: prefix,
 		now:    time.Now,
-	}, nil
+	}
 }
 
 // GetMany implements caching.GetMany.

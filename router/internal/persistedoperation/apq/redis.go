@@ -7,61 +7,79 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	rd "github.com/wundergraph/cosmo/router/internal/rediscloser"
-	"github.com/wundergraph/cosmo/router/pkg/config"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 type RedisOptions struct {
-	Logger        *zap.Logger
-	StorageConfig *config.RedisStorageProvider
-	Prefix        string
-	TTL           time.Duration
+	Client rd.RDCloser
+	// Connection, when set, makes the store a miss until redis answers. Close stops it.
+	Connection *rd.Connection
+	Prefix     string
+	TTL        time.Duration
+	Logger     *zap.Logger
 }
 
 type redisStore struct {
 	client rd.RDCloser
+	conn   *rd.Connection
 	prefix string
 	ttl    time.Duration
+	logger *zap.Logger
 }
 
-func NewRedisStore(opts *RedisOptions) (*redisStore, error) {
-	if opts.StorageConfig == nil {
-		return nil, errors.New("storage config is nil")
+func NewRedisStore(opts *RedisOptions) *redisStore {
+	logger := zap.NewNop()
+	if opts.Logger != nil {
+		logger = opts.Logger.WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
+			return zapcore.NewSamplerWithOptions(core, time.Second, 1, 0)
+		}))
 	}
-
-	rdb, err := rd.NewRedisCloser(&rd.RedisCloserOptions{
-		Logger:         opts.Logger,
-		URLs:           opts.StorageConfig.URLs,
-		ClusterEnabled: opts.StorageConfig.ClusterEnabled,
-	})
-
-	store := &redisStore{
-		client: rdb,
+	return &redisStore{
+		client: opts.Client,
+		conn:   opts.Connection,
 		prefix: opts.Prefix,
 		ttl:    opts.TTL,
+		logger: logger,
 	}
+}
 
-	return store, err
+// degrade turns a redis failure into a miss: the client sends the query again
+// instead of the request failing while redis is down.
+func (r *redisStore) degrade(err error) error {
+	if err != nil && r.logger != nil {
+		r.logger.Warn("Automatic persisted queries degraded, redis is not reachable", zap.Error(err))
+	}
+	return nil
+}
+
+func (r *redisStore) isConnected() bool {
+	return r.conn == nil || r.conn.IsConnected()
 }
 
 func (r *redisStore) Get(ctx context.Context, operationHash string) ([]byte, error) {
-	cmd := r.client.Get(ctx, r.prefix+operationHash)
-	if errors.Is(cmd.Err(), redis.Nil) {
+	if !r.isConnected() {
 		return nil, nil
 	}
-	return cmd.Bytes()
+	body, err := r.client.Get(ctx, r.prefix+operationHash).Bytes()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, r.degrade(err)
+	}
+	return body, nil
 }
 
 func (r *redisStore) Set(ctx context.Context, operationHash string, operationBody []byte) error {
-	status := r.client.Set(ctx, r.prefix+operationHash, operationBody, r.ttl)
-	return status.Err()
+	if !r.isConnected() {
+		return nil
+	}
+	return r.degrade(r.client.Set(ctx, r.prefix+operationHash, operationBody, r.ttl).Err())
 }
 
 func (r *redisStore) Renew(ctx context.Context, operationHash string) error {
-	if r.ttl <= 0 {
+	if r.ttl <= 0 || !r.isConnected() {
 		return nil
 	}
-	return r.client.Expire(ctx, r.prefix+operationHash, r.ttl).Err()
+	return r.degrade(r.client.Expire(ctx, r.prefix+operationHash, r.ttl).Err())
 }
 
 func (r *redisStore) IsDistributed() bool {
@@ -69,9 +87,12 @@ func (r *redisStore) IsDistributed() bool {
 }
 
 func (r *redisStore) Close() error {
+	var err error
 	if r.client != nil {
-		return r.client.Close()
+		err = r.client.Close()
 	}
-
-	return nil
+	if r.conn != nil {
+		r.conn.Stop()
+	}
+	return err
 }

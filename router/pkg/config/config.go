@@ -1400,9 +1400,10 @@ type FileSystemStorageProvider struct {
 }
 
 type RedisStorageProvider struct {
-	ID             string   `yaml:"id,omitempty" env:"ID"`
-	URLs           []string `yaml:"urls,omitempty" env:"URLS"`
-	ClusterEnabled bool     `yaml:"cluster_enabled,omitempty" env:"CLUSTER_ENABLED" envDefault:"false"`
+	ID              string   `yaml:"id,omitempty" env:"ID"`
+	URLs            []string `yaml:"urls,omitempty" env:"URLS"`
+	ClusterEnabled  bool     `yaml:"cluster_enabled,omitempty" env:"CLUSTER_ENABLED" envDefault:"false"`
+	RequiredToStart bool     `yaml:"required_to_start,omitempty" env:"REQUIRED_TO_START" envDefault:"false"`
 }
 
 type PersistedOperationsCDNProvider struct {
