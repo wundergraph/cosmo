@@ -20,6 +20,10 @@ const (
 	natsRequest = "request"
 	natsPublish = "publish"
 	natsReceive = "receive"
+
+	// Core NATS delivers messages to channel subscriptions non-blockingly.
+	// Buffering the channel helps absorb bursts while the consumer processes messages.
+	coreNatsChannelBufferSize = 1024
 )
 
 // Adapter defines the methods that a NATS adapter should implement
@@ -179,7 +183,7 @@ func (p *ProviderAdapter) Subscribe(ctx context.Context, cfg datasource.Subscrip
 		return nil
 	}
 
-	msgChan := make(chan *nats.Msg)
+	msgChan := make(chan *nats.Msg, coreNatsChannelBufferSize)
 	subscriptions := make([]*nats.Subscription, len(subConf.Subjects))
 	for i, subject := range subConf.Subjects {
 		subscription, err := p.client.ChanSubscribe(subject, msgChan)
