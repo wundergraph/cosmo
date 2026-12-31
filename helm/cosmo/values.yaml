@@ -268,7 +268,7 @@ controlplane:
       # -- The port where metrics are exposed. Default is port 8088.
       port: 8088
       # -- The HTTP path where metrics are exposed. Default is "/metrics".
-      path: "/metrics"
+      path: '/metrics'
       # Use this section to disable/enable pod monitoring over [GCP managed collection](https://cloud.google.com/stackdriver/docs/managed-prometheus/setup-managed#config-mgd-collection).
       gcpMonitoring:
         # -- Enables gcp support . Default is false.
@@ -312,7 +312,7 @@ router:
     # -- The port where metrics are exposed. Default is port 8088.
     port: 8088
     # -- The HTTP path where metrics are exposed. Default is "/metrics".
-    path: "/metrics"
+    path: '/metrics'
 
 # Cosmo Open Telemetry Collector. For more options, please refer to the CHART.md
 otelcollector:
@@ -359,7 +359,7 @@ graphqlmetrics:
       # -- The port where metrics are exposed. Default is port 8088.
       port: 8088
       # -- The HTTP path where metrics are exposed. Default is "/metrics".
-      path: "/metrics"
+      path: '/metrics'
       # Use this section to disable/enable pod monitoring over [GCP managed collection](https://cloud.google.com/stackdriver/docs/managed-prometheus/setup-managed#config-mgd-collection).
       gcpMonitoring:
         # -- Enables gcp support . Default is false.
@@ -398,7 +398,7 @@ keycloak:
     # -- Support for k14s.io. This annotation will wait for the postgresql deployments to be ready before deploying.
     kapp.k14s.io/change-rule.postgresql: 'upsert after upserting cosmo.apps.postgresql.wundergraph.com/deployment'
   cache:
-    stack: custom  # Disables automatic cache configuration.
+    stack: custom # Disables automatic cache configuration.
   health:
     enabled: true
   metrics:
@@ -411,7 +411,7 @@ keycloak:
     username: postgres
     password: changeme
   http:
-    relativePath: "/"
+    relativePath: '/'
   # NOTE: The following 3 values are expected by the subchart to be STRINGs, not arrays, which is why the multiline string escape (`|`) is here.
   extraVolumes: |
     - name: realm-config-volume
@@ -438,8 +438,8 @@ keycloak:
   secrets:
     bootstrap:
       stringData:
-        adminUser: "{{ .Values.global.keycloak.adminUser }}"
-        adminPassword: "{{ .Values.global.keycloak.adminPassword }}"
+        adminUser: '{{ .Values.global.keycloak.adminUser }}'
+        adminPassword: '{{ .Values.global.keycloak.adminPassword }}'
 
 # ClickHouse for the Cosmo Controlplane & Collectors
 # https://artifacthub.io/packages/helm/bitnami/clickhouse
@@ -447,6 +447,8 @@ clickhouse:
   image:
     registry: docker.io
     repository: bitnamilegacy/clickhouse
+    # The analytics migrations use refreshable materialized views, which need ClickHouse 24.10 or newer.
+    tag: 24.12.4-debian-12-r0
   shards: 1
   # 1 replica for development
   replicaCount: 1
@@ -455,11 +457,11 @@ clickhouse:
     enabled: false
   resources:
     limits:
-      cpu: "1"
-      memory: "2Gi"
+      cpu: '1'
+      memory: '2Gi'
     requests:
-      cpu: "1"
-      memory: "2Gi"
+      cpu: '1'
+      memory: '2Gi'
   persistence:
     # 2Gi for development
     size: 2Gi
@@ -518,7 +520,7 @@ minio:
   image:
     registry: docker.io
     repository: bitnamilegacy/minio
-    tag: "2025.7.23-debian-12-r5"
+    tag: '2025.7.23-debian-12-r5'
   persistence:
     size: 1Gi
     annotations:
