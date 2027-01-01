@@ -169,11 +169,23 @@ export interface InspectorOperationResult {
   isSafeOverride: boolean;
 }
 
+interface OperationUsageRow {
+  operationHash: string;
+  operationName: string;
+  operationType: string;
+  lastSeen: number;
+  firstSeen: number;
+}
+
 @traced
 export class SchemaUsageTrafficInspector {
   // Shared across all inspect() calls on this instance. Callers may inspect several compositions concurrently
   // with the same inspector, so a per-call limiter would multiply the number of in-flight ClickHouse queries.
   private readonly limit = pLimit(5);
+
+  // Different changes can need the same query, e.g. every added or removed value of an enum only filters on the enum
+  // itself. Each distinct query runs once per instance, so create a new inspector for every check.
+  private readonly operationUsageByQuery = new Map<string, Promise<OperationUsageRow[]>>();
 
   constructor(private client: ClickHouseClient) {}
 
@@ -188,114 +200,106 @@ export class SchemaUsageTrafficInspector {
   ): Promise<Map<string, InspectorOperationResult[]>> {
     const results: Map<string, InspectorOperationResult[]> = new Map();
 
-    const tasks = changes.map((change) =>
-      this.limit(async () => {
-        try {
-          const where: string[] = [];
-          const params: Record<string, string | number | boolean> = {
-            daysToConsider: filter.daysToConsider,
-            federatedGraphId: filter.federatedGraphId,
-            organizationId: filter.organizationId,
-          };
-          if (filter.subgraphId) {
-            params.subgraphId = filter.subgraphId;
-          }
-
-          // Used for arguments usage check
-          if (change.path) {
-            // Escape single quotes in path segments and build the array
-            const escapedPath = change.path
-              .map((seg) => {
-                const escaped = seg.replace(/'/g, "''");
-                return `'${escaped}'`;
-              })
-              .join(',');
-
-            where.push(`hasAll(Path, [${escapedPath}])`);
-            where.push(`Path = [${escapedPath}]`);
-          }
-          if (change.namedType) {
-            params.namedType = change.namedType;
-            where.push(`NamedType = {namedType:String}`);
-          }
-          if (change.typeName) {
-            params.typeName = change.typeName;
-            where.push(`hasAny(TypeNames, [{typeName:String}])`);
-          }
-
-          // fieldName can be empty if a type was removed
-          if (change.fieldName) {
-            params.fieldName = change.fieldName;
-            where.push(`FieldName = {fieldName:String}`);
-          }
-
-          if (change.isInput) {
-            where.push(`IsInput = true`);
-          } else if (change.isArgument) {
-            where.push(`IsArgument = true`);
-          }
-
-          if (change.isNull !== undefined) {
-            where.push(`IsNull = ${change.isNull}`);
-          }
-          where.push(`IsIndirectFieldUsage = false`);
-
-          const subgraphFilter = filter.subgraphId ? `hasAny(SubgraphIDs, [{subgraphId:String}]) AND` : '';
-          const query = `
-            SELECT OperationHash as operationHash,
-                   last_value(OperationType) as operationType,
-                   last_value(OperationName) as operationName,
-                   min(toUnixTimestamp(Timestamp)) as firstSeen,
-                   max(toUnixTimestamp(Timestamp)) as lastSeen
-            FROM ${this.client.database}.gql_metrics_schema_usage_lite_1d_90d
-            WHERE
-              -- Filter first on date and customer to reduce the amount of data
-              Timestamp >= toStartOfDay(now()) - interval {daysToConsider:UInt32} day AND
-              FederatedGraphID = {federatedGraphId:String} AND
-              ${subgraphFilter}
-              OrganizationID = {organizationId:String} AND
-              ${where.join(' AND ')}
-            GROUP BY OperationHash
-            -- Stop on the server once the HTTP client has given up (see the client timeout), instead of
-            -- keeping the CPU busy and slowing down the queries that follow.
-            SETTINGS max_execution_time = ${QUERY_MAX_EXECUTION_TIME_SECONDS}, timeout_before_checking_execution_speed = 0
-          `;
-
-          const res: {
-            operationHash: string;
-            operationName: string;
-            operationType: string;
-            lastSeen: number;
-            firstSeen: number;
-          }[] = await this.client.queryPromise(query, params);
-
-          if (Array.isArray(res)) {
-            return res.map((r) => ({
-              schemaChangeId: change.schemaChangeId,
-              hash: r.operationHash,
-              name: r.operationName,
-              type: r.operationType,
-              lastSeenAt: new Date(r.lastSeen * 1000),
-              firstSeenAt: new Date(r.firstSeen * 1000),
-              isSafeOverride: false,
-            }));
-          }
-
-          return [];
-        } catch (err: any) {
-          const changeContext = {
-            schemaChangeId: change.schemaChangeId,
-            typeName: change.typeName,
-            fieldName: change.fieldName,
-            path: change.path,
-            namedType: change.namedType,
-          };
-          throw new Error(`Schema usage query failed for change ${change.schemaChangeId}: ${err.message}`, {
-            cause: { originalError: err, changeContext },
-          });
+    const tasks = changes.map(async (change) => {
+      try {
+        const where: string[] = [];
+        const params: Record<string, string | number | boolean> = {
+          daysToConsider: filter.daysToConsider,
+          federatedGraphId: filter.federatedGraphId,
+          organizationId: filter.organizationId,
+        };
+        if (filter.subgraphId) {
+          params.subgraphId = filter.subgraphId;
         }
-      }),
-    );
+
+        // Used for arguments usage check
+        if (change.path) {
+          // Escape single quotes in path segments and build the array
+          const escapedPath = change.path
+            .map((seg) => {
+              const escaped = seg.replace(/'/g, "''");
+              return `'${escaped}'`;
+            })
+            .join(',');
+
+          where.push(`hasAll(Path, [${escapedPath}])`);
+          where.push(`Path = [${escapedPath}]`);
+        }
+        if (change.namedType) {
+          params.namedType = change.namedType;
+          where.push(`NamedType = {namedType:String}`);
+        }
+        if (change.typeName) {
+          params.typeName = change.typeName;
+          where.push(`hasAny(TypeNames, [{typeName:String}])`);
+        }
+
+        // fieldName can be empty if a type was removed
+        if (change.fieldName) {
+          params.fieldName = change.fieldName;
+          where.push(`FieldName = {fieldName:String}`);
+        }
+
+        if (change.isInput) {
+          where.push(`IsInput = true`);
+        } else if (change.isArgument) {
+          where.push(`IsArgument = true`);
+        }
+
+        if (change.isNull !== undefined) {
+          where.push(`IsNull = ${change.isNull}`);
+        }
+        where.push(`IsIndirectFieldUsage = false`);
+
+        const subgraphFilter = filter.subgraphId ? `hasAny(SubgraphIDs, [{subgraphId:String}]) AND` : '';
+        const query = `
+          SELECT OperationHash as operationHash,
+                 last_value(OperationType) as operationType,
+                 last_value(OperationName) as operationName,
+                 min(toUnixTimestamp(Timestamp)) as firstSeen,
+                 max(toUnixTimestamp(Timestamp)) as lastSeen
+          FROM ${this.client.database}.gql_metrics_schema_usage_lite_1d_90d
+          WHERE
+            -- Filter first on date and customer to reduce the amount of data
+            Timestamp >= toStartOfDay(now()) - interval {daysToConsider:UInt32} day AND
+            FederatedGraphID = {federatedGraphId:String} AND
+            ${subgraphFilter}
+            OrganizationID = {organizationId:String} AND
+            ${where.join(' AND ')}
+          GROUP BY OperationHash
+          -- Stop on the server once the HTTP client has given up (see the client timeout), instead of
+          -- keeping the CPU busy and slowing down the queries that follow.
+          SETTINGS max_execution_time = ${QUERY_MAX_EXECUTION_TIME_SECONDS}, timeout_before_checking_execution_speed = 0
+        `;
+
+        const res = await this.queryOperationUsage(query, params);
+
+        if (Array.isArray(res)) {
+          return res.map((r) => ({
+            schemaChangeId: change.schemaChangeId,
+            hash: r.operationHash,
+            name: r.operationName,
+            type: r.operationType,
+            lastSeenAt: new Date(r.lastSeen * 1000),
+            firstSeenAt: new Date(r.firstSeen * 1000),
+            isSafeOverride: false,
+          }));
+        }
+
+        return [];
+      } catch (err: any) {
+        const changeContext = {
+          schemaChangeId: change.schemaChangeId,
+          typeName: change.typeName,
+          fieldName: change.fieldName,
+          path: change.path,
+          namedType: change.namedType,
+        };
+        throw new Error(`Schema usage query failed for change ${change.schemaChangeId}: ${err.message}`, {
+          cause: { originalError: err, changeContext },
+        });
+      }
+    });
 
     const taskResults = await Promise.all(tasks);
 
@@ -312,6 +316,31 @@ export class SchemaUsageTrafficInspector {
     }
 
     return results;
+  }
+
+  private queryOperationUsage(
+    query: string,
+    params: Record<string, string | number | boolean>,
+  ): Promise<OperationUsageRow[]> {
+    const key = JSON.stringify([query, params]);
+
+    const existing = this.operationUsageByQuery.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const operationUsage = this.limit(async () => {
+      try {
+        return await this.client.queryPromise<OperationUsageRow>(query, params);
+      } catch (err) {
+        // Don't fail later compositions because of an earlier error
+        this.operationUsageByQuery.delete(key);
+        throw err;
+      }
+    });
+    this.operationUsageByQuery.set(key, operationUsage);
+
+    return operationUsage;
   }
 
   /**

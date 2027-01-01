@@ -1,7 +1,13 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { buildSchema, GraphQLSchema } from 'graphql';
+import { ClickHouseClient } from '../clickhouse/index.js';
 import { getSchemaDiff } from '../composition/schemaCheck.js';
-import { InspectorSchemaChange, toInspectorChange } from './SchemaUsageTrafficInspector.js';
+import {
+  InspectorFilter,
+  InspectorSchemaChange,
+  SchemaUsageTrafficInspector,
+  toInspectorChange,
+} from './SchemaUsageTrafficInspector.js';
 
 describe('Schema Change converter', (ctx) => {
   describe('Arguments', (ctx) => {
@@ -492,3 +498,106 @@ async function getBreakingChanges(a: GraphQLSchema, b: GraphQLSchema): Promise<I
 
   return groups;
 }
+
+describe('Schema usage traffic inspector', () => {
+  const filter: InspectorFilter = {
+    federatedGraphId: 'federated-graph',
+    organizationId: 'organization',
+    daysToConsider: 7,
+    subgraphId: 'subgraph',
+  };
+
+  const operationUsage = [
+    { operationHash: 'hash', operationName: 'Employees', operationType: 'query', firstSeen: 100, lastSeen: 200 },
+  ];
+
+  function createInspector(queryPromise = vi.fn().mockResolvedValue(operationUsage)) {
+    const client = { database: 'cosmo', queryPromise } as unknown as ClickHouseClient;
+    return { inspector: new SchemaUsageTrafficInspector(client), queryPromise };
+  }
+
+  test('Two changed values of the same enum run one query and each change gets its own operations', async () => {
+    const { inspector, queryPromise } = createInspector();
+
+    const results = await inspector.inspect(
+      [
+        { schemaChangeId: '1', namedType: 'Department' },
+        { schemaChangeId: '2', namedType: 'Department' },
+      ],
+      filter,
+    );
+
+    expect(queryPromise).toHaveBeenCalledTimes(1);
+
+    const operation = {
+      hash: 'hash',
+      name: 'Employees',
+      type: 'query',
+      firstSeenAt: new Date(100_000),
+      lastSeenAt: new Date(200_000),
+      isSafeOverride: false,
+    };
+    expect(results).toEqual(
+      new Map([
+        ['1', [{ schemaChangeId: '1', ...operation }]],
+        ['2', [{ schemaChangeId: '2', ...operation }]],
+      ]),
+    );
+
+    // Overrides are applied per change, so the changes must not share the same operation object
+    expect(results.get('1')![0]).not.toBe(results.get('2')![0]);
+  });
+
+  test('Changes to two different enums run two queries', async () => {
+    const { inspector, queryPromise } = createInspector();
+
+    await inspector.inspect(
+      [
+        { schemaChangeId: '1', namedType: 'Department' },
+        { schemaChangeId: '2', namedType: 'Mood' },
+      ],
+      filter,
+    );
+
+    expect(queryPromise).toHaveBeenCalledTimes(2);
+  });
+
+  test('Concurrent inspections of the same change with the same filter run one query', async () => {
+    const { inspector, queryPromise } = createInspector();
+    const changes = [{ schemaChangeId: '1', namedType: 'Department' }];
+
+    const [first, second] = await Promise.all([inspector.inspect(changes, filter), inspector.inspect(changes, filter)]);
+
+    expect(queryPromise).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+  });
+
+  test.each<[string, Partial<InspectorFilter>]>([
+    ['federated graph', { federatedGraphId: 'other-federated-graph' }],
+    ['subgraph', { subgraphId: 'other-subgraph' }],
+    ['missing subgraph', { subgraphId: undefined }],
+    ['number of days', { daysToConsider: 30 }],
+  ])('The same change with a different %s runs a second query', async (_, otherFilter) => {
+    const { inspector, queryPromise } = createInspector();
+    const changes = [{ schemaChangeId: '1', namedType: 'Department' }];
+
+    await inspector.inspect(changes, filter);
+    await inspector.inspect(changes, { ...filter, ...otherFilter });
+
+    expect(queryPromise).toHaveBeenCalledTimes(2);
+  });
+
+  test('A failed query rejects the inspection and runs again on the next inspection', async () => {
+    const { inspector, queryPromise } = createInspector(
+      vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(operationUsage),
+    );
+    const changes = [{ schemaChangeId: '1', namedType: 'Department' }];
+
+    await expect(inspector.inspect(changes, filter)).rejects.toThrow('Schema usage query failed for change 1: timeout');
+
+    const results = await inspector.inspect(changes, filter);
+
+    expect(queryPromise).toHaveBeenCalledTimes(2);
+    expect(results.get('1')).toHaveLength(1);
+  });
+});
