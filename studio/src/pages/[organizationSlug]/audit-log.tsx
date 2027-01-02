@@ -1,5 +1,4 @@
-import { useApplyParams } from '@/components/analytics/use-apply-params';
-import { useDateRangeQueryState } from '@/components/analytics/useAnalyticsQueryState';
+import { AuditLogFilters } from '@/components/audit-log-filters';
 import { AuditLogStreamDialog } from '@/components/audit-log-stream-dialog';
 import { AuditLogTable, Empty } from '@/components/audit-log-table';
 import { DatePickerWithRange, DateRangePickerChangeHandler } from '@/components/date-picker-with-range';
@@ -9,35 +8,22 @@ import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/loader';
 import { Pagination } from '@/components/ui/pagination';
 import { Toolbar } from '@/components/ui/toolbar';
+import { useAuditLogs } from '@/hooks/use-audit-logs';
 import { useFeatureLimit } from '@/hooks/use-feature-limit';
-import { useUser } from '@/hooks/use-user';
 import { useCheckUserAccess } from '@/hooks/use-check-user-access';
-import { createDateRange } from '@/lib/insights-helpers';
+import { auditLogDates, auditLogParams } from '@/lib/audit-log';
+import { getHubUrl } from '@/lib/hub';
 import { NextPageWithLayout } from '@/lib/page';
-import { useQuery } from '@connectrpc/connect-query';
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
-import { getAuditLogs } from '@wundergraph/cosmo-connect/dist/platform/v1/platform-PlatformService_connectquery';
 import { formatISO } from 'date-fns';
+import { useQueryStates } from 'nuqs';
 import { usePaginationParams } from '@/hooks/use-pagination-params';
 
 const AuditLogPage: NextPageWithLayout = () => {
-  const { pageNumber, pageSize: limit, offset } = usePaginationParams();
-
-  const {
-    dateRange: { start, end },
-    range,
-  } = useDateRangeQueryState();
-
-  const startDate = range ? createDateRange(range).start : start;
-  const endDate = range ? createDateRange(range).end : end;
-
-  const { data, isLoading, error, refetch } = useQuery(getAuditLogs, {
-    limit,
-    offset,
-    startDate: formatISO(startDate),
-    endDate: formatISO(endDate),
-  });
+  const { pageNumber, pageSize: limit } = usePaginationParams();
+  const [{ person, agent }, setParams] = useQueryStates(auditLogParams);
+  const { data, isLoading, error, refetch } = useAuditLogs();
 
   if (isLoading) return <Loader fullscreen />;
 
@@ -56,6 +42,16 @@ const AuditLogPage: NextPageWithLayout = () => {
     );
   }
 
+  if (!data?.logs.length && (person || agent)) {
+    return (
+      <EmptyState
+        title="No audit logs match these filters"
+        description="Choose other dates, another person or another agent."
+        actions={<Button onClick={() => setParams({ person: null, agent: null, page: null })}>Clear filters</Button>}
+      />
+    );
+  }
+
   if (!data?.logs.length) return <Empty unauthorized={false} />;
 
   const noOfPages = Math.ceil(data.count / limit);
@@ -69,28 +65,17 @@ const AuditLogPage: NextPageWithLayout = () => {
 };
 
 const AuditLogToolbar = () => {
-  const applyParams = useApplyParams();
-
-  const {
-    dateRange: { start: startDate, end: endDate },
-    range,
-  } = useDateRangeQueryState();
+  const [params, setParams] = useQueryStates(auditLogParams);
+  const { start, end, range } = auditLogDates(params);
 
   const onDateRangeChange: DateRangePickerChangeHandler = ({ dateRange, range }) => {
     if (range) {
-      applyParams({
-        range: range.toString(),
-        dateRange: null,
-      });
+      setParams({ range, dateRange: null, page: null });
     } else if (dateRange) {
-      const stringifiedDateRange = JSON.stringify({
-        start: formatISO(dateRange.start),
-        end: formatISO(dateRange.end ?? dateRange.start),
-      });
-
-      applyParams({
+      setParams({
         range: null,
-        dateRange: stringifiedDateRange,
+        dateRange: { start: formatISO(dateRange.start), end: formatISO(dateRange.end ?? dateRange.start) },
+        page: null,
       });
     }
   };
@@ -103,10 +88,11 @@ const AuditLogToolbar = () => {
     <Toolbar>
       <DatePickerWithRange
         range={range}
-        dateRange={{ start: startDate, end: endDate }}
+        dateRange={{ start, end }}
         onChange={onDateRangeChange}
         calendarDaysLimit={auditLogRetention}
       />
+      {getHubUrl() && <AuditLogFilters />}
       {isAdmin && (
         <div className="ml-auto">
           <AuditLogStreamDialog />

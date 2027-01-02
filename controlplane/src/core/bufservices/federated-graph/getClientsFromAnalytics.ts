@@ -49,6 +49,30 @@ export function getClientsFromAnalytics(
       throw new UnauthorizedError();
     }
 
+    req.limit = req.limit ?? 100;
+    req.offset = req.offset ?? 0;
+    // Validate limit is within reasonable bounds
+    if (req.limit < 1 || req.limit > 1000) {
+      return {
+        response: {
+          code: EnumStatusCode.ERR,
+          details: 'Limit must be between 1 and 1000',
+        },
+        clients: [],
+      };
+    }
+
+    // Validate offset
+    if (req.offset < 0) {
+      return {
+        response: {
+          code: EnumStatusCode.ERR,
+          details: 'Offset must be >= 0',
+        },
+        clients: [],
+      };
+    }
+
     const analyticsRetention = await orgRepo.getEffectiveFeature({
       organizationId: authContext.organizationId,
       featureId: 'analytics-retention',
@@ -77,6 +101,8 @@ export function getClientsFromAnalytics(
       graphId: federatedGraph.id,
       organizationId: authContext.organizationId,
       filters: [],
+      limit: req.limit,
+      offset: req.offset,
     });
 
     return {

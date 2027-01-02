@@ -47,6 +47,8 @@ import { CheckSubgraph, Composer } from '../composition/composer.js';
 import { DeserializedComposedGraph } from '../composition/composeGraphs.pool.js';
 import { buildSchema } from '../composition/composition.js';
 import { changesNeedClientSchemaDiff, getDiffBetweenGraphs, SchemaDiff } from '../composition/schemaCheck.js';
+import { hideUnreadableGraphs, type ResultsOfGraphs } from '../services/HiddenGraphsOfCheck.js';
+import type { RBACEvaluator } from '../services/RBACEvaluator.js';
 import {
   collectOperationUsageStats,
   InspectorOperationResult,
@@ -778,6 +780,7 @@ export class SchemaCheckRepository {
     skipProposalMatchCheck,
     webhookService,
     webhookProxyUrl,
+    reader,
   }: {
     actorId: string;
     blobStorage: BlobStorage;
@@ -801,16 +804,18 @@ export class SchemaCheckRepository {
     skipProposalMatchCheck: boolean;
     webhookService: OrganizationWebhookService;
     webhookProxyUrl?: string;
+    // Results of graphs that the reader may not read are returned without their name and details.
+    reader?: RBACEvaluator;
   }) {
     const breakingChanges: SchemaChange[] = [];
     const nonBreakingChanges: SchemaChange[] = [];
     const lintWarnings: LintIssue[] = [];
     const lintErrors: LintIssue[] = [];
-    const graphPruneWarnings: GraphPruningIssue[] = [];
-    const graphPruneErrors: GraphPruningIssue[] = [];
-    const inspectedOperations: InspectorOperationResult[] = [];
-    const compositionErrors: PlainMessage<CompositionError>[] = [];
-    const compositionWarnings: PlainMessage<CompositionWarning>[] = [];
+    const graphPruneWarnings: ResultsOfGraphs['graphPruneWarnings'] = [];
+    const graphPruneErrors: ResultsOfGraphs['graphPruneErrors'] = [];
+    const operationsByGraphId: ResultsOfGraphs['operationsByGraphId'] = new Map();
+    const compositionErrors: ResultsOfGraphs['compositionErrors'] = [];
+    const compositionWarnings: ResultsOfGraphs['compositionWarnings'] = [];
 
     type ExtendedCheckSubgraph = CheckSubgraph & {
       lintIssues: SchemaLintIssues;
@@ -1171,20 +1176,22 @@ export class SchemaCheckRepository {
         ),
       );
       graphPruneErrors.push(
-        ...graphPruningIssues.errors.map((e) =>
-          create(GraphPruningIssueSchema, {
+        ...graphPruningIssues.errors.map((e) => ({
+          ...create(GraphPruningIssueSchema, {
             ...e,
             subgraphName,
           }),
-        ),
+          federatedGraphId: e.federatedGraphId,
+        })),
       );
       graphPruneWarnings.push(
-        ...graphPruningIssues.warnings.map((w) =>
-          create(GraphPruningIssueSchema, {
+        ...graphPruningIssues.warnings.map((w) => ({
+          ...create(GraphPruningIssueSchema, {
             ...w,
             subgraphName,
           }),
-        ),
+          federatedGraphId: w.federatedGraphId,
+        })),
       );
 
       checkSubgraphs.set(subgraphName, {
@@ -1307,14 +1314,17 @@ export class SchemaCheckRepository {
       }
     }
 
-    const composedSchemaBreakingChanges: Array<SchemaDiff & { federatedGraphName: string; featureFlag: string }> = [];
+    const composedSchemaBreakingChanges: ResultsOfGraphs['composedSchemaBreakingChanges'] = [];
     const routerCompatibilityVersion = getFederatedGraphRouterCompatibilityVersion(federatedGraphs);
 
     for (const composition of composedGraphs) {
       const compositionFeatureFlagName = composition.featureFlagName ?? '';
+      const operationsOfGraph = operationsByGraphId.get(composition.id) ?? [];
+      operationsByGraphId.set(composition.id, operationsOfGraph);
       for (const error of composition.errors) {
         compositionErrors.push({
           message: error.message,
+          federatedGraphId: composition.id,
           federatedGraphName: composition.name,
           namespace: composition.namespace,
           featureFlag: compositionFeatureFlagName,
@@ -1324,6 +1334,7 @@ export class SchemaCheckRepository {
       for (const warning of composition.warnings) {
         compositionWarnings.push({
           message: warning.message,
+          federatedGraphId: composition.id,
           federatedGraphName: composition.name,
           namespace: composition.namespace,
           featureFlag: compositionFeatureFlagName,
@@ -1378,6 +1389,7 @@ export class SchemaCheckRepository {
               for (const change of uniqueFedGraphBreakingChanges) {
                 composedSchemaBreakingChanges.push({
                   ...change,
+                  federatedGraphId: composition.id,
                   federatedGraphName: composition.name,
                   featureFlag: compositionFeatureFlagName,
                 });
@@ -1417,7 +1429,7 @@ export class SchemaCheckRepository {
 
           // Collect inspected operations for later aggregation
           for (const resultElement of fedOverrideCheck.result.values()) {
-            inspectedOperations.push(...resultElement);
+            operationsOfGraph.push(...resultElement);
           }
         }
       }
@@ -1459,7 +1471,7 @@ export class SchemaCheckRepository {
 
         // Collect all inspected operations for later aggregation
         for (const resultElement of overrideCheck.result.values()) {
-          inspectedOperations.push(...resultElement);
+          operationsOfGraph.push(...resultElement);
         }
       }
     }
@@ -1486,7 +1498,7 @@ export class SchemaCheckRepository {
       })),
       affectedGraphs: federatedGraphs,
       composedGraphs,
-      inspectedOperations,
+      inspectedOperations: [...operationsByGraphId.values()].flat(),
     });
 
     if (sceResult?.lintIssuesBySubgraph) {
@@ -1594,24 +1606,45 @@ export class SchemaCheckRepository {
       isLinkedPruningCheckFailed = isLinkedPruningCheckFailed || targetCheckResult.graphPruneErrors.length > 0;
     }
 
+    const resultsOfGraphs = {
+      compositionErrors,
+      compositionWarnings,
+      composedSchemaBreakingChanges,
+      graphPruneErrors,
+      graphPruneWarnings,
+    };
+    const shown = reader
+      ? hideUnreadableGraphs(
+          reader,
+          [
+            ...federatedGraphs,
+            ...composedGraphs.map(({ id, targetID, namespaceId }) => ({ id, targetId: targetID, namespaceId })),
+          ],
+          { ...resultsOfGraphs, operationsByGraphId },
+        )
+      : {
+          ...resultsOfGraphs,
+          operationUsageStats: collectOperationUsageStats([...operationsByGraphId.values()].flat()),
+        };
+
     return {
       response: {
         code: EnumStatusCode.OK,
       },
       breakingChanges,
       nonBreakingChanges,
-      composedSchemaBreakingChanges,
-      compositionErrors,
       checkId: schemaCheckID,
       lintWarnings,
       lintErrors,
-      graphPruneWarnings,
-      graphPruneErrors,
-      compositionWarnings,
-      operationUsageStats: collectOperationUsageStats(inspectedOperations),
       proposalMatchMessage: proposalMatchMessage || undefined,
       isLinkedTrafficCheckFailed,
       isLinkedPruningCheckFailed,
+      compositionErrors: shown.compositionErrors,
+      compositionWarnings: shown.compositionWarnings,
+      composedSchemaBreakingChanges: shown.composedSchemaBreakingChanges,
+      graphPruneErrors: shown.graphPruneErrors,
+      graphPruneWarnings: shown.graphPruneWarnings,
+      operationUsageStats: shown.operationUsageStats,
     };
   }
 

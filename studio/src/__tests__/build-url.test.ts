@@ -1,6 +1,6 @@
 import { buildUrl } from '../lib/build-url';
 
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 test('that absolute template is rendered correctly', () => {
   const url = buildUrl('https://example.com/:slug', { slug: 'test' });
@@ -92,4 +92,20 @@ test('that query parameters are added in the same order as they appear', () => {
 test('that query parameters are encoded', () => {
   const url = buildUrl('/test', { filter: 'graph test/path' });
   expect(url).toBe('http://localhost:3000/test?filter=graph+test%2Fpath');
+});
+
+test('that the root of another origin keeps a single slash', () => {
+  expect(buildUrl('https://hub.example.com', { tab: 'a' })).toBe('https://hub.example.com/?tab=a');
+});
+
+test('that an url is built in a browser without iterator helpers', () => {
+  const toArray = vi.spyOn(Iterator.prototype, 'toArray').mockImplementation(() => {
+    throw new TypeError('toArray is not a function');
+  });
+
+  try {
+    expect(buildUrl('/login', { sso: 'acme' })).toBe('http://localhost:3000/login?sso=acme');
+  } finally {
+    toArray.mockRestore();
+  }
 });

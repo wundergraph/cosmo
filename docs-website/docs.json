@@ -414,6 +414,7 @@
                 "pages": ["studio/scim", "studio/scim/okta", "studio/scim/okta-oin-version"]
               },
               "studio/audit-log",
+              "studio/hub",
               "studio/cosmo-ai",
               {
                 "group": "Policies",
@@ -652,7 +653,7 @@
               {
                 "group": "Auth",
                 "icon": "key",
-                "pages": ["cli/auth", "cli/auth/login", "cli/auth/whoami", "cli/auth/logout"]
+                "pages": ["cli/auth", "cli/auth/login", "cli/auth/whoami", "cli/auth/token", "cli/auth/logout"]
               },
               {
                 "group": "Operations",

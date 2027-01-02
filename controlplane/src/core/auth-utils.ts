@@ -1,11 +1,12 @@
 import { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
 import cookie from 'cookie';
-import axios from 'axios';
+import axios, { AxiosResponse } from 'axios';
 import { and, eq, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { addSeconds } from 'date-fns';
 import { JWTPayload } from 'jose';
+import { lru } from 'tiny-lru';
 import { uid } from 'uid';
 import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { CustomAccessTokenClaims, PKCECodeChallenge, UserInfoEndpointResponse, UserSession } from '../types/index.js';
@@ -58,10 +59,20 @@ const axiosStatusValidator = function (status: number): boolean {
   return status < 500;
 };
 
+const throwUnlessRejected = (res: AxiosResponse, isRejected: boolean) => {
+  if (!isRejected) {
+    throw new Error(`Keycloak answered with status ${res.status}: ${res.data?.error ?? 'no reason given'}`);
+  }
+};
+
+export const ownIdpAlias = (cookieAlias: string | null | undefined, session: { idpAlias: string | null }) =>
+  cookieAlias === undefined ? session.idpAlias : cookieAlias;
+
 export default class AuthUtils {
   private webUrl: URL;
   private readonly webDomain: string;
   private readonly secureCookie: boolean = false;
+  #userInfoCache = lru<UserInfoEndpointResponse>(1000, 15_000);
 
   constructor(
     private db: PostgresJsDatabase<typeof schema>,
@@ -150,6 +161,7 @@ export default class AuthUtils {
     });
 
     if (res.status !== 200) {
+      throwUnlessRejected(res, [400, 401, 403].includes(res.status));
       throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'Not authenticated');
     }
 
@@ -176,6 +188,7 @@ export default class AuthUtils {
     });
 
     if (res.status !== 200) {
+      throwUnlessRejected(res, res.data?.error === 'invalid_grant');
       throw new AuthenticationError(EnumStatusCode.ERROR_NOT_AUTHENTICATED, 'Unable to refresh token');
     }
 
@@ -189,15 +202,19 @@ export default class AuthUtils {
   }
 
   getRedirectUri({ redirectURL, sso }: { redirectURL?: string; sso?: string }) {
-    if (redirectURL && sso) {
-      return `${this.opts.oauth.redirectUri}?redirectURL=${redirectURL}&ssoSlug=${sso}`;
-    } else if (redirectURL) {
-      return `${this.opts.oauth.redirectUri}?redirectURL=${redirectURL}`;
-    } else if (sso) {
-      return `${this.opts.oauth.redirectUri}?ssoSlug=${sso}`;
-    } else {
+    if (!redirectURL && !sso) {
       return this.opts.oauth.redirectUri;
     }
+
+    const url = new URL(this.opts.oauth.redirectUri);
+    if (redirectURL) {
+      url.searchParams.set('redirectURL', redirectURL);
+    }
+    if (sso) {
+      url.searchParams.set('ssoSlug', sso);
+    }
+
+    return url.toString();
   }
 
   async handleLoginRequest(options: {
@@ -319,13 +336,25 @@ export default class AuthUtils {
     return sessionExpiresAt <= now;
   }
 
+  public async readSession(req: FastifyRequest, res: FastifyReply) {
+    const userSession = await this.renewSession(req, res);
+
+    let userInfo = this.#userInfoCache.get(userSession.accessToken);
+    if (userInfo === undefined) {
+      userInfo = await this.getUserInfo(userSession.accessToken);
+      this.#userInfoCache.set(userSession.accessToken, userInfo);
+    }
+
+    return { userSession, userInfo };
+  }
+
   /**
    * renewSession renews the user session if the access token is expired.
    * If the refresh token is expired, an error is thrown.
    */
   public async renewSession(req: FastifyRequest, res: FastifyReply) {
     // Will throw an error if the cookie is invalid or not present
-    const { sessionId } = await this.parseUserSessionCookie(req);
+    const { sessionId, idpAlias } = await this.parseUserSessionCookie(req);
 
     const userSessions = await this.db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).execute();
 
@@ -385,6 +414,7 @@ export default class AuthUtils {
         token: {
           iss: userSession.userId,
           sessionId: newUserSession.id,
+          idpAlias,
         },
         secret: this.opts.jwtSecret,
       });
@@ -392,10 +422,10 @@ export default class AuthUtils {
       // Update the session cookie
       this.createSessionCookie(res, jwt, expiresAt);
 
-      return newUserSession;
+      return { ...newUserSession, idpAlias: ownIdpAlias(idpAlias, newUserSession) };
     }
 
-    return userSession;
+    return { ...userSession, idpAlias: ownIdpAlias(idpAlias, userSession) };
   }
 
   static async handleAuthCallback({
@@ -422,7 +452,7 @@ export default class AuthUtils {
       refreshToken: string;
       idToken: string;
     };
-  }): Promise<[{ id: string; userId: string } | undefined, number]> {
+  }): Promise<[{ id: string; userId: string; idpAlias: string | null } | undefined, number]> {
     const userId = tokenPayload.sub!;
     const userEmail = tokenPayload.email!;
     const firstName = tokenPayload.given_name || '';
@@ -637,6 +667,16 @@ export default class AuthUtils {
       // unsigned/malformed id_token — treat as password login
     }
 
+    const signedInAt = new Date();
+    await db
+      .insert(schema.userSignIns)
+      .values({ userId, idpAlias, signedInAt })
+      .onConflictDoUpdate({
+        target: [schema.userSignIns.userId, schema.userSignIns.idpAlias],
+        set: { signedInAt },
+      })
+      .execute();
+
     const insertedSessions = await db
       .insert(sessions)
       .values({
@@ -662,6 +702,7 @@ export default class AuthUtils {
       .returning({
         id: sessions.id,
         userId: sessions.userId,
+        idpAlias: sessions.idpAlias,
       })
       .execute();
 

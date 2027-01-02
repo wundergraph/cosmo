@@ -287,6 +287,25 @@ export const roles = [
     description:
       'Allows forcing checks to succeed and overriding breaking changes for the selected subgraphs. When granted a whole namespace, also allows ignoring operations and managing overrides in it. Only takes effect together with read access to the federated graph.',
   },
+  {
+    key: 'hub-admin',
+    category: 'hub',
+    displayName: 'Admin',
+    description:
+      'Grants full access to the selected graphs in Hub, with approvals, owners and deletion. No access in Studio.',
+  },
+  {
+    key: 'hub-editor',
+    category: 'hub',
+    displayName: 'Editor',
+    description: 'Grants write access to the selected graphs in Hub, with proposals. No access in Studio.',
+  },
+  {
+    key: 'hub-viewer',
+    category: 'hub',
+    displayName: 'Viewer',
+    description: 'Grants readonly access to the selected graphs in Hub. No access in Studio.',
+  },
 ];
 
 export type OrganizationRole = (typeof roles)[number]['key'];

@@ -1,5 +1,6 @@
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import {
   DeleteNamespaceRequest,
   DeleteNamespaceResponse,
@@ -132,6 +133,8 @@ export function deleteNamespace(
         actorType: auditActorType(authContext),
       });
     });
+
+    opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: authContext.organizationId } });
 
     return {
       response: {

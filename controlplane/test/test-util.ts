@@ -88,6 +88,8 @@ export const SetupTest = async function ({
   organizationId,
   enableSplitConfigLoadingByDefault = true,
   billingDefaultPlanId,
+  hasHub = false,
+  openaiApiKey,
 }: {
   dbname: string;
   chClient?: ClickHouseClient;
@@ -100,6 +102,8 @@ export const SetupTest = async function ({
   organizationId?: UUID;
   enableSplitConfigLoadingByDefault?: boolean;
   billingDefaultPlanId?: string;
+  hasHub?: boolean;
+  openaiApiKey?: string;
 }) {
   const log = pino();
   const databaseConnectionUrl = `postgresql://postgres:changeme@localhost:5432/${dbname}`;
@@ -138,6 +142,7 @@ export const SetupTest = async function ({
   const keycloakClient = new Keycloak({ ...keycloakClientOptions, logger: log });
 
   const platformWebhooks = new MockPlatformWebhookService();
+  const hubWebhooks = new MockPlatformWebhookService();
   const mailerClient = new Mailer({
     smtpHost: '',
     smtpPassword: '',
@@ -171,7 +176,10 @@ export const SetupTest = async function ({
       keycloakRealm: realm,
       keycloakClient,
       platformWebhooks,
+      hubWebhooks,
       webBaseUrl,
+      hasHub,
+      openaiApiKey,
       slack: {
         clientID: '1',
         clientSecret: 'test',
@@ -422,6 +430,7 @@ export const SetupTest = async function ({
     baseAddress: addr,
     keycloakClient,
     platformWebhooks,
+    hubWebhooks,
     authenticator,
     mailerClient,
     realm,

@@ -54,6 +54,7 @@ import { escapeLikePattern } from '../util.js';
 import { BillingRepository } from './BillingRepository.js';
 import { FederatedGraphRepository } from './FederatedGraphRepository.js';
 import { TargetRepository } from './TargetRepository.js';
+import { HubGrantRepository } from './HubGrantRepository.js';
 import { OrganizationGroupRepository } from './OrganizationGroupRepository.js';
 
 function featuresOfPlan(plan: { features: Feature[] } | undefined): Map<string, Feature> {
@@ -639,15 +640,18 @@ export class OrganizationRepository {
   }
 
   public async removeOrganizationMember(input: { userID: string; organizationID: string }) {
-    await this.db
-      .delete(organizationsMembers)
-      .where(
-        and(
-          eq(organizationsMembers.organizationId, input.organizationID),
-          eq(organizationsMembers.userId, input.userID),
-        ),
-      )
-      .execute();
+    const isMember = and(
+      eq(organizationsMembers.organizationId, input.organizationID),
+      eq(organizationsMembers.userId, input.userID),
+    );
+    await this.db.transaction(async (tx) => {
+      await tx.select({ id: organizationsMembers.id }).from(organizationsMembers).where(isMember).for('update');
+      await tx.delete(organizationsMembers).where(isMember).execute();
+      await new HubGrantRepository(tx).revokeAllOf({
+        userId: input.userID,
+        organizationId: input.organizationID,
+      });
+    });
   }
 
   /** The organization's plan's feature entries, keyed by feature, after applying the default plan. */

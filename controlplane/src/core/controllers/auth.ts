@@ -7,12 +7,10 @@ import {
 } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
-import { lru } from 'tiny-lru';
 import cookie from 'cookie';
 import {
   PlainMessage,
   CustomAccessTokenClaims,
-  UserInfoEndpointResponse,
   UserSession,
   OrganizationAcceptedFeatureTermDTO,
 } from '../../types/index.js';
@@ -38,6 +36,7 @@ export type AuthControllerOptions = {
   webAuth: WebSessionAuthenticator;
   authUtils: AuthUtils;
   webBaseUrl: string;
+  allowedRedirectOrigins: string[];
   jwtSecret: string;
   pkce: {
     cookieName: string;
@@ -85,17 +84,9 @@ type SignupRequest = FastifyRequest<{
 type SignupReply = FastifyReply;
 
 const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fastify, opts, done) {
-  const keycloakUserInfoCache = lru<UserInfoEndpointResponse>(1000, 15_000);
-
   fastify.get('/session', async (req: SessionRequest, res: SessionReply) => {
     try {
-      const userSession = await opts.authUtils.renewSession(req, res);
-      let userInfoData = keycloakUserInfoCache.get(userSession.accessToken);
-
-      if (userInfoData === undefined) {
-        userInfoData = await opts.authUtils.getUserInfo(userSession.accessToken);
-        keycloakUserInfoCache.set(userSession.accessToken, userInfoData);
-      }
+      const { userSession, userInfo: userInfoData } = await opts.authUtils.readSession(req, res);
 
       const [orgs, staffMembership, invitations] = await Promise.all([
         opts.organizationRepository.memberships({ userId: userSession.userId }),
@@ -179,16 +170,16 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         hasStaffAccess: staffMembership !== undefined,
       };
     } catch (err: any) {
-      if (err instanceof AuthenticationError) {
-        req.log.debug(err);
-      } else {
+      if (!(err instanceof AuthenticationError)) {
         req.log.error(err);
+        res.status(503);
+        return;
       }
 
-      req.log.debug('Cookie cleared due to error in /session route');
+      req.log.debug(err);
+      req.log.debug('Cookie cleared because nobody is signed in');
 
-      // We assume that the session is invalid if there is an error
-      // Clear the session cookie and redirect the user to the login page on the frontend
+      // The frontend redirects the user to the login page
       opts.authUtils.clearCookie(res, opts.session.cookieName);
 
       res.status(401);
@@ -196,8 +187,18 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
   });
 
   fastify.get('/logout', async (req: LogoutRequest, res: LogoutReply) => {
-    // Will throw an error if the token is invalid or expired
-    const { sessionId } = await opts.authUtils.parseUserSessionCookie(req);
+    let sessionId: string;
+    try {
+      ({ sessionId } = await opts.authUtils.parseUserSessionCookie(req));
+    } catch (err: any) {
+      if (!(err instanceof AuthenticationError)) {
+        throw err;
+      }
+
+      opts.authUtils.clearCookie(res, opts.session.cookieName);
+      res.redirect(opts.webBaseUrl + '/login');
+      return;
+    }
 
     const userSessions = await opts.db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).execute();
 
@@ -261,6 +262,7 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         token: {
           sessionId: insertedSession!.id,
           iss: insertedSession!.userId,
+          idpAlias: insertedSession!.idpAlias,
         },
         secret: opts.jwtSecret,
       });
@@ -277,7 +279,7 @@ const plugin: FastifyPluginCallback<AuthControllerOptions> = function Auth(fasti
         try {
           const redirectOrigin = new URL(redirectURL).origin;
           const webBaseOrigin = new URL(opts.webBaseUrl).origin;
-          if (redirectOrigin === webBaseOrigin) {
+          if (redirectOrigin === webBaseOrigin || opts.allowedRedirectOrigins.includes(redirectOrigin)) {
             targetUrl = redirectURL;
           }
         } catch {

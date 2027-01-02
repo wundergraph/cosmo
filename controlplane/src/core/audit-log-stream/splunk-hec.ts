@@ -92,6 +92,10 @@ export function toHecEvent(log: AuditLogRow, target: Pick<HecTarget, 'index' | '
         id: log.targetNamespaceId,
         name: log.targetNamespaceDisplayName,
       },
+      agent: { name: log.agentName },
+      occurred_at: (log.occurredAt ?? log.createdAt).toISOString(),
+      // Not "source", which Splunk already uses for the source of the event itself.
+      product: log.source,
     },
   };
 }

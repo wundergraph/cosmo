@@ -53,6 +53,16 @@ global:
     # The following secret is used to sign short-lived JWT tokens to provide access to router configs in the webhooks
     admissionJwtSecret: 'uXDxJLEvrw4aafPfrf3rRotCoBzRfPEW'
 
+  hub:
+    # -- The URL of Hub. WunderGraph hosts Hub, so leave this empty on your own installation.
+    webUrl: ''
+    # -- The secret that Hub and the control plane share. WunderGraph hosts Hub, so leave this empty on your own installation.
+    serviceSecret: ''
+    # -- The address of Hub that the control plane tells about changed graphs and schemas. WunderGraph hosts Hub, so leave this empty on your own installation.
+    webhookUrl: ''
+    # -- The secret that signs what the control plane sends to `global.hub.webhookUrl`. WunderGraph hosts Hub, so leave this empty on your own installation.
+    webhookSecret: ''
+
   otelcollector:
     ingress:
       # -- Include this component in the shared Cosmo Ingress when the component is enabled. Independent of the subchart ingress settings.

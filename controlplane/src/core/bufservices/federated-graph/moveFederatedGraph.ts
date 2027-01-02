@@ -2,7 +2,7 @@ import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { MoveGraphRequest, MoveGraphResponse } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
-import type { PlainMessage } from '../../../types/index.js';
+import type { FederatedGraphDTO, PlainMessage } from '../../../types/index.js';
 import { UnauthorizedError } from '../../errors/errors.js';
 import { AuditLogRepository, auditActorType } from '../../repositories/AuditLogRepository.js';
 import { ContractRepository } from '../../repositories/ContractRepository.js';
@@ -35,18 +35,13 @@ export function moveFederatedGraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
+    const movedGraphs: FederatedGraphDTO[] = [];
     const result = await opts.db.transaction(async (tx) => {
       const fedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
       const contractRepo = new ContractRepository(logger, tx, authContext.organizationId);
-      const orgWebhooks = new OrganizationWebhookService(
-        tx,
-        authContext.organizationId,
-        opts.logger,
-        opts.billingDefaultPlanId,
-        opts.webhookProxyUrl,
-      );
       const auditLogRepo = new AuditLogRepository(tx);
       const namespaceRepo = new NamespaceRepository(tx, authContext.organizationId);
 
@@ -125,7 +120,7 @@ export function moveFederatedGraph(
         federatedGraph: graph,
       });
 
-      const movedGraphs = [graph];
+      movedGraphs.push(graph);
 
       const contracts = await contractRepo.bySourceFederatedGraphId(graph.id);
       for (const contract of contracts) {
@@ -149,6 +144,8 @@ export function moveFederatedGraph(
       if (!movedFederatedGraph) {
         throw new Error('Federated graph not found');
       }
+
+      mapperUpdater.graphsChanged();
 
       const compositionService = new CompositionService(
         tx,
@@ -184,31 +181,6 @@ export function moveFederatedGraph(
           targetNamespaceId: newNamespace.id,
           targetNamespaceDisplayName: newNamespace.name,
         });
-
-        // Skip webhook since we do not deploy contracts on composition errors
-        if (movedGraph.contract && compositionErrors.length > 0) {
-          continue;
-        }
-
-        orgWebhooks.send(
-          {
-            eventName: OrganizationEventName.FEDERATED_GRAPH_SCHEMA_UPDATED,
-            payload: {
-              federated_graph: {
-                id: movedGraph.id,
-                name: movedGraph.name,
-                namespace: movedGraph.namespace,
-              },
-              organization: {
-                id: authContext.organizationId,
-                slug: authContext.organizationSlug,
-              },
-              errors: compositionErrors.length > 0 || deploymentErrors.length > 0,
-              actor_id: authContext.userId,
-            },
-          },
-          authContext.userId,
-        );
       }
 
       return {
@@ -225,6 +197,40 @@ export function moveFederatedGraph(
         compositionWarnings,
       };
     });
+
+    const orgWebhooks = new OrganizationWebhookService(
+      opts.db,
+      authContext.organizationId,
+      opts.logger,
+      opts.billingDefaultPlanId,
+      opts.webhookProxyUrl,
+    );
+    for (const movedGraph of movedGraphs) {
+      // Skip webhook since we do not deploy contracts on composition errors
+      if (movedGraph.contract && result.compositionErrors.length > 0) {
+        continue;
+      }
+
+      orgWebhooks.send(
+        {
+          eventName: OrganizationEventName.FEDERATED_GRAPH_SCHEMA_UPDATED,
+          payload: {
+            federated_graph: {
+              id: movedGraph.id,
+              name: movedGraph.name,
+              namespace: req.newNamespace,
+            },
+            organization: {
+              id: authContext.organizationId,
+              slug: authContext.organizationSlug,
+            },
+            errors: result.compositionErrors.length > 0 || result.deploymentErrors.length > 0,
+            actor_id: authContext.userId,
+          },
+        },
+        authContext.userId,
+      );
+    }
 
     return flushMapperIntoResponse(mapperUpdater, result);
   });

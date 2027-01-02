@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { connect } from 'node:net';
 import { Readable, Writable } from 'node:stream';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -19,6 +21,13 @@ import { RunMigration } from '../src/core/migrate.js';
 import { afterAllSetup, beforeAllSetup, genID } from '../src/core/test-util.js';
 
 const serverUrl = 'postgresql://postgres:changeme@localhost:5432';
+// Without noDelay, each COPY into the target waits 40 ms for a delayed TCP acknowledgement, once per table.
+const socket = async () => {
+  const connection = connect({ host: 'localhost', port: 5432, noDelay: true });
+  await once(connection, 'connect');
+  return connection;
+};
+const targetOptions = { max: 1, onnotice: () => {}, socket };
 const silent = { info: () => {}, warn: () => {} };
 
 describe('Analytics copy sync', () => {
@@ -60,7 +69,7 @@ describe('Analytics copy sync', () => {
     await RunMigration(`${serverUrl}/${sourceDb}`);
 
     source = postgres(`${serverUrl}/${sourceDb}`, { max: 1, onnotice: () => {} });
-    target = postgres(`${serverUrl}/${targetDb}`, { max: 1, onnotice: () => {} });
+    target = postgres(`${serverUrl}/${targetDb}`, targetOptions);
 
     await source`INSERT INTO users (id, email) VALUES (${userId}, ${`${marker}@example.com`})`;
     await source`

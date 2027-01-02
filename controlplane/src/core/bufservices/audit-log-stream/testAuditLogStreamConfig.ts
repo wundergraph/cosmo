@@ -69,6 +69,9 @@ export function testAuditLogStreamConfig(
         actorDisplayName: authContext.userDisplayName,
         actorType: auditActorType(authContext),
         apiKeyName: authContext.apiKeyName ?? null,
+        agentName: null,
+        source: 'cosmo',
+        occurredAt: null,
         createdAt: new Date(),
       },
     ]);

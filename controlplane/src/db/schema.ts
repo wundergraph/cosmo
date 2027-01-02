@@ -16,6 +16,7 @@ import {
   json,
   jsonb,
   real,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { AxiosHeaderValue } from 'axios';
 import type {
@@ -26,7 +27,15 @@ import type {
 import type { AuditLogStreamDestination } from '../core/audit-log-stream/destination.js';
 import type { PlainMessage } from '../types/index.js';
 import { FeatureIds } from '../types/index.js';
-import { AuditableType, AuditActorType, AuditLogAction, AuditLogFullAction } from './models.js';
+import {
+  AuditableType,
+  AuditActorType,
+  AuditLogAction,
+  AuditLogFullAction,
+  AuditLogSource,
+  HubGrantAction,
+  HubGrantGraphs,
+} from './models.js';
 
 export const federatedGraphs = pgTable(
   'federated_graphs', // fgs
@@ -1213,6 +1222,23 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
 });
 
+export const userSignIns = pgTable(
+  'user_sign_ins', // usi
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    idpAlias: text('idp_alias'),
+    signedInAt: timestamp('signed_in_at', { withTimezone: true }).notNull(),
+  },
+  (t) => {
+    return {
+      uniqueWayOfUser: unique('usi_user_id_idp_alias_unique').on(t.userId, t.idpAlias).nullsNotDistinct(),
+    };
+  },
+);
+
 export const sessions = pgTable(
   'sessions', // sessions
   {
@@ -1282,6 +1308,65 @@ export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
     references: [users.id],
   }),
 }));
+
+export const hubGrantKindEnum = pgEnum('hub_grant_kind', ['agent', 'work'] as const);
+
+export const hubGrants = pgTable(
+  'hub_grants', // hubg
+  {
+    id: uuid('id').notNull().primaryKey().defaultRandom(),
+    kind: hubGrantKindEnum('kind').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    parentId: uuid('parent_id').references((): AnyPgColumn => hubGrants.id, { onDelete: 'cascade' }),
+    isAgent: boolean('is_agent').notNull(),
+    userFullName: text('user_full_name').notNull(),
+    idpAlias: text('idp_alias'),
+    name: text('name'),
+    actions: text('actions').array().$type<HubGrantAction[]>().notNull(),
+    graphs: jsonb('graphs').$type<HubGrantGraphs>().notNull(),
+    secretHash: text('secret_hash').unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => {
+    return {
+      userIdIndex: index('hubg_user_id_idx').on(t.userId),
+      organizationIdIndex: index('hubg_organization_id_idx').on(t.organizationId),
+      parentIdIndex: index('hubg_parent_id_idx').on(t.parentId),
+      agentHasSecretCheck: check(
+        'hubg_agent_has_secret_check',
+        sql`(${t.kind} = 'agent') = (${t.secretHash} IS NOT NULL)`,
+      ),
+      agentHasNameCheck: check('hubg_agent_has_name_check', sql`${t.kind} <> 'agent' OR ${t.name} IS NOT NULL`),
+    };
+  },
+);
+
+export const hubGraphLinks = pgTable(
+  'hub_graph_links', // hubgl
+  {
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    hubGraphId: uuid('hub_graph_id').notNull(),
+    federatedGraphId: uuid('federated_graph_id')
+      .notNull()
+      .references(() => federatedGraphs.id, { onDelete: 'cascade' }),
+  },
+  (t) => {
+    return {
+      pk: primaryKey({ columns: [t.organizationId, t.hubGraphId] }),
+      federatedGraphIdIndex: index('hubgl_federated_graph_id_idx').on(t.federatedGraphId),
+    };
+  },
+);
 
 export const graphApiTokens = pgTable(
   'graph_api_tokens', // gat
@@ -1500,6 +1585,9 @@ export const organizationRoleEnum = pgEnum('organization_role', [
   'subgraph-checker',
   'subgraph-viewer',
   'subgraph-check-approver',
+  'hub-admin',
+  'hub-editor',
+  'hub-viewer',
 ] as const);
 
 export const organizationGroups = pgTable('organization_groups', {
@@ -1524,6 +1612,7 @@ export const organizationGroupRules = pgTable('organization_group_rules', {
       onDelete: 'cascade',
     }),
   role: organizationRoleEnum('role').notNull(),
+  isLimited: boolean('is_limited').notNull().default(false),
 });
 
 export const organizationGroupRuleNamespaces = pgTable('organization_group_rule_namespaces', {
@@ -2140,9 +2229,9 @@ export const auditLogs = pgTable(
     organizationSlug: text('organization_slug'),
 
     // Information about the action
-    action: text('action').$type<AuditLogAction>().notNull(), // e.g. created
+    action: text('action').$type<AuditLogAction | (string & Record<never, never>)>().notNull(), // e.g. created
     auditAction: text('audit_action').$type<AuditLogFullAction>().notNull(), // e.g. organization.created
-    auditableType: text('auditable_type').$type<AuditableType>(), // e.g. organization, the resource that was acted upon
+    auditableType: text('auditable_type').$type<AuditableType | (string & Record<never, never>)>(), // e.g. organization, the resource that was acted upon
     auditableDisplayName: text('auditable_display_name'), // e.g. name of the resource e.g. organization name to display in UI
 
     // Information about the target of the action
@@ -2159,7 +2248,10 @@ export const auditLogs = pgTable(
     actorType: text('actor_type').$type<AuditActorType>(), // user, system, api_key, staff
 
     apiKeyName: text('api_key_name'), // the name of the api key used to perform the operation. Will only have a value when the actor type is api_key
+    agentName: text('agent_name'), // the name of the agent that acted for the actor
+    source: text('source').$type<AuditLogSource>().notNull().default('cosmo'), // the product that wrote the entry
 
+    occurredAt: timestamp('occurred_at', { withTimezone: true }), // when the action happened, if the entry arrived later
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => {

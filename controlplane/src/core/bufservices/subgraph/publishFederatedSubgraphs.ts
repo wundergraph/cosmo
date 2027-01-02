@@ -431,6 +431,7 @@ async function runBatchPublish({
     authContext.organizationId,
     logger,
     opts.blobStorage,
+    opts.hubWebhooks,
   );
 
   const compositionService = new CompositionService(
@@ -503,6 +504,7 @@ async function runBatchPublish({
       auditableDisplayName: subgraph.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
+      agentName: authContext.agentName,
       actorType: auditActorType(authContext),
       targetNamespaceId: subgraph.namespaceId,
       targetNamespaceDisplayName: subgraph.namespace,

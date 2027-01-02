@@ -94,12 +94,12 @@ export function buildUrl<
 
   // Update the `pathname` for the URL by joining the segments
   url.pathname = finalPathSegments.length === 0 ? '/' : finalPathSegments.join('/');
-  if (hasTrailingSlash) {
+  if (hasTrailingSlash && finalPathSegments.length > 0) {
     url.pathname += '/';
   }
 
   // If we got additional parameters, add/overwrite them to the query parameters preserving already existing ones
-  for (const [key, value] of parametersMap.entries().toArray()) {
+  for (const [key, value] of Array.from(parametersMap)) {
     if (!isValueAllowed(value)) {
       continue;
     }

@@ -1,4 +1,4 @@
-import { NamespaceGateEmptyState } from '@/components/dashboard/namespace-gate-empty-state';
+import { NamespaceGate } from '@/components/dashboard/namespace-gate';
 import { useParams } from 'next/navigation';
 import { useCurrentOrganization } from '@/hooks/use-current-organization';
 import { formatDateTime } from '@/lib/format-date';
@@ -19,6 +19,7 @@ import {
   PiKey,
   PiLockKey,
   PiReceipt,
+  PiTreeStructure,
   PiUserGear,
   PiUsers,
   PiWebhooksLogo,
@@ -35,6 +36,7 @@ import { useStarBannerDisabled } from '@/hooks/use-star-banner-disabled';
 import { useBannerCount } from '@/hooks/use-banner-count';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { buildUrl } from '@/lib/build-url';
+import { hubOrganizationUrl } from '@/lib/hub';
 
 export const StarBanner = ({
   isDisabled,
@@ -126,7 +128,7 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
   const { organizationSlug } = useParams<{ organizationSlug: string }>();
   const checkUserAccess = useCheckUserAccess();
   const [isStarBannerDisabled, setDisableStarBanner] = useStarBannerDisabled();
-  const { namespace, namespaceByName, isLoading: isWorkspaceLoading } = useWorkspace();
+  const { namespace } = useWorkspace();
 
   const isAdmin = checkUserAccess({ rolesToBe: ['organization-admin'] });
   const isAdminOrDeveloper = checkUserAccess({ rolesToBe: ['organization-admin', 'organization-developer'] });
@@ -147,6 +149,8 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
       organizationSlug: user?.currentOrganization.slug || organizationSlug,
     });
 
+    const hubUrl = hubOrganizationUrl(user?.currentOrganization.slug || organizationSlug);
+
     const navigation: Partial<NavLink>[] = [
       {
         title: 'Graphs',
@@ -158,6 +162,15 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
         href: basePath + `/subgraphs${nsQueryString}`,
         icon: <Component2Icon className="size-4" />,
       },
+      ...(hubUrl
+        ? [
+            {
+              title: 'Hub',
+              href: hubUrl,
+              icon: <PiTreeStructure className="size-4" />,
+            },
+          ]
+        : []),
       {
         title: 'Feature Flags',
         href: basePath + `/feature-flags${nsQueryString}`,
@@ -322,8 +335,7 @@ export const DashboardLayout = ({ children }: LayoutProps) => {
   const isNamespaceScopedRoute =
     router.pathname.includes('[namespace]') ||
     NAMESPACE_SCOPED_PATH_PREFIXES.some((prefix) => router.pathname.startsWith(prefix));
-  const hasNoNamespaces = !isWorkspaceLoading && namespaceByName.size === 0;
-  const bodyContent = isNamespaceScopedRoute && hasNoNamespaces ? <NamespaceGateEmptyState /> : children;
+  const bodyContent = isNamespaceScopedRoute ? <NamespaceGate>{children}</NamespaceGate> : children;
 
   return (
     <div className="2xl:flex 2xl:flex-1 2xl:flex-col 2xl:items-center">

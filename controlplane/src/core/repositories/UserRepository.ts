@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { FastifyBaseLogger } from 'fastify';
 import * as schema from '../../db/schema.js';
-import { users } from '../../db/schema.js';
+import { users, userSignIns } from '../../db/schema.js';
 import { UserDTO } from '../../types/index.js';
 import { BlobStorage } from '../blobstorage/index.js';
 import Keycloak from '../services/Keycloak.js';
@@ -59,6 +59,22 @@ export class UserRepository {
     return user[0];
   }
 
+  public async lastSignedInAt(input: { userId: string; idpAlias: string | null }): Promise<Date | null> {
+    const [signIn] = await this.db
+      .select({ signedInAt: userSignIns.signedInAt })
+      .from(userSignIns)
+      .where(
+        and(
+          eq(userSignIns.userId, input.userId),
+          input.idpAlias === null ? isNull(userSignIns.idpAlias) : eq(userSignIns.idpAlias, input.idpAlias),
+        ),
+      )
+      .limit(1)
+      .execute();
+
+    return signIn?.signedInAt ?? null;
+  }
+
   public async addUser(input: { id: string; email: string }) {
     await this.db
       .insert(users)
@@ -73,7 +89,7 @@ export class UserRepository {
     input: { id: string; keycloakClient: Keycloak; keycloakRealm: string },
     blobStorage: BlobStorage,
     deleteOrganizationAuditLogsQueue: DeleteOrganizationAuditLogsQueue,
-  ) {
+  ): Promise<{ deletedOrganizationIds: string[] }> {
     const orgRepo = new OrganizationRepository(this.logger, this.db);
     const oidcRepo = new OidcRepository(this.db);
 
@@ -112,6 +128,8 @@ export class UserRepository {
       // Perform Keycloak deletions.
       await this.deleteUserFromKeycloak({ ...input, oidcProviders, orgMemberships });
     });
+
+    return { deletedOrganizationIds: orgMemberships.soloAdminSoloMemberOrgs.map(({ id }) => id) };
   }
 
   private async deleteUserFromKeycloak(input: {

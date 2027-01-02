@@ -1,5 +1,6 @@
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import {
   CreateMonographRequest,
   CreateMonographResponse,
@@ -32,11 +33,11 @@ export function createMonograph(
   let logger = getLogger(ctx, opts.logger);
 
   return handleError<PlainMessage<CreateMonographResponse>>(ctx, logger, async () => {
-    return await opts.db.transaction(async (tx) => {
-      req.namespace = req.namespace || DefaultNamespace;
+    const authContext = await opts.authenticator.authenticate(ctx.requestHeader);
+    logger = enrichLogger(ctx, logger, authContext);
 
-      const authContext = await opts.authenticator.authenticate(ctx.requestHeader);
-      logger = enrichLogger(ctx, logger, authContext);
+    const result = await opts.db.transaction(async (tx) => {
+      req.namespace = req.namespace || DefaultNamespace;
 
       const orgRepo = new OrganizationRepository(logger, tx, opts.billingDefaultPlanId);
       const fedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
@@ -196,6 +197,7 @@ export function createMonograph(
         auditableDisplayName: graph.name,
         actorDisplayName: authContext.userDisplayName,
         apiKeyName: authContext.apiKeyName,
+        agentName: authContext.agentName,
         actorType: auditActorType(authContext),
         targetNamespaceId: graph.namespaceId,
         targetNamespaceDisplayName: graph.namespace,
@@ -207,5 +209,11 @@ export function createMonograph(
         },
       };
     });
+
+    if (result.response?.code === EnumStatusCode.OK) {
+      opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: authContext.organizationId } });
+    }
+
+    return result;
   });
 }

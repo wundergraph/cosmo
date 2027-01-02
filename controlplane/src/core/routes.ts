@@ -39,8 +39,10 @@ export interface RouterOptions {
   logger: pino.Logger;
   keycloakClient: Keycloak;
   platformWebhooks: IPlatformWebhookService;
+  hubWebhooks: IPlatformWebhookService;
   webhookProxyUrl?: string;
   webBaseUrl: string;
+  hasHub: boolean;
   githubApp?: App;
   slack: { clientID?: string; clientSecret?: string };
   blobStorage: BlobStorage;

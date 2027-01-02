@@ -40,7 +40,7 @@ export function deleteUser(
     await opts.keycloakClient.authenticateClient();
 
     // Delete the user
-    await userRepo.deleteUser(
+    const { deletedOrganizationIds } = await userRepo.deleteUser(
       {
         id: authContext.userId,
         keycloakClient: opts.keycloakClient,
@@ -49,6 +49,10 @@ export function deleteUser(
       opts.blobStorage,
       opts.queues.deleteOrganizationAuditLogsQueue,
     );
+
+    for (const id of deletedOrganizationIds) {
+      opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id } });
+    }
 
     opts.platformWebhooks.send(PlatformEventName.USER_DELETE_SUCCESS, {
       user_id: authContext.userId,

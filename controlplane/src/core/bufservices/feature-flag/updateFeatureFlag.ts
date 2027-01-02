@@ -160,6 +160,7 @@ export function updateFeatureFlag(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { deploymentErrors, compositionErrors, compositionWarnings, notFoundError } = await opts.db.transaction(

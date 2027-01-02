@@ -2,11 +2,12 @@ import { docsBaseURL } from '@/lib/constants';
 import { AuditLog } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { EmptyState } from './empty-state';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableWrapper } from './ui/table';
+import { auditLogTimes, hubActionLabel } from '@/lib/audit-log';
 import { formatDateTime } from '@/lib/format-date';
 import { capitalize } from '@/lib/utils';
 import { pascalCase } from 'change-case';
 import { AiOutlineAudit } from 'react-icons/ai';
-import { PiKeyBold, PiRobotFill, PiUserBold } from 'react-icons/pi';
+import { PiKeyBold, PiRobotBold, PiRobotFill, PiUserBold } from 'react-icons/pi';
 import { Logo } from './logo';
 import { Badge } from './ui/badge';
 
@@ -51,6 +52,8 @@ export const AuditLogTable = ({ logs }: { logs?: AuditLog[] }) => {
               actorType,
               auditAction,
               createdAt,
+              occurredAt,
+              agentName,
               action,
               auditableDisplayName,
               targetDisplayName,
@@ -178,7 +181,34 @@ export const AuditLogTable = ({ logs }: { logs?: AuditLog[] }) => {
                 }
               })();
 
-              const actionView = collectionView ?? (
+              const hubView = auditAction.startsWith('hub.') && (
+                <>
+                  <span className={muted}>{hubActionLabel(auditAction)}</span>
+                  {auditableDisplayName && subjectName}
+                  {targetDisplayName && (
+                    <>
+                      <span className={muted}>in</span>
+                      <span className="text-purple whitespace-nowrap font-mono">{targetDisplayName}</span>
+                    </>
+                  )}
+                </>
+              );
+
+              const agentTokenView = auditAction.startsWith('agent_token.') && (
+                <>
+                  <span className={muted}>Agent token</span>
+                  {subjectName}
+                  {targetDisplayName && (
+                    <>
+                      <span className={muted}>of</span>
+                      <span className="text-purple whitespace-nowrap font-mono">{targetDisplayName}</span>
+                    </>
+                  )}
+                  <span className={muted}>{action}</span>
+                </>
+              );
+
+              const actionView = agentTokenView || hubView || collectionView || (
                 <>
                   <span className="text-gray-500 dark:text-gray-400">{capitalize(action.replaceAll('_', ' '))}</span>
                   {label}
@@ -190,6 +220,8 @@ export const AuditLogTable = ({ logs }: { logs?: AuditLog[] }) => {
                   )}
                 </>
               );
+              const { happenedAt, lateArrival } = auditLogTimes({ createdAt, occurredAt });
+
               return (
                 <TableRow key={id} className="group py-1">
                   <TableCell className="align-top font-medium">
@@ -202,6 +234,14 @@ export const AuditLogTable = ({ logs }: { logs?: AuditLog[] }) => {
                         {apiKeyName ? `${apiKeyName} (${actorDisplayName})` : `${actorDisplayName}`}
                       </span>
                     </span>
+                    {agentName && (
+                      <span className="mt-1 flex items-center space-x-2 font-normal text-muted-foreground">
+                        <PiRobotBold className="h-4 w-4 shrink-0" title="Agent" />
+                        <span className="block max-w-xs truncate" title={agentName}>
+                          through {agentName}
+                        </span>
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="space-y-2">
@@ -211,7 +251,14 @@ export const AuditLogTable = ({ logs }: { logs?: AuditLog[] }) => {
                       </Badge>
                     </div>
                   </TableCell>
-                  <TableCell className="align-top">{formatDateTime(new Date(createdAt))}</TableCell>
+                  <TableCell className="align-top">
+                    {formatDateTime(happenedAt)}
+                    {lateArrival && (
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        Came late, arrived {formatDateTime(lateArrival)}
+                      </span>
+                    )}
+                  </TableCell>
                 </TableRow>
               );
             },

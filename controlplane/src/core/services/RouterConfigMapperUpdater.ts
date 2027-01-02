@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { DeploymentError } from '@wundergraph/cosmo-connect/dist/platform/v1/platform_pb';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -11,6 +12,7 @@ import { FederatedGraphDTO, PlainMessage } from '../../types/index.js';
 import { BlobStorage } from '../blobstorage/index.js';
 import { traced } from '../tracing.js';
 import { retryWithBackoff } from '../util/timers.js';
+import { IPlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
 
 const MAPPER_REBUILD_CONCURRENCY = 5;
 const LOCK_ACQUISITION_TIMEOUT_IN_MILLISECONDS = 5 * 60_000;
@@ -44,6 +46,8 @@ class DeploymentFailedError extends Error {
 export class RouterConfigMapperUpdater {
   private readonly pendingUploads = new Map<string, Pick<FederatedGraphDTO, 'name' | 'namespace'>>();
   private readonly pendingDeletions = new Map<string, Pick<FederatedGraphDTO, 'name' | 'namespace'>>();
+  private readonly graphsWithNewSchema = new Set<string>();
+  private haveGraphsChanged = false;
 
   constructor(
     private db: PostgresJsDatabase<typeof schema>,
@@ -51,6 +55,7 @@ export class RouterConfigMapperUpdater {
     private organizationId: string,
     private logger: FastifyBaseLogger,
     private blobStorage: BlobStorage,
+    private hubWebhooks: IPlatformWebhookService,
   ) {}
 
   public schedule(graph: Pick<FederatedGraphDTO, 'id' | 'name' | 'namespace'>) {
@@ -61,7 +66,20 @@ export class RouterConfigMapperUpdater {
     this.pendingDeletions.set(obj.key, obj);
   }
 
+  public graphsChanged() {
+    this.haveGraphsChanged = true;
+  }
+
+  public schemaUpdated(graph: Pick<FederatedGraphDTO, 'id'>) {
+    this.graphsWithNewSchema.add(graph.id);
+  }
+
+  /**
+   * Call it after the transaction is committed: it rebuilds the mappers and tells Hub what has changed.
+   */
   public async flush(): Promise<PlainMessage<DeploymentError>[]> {
+    this.sendHubEvents();
+
     const pendingUploads = [...this.pendingUploads];
     const pendingDeletions = [...this.pendingDeletions];
     this.pendingUploads.clear();
@@ -112,6 +130,19 @@ export class RouterConfigMapperUpdater {
     );
 
     return deploymentErrors;
+  }
+
+  private sendHubEvents() {
+    const organization = { id: this.organizationId };
+    if (this.haveGraphsChanged) {
+      this.haveGraphsChanged = false;
+      this.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization });
+    }
+
+    for (const id of this.graphsWithNewSchema) {
+      this.graphsWithNewSchema.delete(id);
+      this.hubWebhooks.send(PlatformEventName.GRAPH_SCHEMA_UPDATED, { organization, graph: { id } });
+    }
   }
 
   private rebuild(federatedGraphId: string): Promise<void> {

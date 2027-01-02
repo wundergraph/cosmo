@@ -105,6 +105,7 @@ export function moveSubgraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { compositionErrors, updatedFederatedGraphs, deploymentErrors, compositionWarnings } =

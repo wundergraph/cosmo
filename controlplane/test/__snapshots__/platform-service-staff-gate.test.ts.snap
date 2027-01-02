@@ -16,6 +16,7 @@ exports[`The staff gate on the platform service > The platform RPCs open to staf
   "getAPIKeys",
   "getAllOverrides",
   "getAnalyticsView",
+  "getAuditLogFilterOptions",
   "getAuditLogStreamConfig",
   "getAuditLogs",
   "getBatchPublishJobStatus",

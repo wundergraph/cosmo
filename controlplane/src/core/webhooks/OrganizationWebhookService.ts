@@ -587,7 +587,7 @@ export class OrganizationWebhookService {
           endpoint: config.url,
           eventName,
           payload: JSON.stringify(data),
-          createdById: actorId,
+          createdById: actorId || undefined,
           requestHeaders: {},
         },
         logger,
@@ -791,7 +791,7 @@ export class OrganizationWebhookService {
 
     // Compose the webhook payload
     const payload: Record<string, unknown> = {
-      actorId: input.actorId,
+      actorId: input.actorId || undefined,
       checkId: input.schemaCheckID,
       labels: input.labels,
       organization: input.organization,
@@ -820,7 +820,7 @@ export class OrganizationWebhookService {
       endpoint: sceConfig.endpoint,
       eventName: 'SUBGRAPH_CHECK_EXTENSION',
       payload: JSON.stringify(payload),
-      createdById: input.actorId,
+      createdById: input.actorId || undefined,
       requestHeaders: {},
     };
 

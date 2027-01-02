@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { and, count, desc, eq, gt, inArray, lt, sql, SQL } from 'drizzle-orm';
+import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { and, count, desc, eq, gt, inArray, lt, ne, sql, SQL } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { joinLabel, splitLabel } from '@wundergraph/cosmo-shared';
 import pLimit from 'p-limit';
@@ -16,6 +17,7 @@ import {
 } from '../../types/index.js';
 import { getDiffBetweenGraphs } from '../composition/schemaCheck.js';
 import { isCheckSuccessful, normalizeLabels } from '../util.js';
+import { ServiceError } from '../errors/errors.js';
 import { traced } from '../tracing.js';
 import { buildSchema } from '../composition/composition.js';
 import { SchemaCheckRepository } from './SchemaCheckRepository.js';
@@ -25,6 +27,19 @@ const proposalComparisonConcurrency = 5;
 /**
  * Repository for organization related operations.
  */
+
+export class ProposalNotDraftError extends ServiceError {
+  constructor(state: ProposalState) {
+    super(EnumStatusCode.ERR, `Proposal is in ${state} state, cannot update subgraphs`);
+  }
+}
+
+export class ProposalPublishedError extends ServiceError {
+  constructor(state: ProposalState) {
+    super(EnumStatusCode.ERR, `Proposal is in PUBLISHED state, cannot update state to ${state}`);
+  }
+}
+
 @traced
 export class ProposalRepository {
   constructor(
@@ -58,7 +73,7 @@ export class ProposalRepository {
       .values({
         federatedGraphId,
         name,
-        createdById: userId,
+        createdById: userId || undefined,
         state: 'DRAFT',
         origin,
       })
@@ -374,13 +389,33 @@ export class ProposalRepository {
     return result[0]?.count || 0;
   }
 
-  public async updateProposal({
+  public async updateState({
     id,
     state,
+  }: {
+    id: string;
+    state: ProposalState;
+  }): Promise<{ ok: true } | { ok: false; error: ProposalPublishedError }> {
+    const updated = await this.db
+      .update(schema.proposals)
+      .set({ state })
+      .where(
+        and(eq(schema.proposals.id, id), state === 'PUBLISHED' ? undefined : ne(schema.proposals.state, 'PUBLISHED')),
+      )
+      .returning({ id: schema.proposals.id })
+      .execute();
+    if (updated.length === 0) {
+      return { ok: false, error: new ProposalPublishedError(state) };
+    }
+
+    return { ok: true };
+  }
+
+  public replaceSubgraphs({
+    id,
     proposalSubgraphs,
   }: {
     id: string;
-    state?: ProposalState;
     proposalSubgraphs: {
       subgraphId?: string;
       subgraphName: string;
@@ -390,19 +425,20 @@ export class ProposalRepository {
       currentSchemaVersionId?: string;
       labels: Label[];
     }[];
-  }) {
-    if (state) {
-      await this.db
-        .update(schema.proposals)
-        .set({
-          state,
-        })
+  }): Promise<{ ok: true } | { ok: false; error: ProposalNotDraftError }> {
+    return this.db.transaction(async (tx) => {
+      const [proposal] = await tx
+        .select({ state: schema.proposals.state })
+        .from(schema.proposals)
         .where(eq(schema.proposals.id, id))
-        .returning();
-    } else {
-      await this.db.delete(schema.proposalSubgraphs).where(eq(schema.proposalSubgraphs.proposalId, id));
+        .for('update')
+        .execute();
+      if (proposal.state !== 'DRAFT') {
+        return { ok: false, error: new ProposalNotDraftError(proposal.state) };
+      }
 
-      await this.db.insert(schema.proposalSubgraphs).values(
+      await tx.delete(schema.proposalSubgraphs).where(eq(schema.proposalSubgraphs.proposalId, id));
+      await tx.insert(schema.proposalSubgraphs).values(
         proposalSubgraphs.map((subgraph) => ({
           proposalId: id,
           subgraphId: subgraph.subgraphId || null,
@@ -414,7 +450,8 @@ export class ProposalRepository {
           labels: subgraph.isNew ? normalizeLabels(subgraph.labels).map((l) => joinLabel(l)) : undefined,
         })),
       );
-    }
+      return { ok: true };
+    });
   }
 
   public async configureProposalConfig({
@@ -879,11 +916,7 @@ export class ProposalRepository {
     // if all the proposalSubgraphs are published, update the proposal state to PUBLISHED
     const allPublished = proposalSubgraphs.every((subgraph) => subgraph.isPublished);
     if (allPublished) {
-      await this.updateProposal({
-        id: proposalId,
-        state: 'PUBLISHED',
-        proposalSubgraphs: [],
-      });
+      await this.updateState({ id: proposalId, state: 'PUBLISHED' });
     }
 
     return {

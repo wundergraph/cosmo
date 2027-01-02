@@ -73,6 +73,7 @@ export function recomposeGraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { compositionErrors, compositionWarnings, deploymentErrors } = await opts.db.transaction((tx) => {

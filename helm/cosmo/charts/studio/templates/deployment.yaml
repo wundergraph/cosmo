@@ -61,6 +61,13 @@ spec:
                 configMapKeyRef:
                   name: {{ include "studio.fullname" . }}
                   key: studioWebUrl
+            {{- if (.Values.global.hub).webUrl }}
+            - name: NEXT_PUBLIC_HUB_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "studio.fullname" . }}
+                  key: hubWebUrl
+            {{- end }}
             - name: NEXT_PUBLIC_SLACK_CLIENT_ID
               valueFrom:
                 configMapKeyRef:

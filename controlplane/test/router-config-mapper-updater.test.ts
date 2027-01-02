@@ -105,13 +105,17 @@ async function clearRouterConfigHashes({ server }: TestSetup, federatedGraphId: 
 
 type LockAdapter = TestSetup['server']['lockAdapter'];
 
-function createUpdater({ server, users, blobStorage }: TestSetup, lockAdapter: LockAdapter = server.lockAdapter) {
+function createUpdater(
+  { server, users, blobStorage, hubWebhooks }: TestSetup,
+  lockAdapter: LockAdapter = server.lockAdapter,
+) {
   return new RouterConfigMapperUpdater(
     server.db,
     lockAdapter,
     users.adminAliceCompanyA.organizationId,
     server.log,
     blobStorage,
+    hubWebhooks,
   );
 }
 

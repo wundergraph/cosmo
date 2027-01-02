@@ -348,6 +348,13 @@ export const getPersistedOperations = PlatformService.method.getPersistedOperati
 export const getAuditLogs = PlatformService.method.getAuditLogs;
 
 /**
+ * GetAuditLogFilterOptions returns the people and agents that have audit logs in the date range
+ *
+ * @generated from rpc wg.cosmo.platform.v1.PlatformService.GetAuditLogFilterOptions
+ */
+export const getAuditLogFilterOptions = PlatformService.method.getAuditLogFilterOptions;
+
+/**
  * InitializeCosmoUser takes a bearer token and ensures that the user associated with it (if valid) exists in Cosmo
  *
  * @generated from rpc wg.cosmo.platform.v1.PlatformService.InitializeCosmoUser

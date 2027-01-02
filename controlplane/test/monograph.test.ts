@@ -1,8 +1,10 @@
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { joinLabel } from '@wundergraph/cosmo-shared';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi, type TestContext } from 'vitest';
 import { afterAllSetup, beforeAllSetup, genID, genUniqueLabel } from '../src/core/test-util.js';
 import { ClickHouseClient } from '../src/core/clickhouse/index.js';
+import { AuditLogRepository } from '../src/core/repositories/AuditLogRepository.js';
+import { OrganizationRepository } from '../src/core/repositories/OrganizationRepository.js';
 import { createFederatedGraph, SetupTest } from './test-util.js';
 
 let dbname = '';
@@ -13,6 +15,46 @@ vi.mock('../src/core/clickhouse/index.js', () => {
 
   return { ClickHouseClient };
 });
+
+const publishTwice = async (testContext: TestContext, beforeSecond: () => void) => {
+  const { client, server, blobStorage } = await SetupTest({
+    dbname,
+    chClient: new ClickHouseClient(),
+    openaiApiKey: 'key',
+  });
+  testContext.onTestFinished(() => server.close());
+  testContext.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const name = genID('mono');
+  await client.createMonograph({
+    name,
+    namespace: 'default',
+    graphUrl: 'http://localhost:4000',
+    routingUrl: 'http://localhost:3002',
+  });
+  const mapper = async () => {
+    const key = blobStorage.keys().find((stored) => stored.endsWith('/manifest/mapper.json'))!;
+    const { stream } = await blobStorage.getObject({ key });
+    return new Response(stream).text();
+  };
+  const first = await client.publishMonograph({
+    name,
+    namespace: 'default',
+    schema: 'type Query { hello: String! }',
+  });
+  expect(first.response?.code).toBe(EnumStatusCode.OK);
+  const before = await mapper();
+  const addAuditLog = vi.spyOn(AuditLogRepository.prototype, 'addAuditLog');
+  beforeSecond();
+
+  const second = await client
+    .publishMonograph({ name, namespace: 'default', schema: 'type Query { hello: String! world: String! }' })
+    .then((answer) => answer.response?.code)
+    .catch((error: Error) => error.message);
+
+  return { second, isDelivered: (await mapper()) !== before, auditEntries: addAuditLog.mock.calls.length };
+};
 
 describe('Namespaces', (ctx) => {
   let chClient: ClickHouseClient;
@@ -257,5 +299,29 @@ describe('Namespaces', (ctx) => {
       schema: 'type Query { hello: String! }',
     });
     expect(publishRes.response?.code).toBe(EnumStatusCode.ERR_NOT_FOUND);
+  });
+
+  describe('A published schema reaches the routers', () => {
+    test('though its entry in the audit log could not be written', async (testContext) => {
+      const published = await publishTwice(testContext, () => {
+        vi.spyOn(AuditLogRepository.prototype, 'addAuditLog').mockRejectedValueOnce(new Error('not writable'));
+      });
+
+      expect(published).toEqual({ second: '[internal] internal error', isDelivered: true, auditEntries: 1 });
+    });
+
+    test('and the audit log though the features of the organization could not be read', async (testContext) => {
+      const readFeature = OrganizationRepository.prototype.getEffectiveFeature;
+      const published = await publishTwice(testContext, () => {
+        vi.spyOn(OrganizationRepository.prototype, 'getEffectiveFeature').mockImplementation(function (
+          this: OrganizationRepository,
+          input,
+        ) {
+          return input.featureId === 'ai' ? Promise.reject(new Error('not readable')) : readFeature.call(this, input);
+        });
+      });
+
+      expect(published).toEqual({ second: EnumStatusCode.OK, isDelivered: true, auditEntries: 1 });
+    });
   });
 });

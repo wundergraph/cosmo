@@ -199,6 +199,9 @@ const (
 	// PlatformServiceGetAuditLogsProcedure is the fully-qualified name of the PlatformService's
 	// GetAuditLogs RPC.
 	PlatformServiceGetAuditLogsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetAuditLogs"
+	// PlatformServiceGetAuditLogFilterOptionsProcedure is the fully-qualified name of the
+	// PlatformService's GetAuditLogFilterOptions RPC.
+	PlatformServiceGetAuditLogFilterOptionsProcedure = "/wg.cosmo.platform.v1.PlatformService/GetAuditLogFilterOptions"
 	// PlatformServiceInitializeCosmoUserProcedure is the fully-qualified name of the PlatformService's
 	// InitializeCosmoUser RPC.
 	PlatformServiceInitializeCosmoUserProcedure = "/wg.cosmo.platform.v1.PlatformService/InitializeCosmoUser"
@@ -772,6 +775,8 @@ type PlatformServiceClient interface {
 	GetPersistedOperations(context.Context, *connect.Request[v1.GetPersistedOperationsRequest]) (*connect.Response[v1.GetPersistedOperationsResponse], error)
 	// GetAuditLogs returns the audit logs of the organization
 	GetAuditLogs(context.Context, *connect.Request[v1.GetAuditLogsRequest]) (*connect.Response[v1.GetAuditLogsResponse], error)
+	// GetAuditLogFilterOptions returns the people and agents that have audit logs in the date range
+	GetAuditLogFilterOptions(context.Context, *connect.Request[v1.GetAuditLogFilterOptionsRequest]) (*connect.Response[v1.GetAuditLogFilterOptionsResponse], error)
 	// InitializeCosmoUser takes a bearer token and ensures that the user associated with it (if valid) exists in Cosmo
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
@@ -1424,6 +1429,12 @@ func NewPlatformServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+PlatformServiceGetAuditLogsProcedure,
 			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogs")),
+			connect.WithClientOptions(opts...),
+		),
+		getAuditLogFilterOptions: connect.NewClient[v1.GetAuditLogFilterOptionsRequest, v1.GetAuditLogFilterOptionsResponse](
+			httpClient,
+			baseURL+PlatformServiceGetAuditLogFilterOptionsProcedure,
+			connect.WithSchema(platformServiceMethods.ByName("GetAuditLogFilterOptions")),
 			connect.WithClientOptions(opts...),
 		),
 		initializeCosmoUser: connect.NewClient[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse](
@@ -2454,6 +2465,7 @@ type platformServiceClient struct {
 	deletePersistedOperation                           *connect.Client[v1.DeletePersistedOperationRequest, v1.DeletePersistedOperationResponse]
 	getPersistedOperations                             *connect.Client[v1.GetPersistedOperationsRequest, v1.GetPersistedOperationsResponse]
 	getAuditLogs                                       *connect.Client[v1.GetAuditLogsRequest, v1.GetAuditLogsResponse]
+	getAuditLogFilterOptions                           *connect.Client[v1.GetAuditLogFilterOptionsRequest, v1.GetAuditLogFilterOptionsResponse]
 	initializeCosmoUser                                *connect.Client[v1.InitializeCosmoUserRequest, v1.InitializeCosmoUserResponse]
 	listOrganizations                                  *connect.Client[v1.ListOrganizationsRequest, v1.ListOrganizationsResponse]
 	listAllOrganizations                               *connect.Client[v1.ListAllOrganizationsRequest, v1.ListAllOrganizationsResponse]
@@ -2898,6 +2910,11 @@ func (c *platformServiceClient) GetPersistedOperations(ctx context.Context, req 
 // GetAuditLogs calls wg.cosmo.platform.v1.PlatformService.GetAuditLogs.
 func (c *platformServiceClient) GetAuditLogs(ctx context.Context, req *connect.Request[v1.GetAuditLogsRequest]) (*connect.Response[v1.GetAuditLogsResponse], error) {
 	return c.getAuditLogs.CallUnary(ctx, req)
+}
+
+// GetAuditLogFilterOptions calls wg.cosmo.platform.v1.PlatformService.GetAuditLogFilterOptions.
+func (c *platformServiceClient) GetAuditLogFilterOptions(ctx context.Context, req *connect.Request[v1.GetAuditLogFilterOptionsRequest]) (*connect.Response[v1.GetAuditLogFilterOptionsResponse], error) {
+	return c.getAuditLogFilterOptions.CallUnary(ctx, req)
 }
 
 // InitializeCosmoUser calls wg.cosmo.platform.v1.PlatformService.InitializeCosmoUser.
@@ -3831,6 +3848,8 @@ type PlatformServiceHandler interface {
 	GetPersistedOperations(context.Context, *connect.Request[v1.GetPersistedOperationsRequest]) (*connect.Response[v1.GetPersistedOperationsResponse], error)
 	// GetAuditLogs returns the audit logs of the organization
 	GetAuditLogs(context.Context, *connect.Request[v1.GetAuditLogsRequest]) (*connect.Response[v1.GetAuditLogsResponse], error)
+	// GetAuditLogFilterOptions returns the people and agents that have audit logs in the date range
+	GetAuditLogFilterOptions(context.Context, *connect.Request[v1.GetAuditLogFilterOptionsRequest]) (*connect.Response[v1.GetAuditLogFilterOptionsResponse], error)
 	// InitializeCosmoUser takes a bearer token and ensures that the user associated with it (if valid) exists in Cosmo
 	InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error)
 	// ListOrganizations returns all the organization the authenticated user is a member of
@@ -4479,6 +4498,12 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 		PlatformServiceGetAuditLogsProcedure,
 		svc.GetAuditLogs,
 		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogs")),
+		connect.WithHandlerOptions(opts...),
+	)
+	platformServiceGetAuditLogFilterOptionsHandler := connect.NewUnaryHandler(
+		PlatformServiceGetAuditLogFilterOptionsProcedure,
+		svc.GetAuditLogFilterOptions,
+		connect.WithSchema(platformServiceMethods.ByName("GetAuditLogFilterOptions")),
 		connect.WithHandlerOptions(opts...),
 	)
 	platformServiceInitializeCosmoUserHandler := connect.NewUnaryHandler(
@@ -5561,6 +5586,8 @@ func NewPlatformServiceHandler(svc PlatformServiceHandler, opts ...connect.Handl
 			platformServiceGetPersistedOperationsHandler.ServeHTTP(w, r)
 		case PlatformServiceGetAuditLogsProcedure:
 			platformServiceGetAuditLogsHandler.ServeHTTP(w, r)
+		case PlatformServiceGetAuditLogFilterOptionsProcedure:
+			platformServiceGetAuditLogFilterOptionsHandler.ServeHTTP(w, r)
 		case PlatformServiceInitializeCosmoUserProcedure:
 			platformServiceInitializeCosmoUserHandler.ServeHTTP(w, r)
 		case PlatformServiceListOrganizationsProcedure:
@@ -6108,6 +6135,10 @@ func (UnimplementedPlatformServiceHandler) GetPersistedOperations(context.Contex
 
 func (UnimplementedPlatformServiceHandler) GetAuditLogs(context.Context, *connect.Request[v1.GetAuditLogsRequest]) (*connect.Response[v1.GetAuditLogsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetAuditLogs is not implemented"))
+}
+
+func (UnimplementedPlatformServiceHandler) GetAuditLogFilterOptions(context.Context, *connect.Request[v1.GetAuditLogFilterOptionsRequest]) (*connect.Response[v1.GetAuditLogFilterOptionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("wg.cosmo.platform.v1.PlatformService.GetAuditLogFilterOptions is not implemented"))
 }
 
 func (UnimplementedPlatformServiceHandler) InitializeCosmoUser(context.Context, *connect.Request[v1.InitializeCosmoUserRequest]) (*connect.Response[v1.InitializeCosmoUserResponse], error) {

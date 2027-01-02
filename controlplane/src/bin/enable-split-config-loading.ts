@@ -17,6 +17,7 @@ import { RouterConfigMapperUpdater } from '../core/services/RouterConfigMapperUp
 import { createS3ClientConfig, extractS3BucketName } from '../core/util.js';
 import { DualBlobStorage, S3BlobStorage } from '../core/blobstorage/index.js';
 import { createRedisConnections } from '../core/plugins/redis.js';
+import { PlatformWebhookService } from '../core/webhooks/PlatformWebhookService.js';
 import { getConfig } from './get-config.js';
 
 const {
@@ -27,6 +28,8 @@ const {
   s3Storage,
   s3StorageFailover,
   webhookProxyUrl,
+  hubWebhookUrl,
+  hubWebhookSecret,
   cdnBaseUrl,
   admissionJwtSecret,
   redis,
@@ -40,6 +43,7 @@ if (!organizationId) {
 }
 
 const logger = pino();
+const hubWebhooks = new PlatformWebhookService(hubWebhookUrl, hubWebhookSecret, logger, webhookProxyUrl);
 
 let queryConnection: Sql | undefined;
 try {
@@ -134,7 +138,7 @@ async function enableFeatureForOrganization(
   console.log(`Recomposing federated graphs using 'split-config-loading' for organization "${org.name}"`);
 
   const blobStorage = getS3Storage();
-  const mapperUpdater = new RouterConfigMapperUpdater(db, lockAdapter, org.id, logger, blobStorage);
+  const mapperUpdater = new RouterConfigMapperUpdater(db, lockAdapter, org.id, logger, blobStorage, hubWebhooks);
   await db.transaction(async (tx) => {
     // Initialize the composition service
     const compositionService = new CompositionService(

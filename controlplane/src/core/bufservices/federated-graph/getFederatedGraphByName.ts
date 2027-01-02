@@ -71,12 +71,15 @@ export function getFederatedGraphByName(
       rbac: authContext.rbac,
     });
 
-    const routerRequestToken = await fedRepo.getGraphSignedToken({
-      federatedGraphId: federatedGraph.id,
-      organizationId: authContext.organizationId,
-    });
+    const isGrant = authContext.auth === 'hub_grant';
+    const routerRequestToken = isGrant
+      ? undefined
+      : await fedRepo.getGraphSignedToken({
+          federatedGraphId: federatedGraph.id,
+          organizationId: authContext.organizationId,
+        });
 
-    if (!routerRequestToken) {
+    if (!routerRequestToken && !isGrant) {
       return {
         subgraphs: [],
         featureSubgraphs: [],
@@ -110,7 +113,7 @@ export function getFederatedGraphByName(
       },
       subgraphs: list.map((g) => convertToSubgraphProto(g)),
       featureSubgraphs: featureSubgraphs.map((g) => convertToSubgraphProto(g)),
-      graphRequestToken: routerRequestToken,
+      graphRequestToken: routerRequestToken ?? '',
       response: {
         code: EnumStatusCode.OK,
       },

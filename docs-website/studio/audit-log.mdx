@@ -6,7 +6,7 @@ icon: people-roof
 
 Audit logs are crucial for several reasons. First, they provide a detailed record of all user activities and system events, allowing organizations to monitor and analyze actions for security, compliance, and operational purposes. Second, in the event of a security breach or system failure, audit logs serve as a vital tool for forensic analysis, helping to identify the cause and impact of the incident. Finally, they assist in ensuring accountability by tracking user actions, which is essential for maintaining integrity and trust in information systems.
 
-Navigate to your organization's page and click on "Audit Log." You will see all audit logs arranged in descending order by their creation date. Each log entry is annotated with information about who performed the action, what was done, and when it occurred. Based on the icon next to the actor, you can determine if the action was performed directly by a user or through their API key. Additionally, several events generated from the Cosmo Platform can be identified accordingly.
+Navigate to your organization's page and click on "Audit Log." You will see all audit logs arranged in descending order by the time of the action. Each log entry is annotated with information about who performed the action, what was done, and when it occurred. Based on the icon next to the actor, you can determine if the action was performed directly by a user or through their API key. Additionally, several events generated from the Cosmo Platform can be identified accordingly.
 
 Organization admins can send audit logs to a Splunk HTTP Event Collector (HEC) from the "Export audit logs" button on this page. See [Streaming to Splunk HEC](#streaming-to-splunk-hec). Choosing "None" as the destination and saving stops the stream and deletes the stored URL and token.
 
@@ -17,6 +17,16 @@ Organization admins can send audit logs to a Splunk HTTP Event Collector (HEC) f
     title="WunderGraph dashboard overview"
   />
 </Frame>
+
+## Entries from Hub
+
+[Hub](/studio/hub) writes to the same audit log. Its actions start with `hub.`, for example `hub.proposal.created`.
+
+- **Person and agent**: An action of an agent shows the person it acted for, and the agent below. `ana@acme.com` with `through Claude laptop` means that the agent "Claude laptop" acted with the rights of Ana.
+- **Late entries**: Hub delivers an entry later if it could not reach the control plane. The log shows the time of the action, and marks an entry that arrived five minutes or more after it with "Came late". An entry that arrives more than 30 days late gets the time 30 days before its arrival.
+- **Filters**: Filter by date, by person and by agent. The lists contain everybody with an entry in the selected dates, including people who left the organization.
+
+Single edits of a schema are not in the audit log.
 
 ## Streaming to Splunk HEC
 
@@ -50,9 +60,17 @@ Each event is sent with sourcetype `wundergraph:cosmo:audit` and source `cosmo` 
   "actor": { "type": "user", "id": "...", "name": "jane@acme.com", "api_key_name": null },
   "object": { "type": "federated_graph", "name": "production" },
   "target": { "type": null, "id": null, "name": null },
-  "namespace": { "id": "...", "name": "default" }
+  "namespace": { "id": "...", "name": "default" },
+  "agent": { "name": null },
+  "occurred_at": "2026-11-14T09:00:00.000Z",
+  "product": "cosmo"
 }
 ```
+
+- `timestamp` is the time at which the entry arrived at the control plane. Splunk's `_time` has the same value.
+- `occurred_at` is the time of the action. It is earlier than `timestamp` when an entry from Hub came late, by 30 days at most.
+- `agent.name` is the agent that acted for the actor, or `null`.
+- `product` is `cosmo` or `hub`, the product that wrote the entry.
 
 Splunk indexes the event body itself, so fields are searched without an `event.` prefix:
 
@@ -61,4 +79,4 @@ sourcetype="wundergraph:cosmo:audit" action="federated_graph.*" actor.type="api_
 | table _time, organization.slug, actor.name, actor.api_key_name, action, object.name
 ```
 
-Delivery is at least once. Use `id` to discard duplicates. Fields are only ever added to this body. If the collector rejects a batch, delivery pauses and retries every 30 seconds from the same point. `GetAuditLogStreamConfig` and `wgc audit-log stream get` return the last error and when the collector last accepted a delivery, including test events.
+Delivery is at least once, so the same event can arrive more than once. Two events with the same `id` are the same entry. Keep one of them, for example with `| dedup id`. Fields are only ever added to this body. If the collector rejects a batch, delivery pauses and retries every 30 seconds from the same point. `GetAuditLogStreamConfig` and `wgc audit-log stream get` return the last error and when the collector last accepted a delivery, including test events.

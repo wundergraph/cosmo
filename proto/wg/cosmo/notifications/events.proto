@@ -7,6 +7,8 @@ enum PlatformEventName {
   APOLLO_MIGRATE_INIT = 1;
   APOLLO_MIGRATE_SUCCESS = 2;
   USER_DELETE_SUCCESS = 3;
+  GRAPHS_CHANGED = 4;
+  GRAPH_SCHEMA_UPDATED = 5;
 }
 
 enum OrganizationEventName {

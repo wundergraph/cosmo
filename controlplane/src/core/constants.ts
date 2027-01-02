@@ -58,3 +58,7 @@ export const organizationSchema = z.object({
 export const graphTokenFeatures: FeatureIds[] = ['split-config-loading', 'prompt-to-query'];
 
 export const schemaCheckConcurrency = 5;
+
+export const hubServiceSecretHeader = 'cosmo-hub-service-secret';
+export const hubGrantHeader = 'cosmo-hub-grant';
+export const hubOrganizationHeader = 'cosmo-hub-organization-id';

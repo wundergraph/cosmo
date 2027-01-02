@@ -69,7 +69,8 @@ export type AuditableType =
   | 'namespace_sso_mapping'
   | 'organization_login_methods'
   | 'graph_collection'
-  | 'graph_collection_operation';
+  | 'graph_collection_operation'
+  | 'agent_token';
 
 export type AuditTargetType =
   | 'organization'
@@ -82,6 +83,8 @@ export type AuditTargetType =
   | 'api_key';
 
 export type AuditActorType = 'user' | 'system' | 'api_key' | 'staff';
+
+export type AuditLogSource = 'cosmo' | 'hub';
 
 export type AuditLogAction =
   | 'created'
@@ -107,9 +110,19 @@ export type AuditLogAction =
   | 'linked'
   | 'unlinked'
   | 'recomposed'
-  | 'tested';
+  | 'tested'
+  | 'revoked';
+
+export type HubAuditLogAction = `hub.${string}.${string}`;
+
+export type HubGrantAction = 'read' | 'edit' | 'propose';
+
+export type HubGrantGraphs = { kind: 'all' } | { kind: 'chosen'; graphs: { hubGraphId: string }[] };
 
 export type AuditLogFullAction =
+  | HubAuditLogAction
+  | 'agent_token.created'
+  | 'agent_token.revoked'
   | 'audit_log_stream_config.created'
   | 'audit_log_stream_config.updated'
   | 'audit_log_stream_config.deleted'

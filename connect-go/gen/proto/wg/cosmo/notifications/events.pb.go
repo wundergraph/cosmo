@@ -28,6 +28,8 @@ const (
 	PlatformEventName_APOLLO_MIGRATE_INIT    PlatformEventName = 1
 	PlatformEventName_APOLLO_MIGRATE_SUCCESS PlatformEventName = 2
 	PlatformEventName_USER_DELETE_SUCCESS    PlatformEventName = 3
+	PlatformEventName_GRAPHS_CHANGED         PlatformEventName = 4
+	PlatformEventName_GRAPH_SCHEMA_UPDATED   PlatformEventName = 5
 )
 
 // Enum value maps for PlatformEventName.
@@ -37,12 +39,16 @@ var (
 		1: "APOLLO_MIGRATE_INIT",
 		2: "APOLLO_MIGRATE_SUCCESS",
 		3: "USER_DELETE_SUCCESS",
+		4: "GRAPHS_CHANGED",
+		5: "GRAPH_SCHEMA_UPDATED",
 	}
 	PlatformEventName_value = map[string]int32{
 		"USER_REGISTER_SUCCESS":  0,
 		"APOLLO_MIGRATE_INIT":    1,
 		"APOLLO_MIGRATE_SUCCESS": 2,
 		"USER_DELETE_SUCCESS":    3,
+		"GRAPHS_CHANGED":         4,
+		"GRAPH_SCHEMA_UPDATED":   5,
 	}
 )
 
@@ -334,12 +340,14 @@ const file_wg_cosmo_notifications_events_proto_rawDesc = "" +
 	"\x1efederated_graph_schema_updated\x18\x02 \x01(\v2..wg.cosmo.notifications.GraphSchemaUpdatedMetaH\x00R\x1bfederatedGraphSchemaUpdated\x12j\n" +
 	"\x18monograph_schema_updated\x18\x03 \x01(\v2..wg.cosmo.notifications.GraphSchemaUpdatedMetaH\x00R\x16monographSchemaUpdated\x12h\n" +
 	"\x16proposal_state_updated\x18\x04 \x01(\v20.wg.cosmo.notifications.ProposalStateUpdatedMetaH\x00R\x14proposalStateUpdatedB\x06\n" +
-	"\x04meta*|\n" +
+	"\x04meta*\xaa\x01\n" +
 	"\x11PlatformEventName\x12\x19\n" +
 	"\x15USER_REGISTER_SUCCESS\x10\x00\x12\x17\n" +
 	"\x13APOLLO_MIGRATE_INIT\x10\x01\x12\x1a\n" +
 	"\x16APOLLO_MIGRATE_SUCCESS\x10\x02\x12\x17\n" +
-	"\x13USER_DELETE_SUCCESS\x10\x03*\x8a\x01\n" +
+	"\x13USER_DELETE_SUCCESS\x10\x03\x12\x12\n" +
+	"\x0eGRAPHS_CHANGED\x10\x04\x12\x18\n" +
+	"\x14GRAPH_SCHEMA_UPDATED\x10\x05*\x8a\x01\n" +
 	"\x15OrganizationEventName\x12\"\n" +
 	"\x1eFEDERATED_GRAPH_SCHEMA_UPDATED\x10\x00\x12\x1c\n" +
 	"\x18MONOGRAPH_SCHEMA_UPDATED\x10\x01\x12\x13\n" +

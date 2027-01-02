@@ -33,6 +33,7 @@ export function createContract(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const result = await opts.db.transaction(async (tx) => {
@@ -152,6 +153,8 @@ export function createContract(
         admissionWebhookSecret: req.admissionWebhookSecret,
         supportsFederation: sourceGraph.supportsFederation,
       });
+
+      mapperUpdater.graphsChanged();
 
       const contract = await contractRepo.create({
         sourceFederatedGraphId: sourceGraph.id,

@@ -104,7 +104,11 @@ export function createProposal(
     }
 
     // check whether the user is authorized to perform the action
-    if (!authContext.rbac.hasFederatedGraphWriteAccess(federatedGraph)) {
+    const origin = toProposalOriginEnum(req.origin);
+    if (
+      !authContext.rbac.hasFederatedGraphWriteAccess(federatedGraph) &&
+      !(authContext.isFromHub && origin === 'EXTERNAL' && authContext.rbac.hasHubEditAccess(federatedGraph))
+    ) {
       throw new UnauthorizedError();
     }
 
@@ -396,7 +400,7 @@ export function createProposal(
       name: proposalName,
       userId: authContext.userId,
       proposalSubgraphs,
-      origin: toProposalOriginEnum(req.origin),
+      origin,
     });
 
     await auditLogRepo.addAuditLog({
@@ -409,6 +413,7 @@ export function createProposal(
       auditableDisplayName: proposal.name,
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
+      agentName: authContext.agentName,
       actorType: auditActorType(authContext),
       targetNamespaceId: federatedGraph.namespaceId,
       targetNamespaceDisplayName: federatedGraph.namespace,
@@ -485,6 +490,7 @@ export function createProposal(
         opts.webhookProxyUrl,
       ),
       webhookProxyUrl: opts.webhookProxyUrl,
+      reader: authContext.isFromHub ? authContext.rbac : undefined,
     });
 
     if (checkId) {

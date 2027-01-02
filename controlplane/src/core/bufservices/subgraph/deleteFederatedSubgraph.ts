@@ -131,6 +131,7 @@ export function deleteFederatedSubgraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { affectedFederatedGraphs, compositionErrors, deploymentErrors, compositionWarnings } =
@@ -191,6 +192,7 @@ export function deleteFederatedSubgraph(
           auditableDisplayName: subgraph.name,
           actorDisplayName: authContext.userDisplayName,
           apiKeyName: authContext.apiKeyName,
+          agentName: authContext.agentName,
           actorType: auditActorType(authContext),
           targetNamespaceId: subgraph.namespaceId,
           targetNamespaceDisplayName: subgraph.namespace,

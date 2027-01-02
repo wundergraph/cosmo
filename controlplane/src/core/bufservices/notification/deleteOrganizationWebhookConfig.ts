@@ -72,6 +72,7 @@ export function deleteOrganizationWebhookConfig(
       auditableDisplayName: config.endpoint || '',
       actorDisplayName: authContext.userDisplayName,
       apiKeyName: authContext.apiKeyName,
+      agentName: authContext.agentName,
       actorType: auditActorType(authContext),
     });
 

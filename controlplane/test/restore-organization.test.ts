@@ -36,10 +36,11 @@ describe('Restore Organization', (ctx) => {
   });
 
   test('should removed queued job and keep organization', async (testContext) => {
-    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage } = await SetupTest({
-      dbname,
-      chClient,
-    });
+    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage, hubWebhooks } =
+      await SetupTest({
+        dbname,
+        chClient,
+      });
     testContext.onTestFinished(() => server.close());
 
     const mainUserContext = users[TestUser.adminAliceCompanyA];
@@ -98,6 +99,7 @@ describe('Restore Organization', (ctx) => {
       keycloakClient,
       keycloakRealm: realm,
       blobStorage,
+      hubWebhooks,
       deleteOrganizationAuditLogsQueue: queues.deleteOrganizationAuditLogsQueue,
     });
     testContext.onTestFinished(() => worker.close());

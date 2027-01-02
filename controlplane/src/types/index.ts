@@ -537,6 +537,7 @@ export interface JWTDecodeParams {
 
 export interface UserSession extends JWTPayload {
   sessionId: string;
+  idpAlias?: string | null;
 }
 
 export type PKCECodeChallenge = {
@@ -566,10 +567,11 @@ export type UserInfoEndpointResponse = {
 };
 
 export type AuthContext = {
-  auth: 'access_token' | 'api_key' | 'cookie';
+  auth: 'access_token' | 'api_key' | 'cookie' | 'hub_grant' | 'hub_service';
   organizationId: string;
   organizationSlug: string;
   organizationDeactivated: boolean;
+  // Empty when Hub acts without a person.
   userId: string;
   rbac: RBACEvaluator;
   userDisplayName: string;
@@ -580,6 +582,9 @@ export type AuthContext = {
   // Whether the actor is WunderGraph staff in an organization other than the WunderGraph one. They then act only as
   // staff, and the organization's login-method rules don't apply to them.
   isActingAsStaff: boolean;
+  agentName?: string;
+  isAgent?: boolean;
+  isFromHub?: boolean;
 };
 
 /**
