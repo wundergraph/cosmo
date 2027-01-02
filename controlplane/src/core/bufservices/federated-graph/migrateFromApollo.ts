@@ -142,6 +142,7 @@ export function migrateFromApollo(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     await opts.db.transaction(async (tx) => {
@@ -157,6 +158,8 @@ export function migrateFromApollo(
         namespace: req.namespace,
         namespaceId: namespace.id,
       });
+
+      mapperUpdater.graphsChanged();
 
       const compositionService = new CompositionService(
         tx,

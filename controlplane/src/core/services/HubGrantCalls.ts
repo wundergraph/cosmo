@@ -24,6 +24,7 @@ const proposing: Call[] = ['createProposal', 'updateProposal'];
 const publishing: Call[] = [
   'createMonograph',
   'createFederatedGraph',
+  'migrateMonograph',
   'createFederatedSubgraphs',
   'publishMonograph',
   'publishFederatedSubgraphs',
@@ -46,6 +47,18 @@ export const agentCalls: Record<HubGrantAction, ReadonlySet<Call>> = {
 };
 
 export const workCalls: ReadonlySet<Call> = new Set([...reading, ...proposing, ...publishing, ...connecting]);
+
+export const serviceCalls: ReadonlySet<Call> = new Set([
+  'getNamespaceProposalConfig',
+  'getProposal',
+  'getProposalsByFederatedGraph',
+  'getOperations',
+  'getClientsFromAnalytics',
+  'createProposal',
+  'updateProposal',
+]);
+
+export const isAllowedForService = (call: string): boolean => serviceCalls.has(call as Call);
 
 export const isConnecting = (call: string): boolean => connecting.includes(call as Call);
 

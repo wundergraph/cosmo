@@ -1,5 +1,6 @@
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import {
   EnableProposalsForNamespaceRequest,
   EnableProposalsForNamespaceResponse,
@@ -86,6 +87,8 @@ export function enableProposalsForNamespace(
       targetNamespaceId: namespace.id,
       targetNamespaceDisplayName: namespace.name,
     });
+
+    opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: authContext.organizationId } });
 
     return {
       response: {

@@ -7,7 +7,7 @@ import { BlobStorage } from '../blobstorage/index.js';
 import { OrganizationRepository } from '../repositories/OrganizationRepository.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import Keycloak from '../services/Keycloak.js';
-import { PlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
+import { IPlatformWebhookService, PlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
 import { IQueue, IWorker } from './Worker.js';
 import { DeleteOrganizationAuditLogsQueue } from './DeleteOrganizationAuditLogsWorker.js';
 
@@ -73,6 +73,7 @@ class DeleteUserWorker implements IWorker {
       keycloakRealm: string;
       blobStorage: BlobStorage;
       platformWebhooks: PlatformWebhookService;
+      hubWebhooks: IPlatformWebhookService;
       deleteOrganizationAuditLogsQueue: DeleteOrganizationAuditLogsQueue;
     },
   ) {
@@ -102,7 +103,7 @@ class DeleteUserWorker implements IWorker {
           return;
         }
 
-        await userRepo.deleteUser(
+        const { deletedOrganizationIds } = await userRepo.deleteUser(
           {
             id: job.data.userId,
             keycloakClient: this.input.keycloakClient,
@@ -111,6 +112,10 @@ class DeleteUserWorker implements IWorker {
           this.input.blobStorage,
           this.input.deleteOrganizationAuditLogsQueue,
         );
+
+        for (const id of deletedOrganizationIds) {
+          this.input.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id } });
+        }
       }
 
       await this.input.platformWebhooks.send(PlatformEventName.USER_DELETE_SUCCESS, {
@@ -132,6 +137,7 @@ export const createDeleteUserWorker = (input: {
   keycloakRealm: string;
   blobStorage: BlobStorage;
   platformWebhooks: PlatformWebhookService;
+  hubWebhooks: IPlatformWebhookService;
   deleteOrganizationAuditLogsQueue: DeleteOrganizationAuditLogsQueue;
 }) => {
   const log = input.logger.child({ worker: WorkerName });

@@ -150,6 +150,7 @@ export function publishMonograph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const compositionService = new CompositionService(

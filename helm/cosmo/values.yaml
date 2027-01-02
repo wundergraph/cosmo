@@ -58,6 +58,10 @@ global:
     webUrl: ''
     # -- The secret that Hub and the control plane share. WunderGraph hosts Hub, so leave this empty on your own installation.
     serviceSecret: ''
+    # -- The address of Hub that the control plane tells about changed graphs and schemas. WunderGraph hosts Hub, so leave this empty on your own installation.
+    webhookUrl: ''
+    # -- The secret that signs what the control plane sends to `global.hub.webhookUrl`. WunderGraph hosts Hub, so leave this empty on your own installation.
+    webhookSecret: ''
 
   otelcollector:
     ingress:

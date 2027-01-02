@@ -112,6 +112,7 @@ export function updateFederatedGraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const result = await opts.db.transaction((tx) => {
@@ -141,6 +142,10 @@ export function updateFederatedGraph(
         updatedBy: authContext.userId,
       });
     });
+
+    if (req.routingUrl) {
+      mapperUpdater.graphsChanged();
+    }
 
     await auditLogRepo.addAuditLog({
       organizationId: authContext.organizationId,

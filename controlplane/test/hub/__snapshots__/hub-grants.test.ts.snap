@@ -46,6 +46,15 @@ exports[`The grants of Hub > The platform RPCs > The calls of each kind are the 
     "getOperations",
     "getClientsFromAnalytics",
   ],
+  "service": [
+    "getNamespaceProposalConfig",
+    "getProposal",
+    "getProposalsByFederatedGraph",
+    "getOperations",
+    "getClientsFromAnalytics",
+    "createProposal",
+    "updateProposal",
+  ],
   "work": [
     "getNamespaces",
     "getFederatedGraphs",
@@ -63,6 +72,7 @@ exports[`The grants of Hub > The platform RPCs > The calls of each kind are the 
     "updateProposal",
     "createMonograph",
     "createFederatedGraph",
+    "migrateMonograph",
     "createFederatedSubgraphs",
     "publishMonograph",
     "publishFederatedSubgraphs",

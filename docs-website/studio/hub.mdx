@@ -58,4 +58,4 @@ Agents can never approve a proposal, create tokens, or manage connections and ow
 
 ## Audit log
 
-Actions in Hub appear in the [audit log](/studio/audit-log#entries-from-hub) in Studio, together with the person and the agent. They are also part of the stream to Splunk.
+Actions in Hub appear in the [audit log](/studio/audit-log#entries-from-hub) in Studio, together with the person and the agent. When Hub acts without a person, for example when it updates a proposal after the owners approved it, the entry names `Hub` as the actor. Actions in Hub are also part of the stream to Splunk.

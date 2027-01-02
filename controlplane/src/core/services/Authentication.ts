@@ -11,7 +11,7 @@ import { OrganizationLoginMethodRepository } from '../repositories/OrganizationL
 import { traced } from '../tracing.js';
 import AccessTokenAuthenticator from './AccessTokenAuthenticator.js';
 import ApiKeyAuthenticator from './ApiKeyAuthenticator.js';
-import { HubGrantAuthenticator, readHubGrantCredential } from './HubGrantAuthenticator.js';
+import { HubGrantAuthenticator, readHubCredential } from './HubGrantAuthenticator.js';
 import GraphApiTokenAuthenticator, { GraphKeyAuthContext } from './GraphApiTokenAuthenticator.js';
 import WebSessionAuthenticator from './WebSessionAuthenticator.js';
 import { StaffAccess } from './StaffAccess.js';
@@ -56,9 +56,9 @@ export class Authentication implements Authenticator {
   }
 
   private async authenticateCredential(headers: Headers, call?: string): Promise<AuthContext> {
-    const hubGrant = readHubGrantCredential(headers);
-    if (hubGrant) {
-      return this.hubGrantAuth.authenticate(headers, hubGrant, call);
+    const hubCredential = readHubCredential(headers);
+    if (hubCredential) {
+      return this.hubGrantAuth.authenticate(headers, hubCredential, call);
     }
 
     try {

@@ -1,5 +1,6 @@
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import {
   MigrateMonographRequest,
   MigrateMonographResponse,
@@ -73,6 +74,8 @@ export function migrateMonograph(
     await fedGraphRepo.enableFederationSupport({
       targetId: graph.targetId,
     });
+
+    opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: authContext.organizationId } });
 
     return {
       response: {

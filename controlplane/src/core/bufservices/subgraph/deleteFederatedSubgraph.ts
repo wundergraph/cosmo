@@ -131,6 +131,7 @@ export function deleteFederatedSubgraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { affectedFederatedGraphs, compositionErrors, deploymentErrors, compositionWarnings } =

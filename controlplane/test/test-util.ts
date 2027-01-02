@@ -142,6 +142,7 @@ export const SetupTest = async function ({
   const keycloakClient = new Keycloak({ ...keycloakClientOptions, logger: log });
 
   const platformWebhooks = new MockPlatformWebhookService();
+  const hubWebhooks = new MockPlatformWebhookService();
   const mailerClient = new Mailer({
     smtpHost: '',
     smtpPassword: '',
@@ -175,6 +176,7 @@ export const SetupTest = async function ({
       keycloakRealm: realm,
       keycloakClient,
       platformWebhooks,
+      hubWebhooks,
       webBaseUrl,
       hasHub,
       openaiApiKey,
@@ -428,6 +430,7 @@ export const SetupTest = async function ({
     baseAddress: addr,
     keycloakClient,
     platformWebhooks,
+    hubWebhooks,
     authenticator,
     mailerClient,
     realm,

@@ -1,3 +1,4 @@
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { ConnectionOptions, Job, JobsOptions, Queue, Worker } from 'bullmq';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import pino from 'pino';
@@ -7,6 +8,7 @@ import Keycloak from '../services/Keycloak.js';
 import { OidcRepository } from '../repositories/OidcRepository.js';
 import OidcProvider from '../services/OidcProvider.js';
 import { BlobStorage } from '../blobstorage/index.js';
+import { IPlatformWebhookService } from '../webhooks/PlatformWebhookService.js';
 import { IQueue, IWorker } from './Worker.js';
 import { DeleteOrganizationAuditLogsQueue } from './DeleteOrganizationAuditLogsWorker.js';
 
@@ -70,6 +72,7 @@ class DeleteOrganizationWorker implements IWorker {
       keycloakClient: Keycloak;
       keycloakRealm: string;
       blobStorage: BlobStorage;
+      hubWebhooks: IPlatformWebhookService;
       deleteOrganizationAuditLogsQueue: DeleteOrganizationAuditLogsQueue;
     },
   ) {
@@ -105,6 +108,8 @@ class DeleteOrganizationWorker implements IWorker {
         this.input.deleteOrganizationAuditLogsQueue,
       );
 
+      this.input.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: org.id } });
+
       if (org.kcGroupId) {
         await this.input.keycloakClient.deleteGroupById({ realm: this.input.keycloakRealm, groupId: org.kcGroupId });
       }
@@ -139,6 +144,7 @@ export const createDeleteOrganizationWorker = (input: {
   keycloakClient: Keycloak;
   keycloakRealm: string;
   blobStorage: BlobStorage;
+  hubWebhooks: IPlatformWebhookService;
   deleteOrganizationAuditLogsQueue: DeleteOrganizationAuditLogsQueue;
 }) => {
   const log = input.logger.child({ worker: WorkerName });

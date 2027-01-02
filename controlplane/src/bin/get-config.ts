@@ -43,6 +43,8 @@ const getConfig = () => {
     webhookUrl: process.env.WEBHOOK_URL,
     webhookSecret: process.env.WEBHOOK_SECRET,
     webhookProxyUrl: process.env.WEBHOOK_PROXY_URL,
+    hubWebhookUrl: process.env.HUB_WEBHOOK_URL,
+    hubWebhookSecret: process.env.HUB_WEBHOOK_SECRET,
 
     s3Storage: {
       url: process.env.S3_STORAGE_URL || 'http://minio:changeme@localhost:10000/cosmo',

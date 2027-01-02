@@ -567,10 +567,11 @@ export type UserInfoEndpointResponse = {
 };
 
 export type AuthContext = {
-  auth: 'access_token' | 'api_key' | 'cookie' | 'hub_grant';
+  auth: 'access_token' | 'api_key' | 'cookie' | 'hub_grant' | 'hub_service';
   organizationId: string;
   organizationSlug: string;
   organizationDeactivated: boolean;
+  // Empty when Hub acts without a person.
   userId: string;
   rbac: RBACEvaluator;
   userDisplayName: string;

@@ -253,6 +253,14 @@ export const envVariables = z
      */
     HUB_SERVICE_SECRET: emptyToUndefined(z.string().min(32, 'Must have at least 32 characters')),
     /**
+     * The address of Hub that is told when the graphs or the schema of a graph change. Nothing is sent without it
+     */
+    HUB_WEBHOOK_URL: emptyToUndefined(z.url({ protocol: /^https?$/ })),
+    /**
+     * The secret that signs the events to HUB_WEBHOOK_URL
+     */
+    HUB_WEBHOOK_SECRET: emptyToUndefined(z.string().min(32, 'Must have at least 32 characters')),
+    /**
      * Prompt-to-Query
      */
     PROMPT_TO_QUERY_SERVICE_ENDPOINT: emptyToUndefined(
@@ -277,4 +285,5 @@ export const envVariables = z
       return false;
     }
     return true;
-  }, 'STRIPE_WEBHOOK_SECRET requires STRIPE_SECRET_KEY');
+  }, 'STRIPE_WEBHOOK_SECRET requires STRIPE_SECRET_KEY')
+  .refine((input) => !input.HUB_WEBHOOK_URL || input.HUB_WEBHOOK_SECRET, 'HUB_WEBHOOK_URL requires HUB_WEBHOOK_SECRET');

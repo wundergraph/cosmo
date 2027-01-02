@@ -718,6 +718,9 @@ export class CompositionService {
             featureFlagId: compositionResult.featureFlagId,
             splitConfigEnabled: true,
           });
+          if (!compositionResult.isFeatureFlagComposition) {
+            this.mapperUpdater.schemaUpdated(contractGraph);
+          }
 
           if (!artifact.success || !contractComposition.schemaVersionId) {
             continue;
@@ -1187,6 +1190,9 @@ export class CompositionService {
       featureFlagId: compositionResult.featureFlagId,
       splitConfigEnabled,
     });
+    if (!compositionResult.isFeatureFlagComposition) {
+      this.mapperUpdater.schemaUpdated(federatedGraph);
+    }
 
     if (!compositionResult.base.success || !baseComposition.schemaVersionId) {
       /*
@@ -1356,6 +1362,9 @@ export class CompositionService {
             featureFlagId: compositionResult.featureFlagId,
             splitConfigEnabled,
           });
+          if (!compositionResult.isFeatureFlagComposition) {
+            this.mapperUpdater.schemaUpdated(contractGraph);
+          }
 
           if (!artifact.success || !contractComposition.schemaVersionId) {
             continue;

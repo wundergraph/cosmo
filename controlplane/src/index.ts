@@ -80,6 +80,8 @@ const {
   REDIS_PASSWORD,
   AUTH_ADMISSION_JWT_SECRET,
   HUB_SERVICE_SECRET,
+  HUB_WEBHOOK_URL,
+  HUB_WEBHOOK_SECRET,
   CDN_BASE_URL,
   SENTRY_ENABLED,
   SENTRY_DSN,
@@ -97,6 +99,10 @@ const options: BuildConfig = {
   allowedOrigins: ALLOWED_ORIGINS,
   allowedRedirectOrigins: ALLOWED_REDIRECT_ORIGINS,
   hubServiceSecret: HUB_SERVICE_SECRET,
+  hubWebhook: {
+    url: HUB_WEBHOOK_URL,
+    key: HUB_WEBHOOK_SECRET,
+  },
   production: process.env.NODE_ENV === 'production',
   clickhouseDsn: CLICKHOUSE_DSN,
   prometheus: {

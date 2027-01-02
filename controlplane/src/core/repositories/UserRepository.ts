@@ -89,7 +89,7 @@ export class UserRepository {
     input: { id: string; keycloakClient: Keycloak; keycloakRealm: string },
     blobStorage: BlobStorage,
     deleteOrganizationAuditLogsQueue: DeleteOrganizationAuditLogsQueue,
-  ) {
+  ): Promise<{ deletedOrganizationIds: string[] }> {
     const orgRepo = new OrganizationRepository(this.logger, this.db);
     const oidcRepo = new OidcRepository(this.db);
 
@@ -128,6 +128,8 @@ export class UserRepository {
       // Perform Keycloak deletions.
       await this.deleteUserFromKeycloak({ ...input, oidcProviders, orgMemberships });
     });
+
+    return { deletedOrganizationIds: orgMemberships.soloAdminSoloMemberOrgs.map(({ id }) => id) };
   }
 
   private async deleteUserFromKeycloak(input: {

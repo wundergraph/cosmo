@@ -18,7 +18,7 @@ import { OidcRepository } from '../../src/core/repositories/OidcRepository.js';
 import { OrganizationLoginMethodRepository } from '../../src/core/repositories/OrganizationLoginMethodRepository.js';
 import { OrganizationRepository } from '../../src/core/repositories/OrganizationRepository.js';
 import { SchemaGraphPruningRepository } from '../../src/core/repositories/SchemaGraphPruningRepository.js';
-import { agentCalls, workCalls } from '../../src/core/services/HubGrantCalls.js';
+import { agentCalls, serviceCalls, workCalls } from '../../src/core/services/HubGrantCalls.js';
 import { SchemaUsageTrafficInspector } from '../../src/core/services/SchemaUsageTrafficInspector.js';
 import { afterAllSetup, beforeAllSetup, genID } from '../../src/core/test-util.js';
 import * as schema from '../../src/db/schema.js';
@@ -968,6 +968,7 @@ describe('The grants of Hub', () => {
         edit: [...agentCalls.edit],
         propose: [...agentCalls.propose],
         work: [...workCalls],
+        service: [...serviceCalls],
       }).toMatchSnapshot();
     });
 
@@ -1113,6 +1114,32 @@ describe('The grants of Hub', () => {
         actorId: joe.userId,
         agentName: 'WunderGraph',
       });
+    });
+
+    test('Work that a person started turns a monograph into a federated graph when the person may', async () => {
+      const { alice, joe, jim } = people();
+      const name = genID('monograph');
+      const created = await app.setup.client.createMonograph({
+        name,
+        namespace: 'default',
+        routingUrl: DEFAULT_ROUTER_URL,
+        graphUrl: DEFAULT_SUBGRAPH_URL_ONE,
+      });
+      expect(created.response?.code).toBe(EnumStatusCode.OK);
+      await app.setRules({
+        userId: jim.userId,
+        organizationId: alice.organizationId,
+        rules: [{ role: 'organization-viewer' }],
+      });
+      const migrate = async (person: { email: string }) => {
+        const work = await makeWork(await signedIn(person), alice);
+        return (await as(work.headers).migrateMonograph({ name, namespace: 'default' })).response?.code;
+      };
+
+      expect(await migrate(jim)).toBe(EnumStatusCode.ERROR_NOT_AUTHORIZED);
+      expect(await migrate(joe)).toBe(EnumStatusCode.OK);
+      const { graph } = await app.setup.client.getFederatedGraphByName({ name, namespace: 'default' });
+      expect(graph?.supportsFederation).toBe(true);
     });
   });
 

@@ -1,5 +1,6 @@
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
+import { PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import {
   DeleteMonographRequest,
   DeleteMonographResponse,
@@ -27,7 +28,7 @@ export function deleteMonograph(
 
     req.namespace = req.namespace || DefaultNamespace;
 
-    return await opts.db.transaction(async (tx) => {
+    const result = await opts.db.transaction(async (tx) => {
       const fedGraphRepo = new FederatedGraphRepository(logger, tx, authContext.organizationId);
       const subgraphRepo = new SubgraphRepository(logger, tx, authContext.organizationId);
       const contractRepo = new ContractRepository(logger, tx, authContext.organizationId);
@@ -103,5 +104,11 @@ export function deleteMonograph(
         },
       };
     });
+
+    if (result.response?.code === EnumStatusCode.OK) {
+      opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: authContext.organizationId } });
+    }
+
+    return result;
   });
 }

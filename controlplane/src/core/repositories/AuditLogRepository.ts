@@ -114,6 +114,10 @@ export function auditActorType(authContext: Pick<AuthContext, 'auth' | 'isActing
     return 'api_key';
   }
 
+  if (authContext.auth === 'hub_service') {
+    return 'system';
+  }
+
   return authContext.isActingAsStaff ? 'staff' : 'user';
 }
 
@@ -135,7 +139,7 @@ export class AuditLogRepository {
         inputs.map((input) => ({
           organizationId: input.organizationId,
           organizationSlug: input.organizationSlug,
-          actorId: input.actorId,
+          actorId: input.actorId || undefined,
           targetId: input.targetId,
           targetType: input.targetType,
           targetDisplayName: input.targetDisplayName,

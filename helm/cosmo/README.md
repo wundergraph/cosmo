@@ -130,6 +130,8 @@ This is the official Helm Chart for WunderGraph Cosmo - The Full Lifecycle Graph
 | global.helmTests.enabled | bool | `false` |  |
 | global.hub.serviceSecret | string | `""` | The secret that Hub and the control plane share. WunderGraph hosts Hub, so leave this empty on your own installation. |
 | global.hub.webUrl | string | `""` | The URL of Hub. WunderGraph hosts Hub, so leave this empty on your own installation. |
+| global.hub.webhookSecret | string | `""` | The secret that signs what the control plane sends to `global.hub.webhookUrl`. WunderGraph hosts Hub, so leave this empty on your own installation. |
+| global.hub.webhookUrl | string | `""` | The address of Hub that the control plane tells about changed graphs and schemas. WunderGraph hosts Hub, so leave this empty on your own installation. |
 | global.keycloak.adminPassword | string | `"changeme"` |  |
 | global.keycloak.adminUser | string | `"admin"` |  |
 | global.keycloak.apiUrl | string | `"http://cosmo-keycloak-http:8080"` |  |

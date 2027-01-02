@@ -38,10 +38,11 @@ describe('Delete Organization', (ctx) => {
   });
 
   test('should queue org deletion and delete after scheduled', async (testContext) => {
-    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage } = await SetupTest({
-      dbname,
-      chClient,
-    });
+    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage, hubWebhooks } =
+      await SetupTest({
+        dbname,
+        chClient,
+      });
     testContext.onTestFinished(() => server.close());
 
     const mainUserContext = users[TestUser.adminAliceCompanyA];
@@ -101,6 +102,7 @@ describe('Delete Organization', (ctx) => {
       keycloakClient,
       keycloakRealm: realm,
       blobStorage,
+      hubWebhooks,
       deleteOrganizationAuditLogsQueue: queues.deleteOrganizationAuditLogsQueue,
     });
     testContext.onTestFinished(() => worker.close());
@@ -129,10 +131,11 @@ describe('Delete Organization', (ctx) => {
   });
 
   test('Should delete OIDC when deleting org', async (testContext) => {
-    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage } = await SetupTest({
-      dbname,
-      enabledFeatures: ['oidc'],
-    });
+    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage, hubWebhooks } =
+      await SetupTest({
+        dbname,
+        enabledFeatures: ['oidc'],
+      });
     testContext.onTestFinished(() => server.close());
 
     const mainUserContext = users[TestUser.adminAliceCompanyA];
@@ -176,6 +179,7 @@ describe('Delete Organization', (ctx) => {
       keycloakClient,
       keycloakRealm: realm,
       blobStorage,
+      hubWebhooks,
       deleteOrganizationAuditLogsQueue: queues.deleteOrganizationAuditLogsQueue,
     });
     testContext.onTestFinished(() => worker.close());
@@ -202,10 +206,11 @@ describe('Delete Organization', (ctx) => {
   });
 
   test('Should delete organization and Keycloak groups and roles', async (testContext) => {
-    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage } = await SetupTest({
-      dbname,
-      chClient,
-    });
+    const { client, server, keycloakClient, realm, users, authenticator, queues, blobStorage, hubWebhooks } =
+      await SetupTest({
+        dbname,
+        chClient,
+      });
     testContext.onTestFinished(() => server.close());
 
     const mainUserContext = users[TestUser.adminAliceCompanyA];
@@ -235,6 +240,7 @@ describe('Delete Organization', (ctx) => {
       keycloakClient,
       keycloakRealm: realm,
       blobStorage,
+      hubWebhooks,
       deleteOrganizationAuditLogsQueue: queues.deleteOrganizationAuditLogsQueue,
     });
     testContext.onTestFinished(() => worker.close());

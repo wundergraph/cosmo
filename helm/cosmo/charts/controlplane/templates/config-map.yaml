@@ -17,6 +17,9 @@ data:
   {{- with (.Values.global.hub).webUrl }}
   allowedRedirectOrigins: {{ . | quote }}
   {{- end }}
+  {{- with (.Values.global.hub).webhookUrl }}
+  hubWebhookUrl: {{ . | quote }}
+  {{- end }}
   webBaseUrl: "{{ .Values.global.studio.webUrl }}"
   debugSQL: "{{ .Values.configuration.debugSQL }}"
   authRedirectUri: "{{ .Values.configuration.authRedirectUri }}"

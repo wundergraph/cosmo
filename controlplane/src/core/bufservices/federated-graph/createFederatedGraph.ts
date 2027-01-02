@@ -1,6 +1,6 @@
 import { HandlerContext } from '@connectrpc/connect';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
-import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
+import { OrganizationEventName, PlatformEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import {
   CreateFederatedGraphRequest,
   CreateFederatedGraphResponse,
@@ -169,6 +169,8 @@ export function createFederatedGraph(
       };
     }
 
+    opts.hubWebhooks.send(PlatformEventName.GRAPHS_CHANGED, { organization: { id: authContext.organizationId } });
+
     await fedGraphRepo.createGraphCryptoKeyPairs({
       federatedGraphId: federatedGraph.id,
       organizationId: authContext.organizationId,
@@ -214,6 +216,7 @@ export function createFederatedGraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { deploymentErrors, compositionErrors, compositionWarnings } = await opts.db.transaction((tx) => {

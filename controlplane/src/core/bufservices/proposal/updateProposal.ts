@@ -261,7 +261,7 @@ export function updateProposal(
               namespace: req.namespace,
               state: stateValue,
             },
-            actor_id: authContext.userId,
+            actor_id: authContext.userId || undefined,
           },
         },
         authContext.userId,

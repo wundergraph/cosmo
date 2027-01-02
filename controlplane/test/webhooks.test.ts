@@ -1,8 +1,10 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { EnumStatusCode } from '@wundergraph/cosmo-connect/dist/common/common_pb';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { OrganizationEventName } from '@wundergraph/cosmo-connect/dist/notifications/events_pb';
 import { afterAllSetup, beforeAllSetup, genID, TestUser } from '../src/core/test-util.js';
-import { SetupTest } from './test-util.js';
+import { createFederatedGraph, createNamespace, DEFAULT_ROUTER_URL, SetupTest } from './test-util.js';
 
 let dbname = '';
 
@@ -560,5 +562,46 @@ describe('Webhooks', (ctx) => {
     expect(proposalEvent).toBeDefined();
     expect(proposalEvent?.meta.case).toBe('proposalStateUpdated');
     expect(proposalEvent?.meta.value?.graphIds).toContain(graph.graph.id);
+  });
+
+  test('The webhook of a moved federated graph names the new namespace after the move is committed', async (testContext) => {
+    const { client, server } = await SetupTest({ dbname });
+    testContext.onTestFinished(() => server.close());
+
+    const [name, newNamespace] = [genID('fedGraph'), genID('ns').toLowerCase()];
+    const namespacesAtArrival: (string | undefined)[] = [];
+    const payloads: object[] = [];
+    const receiver = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(chunk);
+      }
+      const { graph } = await client.getFederatedGraphByName({ name, namespace: newNamespace });
+      namespacesAtArrival.push(graph?.namespace);
+      payloads.push(JSON.parse(Buffer.concat(chunks).toString()).payload);
+      res.writeHead(204).end();
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, resolve));
+    testContext.onTestFinished(() => new Promise<void>((resolve) => receiver.close(() => resolve())));
+
+    await createNamespace(client, newNamespace);
+    await createFederatedGraph(client, name, 'default', ['team=nobody'], DEFAULT_ROUTER_URL);
+    const { graph } = await client.getFederatedGraphByName({ name, namespace: 'default' });
+    const configured = await client.createOrganizationWebhookConfig({
+      endpoint: `http://localhost:${(receiver.address() as AddressInfo).port}`,
+      events: ['FEDERATED_GRAPH_SCHEMA_UPDATED'],
+      eventsMeta: [
+        {
+          eventName: OrganizationEventName.FEDERATED_GRAPH_SCHEMA_UPDATED,
+          meta: { case: 'federatedGraphSchemaUpdated', value: { graphIds: [graph!.id] } },
+        },
+      ],
+    });
+    expect(configured.response?.code).toBe(EnumStatusCode.OK);
+
+    await client.moveFederatedGraph({ name, namespace: 'default', newNamespace });
+
+    await expect.poll(() => payloads).toMatchObject([{ federated_graph: { id: graph!.id, namespace: newNamespace } }]);
+    expect(namespacesAtArrival).toEqual([newNamespace]);
   });
 });

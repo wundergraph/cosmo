@@ -127,6 +127,7 @@ export function updateSubgraph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const compositionService = new CompositionService(

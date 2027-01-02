@@ -104,6 +104,7 @@ export function updateContract(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const { deploymentErrors, compositionErrors, compositionWarnings } = await opts.db.transaction(async (tx) => {
@@ -143,6 +144,10 @@ export function updateContract(
         admissionWebhookSecret: req.admissionWebhookSecret,
         labelMatchers: [],
       });
+
+      if (req.routingUrl) {
+        mapperUpdater.graphsChanged();
+      }
 
       // Compose the contract
       return await compositionService.composeAndDeployFederatedGraph({

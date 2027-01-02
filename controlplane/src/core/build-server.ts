@@ -98,6 +98,10 @@ export interface BuildConfig {
   allowedOrigins?: string[];
   allowedRedirectOrigins?: string[];
   hubServiceSecret?: string;
+  hubWebhook?: {
+    url?: string;
+    key?: string;
+  };
   debugSQL?: boolean;
   production?: boolean;
   clickhouseDsn?: string;
@@ -451,6 +455,13 @@ export default async function build(opts: BuildConfig) {
     opts.webhook?.proxyUrl,
   );
 
+  const hubWebhooks = new PlatformWebhookService(
+    opts.hubWebhook?.url,
+    opts.hubWebhook?.key,
+    logger,
+    opts.webhook?.proxyUrl,
+  );
+
   const readmeQueue = new AIGraphReadmeQueue(logger, fastify.redisForQueue);
 
   if (opts.openaiAPIKey) {
@@ -493,6 +504,7 @@ export default async function build(opts: BuildConfig) {
       keycloakClient,
       keycloakRealm: opts.keycloak.realm,
       blobStorage,
+      hubWebhooks,
       deleteOrganizationAuditLogsQueue,
     }),
   );
@@ -529,6 +541,7 @@ export default async function build(opts: BuildConfig) {
       keycloakRealm: opts.keycloak.realm,
       blobStorage,
       platformWebhooks,
+      hubWebhooks,
       deleteOrganizationAuditLogsQueue,
     }),
   );
@@ -701,6 +714,7 @@ export default async function build(opts: BuildConfig) {
       authorizer,
       keycloakClient,
       platformWebhooks,
+      hubWebhooks,
       githubApp,
       webBaseUrl: opts.auth.webBaseUrl,
       hasHub: opts.hubServiceSecret !== undefined,

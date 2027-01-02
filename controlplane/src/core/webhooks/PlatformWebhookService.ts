@@ -31,11 +31,22 @@ interface ApolloMigrate {
   actor_id?: string;
 }
 
+interface GraphsChanged {
+  organization: { id: string };
+}
+
+interface GraphSchemaUpdated {
+  organization: { id: string };
+  graph: { id: string };
+}
+
 interface EventMap {
   [PlatformEventName.USER_REGISTER_SUCCESS]: User;
   [PlatformEventName.APOLLO_MIGRATE_INIT]: ApolloMigrate;
   [PlatformEventName.APOLLO_MIGRATE_SUCCESS]: ApolloMigrate;
   [PlatformEventName.USER_DELETE_SUCCESS]: User;
+  [PlatformEventName.GRAPHS_CHANGED]: GraphsChanged;
+  [PlatformEventName.GRAPH_SCHEMA_UPDATED]: GraphSchemaUpdated;
 }
 
 export type EventType<T extends keyof EventMap> = {

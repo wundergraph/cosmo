@@ -46,6 +46,7 @@ export function updateMonograph(
       authContext.organizationId,
       logger,
       opts.blobStorage,
+      opts.hubWebhooks,
     );
 
     const result = await opts.db.transaction(async (tx) => {
@@ -170,6 +171,10 @@ export function updateMonograph(
         admissionWebhookURL: req.admissionWebhookURL,
         admissionWebhookSecret: req.admissionWebhookSecret,
       });
+
+      if (req.routingUrl) {
+        mapperUpdater.graphsChanged();
+      }
 
       // Update the subgraph
       await subgraphRepo.update(

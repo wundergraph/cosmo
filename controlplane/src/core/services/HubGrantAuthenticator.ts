@@ -7,17 +7,22 @@ import { z } from 'zod';
 import type { HubGrantGraphs } from '../../db/models.js';
 import * as schema from '../../db/schema.js';
 import type { AuthContext } from '../../types/index.js';
-import { hubGrantHeader, hubServiceSecretHeader } from '../constants.js';
+import { hubGrantHeader, hubOrganizationHeader, hubServiceSecretHeader } from '../constants.js';
 import { AuthenticationError, UnauthorizedError } from '../errors/errors.js';
 import { endOf, HubGrantRepository, type HubGrantWithOwner } from '../repositories/HubGrantRepository.js';
 import { traced } from '../tracing.js';
 import type { HubAccess, HubEntry, HubPerson } from './HubAccess.js';
-import { isAllowedForGrant, isConnecting } from './HubGrantCalls.js';
+import { isAllowedForGrant, isAllowedForService, isConnecting } from './HubGrantCalls.js';
 import { RBACEvaluator } from './RBACEvaluator.js';
 
 const maxDaysSinceSignIn = 30;
 
 export type HubGrantCredential = { kind: 'agent'; secret: string } | { kind: 'work'; id: string };
+
+/** Hub itself, without a person, for one organization. */
+type HubServiceCredential = { kind: 'service'; organizationId: string };
+
+export type HubCredential = HubGrantCredential | HubServiceCredential;
 
 export type UsableHubGrant = HubGrantWithOwner['grant'] & {
   person: HubPerson;
@@ -35,6 +40,11 @@ export function readHubGrantCredential(headers: Headers): HubGrantCredential | u
 
   const id = headers.get(hubGrantHeader);
   return id ? { kind: 'work', id } : undefined;
+}
+
+export function readHubCredential(headers: Headers): HubCredential | undefined {
+  const organizationId = headers.get(hubOrganizationHeader);
+  return organizationId === null ? readHubGrantCredential(headers) : { kind: 'service', organizationId };
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -69,11 +79,19 @@ export class HubGrantAuthenticator {
 
   public async authenticate(
     headers: Headers,
-    credential: HubGrantCredential,
+    credential: HubCredential,
     call: string | undefined,
   ): Promise<AuthContext> {
     if (!this.isCallOfHub(headers)) {
       throw notAuthenticated();
+    }
+
+    if (credential.kind === 'service') {
+      if (['authorization', 'cookie', hubGrantHeader].some((name) => headers.has(name))) {
+        throw notAuthenticated();
+      }
+
+      return this.authenticateService(credential, call);
     }
 
     const grant = await this.usableGrant(credential);
@@ -99,6 +117,51 @@ export class HubGrantAuthenticator {
       isActingAsStaff: false,
       agentName: grant.name ?? undefined,
       isAgent: grant.isAgent,
+    };
+  }
+
+  private async authenticateService(
+    { organizationId }: HubServiceCredential,
+    call: string | undefined,
+  ): Promise<AuthContext> {
+    if (!call || !isAllowedForService(call) || !z.guid().safeParse(organizationId).success) {
+      throw new UnauthorizedError();
+    }
+
+    const [organization] = await this.db
+      .select({
+        id: schema.organizations.id,
+        slug: schema.organizations.slug,
+        isDeactivated: schema.organizations.isDeactivated,
+      })
+      .from(schema.organizations)
+      .where(eq(schema.organizations.id, organizationId));
+    if (!organization || organization.isDeactivated) {
+      throw new UnauthorizedError();
+    }
+
+    return {
+      auth: 'hub_service',
+      userId: '',
+      userDisplayName: 'Hub',
+      organizationId: organization.id,
+      organizationSlug: organization.slug,
+      organizationDeactivated: false,
+      rbac: new RBACEvaluator([
+        {
+          groupId: 'hub-service',
+          name: 'Hub',
+          description: 'What Hub may do without a person',
+          builtin: true,
+          kcGroupId: null,
+          rules: [
+            { role: 'organization-viewer', namespaces: [], resources: [] },
+            { role: 'hub-editor', namespaces: [], resources: [] },
+          ],
+        },
+      ]),
+      hasStaffAccess: false,
+      isActingAsStaff: false,
     };
   }
 

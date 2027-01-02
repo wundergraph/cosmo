@@ -27,6 +27,7 @@ import {
   type NewHubGrant,
 } from '../repositories/HubGrantRepository.js';
 import { HubGraphLinkRepository } from '../repositories/HubGraphLinkRepository.js';
+import { HubGraphRepository } from '../repositories/HubGraphRepository.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import type { HubAccess, HubPerson } from '../services/HubAccess.js';
 import {
@@ -65,6 +66,8 @@ const text = (max: number) => z.string().min(1).max(max).refine(isStorable);
 const accessQuery = z.object({ organizationId: id.optional() });
 const organizationQuery = z.object({ organizationId: id });
 const grantParams = z.object({ grantId: id });
+const graphParams = z.object({ graphId: id });
+const schemasQuery = z.object({ organizationId: id, known: id.optional() });
 const graphLinkParams = z.object({ hubGraphId: id });
 const graphLinkBody = z.object({ organizationId: id, graphId: id.nullable() });
 const organizationsBody = z.object({ ids: z.array(id).max(maxOrganizations) });
@@ -511,6 +514,35 @@ const plugin: FastifyPluginCallback<HubControllerOptions> = function Hub(fastify
 
     const linked = await links.set({ organizationId, hubGraphId, federatedGraphId: graphId });
     return linked.ok ? res.code(204).send() : res.code(404).send({ error: 'not_found' });
+  });
+
+  fastify.get('/graphs', async (req, res) => {
+    const query = organizationQuery.safeParse(req.query);
+    if (!query.success) {
+      return invalid(res, query.error);
+    }
+
+    const graphs = await new HubGraphRepository(opts.db).list(query.data.organizationId);
+    return graphs ? { graphs } : res.code(404).send({ error: 'not_found' });
+  });
+
+  fastify.get('/graphs/:graphId/schemas', async (req, res) => {
+    const params = graphParams.safeParse(req.params);
+    if (!params.success) {
+      return invalid(res, params.error);
+    }
+
+    const query = schemasQuery.safeParse(req.query);
+    if (!query.success) {
+      return invalid(res, query.error);
+    }
+
+    const schemas = await new HubGraphRepository(opts.db).schemasOf({
+      organizationId: query.data.organizationId,
+      graphId: params.data.graphId,
+      knownSchemaVersionId: query.data.known,
+    });
+    return schemas ?? res.code(404).send({ error: 'not_found' });
   });
 
   fastify.get('/members', async (req, res) => {

@@ -73,7 +73,7 @@ export class ProposalRepository {
       .values({
         federatedGraphId,
         name,
-        createdById: userId,
+        createdById: userId || undefined,
         state: 'DRAFT',
         origin,
       })

@@ -104,6 +104,18 @@ spec:
                   name: {{ include "controlplane.secretName" . }}
                   key: hubServiceSecret
             {{- end }}
+            {{- if (.Values.global.hub).webhookUrl }}
+            - name: HUB_WEBHOOK_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "controlplane.fullname" . }}-configmap
+                  key: hubWebhookUrl
+            - name: HUB_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "controlplane.secretName" . }}
+                  key: hubWebhookSecret
+            {{- end }}
             - name: DEBUG_SQL
               valueFrom:
                 configMapKeyRef:
